@@ -182,3 +182,18 @@ call_summaries/*
 
 # Runtime state written by the API in a checkout (tests included)
 meeting_details/
+
+# Diadi (talk storage, local Claude Code files, Next.js frontend in web/)
+diadi.db
+diadi.db-shm
+diadi.db-wal
+.claude/settings.local.json
+.claude/skills/
+.claude/plans/
+web/node_modules/
+web/.next/
+web/out/
+web/.env*.local
+web/npm-debug.log*
+web/yarn-debug.log*
+web/yarn-error.log*

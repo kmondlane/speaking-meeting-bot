@@ -1,0 +1,203 @@
+"""Diadi facilitation processors for the Pipecat child (scripts/meetingbaas.py).
+
+Ported from the fork's pipecat 0.0.69 pipeline to pipecat 1.12. They are only
+added to the pipeline when the bot was started for a Diadi talk, which the
+parent marks with persona_data["diadi_talk_id"] (app/services/talk_service.py).
+
+Server and child talk over the same protobuf socket as the audio:
+- child -> server: events as JSON in a TextFrame ({"type", "data"}), read by
+  app/diadi_websockets.py. The server's protobufs/frames.proto has no
+  MessageFrame, so transport messages are re-wrapped as text frames here.
+- server -> child: {"type": "control", "data": {"action": ...}} in a TextFrame,
+  consumed by ControlMessageProcessor before it can reach the LLM or TTS.
+"""
+
+import json
+from dataclasses import dataclass, field
+from typing import Any, Dict, Optional
+
+from pipecat.frames.frames import (
+    OutputTransportMessageFrame,
+    OutputTransportMessageUrgentFrame,
+    TextFrame,
+    TranscriptionFrame,
+    UserStartedSpeakingFrame,
+    UserStoppedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.serializers.protobuf import ProtobufFrameSerializer
+
+from meetingbaas_pipecat.utils.logger import logger
+
+
+def diadi_talk_id(persona: Optional[dict]) -> Optional[str]:
+    """The talk this bot facilitates, or None for an ordinary /bots bot."""
+    if not isinstance(persona, dict):
+        return None
+    talk_id = persona.get("diadi_talk_id")
+    return str(talk_id) if talk_id else None
+
+
+@dataclass
+class FacilitationState:
+    """Facilitation control state received from the server."""
+
+    paused: bool = False
+    settings: Dict[str, Any] = field(default_factory=dict)
+
+
+class DiadiProtobufSerializer(ProtobufFrameSerializer):
+    """Sends transport messages as TextFrame JSON, which the server can parse."""
+
+    async def serialize(self, frame):
+        if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
+            payload = frame.message
+            if not isinstance(payload, str):
+                payload = json.dumps(payload)
+            frame = TextFrame(payload)
+        return await super().serialize(frame)
+
+
+class ControlMessageProcessor(FrameProcessor):
+    """Consumes control messages from the server and updates the state."""
+
+    def __init__(self, state: FacilitationState):
+        super().__init__()
+        self._state = state
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        # Only plain text frames from the server; a TranscriptionFrame is a
+        # TextFrame too and must pass untouched.
+        if direction != FrameDirection.DOWNSTREAM or type(frame) is not TextFrame:
+            await self.push_frame(frame, direction)
+            return
+
+        raw = (frame.text or "").strip()
+        if not raw:
+            return
+
+        try:
+            message = json.loads(raw)
+        except json.JSONDecodeError:
+            await self.push_frame(frame, direction)
+            return
+
+        if not isinstance(message, dict) or message.get("type") != "control":
+            await self.push_frame(frame, direction)
+            return
+
+        data = message.get("data") or {}
+        action = data.get("action")
+        if action == "pause":
+            self._state.paused = True
+            logger.info("[DIADI] Facilitation paused by the server")
+        elif action == "resume":
+            self._state.paused = False
+            logger.info("[DIADI] Facilitation resumed by the server")
+        elif action == "update_settings":
+            settings = data.get("settings") or {}
+            if isinstance(settings, dict):
+                self._state.settings.update(settings)
+                logger.info(f"[DIADI] Settings updated: {settings}")
+        else:
+            logger.warning(f"[DIADI] Unknown control action: {action}")
+        # Control messages stop here.
+
+
+class EventEmitter:
+    """Sends structured events back to the server over the Pipecat transport."""
+
+    def __init__(self, output_transport, talk_id: Optional[str] = None):
+        self._output = output_transport
+        self._talk_id = talk_id
+
+    async def emit(self, event_type: str, data: Dict[str, Any]) -> None:
+        payload: Dict[str, Any] = {"type": event_type, "data": data}
+        if self._talk_id:
+            payload["session_id"] = self._talk_id
+        try:
+            await self._output.send_message(OutputTransportMessageFrame(message=payload))
+        except Exception as exc:
+            logger.error(f"[DIADI] Failed to send {event_type}: {exc}")
+
+
+class SpeechActivityProcessor(FrameProcessor):
+    """Emits speech_activity events from the user turn frames.
+
+    In pipecat 1.x the user aggregator owns VAD and broadcasts
+    UserStarted/StoppedSpeakingFrame both ways, so a processor placed before it
+    sees them travelling upstream. Either direction counts; state dedupes.
+    """
+
+    def __init__(self, emitter: EventEmitter):
+        super().__init__()
+        self._emitter = emitter
+        self._is_speaking = False
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if isinstance(frame, UserStartedSpeakingFrame) and not self._is_speaking:
+            self._is_speaking = True
+            await self._emitter.emit("speech_activity", {"is_speaking": True})
+        elif isinstance(frame, UserStoppedSpeakingFrame) and self._is_speaking:
+            self._is_speaking = False
+            await self._emitter.emit("speech_activity", {"is_speaking": False})
+
+        await self.push_frame(frame, direction)
+
+
+class DiarizationProcessor(FrameProcessor):
+    """Emits per-speaker talk time from Deepgram's diarized final transcripts.
+
+    Needs DeepgramSTTService with diarize=True; with any other STT the frames
+    carry no speaker labels and nothing is emitted.
+    """
+
+    def __init__(self, emitter: EventEmitter):
+        super().__init__()
+        self._emitter = emitter
+
+    @staticmethod
+    def _extract_durations(frame: TranscriptionFrame) -> Dict[str, int]:
+        result = getattr(frame, "result", None)
+        try:
+            alternatives = result.channel.alternatives
+        except Exception:
+            return {}
+        if not alternatives:
+            return {}
+
+        durations: Dict[str, int] = {}
+        for word in getattr(alternatives[0], "words", None) or []:
+            speaker = getattr(word, "speaker", None)
+            start = getattr(word, "start", None)
+            end = getattr(word, "end", None)
+            if speaker is None or start is None or end is None:
+                continue
+            duration_ms = int(max((end - start) * 1000, 0))
+            if duration_ms > 0:
+                key = str(speaker)
+                durations[key] = durations.get(key, 0) + duration_ms
+        return durations
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if direction == FrameDirection.DOWNSTREAM and isinstance(frame, TranscriptionFrame):
+            durations = self._extract_durations(frame)
+            if durations:
+                await self._emitter.emit("speaker_durations", {"durations_ms": durations})
+
+        await self.push_frame(frame, direction)
+
+
+def build_diadi_processors(output_transport, talk_id: str):
+    """Processors for a Diadi bot: (before STT, after STT)."""
+    emitter = EventEmitter(output_transport, talk_id)
+    state = FacilitationState()
+    before_stt = [ControlMessageProcessor(state), SpeechActivityProcessor(emitter)]
+    after_stt = [DiarizationProcessor(emitter)]
+    return before_stt, after_stt

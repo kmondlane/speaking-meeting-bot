@@ -114,6 +114,24 @@ async def join_meeting(request: BotRequest, client_request: Request):
     Launches an AI-powered bot that joins a video meeting through MeetingBaas
     and processes audio using Pipecat's voice AI framework.
     """
+    return await launch_bot(request, client_request)
+
+
+async def launch_bot(
+    request: BotRequest,
+    client_request: Request,
+    *,
+    api_key: str | None = None,
+    allow_forward: bool = True,
+    persona_extras: Dict[str, Any] | None = None,
+):
+    """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
+
+    api_key overrides the request's x-meeting-baas-api-key header. Diadi passes
+    allow_forward=False because a talk's state lives in this process, so its
+    bot must run here rather than on the meeting's owner pod. persona_extras
+    are merged into the persona dict the Pipecat child receives.
+    """
     # Validate required parameters
     if not request.meeting_url:
         return JSONResponse(
@@ -122,7 +140,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
         )
 
     # Get API key from request state (set by middleware)
-    api_key = client_request.state.api_key
+    api_key = api_key or client_request.state.api_key
 
     # A pod being rolled out takes no new bots; the owner pod of a meeting
     # takes every bot sent to it, so sibling bots share one floor file.
@@ -131,9 +149,11 @@ async def join_meeting(request: BotRequest, client_request: Request):
             content={"message": "This instance is draining for a rollout, retry", "status": "error"},
             status_code=503,
         )
-    forwarded = await forward_bot_request(
-        request.meeting_url, await client_request.body(), client_request
-    )
+    forwarded = None
+    if allow_forward:
+        forwarded = await forward_bot_request(
+            request.meeting_url, await client_request.body(), client_request
+        )
     if forwarded is not None:
         return forwarded
 
@@ -488,6 +508,9 @@ async def join_meeting(request: BotRequest, client_request: Request):
     # them to authenticate to header-protected MCP servers.
     if credentials:
         BOT_CREDENTIALS[bot_client_id] = credentials
+
+    if persona_extras:
+        resolved_persona_data.update(persona_extras)
 
     # Index 1 is the name the call shows. Floor control matches the roster's
     # speaking names against it (app/websockets.py), so it must be that name,

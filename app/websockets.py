@@ -7,6 +7,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.diadi_websockets import handle_pipecat_message
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
 from core.process import start_pipecat_process
 from core.router import router as message_router
@@ -312,6 +313,9 @@ async def pipecat_websocket(websocket: WebSocket, client_id: str):
     try:
         while True:
             message = await websocket.receive()
+            # Diadi: talk events ride in protobuf text frames (app/diadi_websockets.py).
+            if await handle_pipecat_message(message, client_id):
+                continue
             if "bytes" in message:
                 data = message["bytes"]
                 logger.debug(

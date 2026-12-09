@@ -106,6 +106,11 @@ from utils.mcp_client import (
 )
 from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
+from scripts.diadi_pipeline import (
+    DiadiProtobufSerializer,
+    build_diadi_processors,
+    diadi_talk_id,
+)
 from utils.speech_activity import SpeechActivityTracker
 from utils.system_prompt import build_system_prompt
 from utils.turn_taking import resolve_turn_taking
@@ -1115,6 +1120,8 @@ async def main(
 
     print("Event loop set for Pipecat:", asyncio.get_running_loop())
 
+    # Diadi: a bot started for a talk also sends talk events (scripts/diadi_pipeline.py).
+    talk_id = diadi_talk_id(persona_data)
     transport = WebsocketClientTransport(
         uri=websocket_url,
         params=WebsocketClientParams(
@@ -1123,7 +1130,7 @@ async def main(
             add_wav_header=False,
             audio_in_enabled=True,
             audio_in_passthrough=True,
-            serializer=ProtobufFrameSerializer(),
+            serializer=DiadiProtobufSerializer() if talk_id else ProtobufFrameSerializer(),
         ),
     )
     # Audio can reach this socket before the pipeline has started the input
@@ -1386,6 +1393,9 @@ async def main(
         )
     else:
         stt_settings_kwargs: dict = {"language": language}
+        if talk_id:
+            # Diadi's talk balance comes from Deepgram's speaker labels.
+            stt_settings_kwargs["diarize"] = True
         if keyterms:
             stt_settings_kwargs["keyterm"] = keyterms
         # How many ms of silence Deepgram waits before finalizing a transcript.
@@ -1555,9 +1565,14 @@ async def main(
     )
     utterance_tap = UtteranceTap(sink, memory=memory, bot_name=bot_display_name)
     usage_meter = UsageMeter(ledger)
+    diadi_before_stt, diadi_after_stt = (
+        build_diadi_processors(transport.output(), talk_id) if talk_id else ([], [])
+    )
     pipeline = Pipeline([
         audio_input,         # transport input, guarded against early audio
+        *diadi_before_stt,   # Diadi: server control messages, speech activity
         stt,
+        *diadi_after_stt,    # Diadi: per-speaker talk time
         speaker_labeler,     # "Name: text" so the LLM knows who is talking
         conversation_memory, # keeps the whole meeting; briefs the LLM when addressed
         speech_activity,     # only received speech replenishes the idle budget

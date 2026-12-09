@@ -8,6 +8,24 @@
 
 This repository expands upon [Pipecat](https://github.com/pipecat-ai/pipecat)'s Python framework for building voice and multimodal conversational agents. Our implementation creates AI meeting agents that can join and participate in Google Meet and Microsoft Teams meetings with distinct personalities and capabilities defined in Markdown files.
 
+## Diadi (this fork)
+
+This fork adds Diadi, an AI facilitator for two-person talks, on top of the upstream Meeting BaaS speaking bot. Diadi is kept as a layer so upstream changes merge with few conflicts:
+
+| Piece | Where |
+| --- | --- |
+| Talk API (`/talks/...`: create, invite, consent, start, pause, resume, end, summary) | `app/diadi_routes.py`, `app/services/talk_service.py`, `app/diadi_models.py` |
+| Live talk feed for the frontend (`WS /talks/{talk_id}/events`) | `app/diadi_websockets.py` |
+| Talk state, balance tracking, interventions, SQLite storage | `core/talk_store.py`, `core/balance_tracker.py`, `core/intervention_engine.py`, `core/database.py` |
+| Facilitation steps in the bot (control messages, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
+| Facilitator personas | `config/personas/{neutral_mediator,deep_empath,decision_catalyst}` |
+| Next.js frontend | `web/` |
+| Cloud Run deploy (runs on pushes to `gcp-deployment` only) | `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |
+
+Starting a talk sends its bot through the same launch path as `POST /bots` (`launch_bot` in `app/routes.py`), so Diadi bots get upstream's pipeline, voice and MeetingBaas v2 handling. The only upstream code Diadi touches is `app/main.py`, `app/routes.py`, `app/websockets.py` and `scripts/meetingbaas.py`, each with a short hook marked "Diadi".
+
+Diadi settings: `/talks` routes use an anonymous session cookie instead of the API key header and fall back to the server's `MEETING_BAAS_API_KEY`; `DIADI_DB_PATH` sets the SQLite file (default `diadi.db`); `CORS_ALLOW_ORIGINS` (or the older `ALLOWED_ORIGINS`) must list the frontend's origin, since the session cookie needs explicit origins.
+
 ## Overview
 
 This project extends [Pipecat's WebSocket server implementation](https://github.com/pipecat-ai/pipecat/tree/main/examples/websocket-server) to create:

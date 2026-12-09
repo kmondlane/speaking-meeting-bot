@@ -25,3 +25,5 @@ tests/
 images/
 meeting-baas-openapi-v1.json
 openapi-v2.json
+
+web/

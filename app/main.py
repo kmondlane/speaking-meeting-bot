@@ -13,6 +13,9 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.customer_webhooks import webhooks as customer_webhooks
+from app.diadi_routes import router as diadi_router
+from app.diadi_websockets import diadi_websocket_router
+from app.middleware import AnonymousSessionMiddleware, RequestLoggingMiddleware
 from app.routes import router as app_router
 from app.websockets import websocket_router
 from meetingbaas_pipecat.utils.logger import configure_logger
@@ -42,7 +45,16 @@ async def api_key_middleware(request: Request, call_next):
     # payload's bot_id against bots we launched ourselves. Blocking it meant
     # the ready signal never arrived and every bot sat mute through the full
     # 60s ready-wait timeout before speaking its entry message.
-    if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook"]:
+    if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook", "/health/detailed"]:
+        return await call_next(request)
+
+    # Diadi: /talks routes are authenticated by the anonymous session cookie
+    # (app/middleware.py). A header key is still passed through when present,
+    # and starting a talk falls back to the server's MEETING_BAAS_API_KEY.
+    if request.url.path.startswith("/talks"):
+        header_key = request.headers.get("x-meeting-baas-api-key")
+        if header_key:
+            request.state.api_key = header_key
         return await call_next(request)
 
     api_key = request.headers.get("x-meeting-baas-api-key")
@@ -79,6 +91,23 @@ def create_app() -> FastAPI:
 
     # Add API key middleware
     app.middleware("http")(api_key_middleware)
+
+    # Diadi: session cookie for /talks, request logging, SQLite lifecycle.
+    # Last added runs first, so logging wraps the session middleware.
+    app.add_middleware(AnonymousSessionMiddleware)
+    app.add_middleware(RequestLoggingMiddleware)
+
+    @app.on_event("startup")
+    async def _diadi_db_startup() -> None:
+        from core.database import init_db
+
+        await init_db()
+
+    @app.on_event("shutdown")
+    async def _diadi_db_shutdown() -> None:
+        from core.database import close_db
+
+        await close_db()
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error_without_input(
@@ -223,7 +252,11 @@ def create_app() -> FastAPI:
 
     app.openapi = custom_openapi
 
-    cors_origins = parse_cors_origins(os.getenv("CORS_ALLOW_ORIGINS"))
+    # Diadi's deployment used ALLOWED_ORIGINS; it still works as a fallback.
+    # The Diadi frontend sends its session cookie, which needs explicit origins.
+    cors_origins = parse_cors_origins(
+        os.getenv("CORS_ALLOW_ORIGINS") or os.getenv("ALLOWED_ORIGINS")
+    )
     allow_credentials = "*" not in cors_origins
 
     # Add CORS middleware
@@ -238,6 +271,8 @@ def create_app() -> FastAPI:
     # Include the routers
     app.include_router(app_router)
     app.include_router(websocket_router)
+    app.include_router(diadi_router)
+    app.include_router(diadi_websocket_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 
@@ -287,6 +322,33 @@ def create_app() -> FastAPI:
                     "description": "WebSocket endpoint for Pipecat connections",
                 },
             ],
+        }
+
+    @app.get("/health/detailed", tags=["system"], include_in_schema=False)
+    async def health_detailed():
+        """Diadi: checks personas and the server's provider keys."""
+        from config.validation import validate_api_connectivity, validate_personas
+
+        api_status = await validate_api_connectivity()
+        personas_valid, persona_count, _ = validate_personas()
+        checks = {
+            "personas_loaded": personas_valid,
+            "persona_count": persona_count,
+            "openai_api": api_status.get("openai", False),
+            "cartesia_api": api_status.get("cartesia", False),
+            "deepgram_api": api_status.get(
+                "deepgram", api_status.get("stt_provider", False)
+            ),
+        }
+        all_ok = all(
+            checks[k]
+            for k in ("personas_loaded", "openai_api", "cartesia_api", "deepgram_api")
+        )
+        return {
+            "status": "ok" if all_ok else "degraded",
+            "service": "speaking-meeting-bot",
+            "version": APP_VERSION,
+            "checks": checks,
         }
 
     @app.get("/ready", tags=["system"], include_in_schema=False)
