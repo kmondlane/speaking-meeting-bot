@@ -27,6 +27,18 @@ with patch.dict(
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+@pytest_asyncio.fixture(autouse=True)
+async def diadi_db(tmp_path, monkeypatch):
+    """Talk storage on a throwaway SQLite file; the app's startup hook that
+    opens it does not run under these tests."""
+    from core import database
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
+    await database.init_db()
+    yield
+    await database.close_db()
+
+
 @pytest.fixture(autouse=True)
 def bot_launch_offline(monkeypatch):
     """Starting a talk goes through app.routes.launch_bot: give it a server LLM

@@ -21,6 +21,18 @@ except ImportError:
     _HAS_HTTPX_WS = False
 needs_httpx_ws = pytest.mark.skipif(not _HAS_HTTPX_WS, reason="httpx-ws not installed")
 
+
+@pytest_asyncio.fixture(autouse=True)
+async def diadi_db(tmp_path, monkeypatch):
+    """Talk storage on a throwaway SQLite file; the app's startup hook that
+    opens it does not run under these tests."""
+    from core import database
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
+    await database.init_db()
+    yield
+    await database.close_db()
+
 # Test talk data for WebSocket tests
 TEST_API_KEY = "test-api-key"
 HEADERS = {"x-meeting-baas-api-key": TEST_API_KEY}
@@ -47,6 +59,8 @@ class TestWebSocketTalkEvents:
             id="test-talk-123",
             status=TalkStatus.IN_PROGRESS,
             goal="Test goal for WebSocket testing",
+            relationship_context="Test pair",
+            partner_name="Bob",
             participants=[
                 Participant(
                     id="participant-1",
@@ -70,7 +84,7 @@ class TestWebSocketTalkEvents:
             duration_minutes=30,
             platform=Platform.DIADI,
             invite_token="test-invite-token",
-            created_at=datetime.utcnow(),
+            created_at=datetime.utcnow().isoformat(),
         )
 
         create_talk(talk)
@@ -204,6 +218,8 @@ class TestBalanceUpdateEvents:
             id="balance-test-talk",
             status=TalkStatus.IN_PROGRESS,
             goal="Test balance updates",
+            relationship_context="Test pair",
+            partner_name="Bob",
             participants=[
                 Participant(
                     id="p1", name="Alice", role="creator", consented=True
@@ -216,7 +232,7 @@ class TestBalanceUpdateEvents:
             duration_minutes=30,
             platform=Platform.DIADI,
             invite_token="test-token",
-            created_at=datetime.utcnow(),
+            created_at=datetime.utcnow().isoformat(),
         )
         create_talk(talk)
 
@@ -272,6 +288,8 @@ class TestInterventionEvents:
             id="intervention-test-talk",
             status=TalkStatus.IN_PROGRESS,
             goal="Test intervention events",
+            relationship_context="Test pair",
+            partner_name="Bob",
             participants=[
                 Participant(
                     id="p1", name="Alice", role="creator", consented=True
@@ -284,7 +302,7 @@ class TestInterventionEvents:
             duration_minutes=30,
             platform=Platform.DIADI,
             invite_token="test-token",
-            created_at=datetime.utcnow(),
+            created_at=datetime.utcnow().isoformat(),
         )
         create_talk(talk)
 
@@ -342,6 +360,8 @@ class TestTalkStateEvents:
             id="pause-test-talk",
             status=TalkStatus.IN_PROGRESS,
             goal="Test pause events",
+            relationship_context="Test pair",
+            partner_name="Bob",
             participants=[
                 Participant(
                     id="p1", name="Alice", role="creator", consented=True
@@ -351,7 +371,7 @@ class TestTalkStateEvents:
             duration_minutes=30,
             platform=Platform.DIADI,
             invite_token="test-token",
-            created_at=datetime.utcnow(),
+            created_at=datetime.utcnow().isoformat(),
         )
         create_talk(talk)
 
