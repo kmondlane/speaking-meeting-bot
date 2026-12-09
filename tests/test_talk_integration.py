@@ -103,6 +103,7 @@ class TestTalkCRUD:
         """Test creating talk without required fields."""
         request_data = {
             "partner_name": "Test Partner",
+            "relationship_context": "Test pair",
             # Missing goal
         }
 
@@ -153,6 +154,7 @@ class TestTalkCRUD:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -194,6 +196,7 @@ class TestTalkCRUD:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -244,6 +247,7 @@ class TestInviteAndConsent:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -275,6 +279,7 @@ class TestInviteAndConsent:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -310,6 +315,7 @@ class TestInviteAndConsent:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -344,6 +350,7 @@ class TestInviteAndConsent:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -392,6 +399,7 @@ class TestTalkLifecycle:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal for lifecycle testing",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -447,6 +455,7 @@ class TestTalkLifecycle:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -605,6 +614,7 @@ class TestTalkSummary:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -639,12 +649,13 @@ class TestAPIAuthentication:
                 yield client
 
     @pytest.mark.asyncio
-    async def test_missing_api_key(self, client):
-        """Test request without API key."""
+    async def test_talks_do_not_need_api_key(self, client):
+        """Talk routes use the session cookie, so no MeetingBaas key header is needed."""
         response = await client.post(
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -653,7 +664,7 @@ class TestAPIAuthentication:
             # No headers
         )
 
-        assert response.status_code == 401
+        assert response.status_code == 201
 
     @pytest.mark.asyncio
     async def test_health_endpoint_no_auth(self, client):
@@ -689,6 +700,7 @@ class TestFacilitatorPersonas:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "neutral_mediator"},
                 "duration_minutes": 30,
@@ -712,6 +724,7 @@ class TestFacilitatorPersonas:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Test goal",
                 "facilitator": {"persona": "deep_empath"},
                 "duration_minutes": 45,
@@ -734,6 +747,7 @@ class TestFacilitatorPersonas:
             "/talks",
             json={
                 "partner_name": "Test Partner",
+                "relationship_context": "Test pair",
                 "goal": "Make a decision about project direction",
                 "facilitator": {"persona": "decision_catalyst"},
                 "duration_minutes": 60,
