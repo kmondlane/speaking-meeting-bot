@@ -25,34 +25,38 @@ class DiadiTalkIdTest(unittest.TestCase):
         self.assertIsNone(diadi_talk_id(None))
 
 
-class SerializerTest(unittest.IsolatedAsyncioTestCase):
-    async def test_talk_events_travel_as_protobuf_text_frames(self):
-        from pipecat.frames.frames import OutputTransportMessageFrame
+class WireFormatTest(unittest.TestCase):
+    """Bot and server agree on the wire format (bot side runs in its own process)."""
+
+    def test_talk_events_reach_the_server_as_protobuf_text_frames(self):
         from protobufs import frames_pb2
-        from scripts.diadi_pipeline import DiadiProtobufSerializer
+        from tests.diadi_bot_side import bot_serializes_events
 
         payload = {"type": "speech_activity", "data": {"is_speaking": True}}
-        data = await DiadiProtobufSerializer().serialize(
-            OutputTransportMessageFrame(message=payload)
-        )
+        (data,) = bot_serializes_events([payload])
 
         frame = frames_pb2.Frame()
         frame.ParseFromString(data)
         self.assertTrue(frame.HasField("text"))
         self.assertEqual(json.loads(frame.text.text), payload)
 
-    async def test_server_control_message_arrives_as_a_text_frame(self):
-        from pipecat.frames.frames import TextFrame
+    def test_server_pause_reaches_the_bot_and_silences_it(self):
         from protobufs import frames_pb2
-        from scripts.diadi_pipeline import DiadiProtobufSerializer
+        from tests.diadi_bot_side import bot_receives_control
 
         # Built the way TalkService._notify_pipecat sends it.
         wire = frames_pb2.Frame()
         wire.text.text = json.dumps({"type": "control", "data": {"action": "pause"}})
 
-        frame = await DiadiProtobufSerializer().deserialize(wire.SerializeToString())
-        self.assertIsInstance(frame, TextFrame)
-        self.assertEqual(json.loads(frame.text)["data"]["action"], "pause")
+        self.assertEqual(
+            bot_receives_control(wire.SerializeToString()),
+            {
+                "is_text_frame": True,
+                "paused": True,
+                "control_passed_on": 0,
+                "bot_words_passed_on": 0,
+            },
+        )
 
 
 class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):

@@ -7,7 +7,8 @@ parent marks with persona_data["diadi_talk_id"] (app/services/talk_service.py).
 Server and child talk over the same protobuf socket as the audio:
 - child -> server: events as JSON in a TextFrame ({"type", "data"}), read by
   app/diadi_websockets.py. The server's protobufs/frames.proto has no
-  MessageFrame, so transport messages are re-wrapped as text frames here.
+  MessageFrame, so transport messages are re-wrapped as text frames by
+  DiadiProtobufSerializer (scripts/diadi_serializer.py).
 - server -> child: {"type": "control", "data": {"action": ...}} in a TextFrame,
   consumed by ControlMessageProcessor before it can reach the LLM or TTS.
   While paused, FacilitationGate drops the bot's words before TTS.
@@ -19,7 +20,6 @@ from typing import Any, Dict, Optional
 
 from pipecat.frames.frames import (
     OutputTransportMessageFrame,
-    OutputTransportMessageUrgentFrame,
     SystemFrame,
     TextFrame,
     TTSSpeakFrame,
@@ -28,7 +28,6 @@ from pipecat.frames.frames import (
     UserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
-from pipecat.serializers.protobuf import ProtobufFrameSerializer
 
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -47,18 +46,6 @@ class FacilitationState:
 
     paused: bool = False
     settings: Dict[str, Any] = field(default_factory=dict)
-
-
-class DiadiProtobufSerializer(ProtobufFrameSerializer):
-    """Sends transport messages as TextFrame JSON, which the server can parse."""
-
-    async def serialize(self, frame):
-        if isinstance(frame, (OutputTransportMessageFrame, OutputTransportMessageUrgentFrame)):
-            payload = frame.message
-            if not isinstance(payload, str):
-                payload = json.dumps(payload)
-            frame = TextFrame(payload)
-        return await super().serialize(frame)
 
 
 class ControlMessageProcessor(FrameProcessor):

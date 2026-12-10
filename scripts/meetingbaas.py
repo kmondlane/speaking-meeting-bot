@@ -106,11 +106,8 @@ from utils.mcp_client import (
 )
 from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
-from scripts.diadi_pipeline import (
-    DiadiProtobufSerializer,
-    build_diadi_processors,
-    diadi_talk_id,
-)
+from scripts.diadi_pipeline import build_diadi_processors, diadi_talk_id
+from scripts.diadi_serializer import DiadiProtobufSerializer
 from utils.speech_activity import SpeechActivityTracker
 from utils.system_prompt import build_system_prompt
 from utils.turn_taking import resolve_turn_taking

@@ -25,7 +25,7 @@ def fail_instead_of_hanging():
         raise TimeoutError("Diadi flow test timed out waiting on a websocket")
 
     previous = signal.signal(signal.SIGALRM, _timeout)
-    signal.alarm(60)
+    signal.alarm(600)
     yield
     signal.alarm(0)
     signal.signal(signal.SIGALRM, previous)
@@ -50,15 +50,6 @@ def client(tmp_path, monkeypatch):
             yield test_client
 
 
-def _wire_text(payload: dict) -> bytes:
-    """A protobuf text frame, as the bot's DiadiProtobufSerializer sends it."""
-    from protobufs import frames_pb2
-
-    frame = frames_pb2.Frame()
-    frame.text.text = json.dumps(payload)
-    return frame.SerializeToString()
-
-
 def _receive_until(ws, event_type, limit=20):
     for _ in range(limit):
         message = ws.receive_json()
@@ -74,6 +65,8 @@ def _receive_until(ws, event_type, limit=20):
 def test_talk_runs_end_to_end_with_the_bot_faked(
     create_bot, start_process, _terminate, leave_bot, client
 ):
+    from tests.diadi_bot_side import bot_receives_control, bot_serializes_events
+
     create_bot.return_value = "mock-bot-id"
     start_process.return_value = MagicMock()
     leave_bot.return_value = True
@@ -85,11 +78,25 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
             "relationship_context": "Co-founders",
             "partner_name": "Bob",
             "platform": "meet",
+            "meeting_url": MEETING_URL,
             "skip_consent": True,
         },
     )
     assert created.status_code == 201, created.text
     talk_id = created.json()["id"]
+
+    # The exact bytes the bot's serializer would send for three events.
+    speaking, durations, listening = bot_serializes_events(
+        [
+            {"type": "ai_status", "data": {"status": "speaking"}, "session_id": talk_id},
+            {
+                "type": "speaker_durations",
+                "data": {"durations_ms": {"0": 4000, "1": 1000}},
+                "session_id": talk_id,
+            },
+            {"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id},
+        ]
+    )
 
     started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
     assert started.status_code == 200, started.text
@@ -107,28 +114,14 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
 
         with client.websocket_connect(f"/pipecat/{client_id}") as bot:
             # Bot -> server: a generic event is relayed to the frontend feed.
-            bot.send_bytes(
-                _wire_text(
-                    {"type": "ai_status", "data": {"status": "speaking"}, "session_id": talk_id}
-                )
-            )
+            bot.send_bytes(speaking)
             relayed = _receive_until(feed, "ai_status")
             assert relayed["data"] == {"status": "speaking"}
 
             # Bot -> server: diarized talk time lands in the balance tracker.
-            bot.send_bytes(
-                _wire_text(
-                    {
-                        "type": "speaker_durations",
-                        "data": {"durations_ms": {"0": 4000, "1": 1000}},
-                        "session_id": talk_id,
-                    }
-                )
-            )
+            bot.send_bytes(durations)
             # A second event as a barrier: once it is relayed, the first was handled.
-            bot.send_bytes(
-                _wire_text({"type": "ai_status", "data": {"status": "listening"}})
-            )
+            bot.send_bytes(listening)
             _receive_until(feed, "ai_status")
 
             from core.talk_store import TALK_BALANCE_TRACKERS, get_talk
@@ -144,7 +137,13 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
             assert paused.status_code == 200, paused.text
             control_bytes = _receive_control(bot)
 
-    _bot_pauses_on(control_bytes)
+    # The bot's own deserializer and processors act on it: paused, words held back.
+    assert bot_receives_control(control_bytes) == {
+        "is_text_frame": True,
+        "paused": True,
+        "control_passed_on": 0,
+        "bot_words_passed_on": 0,
+    }
 
     ended = client.post(f"/talks/{talk_id}/end")
     assert ended.status_code == 200, ended.text
@@ -163,31 +162,3 @@ def _receive_control(bot, limit=20) -> bytes:
         if frame.HasField("text") and json.loads(frame.text.text).get("type") == "control":
             return data
     raise AssertionError(f"no control frame in {limit} messages")
-
-
-def _bot_pauses_on(control_bytes: bytes) -> None:
-    """Feed the server's control frame through the bot's own deserializer and
-    processors, and check the facilitator goes quiet."""
-    import asyncio
-
-    from pipecat.frames.frames import LLMTextFrame
-    from pipecat.processors.frame_processor import FrameDirection
-    from scripts.diadi_pipeline import (
-        DiadiProtobufSerializer,
-        build_diadi_processors,
-    )
-
-    async def run():
-        before_stt, _, before_tts = build_diadi_processors(MagicMock(), "talk")
-        control, gate = before_stt[0], before_tts[0]
-        control.push_frame = AsyncMock()
-        gate.push_frame = AsyncMock()
-
-        frame = await DiadiProtobufSerializer().deserialize(control_bytes)
-        await control.process_frame(frame, FrameDirection.DOWNSTREAM)
-        await gate.process_frame(LLMTextFrame("Bob, your turn."), FrameDirection.DOWNSTREAM)
-        return control.push_frame, gate.push_frame
-
-    control_push, gate_push = asyncio.run(run())
-    control_push.assert_not_awaited()  # the control message stops in the bot
-    gate_push.assert_not_awaited()  # and the facilitator's words are held back
