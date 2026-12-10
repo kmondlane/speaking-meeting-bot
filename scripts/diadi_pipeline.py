@@ -10,6 +10,7 @@ Server and child talk over the same protobuf socket as the audio:
   MessageFrame, so transport messages are re-wrapped as text frames here.
 - server -> child: {"type": "control", "data": {"action": ...}} in a TextFrame,
   consumed by ControlMessageProcessor before it can reach the LLM or TTS.
+  While paused, FacilitationGate drops the bot's words before TTS.
 """
 
 import json
@@ -19,7 +20,9 @@ from typing import Any, Dict, Optional
 from pipecat.frames.frames import (
     OutputTransportMessageFrame,
     OutputTransportMessageUrgentFrame,
+    SystemFrame,
     TextFrame,
+    TTSSpeakFrame,
     TranscriptionFrame,
     UserStartedSpeakingFrame,
     UserStoppedSpeakingFrame,
@@ -194,10 +197,36 @@ class DiarizationProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class FacilitationGate(FrameProcessor):
+    """Keeps the facilitator quiet while the talk is paused.
+
+    Sits between the LLM and TTS. While paused, the bot's words (LLM text and
+    TTSSpeakFrame) are dropped, so pausing a talk stops the bot speaking;
+    timing and system frames still pass, so the pipeline stays healthy.
+    """
+
+    def __init__(self, state: FacilitationState):
+        super().__init__()
+        self._state = state
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if (
+            self._state.paused
+            and direction == FrameDirection.DOWNSTREAM
+            and not isinstance(frame, SystemFrame)
+            and isinstance(frame, (TextFrame, TTSSpeakFrame))
+        ):
+            return
+        await self.push_frame(frame, direction)
+
+
 def build_diadi_processors(output_transport, talk_id: str):
-    """Processors for a Diadi bot: (before STT, after STT)."""
+    """Processors for a Diadi bot: (before STT, after STT, before TTS)."""
     emitter = EventEmitter(output_transport, talk_id)
     state = FacilitationState()
     before_stt = [ControlMessageProcessor(state), SpeechActivityProcessor(emitter)]
     after_stt = [DiarizationProcessor(emitter)]
-    return before_stt, after_stt
+    before_tts = [FacilitationGate(state)]
+    return before_stt, after_stt, before_tts

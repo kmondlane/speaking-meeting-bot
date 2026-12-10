@@ -17,7 +17,7 @@ This fork adds Diadi, an AI facilitator for two-person talks, on top of the upst
 | Talk API (`/talks/...`: create, invite, consent, start, pause, resume, end, summary) | `app/diadi_routes.py`, `app/services/talk_service.py`, `app/diadi_models.py` |
 | Live talk feed for the frontend (`WS /talks/{talk_id}/events`) | `app/diadi_websockets.py` |
 | Talk state, balance tracking, interventions, SQLite storage | `core/talk_store.py`, `core/balance_tracker.py`, `core/intervention_engine.py`, `core/database.py` |
-| Facilitation steps in the bot (control messages, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
+| Facilitation steps in the bot (control messages, pause, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
 | Facilitator personas | `config/personas/{neutral_mediator,deep_empath,decision_catalyst}` |
 | Next.js frontend | `web/` |
 | Cloud Run deploy (runs on pushes to `gcp-deployment` only) | `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |

@@ -1565,8 +1565,8 @@ async def main(
     )
     utterance_tap = UtteranceTap(sink, memory=memory, bot_name=bot_display_name)
     usage_meter = UsageMeter(ledger)
-    diadi_before_stt, diadi_after_stt = (
-        build_diadi_processors(transport.output(), talk_id) if talk_id else ([], [])
+    diadi_before_stt, diadi_after_stt, diadi_before_tts = (
+        build_diadi_processors(transport.output(), talk_id) if talk_id else ([], [], [])
     )
     pipeline = Pipeline([
         audio_input,         # transport input, guarded against early audio
@@ -1578,6 +1578,7 @@ async def main(
         speech_activity,     # only received speech replenishes the idle budget
         user_aggregator,
         llm,
+        *diadi_before_tts,   # Diadi: silence the facilitator while the talk is paused
         floor_gate,
         tts,
         speech_probe,        # log outgoing TTS start/stop
