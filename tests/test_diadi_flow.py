@@ -162,3 +162,91 @@ def _receive_control(bot, limit=20) -> bytes:
         if frame.HasField("text") and json.loads(frame.text.text).get("type") == "control":
             return data
     raise AssertionError(f"no control frame in {limit} messages")
+
+
+def _create_talk(client, **extra):
+    created = client.post(
+        "/talks",
+        json={
+            "goal": "Agree on the launch date",
+            "relationship_context": "Co-founders",
+            "partner_name": "Bob",
+            "platform": "meet",
+            "meeting_url": MEETING_URL,
+            "skip_consent": True,
+            **extra,
+        },
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["id"]
+
+
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot")
+def test_failed_bot_launch_leaves_the_talk_ready_to_retry(create_bot, start_process, client):
+    talk_id = _create_talk(client)
+
+    create_bot.return_value = None  # MeetingBaas refused the bot
+    failed = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert failed.status_code >= 400
+    assert client.get(f"/talks/{talk_id}").json()["status"] == "ready"
+    start_process.assert_not_called()
+
+    create_bot.return_value = "mock-bot-id"
+    start_process.return_value = MagicMock()
+    retried = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["status"] == "in_progress"
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_bot_uses_the_servers_key_whatever_the_browser_sends(
+    create_bot, start_process, _terminate, leave_bot, client
+):
+    start_process.return_value = MagicMock()
+    stale_header = {"x-meeting-baas-api-key": "dev-key"}  # what an old frontend build sends
+    talk_id = _create_talk(client)
+
+    started = client.post(
+        f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}, headers=stale_header
+    )
+    assert started.status_code == 200, started.text
+    assert create_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+    ended = client.post(f"/talks/{talk_id}/end", headers=stale_header)
+    assert ended.status_code == 200, ended.text
+    assert leave_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_talk_ends_and_bot_leaves_when_time_runs_out(
+    create_bot, start_process, _terminate, leave_bot, client
+):
+    import time
+    from datetime import datetime, timedelta
+
+    from core.talk_store import TALK_TIMER_STATE
+
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client, duration_minutes=15)
+    started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert started.status_code == 200, started.text
+
+    # Wind the talk's clock past its 15 minutes; the timer checks every second.
+    TALK_TIMER_STATE[talk_id].started_at = datetime.utcnow() - timedelta(minutes=16)
+
+    status = None
+    for _ in range(50):
+        status = client.get(f"/talks/{talk_id}").json()["status"]
+        if status == "ended":
+            break
+        time.sleep(0.2)
+    assert status == "ended"
+    leave_bot.assert_called_once()
+    assert leave_bot.call_args.kwargs["api_key"] == "test-api-key"

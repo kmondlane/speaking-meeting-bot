@@ -296,9 +296,31 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                         tracker.reset_intervention_timers()
 
             if remaining <= 0:
+                # Time's up: end the talk so the bot leaves the meeting. Ending
+                # stops this timer, so it runs as its own task.
+                TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_when_time_is_up(talk_id))
                 return
 
         await asyncio.sleep(1)
+
+
+async def end_talk_when_time_is_up(talk_id: str) -> None:
+    """End a talk whose time ran out, as the end button would."""
+    import os
+
+    from app.services.talk_service import talk_service
+
+    try:
+        await talk_service.end_talk(talk_id, os.getenv("MEETING_BAAS_API_KEY", ""))
+        logger.info(f"Talk {talk_id} ended: its time ran out")
+    except Exception as e:
+        logger.error(f"Talk {talk_id}: failed to end when time ran out: {e}")
+    finally:
+        TALK_END_TASKS.pop(talk_id, None)
+
+
+# Ends started by the timer, kept so they are not garbage-collected mid-run.
+TALK_END_TASKS: Dict[str, "asyncio.Task[None]"] = {}
 
 
 def _cancel_talk_timer(talk_id: str) -> None:

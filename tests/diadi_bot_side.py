@@ -74,3 +74,57 @@ def bot_serializes_events(payloads: list) -> list:
 def bot_receives_control(data: bytes) -> dict:
     """What the bot's processors make of a frame the server sent it."""
     return json.loads(_run(_RECEIVE_CONTROL, data.hex()))
+
+
+_RUN_PIPELINE = """
+import asyncio, json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from pipecat.frames.frames import EndFrame, LLMTextFrame, TextFrame
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from scripts import meetingbaas as m
+from scripts.diadi_pipeline import build_diadi_processors
+
+class Sink(FrameProcessor):
+    def __init__(self):
+        super().__init__()
+        self.words = []
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMTextFrame):
+            self.words.append(frame.text)
+        await self.push_frame(frame, direction)
+
+def control(action):
+    return TextFrame(json.dumps({"type": "control", "data": {"action": action}}))
+
+async def run():
+    output = SimpleNamespace(send_message=AsyncMock())
+    before_stt, after_stt, before_tts = build_diadi_processors(output, "talk")
+    sink = Sink()
+    worker, runner = await m.build_pipeline_runner(
+        m.Pipeline([*before_stt, *after_stt, *before_tts, sink])
+    )
+    running = asyncio.create_task(runner.run())
+    for frames in (
+        [LLMTextFrame("before")],
+        [control("pause")],
+        [LLMTextFrame("while paused")],
+        [control("resume")],
+        [LLMTextFrame("after")],
+    ):
+        await worker.queue_frames(frames)
+        await asyncio.sleep(0.3)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, timeout=15)
+    print(json.dumps(sink.words))
+
+asyncio.run(run())
+"""
+
+
+def bot_pipeline_words_through_pause() -> list:
+    """Words that get past the Diadi processors in a running pipecat pipeline,
+    with a pause and a resume from the server in the middle."""
+    return json.loads(_run(_RUN_PIPELINE, ""))

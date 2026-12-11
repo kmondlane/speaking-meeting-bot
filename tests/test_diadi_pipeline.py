@@ -59,6 +59,33 @@ class WireFormatTest(unittest.TestCase):
         )
 
 
+class RunningPipelineTest(unittest.TestCase):
+    def test_pause_silences_the_bot_in_a_running_pipeline(self):
+        from tests.diadi_bot_side import bot_pipeline_words_through_pause
+
+        self.assertEqual(bot_pipeline_words_through_pause(), ["before", "after"])
+
+
+class TimeUpTest(unittest.IsolatedAsyncioTestCase):
+    async def test_timer_ends_the_talk_when_time_runs_out(self):
+        from datetime import datetime, timedelta
+        from unittest.mock import patch
+
+        from core import talk_store
+
+        talk_store.TALK_TIMER_STATE["t1"] = talk_store.TalkTimerState(
+            started_at=datetime.utcnow() - timedelta(minutes=31)
+        )
+        try:
+            with patch.object(talk_store, "end_talk_when_time_is_up", new=AsyncMock()) as end:
+                await talk_store._run_talk_timer("t1", 30)
+                await talk_store.TALK_END_TASKS["t1"]
+            end.assert_awaited_once_with("t1")
+        finally:
+            talk_store.TALK_TIMER_STATE.pop("t1", None)
+            talk_store.TALK_END_TASKS.pop("t1", None)
+
+
 class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         from scripts.diadi_pipeline import (

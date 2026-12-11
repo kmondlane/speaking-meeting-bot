@@ -30,13 +30,15 @@ router = APIRouter(include_in_schema=False)
 
 
 def _meetingbaas_api_key(client_request: Request) -> str:
-    """MeetingBaas key for a talk: the caller's header, else this server's own.
+    """MeetingBaas key for a talk: this server's own, else the caller's header.
 
     Talk routes are authenticated by the anonymous session cookie, so the
-    browser does not need to hold a MeetingBaas key.
+    browser does not need to hold a MeetingBaas key. The server's key wins so
+    a talk's bot is always created and removed with the same key, whatever a
+    frontend happens to send (an old build sends a placeholder).
     """
-    api_key = getattr(client_request.state, "api_key", None) or os.getenv(
-        "MEETING_BAAS_API_KEY", ""
+    api_key = os.getenv("MEETING_BAAS_API_KEY", "") or getattr(
+        client_request.state, "api_key", None
     )
     if not api_key:
         raise HTTPException(

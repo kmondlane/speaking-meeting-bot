@@ -83,7 +83,7 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   # Update BASE_URL so the backend knows its own public URL
   gcloud run services update "${BACKEND_SERVICE}" \
     --region "${REGION}" \
-    --update-env-vars="BASE_URL=${BACKEND_URL}"
+    --update-env-vars="BASE_URL=${BACKEND_URL},DIADI_ENV=production"
 
   echo "Backend BASE_URL set to: ${BACKEND_URL}"
   echo ""
@@ -117,7 +117,6 @@ if [ "$DEPLOY_FRONTEND" = true ]; then
   docker build \
     --build-arg "NEXT_PUBLIC_API_URL=${BACKEND_URL}" \
     --build-arg "NEXT_PUBLIC_WS_URL=${WS_URL}" \
-    --build-arg "NEXT_PUBLIC_MEETING_BAAS_API_KEY=${NEXT_PUBLIC_MEETING_BAAS_API_KEY:-}" \
     -t "${REGISTRY}/${FRONTEND_SERVICE}" \
     web/
 
@@ -139,6 +138,11 @@ if [ "$DEPLOY_FRONTEND" = true ]; then
   FRONTEND_URL=$(gcloud run services describe "${FRONTEND_SERVICE}" \
     --region "${REGION}" \
     --format="value(status.url)")
+
+  # Let the frontend call the backend with its session cookie.
+  gcloud run services update "${BACKEND_SERVICE}" \
+    --region "${REGION}" \
+    --update-env-vars="CORS_ALLOW_ORIGINS=${FRONTEND_URL}"
 
   echo ""
   echo "Frontend deployed: ${FRONTEND_URL}"

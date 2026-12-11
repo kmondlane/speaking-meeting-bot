@@ -64,7 +64,7 @@ jobs:
           gcloud run services update ${{ env.BACKEND_SERVICE }} \
             --region ${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="BASE_URL=$URL"
+            --update-env-vars="BASE_URL=$URL,DIADI_ENV=production"
 
   deploy-frontend:
     name: Deploy Frontend
@@ -87,7 +87,7 @@ jobs:
           WS_URL="${BACKEND_URL/https:/wss:}"
           gcloud builds submit \
             --config=cloudbuild.yaml \
-            --substitutions="_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.FRONTEND_SERVICE }},_NEXT_PUBLIC_API_URL=${BACKEND_URL},_NEXT_PUBLIC_WS_URL=${WS_URL},_NEXT_PUBLIC_MEETING_BAAS_API_KEY=${{ secrets.MEETING_BAAS_API_KEY }}" \
+            --substitutions="_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.FRONTEND_SERVICE }},_NEXT_PUBLIC_API_URL=${BACKEND_URL},_NEXT_PUBLIC_WS_URL=${WS_URL}" \
             --project=${{ env.PROJECT_ID }} \
             --timeout=1200
 
@@ -105,11 +105,15 @@ jobs:
             --cpu=1 \
             --timeout=300
 
-      - name: Print URLs
+      - name: Let the frontend call the backend with its session cookie
         run: |
-          echo "Backend:  ${{ needs.deploy-backend.outputs.backend_url }}"
           FRONTEND_URL=$(gcloud run services describe ${{ env.FRONTEND_SERVICE }} \
             --region ${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} \
             --format="value(status.url)")
+          gcloud run services update ${{ env.BACKEND_SERVICE }} \
+            --region ${{ env.REGION }} \
+            --project=${{ env.PROJECT_ID }} \
+            --update-env-vars="CORS_ALLOW_ORIGINS=$FRONTEND_URL"
+          echo "Backend:  ${{ needs.deploy-backend.outputs.backend_url }}"
           echo "Frontend: $FRONTEND_URL"
