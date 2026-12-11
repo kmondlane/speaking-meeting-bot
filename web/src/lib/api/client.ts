@@ -1,0 +1,103 @@
+/**
+ * HTTP and WebSocket plumbing for the Diadi backend.
+ *
+ * The backend identifies each browser by an anonymous session cookie, and the
+ * frontend and backend run on different hosts, so every request is sent with
+ * credentials. The MeetingBaas key lives on the server; the browser never
+ * sends one.
+ */
+
+const DEFAULT_API_URL = "http://localhost:7014";
+
+/** Base URL of the backend, without a trailing slash. */
+export function getApiBaseUrl(): string {
+  return (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, "");
+}
+
+/** Full WebSocket URL for a backend path such as `/talks/{id}/events`. */
+export function getWebSocketUrl(path: string): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL;
+  const base = (configured || getApiBaseUrl().replace(/^http/, "ws")).replace(/\/+$/, "");
+  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+/** An error response from the backend, or a request that never reached it. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail: unknown;
+
+  constructor(message: string, status: number, detail?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+
+  /** Status 0 means the network request itself failed. */
+  get isNetworkError(): boolean {
+    return this.status === 0;
+  }
+}
+
+function messageFromBody(body: unknown, status: number): string {
+  if (body && typeof body === "object") {
+    const { detail, message } = body as { detail?: unknown; message?: unknown };
+    if (typeof detail === "string") return detail;
+    if (Array.isArray(detail)) {
+      // FastAPI validation errors: [{ loc, msg, type }, ...]
+      const messages = detail
+        .map((item) => (item && typeof item === "object" ? (item as { msg?: unknown }).msg : null))
+        .filter((msg): msg is string => typeof msg === "string");
+      if (messages.length > 0) return messages.join("; ");
+    }
+    if (typeof message === "string") return message;
+  }
+  return `Request failed with status ${status}`;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  query?: Record<string, string | number | boolean | undefined>;
+  signal?: AbortSignal;
+}
+
+/** Call the backend and return its JSON, or throw an ApiError. */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const url = new URL(`${getApiBaseUrl()}${path}`);
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
+
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: options.method ?? "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      credentials: "include",
+      signal: options.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiError("Can't reach the Diadi server. Check your connection and try again.", 0, err);
+  }
+
+  const text = await response.text();
+  let body: unknown = undefined;
+  if (text) {
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(messageFromBody(body, response.status), response.status, body);
+  }
+  return body as T;
+}
