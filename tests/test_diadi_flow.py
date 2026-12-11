@@ -49,6 +49,13 @@ def client(tmp_path, monkeypatch):
         with TestClient(create_app()) as test_client:
             yield test_client
 
+    # Bots a test started but never ended would count as live in later tests.
+    from core.connection import MEETING_DETAILS
+    from core.process import PIPECAT_PROCESSES
+
+    MEETING_DETAILS.clear()
+    PIPECAT_PROCESSES.clear()
+
 
 def _receive_until(ws, event_type, limit=20):
     for _ in range(limit):
@@ -181,9 +188,13 @@ def _create_talk(client, **extra):
     return created.json()["id"]
 
 
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
 @patch("app.routes.start_pipecat_process")
 @patch("app.routes.create_meeting_bot")
-def test_failed_bot_launch_leaves_the_talk_ready_to_retry(create_bot, start_process, client):
+def test_failed_bot_launch_leaves_the_talk_ready_to_retry(
+    create_bot, start_process, _terminate, _leave_bot, client
+):
     talk_id = _create_talk(client)
 
     create_bot.return_value = None  # MeetingBaas refused the bot
@@ -197,6 +208,7 @@ def test_failed_bot_launch_leaves_the_talk_ready_to_retry(create_bot, start_proc
     retried = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
     assert retried.status_code == 200, retried.text
     assert retried.json()["status"] == "in_progress"
+    assert client.post(f"/talks/{talk_id}/end").status_code == 200
 
 
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
