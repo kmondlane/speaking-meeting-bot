@@ -55,16 +55,10 @@ export default function HubPage() {
   const [searchQuery, setSearchQuery] = React.useState("");
 
   // Fetch talks from API
-  // Note: In production, apiKey would come from auth context
-  const apiKey =
-    process.env.NEXT_PUBLIC_MEETING_BAAS_API_KEY ||
-    process.env.NEXT_PUBLIC_API_KEY ||
-    "";
-
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["talks"],
     queryFn: async () => {
-      const response = await listTalks({}, apiKey);
+      const response = await listTalks({});
       return response.talks.map(transformTalk);
     },
     // Use smart retry logic based on error type

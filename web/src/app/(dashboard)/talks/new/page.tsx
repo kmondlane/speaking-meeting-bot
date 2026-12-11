@@ -195,13 +195,6 @@ export default function NewTalkPage() {
   // Handle talk creation
   const handleCreateTalk = useCallback(
     async (formData: TalkFormData) => {
-      // Get API key from environment or storage
-      // For now, we'll use a placeholder - in production this would come from auth
-      const apiKey =
-        process.env.NEXT_PUBLIC_MEETING_BAAS_API_KEY ||
-        process.env.NEXT_PUBLIC_API_KEY ||
-        "";
-
       // Transform wizard form data to API request format
       const request: CreateTalkRequest = {
         goal: formData.goal,
@@ -222,7 +215,7 @@ export default function NewTalkPage() {
       };
 
       // Create talk via API
-      const response = await createTalk(request, apiKey);
+      const response = await createTalk(request);
 
       // Redirect to the session detail page
       const talkId = response.id || response.talk_id;

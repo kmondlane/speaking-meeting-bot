@@ -32,15 +32,6 @@ const RatingPrompt = lazy(() => import('@/components/recap/rating-prompt').then(
 const RatingPromptSkeleton = lazy(() => import('@/components/recap/rating-prompt').then(m => ({ default: m.RatingPromptSkeleton })));
 
 // =============================================================================
-// Constants
-// =============================================================================
-
-const API_KEY =
-  process.env.NEXT_PUBLIC_MEETING_BAAS_API_KEY ||
-  process.env.NEXT_PUBLIC_API_KEY ||
-  "dev-key";
-
-// =============================================================================
 // Helper Functions
 // =============================================================================
 
@@ -524,7 +515,7 @@ export default function TalkDetailPage() {
     refetch,
   } = useQuery({
     queryKey: ['talk', talkId],
-    queryFn: () => getTalk(talkId, API_KEY),
+    queryFn: () => getTalk(talkId),
     enabled: !!talkId,
     // Only poll while talk is in a non-terminal state
     // Stop polling once ended/archived to prevent flickering
@@ -547,7 +538,7 @@ export default function TalkDetailPage() {
     refetch: refetchSummary,
   } = useQuery({
     queryKey: ['talk-summary', talkId],
-    queryFn: () => getTalkSummary(talkId, API_KEY),
+    queryFn: () => getTalkSummary(talkId),
     enabled: !!talkId && talk?.status === 'ended',
     retry: 3,
     retryDelay: 1000,
@@ -575,8 +566,7 @@ export default function TalkDetailPage() {
       console.log('[TalkDetail] Calling startTalk API...');
       const result = await startTalk(
         talkId,
-        { meeting_url: talk.meetingUrl || undefined },
-        API_KEY
+        { meeting_url: talk.meetingUrl || undefined }
       );
       console.log('[TalkDetail] startTalk result:', result);
       // Redirect to live view

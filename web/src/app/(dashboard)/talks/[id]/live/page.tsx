@@ -45,15 +45,6 @@ import type {
 import type { Intervention } from '@/types/intervention';
 
 // =============================================================================
-// Constants
-// =============================================================================
-
-const API_KEY =
-  process.env.NEXT_PUBLIC_MEETING_BAAS_API_KEY ||
-  process.env.NEXT_PUBLIC_API_KEY ||
-  "dev-key";
-
-// =============================================================================
 // Helper Functions
 // =============================================================================
 
@@ -425,7 +416,7 @@ export default function LiveTalkPage() {
     refetch,
   } = useQuery({
     queryKey: ['talk', talkId],
-    queryFn: () => getTalk(talkId, API_KEY),
+    queryFn: () => getTalk(talkId),
     enabled: !!talkId,
     refetchInterval: false,
   });
@@ -567,7 +558,7 @@ export default function LiveTalkPage() {
 
     setEnding(true);
     try {
-      await endTalk(talkId, API_KEY);
+      await endTalk(talkId);
       router.push(`/talks/${talkId}`);
     } catch (err) {
       console.error('Failed to end talk:', err);
@@ -580,8 +571,8 @@ export default function LiveTalkPage() {
     setPausing(true);
     try {
       const response = facilitatorPaused
-        ? await resumeTalk(talkId, API_KEY)
-        : await pauseTalk(talkId, API_KEY);
+        ? await resumeTalk(talkId)
+        : await pauseTalk(talkId);
       const paused = response.status === "paused";
       setFacilitatorPaused(paused);
       updateTalk({ status: response.status as Talk["status"] });
