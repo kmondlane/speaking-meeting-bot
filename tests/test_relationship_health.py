@@ -123,3 +123,12 @@ def test_order_of_records_does_not_matter():
 def test_partner_key_ignores_case_and_spacing():
     assert partner_key("David  Miller") == partner_key(" david miller ")
     assert partner_key("David Miller") != partner_key("Dana Miller")
+
+
+def test_without_both_agreeing_to_remember_there_is_no_pattern_to_read():
+    from core.relationship_health import HealthStatus, not_remembered
+
+    result = not_remembered()
+    assert result.status == HealthStatus.TOO_EARLY
+    assert result.talks_considered == 0
+    assert result.reasons[0].signal == "memory"

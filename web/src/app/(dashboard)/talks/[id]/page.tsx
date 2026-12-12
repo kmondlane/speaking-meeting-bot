@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Talk as ApiTalk, TalkSummary as ApiTalkSummary } from '@/lib/api/types';
 import type { Talk, TalkStatus, TalkSummary } from '@/types/talk';
-import { CheckInPrompt } from '@/components/partners';
+import { AfterTalk } from '@/components/partners';
 
 // Lazy load recap components - only needed for ended sessions
 const SynthesisBoard = lazy(() => import('@/components/recap/synthesis-board').then(m => ({ default: m.SynthesisBoard })));
@@ -64,6 +64,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     inviteToken: apiTalk.invite_token,
     botId: apiTalk.bot_id,
     clientId: apiTalk.client_id,
+    rememberedBy: apiTalk.remembered_by ?? [],
   };
 }
 
@@ -327,7 +328,7 @@ function PostTalkView({
           </CardContent>
         </Card>
 
-        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
+        <AfterTalk talkId={talk.id} partnerName={partner.name} rememberedBy={talk.rememberedBy ?? []} />
 
         <Button
           variant="outline"
@@ -368,7 +369,7 @@ function PostTalkView({
           </CardContent>
         </Card>
 
-        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
+        <AfterTalk talkId={talk.id} partnerName={partner.name} rememberedBy={talk.rememberedBy ?? []} />
 
         <Button
           variant="outline"
@@ -405,8 +406,8 @@ function PostTalkView({
           </CardContent>
         </Card>
 
-        {/* Check-in: feeds how the two of you are doing on the Partners page */}
-        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
+        {/* Follow-ups, check-in and "Remember our talks": feed the Partners page */}
+        <AfterTalk talkId={talk.id} partnerName={partner.name} rememberedBy={talk.rememberedBy ?? []} />
 
         {/* Return to Hub button */}
         <div className="pt-4">

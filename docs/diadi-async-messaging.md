@@ -5,8 +5,8 @@ the screen mockups or the technical spec describes it; "asynchronous" only
 appears in the strategy doc, as the weakness of relationship apps like
 Lasting ("asynchronous exercises; misses the critical real-time moment").
 This page sets out what the research says about partners messaging each
-other, what that means for Diadi, and what to build first. Nothing here is
-built yet.
+other, what that means for Diadi, and what to build first. Follow-ups on
+agreements are built (see "What is built" below); the rest is not.
 
 ## What the research says
 
@@ -73,6 +73,27 @@ the content is logistics and follow-through, which suits text; it builds on
 summaries that already exist; and it turns "we agreed" into "we did it",
 which is the outcome Diadi is meant to produce. Talk requests come second,
 because they need scheduling. Free-form conversation comes last, if at all.
+
+## What is built
+
+Follow-ups on agreements, from Dec 12:
+
+- After a talk, each agreement and action item from its summary becomes a
+  follow-up. Both people see the same list, on the talk's recap page and on
+  the partner's invite page.
+- Either person can mark one done, reopen it, say they're running late, ask
+  to adjust it, or add a note of up to 500 characters. Every note and change
+  shows who made it.
+- The note box says that working through a disagreement goes better in a
+  talk than in notes. Diadi does not suggest edits to anyone's draft: that
+  would be private coaching to one person, which the PRD rules out.
+- Diadi does not read notes for the health status.
+- Follow-ups wait for a real summary. When the AI summary fails, its
+  stand-in action items are generic, so none are created.
+
+Still missing: notifications (nobody is told a note arrived), talk
+requests, appreciation notes, and a way for the partner to return without
+their invite link.
 
 ## What it needs underneath
 

@@ -113,16 +113,20 @@ check-in lines so "strained" tracks the CSI's distress range.
    tension score of 0, because nothing measures tension. The signal is wired
    end to end and will work once tension detection exists (for example from
    the transcript, or raised voices). Until then, it never counts.
-2. **Cross-session data.** The PRD makes cross-session memory an opt-in Beta
-   feature and session-only data the default. Health uses data Diadi already
-   keeps per talk (check-ins, balance, intervention counts) and reads no
-   transcripts, but it still links talks over time. Decide whether both
-   people should opt in before a status is shown.
+2. **Cross-session data is opt-in for both people.** Following the PRD
+   (session-only data by default, cross-session memory opt-in), a talk
+   counts towards the pair's health only when both people turn on
+   "Remember our talks" for it. Either can turn it off at any time, and the
+   creator can turn it off for every talk with a partner at once. The
+   creator's choice carries over to their next talk with the same partner;
+   the partner agrees on each talk, because their invite link is new each
+   time. Without it, the status reads "Too early to tell" and says why.
 3. **Partners are matched by name.** Talks are grouped by the partner's
    name as typed, so two different people with the same name would merge.
    Partner accounts or a saved partner list would fix this.
-4. **The partner's view relies on their invite link** and only works while
-   the talk is in the server's memory; after a restart, that link can't find
-   an ended talk. Partner accounts would fix this too.
+4. **The partner's view relies on their invite link.** The link now finds
+   ended talks in the database too, so it keeps working after a restart.
+   A partner who loses the link still has no way back in; partner accounts
+   or a lasting pair link would fix that.
 5. **Licensing.** The check-in questions are Diadi's own wording. If you
    want the CSI itself in the product, check its terms of use first.

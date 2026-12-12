@@ -160,6 +160,18 @@ async def load_talk(talk_id: str) -> Optional[str]:
     return row[0] if row else None
 
 
+async def load_talk_by_invite_token(invite_token: str) -> Optional[str]:
+    """Load a talk's JSON data by its invite token, so a partner's link keeps
+    working after a restart. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT data FROM talks WHERE json_extract(data, '$.invite_token') = ?",
+        (invite_token,),
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
 async def load_talks_for_owner(owner_session_id: str) -> list[str]:
     """Load all talk JSON blobs for a given owner, newest first."""
     db = get_db()

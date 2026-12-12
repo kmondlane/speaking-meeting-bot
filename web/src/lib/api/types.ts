@@ -43,6 +43,8 @@ export interface Talk {
   invite_token: string;
   bot_id?: string;
   client_id?: string;
+  /** Who agreed Diadi may link this talk with the pair's other talks. */
+  remembered_by?: ParticipantRole[];
 }
 
 export interface ParticipantBalance {
@@ -177,6 +179,9 @@ export interface PartnerTalk {
   balance_status?: BalanceStatus | null;
   escalations: number;
   agreements?: number | null;
+  /** Both people agreed Diadi may link this talk. */
+  remembered: boolean;
+  open_follow_ups: number;
 }
 
 export interface PartnerSummary {
@@ -186,6 +191,10 @@ export interface PartnerSummary {
   talk_count: number;
   last_talk_at?: string | null;
   health: RelationshipHealth;
+  /** You've turned on "Remember our talks" with this partner. */
+  you_remember: boolean;
+  /** Finished talks both of you agreed Diadi may link. */
+  remembered_talks: number;
 }
 
 export interface PartnerDetail extends PartnerSummary {
@@ -194,4 +203,56 @@ export interface PartnerDetail extends PartnerSummary {
 
 export interface PartnerListResponse {
   partners: PartnerSummary[];
+}
+
+// "Remember our talks": cross-session memory, opt-in for both people
+
+export interface RememberRequest {
+  invite_token?: string;
+  remember: boolean;
+}
+
+export interface RememberResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  remembered_by: ParticipantRole[];
+}
+
+export interface PartnerRememberResponse {
+  partner_id: string;
+  remember: boolean;
+  talks_updated: number;
+}
+
+// Follow-ups on agreements (async messaging between talks)
+
+export type FollowUpStatus = "open" | "done" | "needs_change";
+
+export interface FollowUpMessage {
+  role: ParticipantRole;
+  text?: string | null;
+  status?: FollowUpStatus | null;
+  created_at: string;
+}
+
+export interface FollowUp {
+  id: string;
+  kind: "agreement" | "action";
+  title: string;
+  detail?: string | null;
+  status: FollowUpStatus;
+  messages: FollowUpMessage[];
+}
+
+export interface FollowUpListResponse {
+  talk_id: string;
+  /** False until the talk summary's agreements have been read in. */
+  ready: boolean;
+  follow_ups: FollowUp[];
+}
+
+export interface FollowUpPostRequest {
+  invite_token?: string;
+  text?: string;
+  status?: FollowUpStatus;
 }

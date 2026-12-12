@@ -320,3 +320,24 @@ def assess(records: List[TalkRecord]) -> HealthResult:
         talks_considered=len(window),
         signals=signals,
     )
+
+
+def not_remembered() -> HealthResult:
+    """Status when the pair hasn't agreed to let Diadi link their talks.
+
+    Cross-session memory is opt-in for both people (PRD: session-only data by
+    default), so without both agreeing there is no pattern to read."""
+    return HealthResult(
+        status=HealthStatus.TOO_EARLY,
+        trend=HealthTrend.NOT_ENOUGH_DATA,
+        reasons=[
+            HealthReason(
+                "memory",
+                "info",
+                "Diadi only looks across talks you've both agreed it can remember. "
+                "Turn on \"Remember our talks\" to see how things are going over time.",
+            )
+        ],
+        talks_considered=0,
+        signals={},
+    )

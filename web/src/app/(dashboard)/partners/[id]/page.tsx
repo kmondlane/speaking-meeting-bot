@@ -8,7 +8,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
-import { HealthBadge, HealthReasons } from "@/components/partners";
+import { HealthBadge, HealthReasons, RememberToggle } from "@/components/partners";
 import { getPartner, parseError, shouldRetryQuery } from "@/lib/api";
 import type { PartnerTalk } from "@/lib/api/types";
 
@@ -32,6 +32,10 @@ function talkFacts(talk: PartnerTalk): string {
   if (talk.agreements != null) {
     facts.push(talk.agreements > 0 ? `${talk.agreements} agreed` : "no agreement");
   }
+  if (talk.open_follow_ups > 0) {
+    facts.push(`${talk.open_follow_ups} open ${talk.open_follow_ups === 1 ? "follow-up" : "follow-ups"}`);
+  }
+  if (!talk.remembered) facts.push("not linked");
   return facts.join(" · ");
 }
 
@@ -77,16 +81,29 @@ export default function PartnerPage() {
                 <HealthBadge health={data.health} />
               </CardTitle>
               <CardDescription>
-                From your last {data.health.talks_considered}{" "}
-                {data.health.talks_considered === 1 ? "talk" : "talks"}: how you each felt
-                afterwards, how evenly you shared the talking, and whether you reached
-                agreements.
+                {data.remembered_talks > 0 ? (
+                  <>
+                    From your last {data.health.talks_considered}{" "}
+                    {data.health.talks_considered === 1 ? "linked talk" : "linked talks"}: how
+                    you each felt afterwards, how evenly you shared the talking, and whether you
+                    reached agreements.
+                  </>
+                ) : (
+                  <>Diadi looks only at talks you&apos;ve both agreed it can link.</>
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent>
               <HealthReasons reasons={data.health.reasons} />
             </CardContent>
           </Card>
+
+          <RememberToggle
+            key={String(data.you_remember)}
+            partnerId={data.id}
+            partnerName={data.name}
+            rememberedBy={data.you_remember ? ["creator"] : []}
+          />
 
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-semibold">Talks together</h2>

@@ -6,7 +6,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
 import { getTalkByInviteToken, recordConsent } from "@/lib/api/talks";
 import { ConsentForm } from "@/components/talk/consent-form";
-import { CheckInPrompt, HealthBadge, HealthReasons } from "@/components/partners";
+import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -131,15 +131,17 @@ export default function InvitePage() {
     );
   }
 
-  // Talk ended: the partner can check in, and sees the same status the creator does
+  // Talk ended: the partner follows up, checks in and chooses whether Diadi
+  // remembers the talk, and sees the same status the creator does
   if (talk.status === "ended") {
     const creator = talk.participants.find((p) => p.role === "creator");
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="w-full max-w-md space-y-4">
-          <CheckInPrompt
+          <AfterTalk
             talkId={talk.id}
             partnerName={creator?.name || "Your partner"}
+            rememberedBy={talk.remembered_by ?? []}
             inviteToken={token}
           />
           <SharedHealth inviteToken={token} />

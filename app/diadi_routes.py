@@ -18,12 +18,19 @@ from app.diadi_models import (
     CreateTalkRequest,
     CreateTalkResponse,
     EndTalkResponse,
+    FollowUp,
+    FollowUpListResponse,
+    FollowUpMessage,
+    FollowUpPostRequest,
     HealthReasonModel,
     PartnerDetail,
     PartnerListResponse,
+    PartnerRememberResponse,
     PartnerSummary,
     PartnerTalk,
     RelationshipHealth,
+    RememberRequest,
+    RememberResponse,
     PauseResumeResponse,
     StartTalkRequest,
     StartTalkResponse,
@@ -37,6 +44,34 @@ from meetingbaas_pipecat.utils.logger import logger
 
 # Diadi product API for its own frontend; kept out of the public bot API schema.
 router = APIRouter(include_in_schema=False)
+
+BOTH_ROLES = {"creator", "invitee"}
+
+
+def _public_talk(talk: Talk) -> Talk:
+    """A talk as the API shows it to either person.
+
+    The owner's session id is the creator's session cookie, so it must never
+    leave the server (anyone holding it could act as the creator). Check-in
+    answers stay private to each person, as the check-in screen promises."""
+    return talk.model_copy(update={"owner_session_id": None, "check_ins": []})
+
+
+def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) -> str:
+    """'invitee' if the invite token matches, 'creator' if this is the owner's
+    session; otherwise 403."""
+    session_id = getattr(client_request.state, "user_session_id", None)
+    if invite_token:
+        if invite_token != talk.invite_token:
+            raise HTTPException(status_code=403, detail="Invalid invite token")
+        return "invitee"
+    if session_id and session_id == talk.owner_session_id:
+        return "creator"
+    raise HTTPException(status_code=403, detail="Not part of this talk")
+
+
+def _is_remembered(talk: Talk) -> bool:
+    return BOTH_ROLES.issubset(talk.remembered_by)
 
 
 def _meetingbaas_api_key(client_request: Request) -> str:
@@ -98,6 +133,7 @@ async def create_talk(
             skip_consent=request.skip_consent,
             owner_session_id=owner_session_id,
         )
+        await _carry_over_creator_memory(talk)
 
         # Build the invite link
         # In production, this would use BASE_URL or request headers
@@ -166,7 +202,7 @@ async def list_talks(
     has_more = (offset + limit) < total
 
     return TalkListResponse(
-        talks=paginated_talks,
+        talks=[_public_talk(t) for t in paginated_talks],
         total=total,
         hasMore=has_more,
     )
@@ -197,7 +233,9 @@ async def get_talk_by_invite_token(invite_token: str):
     Raises:
         HTTPException: 404 if no talk found for the invite token.
     """
-    talk = talk_service.get_talk_by_invite_token(invite_token)
+    from core.talk_store import get_talk_by_invite_token_async
+
+    talk = await get_talk_by_invite_token_async(invite_token)
 
     if not talk:
         raise HTTPException(
@@ -205,7 +243,7 @@ async def get_talk_by_invite_token(invite_token: str):
             detail="Talk not found for invite token",
         )
 
-    return talk
+    return _public_talk(talk)
 
 
 @router.get(
@@ -238,7 +276,7 @@ async def get_talk(talk_id: str):
             detail="Talk not found",
         )
 
-    return talk
+    return _public_talk(talk)
 
 
 @router.post(
@@ -643,15 +681,7 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
             detail="Check-ins open once the talk has ended",
         )
 
-    session_id = getattr(client_request.state, "user_session_id", None)
-    if body.invite_token:
-        if body.invite_token != talk.invite_token:
-            raise HTTPException(status_code=403, detail="Invalid invite token")
-        role = "invitee"
-    elif session_id and session_id == talk.owner_session_id:
-        role = "creator"
-    else:
-        raise HTTPException(status_code=403, detail="Not part of this talk")
+    role = _role_for(talk, body.invite_token, client_request)
 
     check_in = CheckIn(
         role=role,
@@ -724,10 +754,16 @@ def _health_model(result) -> RelationshipHealth:
 
 
 async def _partner(partner_id: str, talks, with_talks: bool):
-    from core.relationship_health import assess
+    from core.relationship_health import assess, not_remembered
 
     records = {t.id: await _talk_record(t) for t in talks}
-    ended = [records[t.id] for t in talks if t.status == TalkStatus.ENDED]
+    # Only talks both people agreed Diadi may link count towards the pair's
+    # health: cross-session memory is opt-in for both (PRD section 2).
+    remembered = [
+        records[t.id]
+        for t in talks
+        if t.status == TalkStatus.ENDED and _is_remembered(t)
+    ]
     latest = talks[-1]
     fields = dict(
         id=partner_id,
@@ -735,7 +771,9 @@ async def _partner(partner_id: str, talks, with_talks: bool):
         relationship_context=latest.relationship_context,
         talk_count=len(talks),
         last_talk_at=latest.created_at,
-        health=_health_model(assess(ended)),
+        health=_health_model(assess(remembered) if remembered else not_remembered()),
+        you_remember="creator" in latest.remembered_by,
+        remembered_talks=len(remembered),
     )
     if not with_talks:
         return PartnerSummary(**fields)
@@ -752,6 +790,8 @@ async def _partner(partner_id: str, talks, with_talks: bool):
                 balance_status=records[t.id].balance_status,
                 escalations=records[t.id].escalations,
                 agreements=records[t.id].agreements,
+                remembered=_is_remembered(t),
+                open_follow_ups=sum(1 for f in t.follow_ups if f.status != "done"),
             )
             for t in reversed(talks)
         ],
@@ -770,11 +810,16 @@ async def get_health_by_invite_token(invite_token: str):
     Diadi promises symmetric visibility: neither person gets a private read
     on the relationship. The partner has no account, so their invite link is
     how they see it."""
-    from core.relationship_health import partner_key
+    from core.relationship_health import not_remembered, partner_key
+    from core.talk_store import get_talk_by_invite_token_async
 
-    talk = talk_service.get_talk_by_invite_token(invite_token)
+    talk = await get_talk_by_invite_token_async(invite_token)
     if not talk:
         raise HTTPException(status_code=404, detail="Talk not found for invite token")
+    if not _is_remembered(talk):
+        # The partner sees the pair's history only through a talk both of
+        # them agreed Diadi may remember.
+        return _health_model(not_remembered())
     groups = await _partner_groups(talk.owner_session_id)
     talks = groups.get(partner_key(talk.partner_name), [talk])
     partner = await _partner(partner_key(talk.partner_name), talks, with_talks=False)
@@ -807,3 +852,194 @@ async def get_partner(partner_id: str, client_request: Request):
     if not talks:
         raise HTTPException(status_code=404, detail="Partner not found")
     return await _partner(partner_id, talks, with_talks=True)
+
+
+# =============================================================================
+# "Remember our talks": cross-session memory, opt-in for both people
+# =============================================================================
+
+
+async def _carry_over_creator_memory(talk: Talk) -> None:
+    """The creator chose 'Remember our talks' for this partner before, so keep
+    it on for the new talk. The partner still agrees per talk, because their
+    invite link is new each time."""
+    from core.relationship_health import partner_key
+    from core.talk_store import update_talk
+
+    if not talk.owner_session_id:
+        return
+    groups = await _partner_groups(talk.owner_session_id)
+    earlier = [
+        t for t in groups.get(partner_key(talk.partner_name), []) if t.id != talk.id
+    ]
+    if earlier and "creator" in earlier[-1].remembered_by:
+        talk.remembered_by = ["creator"]
+        update_talk(talk.id, talk)
+
+
+@router.post(
+    "/talks/{talk_id}/remember",
+    tags=["talks"],
+    response_model=RememberResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def set_talk_memory(talk_id: str, body: RememberRequest, client_request: Request):
+    """One person turns 'Remember our talks' on or off for this talk. A talk
+    counts towards the pair's health only when both have it on, and either can
+    turn it off at any time."""
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    roles = set(talk.remembered_by)
+    if body.remember:
+        roles.add(role)
+    else:
+        roles.discard(role)
+    talk.remembered_by = sorted(roles)
+    update_talk(talk.id, talk)
+    return RememberResponse(talk_id=talk.id, role=role, remembered_by=talk.remembered_by)
+
+
+@router.post(
+    "/partners/{partner_id}/remember",
+    tags=["partners"],
+    response_model=PartnerRememberResponse,
+    responses={404: {"description": "No talks with this partner"}},
+)
+async def set_partner_memory(
+    partner_id: str, body: RememberRequest, client_request: Request
+):
+    """The creator turns 'Remember our talks' on or off for every talk with
+    this partner, past and future. Turning it off unlinks them at once."""
+    from core.talk_store import update_talk
+
+    owner_session_id = getattr(client_request.state, "user_session_id", None)
+    talks = (await _partner_groups(owner_session_id)).get(partner_id)
+    if not talks:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    for talk in talks:
+        roles = set(talk.remembered_by)
+        if body.remember:
+            roles.add("creator")
+        else:
+            roles.discard("creator")
+        talk.remembered_by = sorted(roles)
+        update_talk(talk.id, talk)
+    return PartnerRememberResponse(
+        partner_id=partner_id, remember=body.remember, talks_updated=len(talks)
+    )
+
+
+# =============================================================================
+# Follow-ups on agreements: the first piece of async messaging
+# =============================================================================
+
+
+async def _seed_follow_ups(talk: Talk) -> Talk:
+    """Create follow-ups from the summary's agreements and action items, once.
+
+    Waits for a real summary: the stand-in written when the AI summary fails
+    has generic action items that nobody agreed to."""
+    from core.talk_store import get_summary_async, update_talk
+
+    if talk.follow_ups_seeded or talk.status != TalkStatus.ENDED:
+        return talk
+    summary = await get_summary_async(talk.id)
+    if not summary or summary.fallback:
+        return talk
+    items = [
+        FollowUp(
+            id=f"a{i + 1}",
+            kind="agreement",
+            title=(a.get("title") or a.get("description") or "Agreement")[:200],
+            detail=a.get("description") if a.get("title") else None,
+        )
+        for i, a in enumerate(summary.key_agreements)
+    ] + [
+        FollowUp(id=f"t{i + 1}", kind="action", title=text[:200])
+        for i, text in enumerate(summary.action_items)
+        if text and text.strip()
+    ]
+    talk.follow_ups = items
+    talk.follow_ups_seeded = True
+    update_talk(talk.id, talk)
+    return talk
+
+
+@router.get(
+    "/talks/{talk_id}/follow-ups",
+    tags=["talks"],
+    response_model=FollowUpListResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def list_follow_ups(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
+    """The talk's agreements and action items, with both people's notes.
+    Both people see exactly the same list."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    _role_for(talk, invite_token, client_request)
+    talk = await _seed_follow_ups(talk)
+    return FollowUpListResponse(
+        talk_id=talk.id, ready=talk.follow_ups_seeded, follow_ups=talk.follow_ups
+    )
+
+
+@router.post(
+    "/talks/{talk_id}/follow-ups/{follow_up_id}",
+    tags=["talks"],
+    response_model=FollowUp,
+    responses={
+        400: {"description": "Nothing to add"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk or follow-up not found"},
+    },
+)
+async def post_follow_up(
+    talk_id: str,
+    follow_up_id: str,
+    body: FollowUpPostRequest,
+    client_request: Request,
+):
+    """Add a short note to a follow-up and/or mark it done, open or needing a
+    change. Notes are capped at 500 characters: working out a disagreement
+    belongs in a talk, not in messages."""
+    from datetime import datetime
+
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    text = (body.text or "").strip() or None
+    if not text and not body.status:
+        raise HTTPException(status_code=400, detail="Add a note or a status")
+    item = next((f for f in talk.follow_ups if f.id == follow_up_id), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    item.messages.append(
+        FollowUpMessage(
+            role=role,
+            text=text,
+            status=body.status,
+            created_at=datetime.utcnow().isoformat(),
+        )
+    )
+    if body.status:
+        item.status = body.status
+    update_talk(talk.id, talk)
+    return item

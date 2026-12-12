@@ -62,6 +62,8 @@ export interface Talk {
   inviteToken: string;
   botId?: string;
   clientId?: string;
+  /** Who agreed Diadi may link this talk with the pair's other talks. */
+  rememberedBy?: ParticipantRole[];
 }
 
 // =============================================================================

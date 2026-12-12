@@ -5,9 +5,15 @@ import { apiRequest } from "./client";
 import type {
   CheckInRequest,
   CheckInResponse,
+  FollowUp,
+  FollowUpListResponse,
+  FollowUpPostRequest,
   PartnerDetail,
   PartnerListResponse,
+  PartnerRememberResponse,
   RelationshipHealth,
+  RememberRequest,
+  RememberResponse,
 } from "./types";
 
 export function recordCheckIn(talkId: string, data: CheckInRequest): Promise<CheckInResponse> {
@@ -28,4 +34,32 @@ export function getPartner(partnerId: string): Promise<PartnerDetail> {
 /** The same status the creator sees, for the invited partner (symmetric visibility). */
 export function getHealthByInviteToken(inviteToken: string): Promise<RelationshipHealth> {
   return apiRequest<RelationshipHealth>(`/talks/invite/${encodeURIComponent(inviteToken)}/health`);
+}
+
+/** One person turns "Remember our talks" on or off for one talk. */
+export function setTalkMemory(talkId: string, data: RememberRequest): Promise<RememberResponse> {
+  return apiRequest<RememberResponse>(`/talks/${encodeURIComponent(talkId)}/remember`, {
+    method: "POST",
+    body: data,
+  });
+}
+
+/** The creator turns "Remember our talks" on or off for every talk with a partner. */
+export function setPartnerMemory(partnerId: string, remember: boolean): Promise<PartnerRememberResponse> {
+  return apiRequest<PartnerRememberResponse>(`/partners/${encodeURIComponent(partnerId)}/remember`, {
+    method: "POST",
+    body: { remember },
+  });
+}
+
+export function listFollowUps(talkId: string, inviteToken?: string): Promise<FollowUpListResponse> {
+  const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
+  return apiRequest<FollowUpListResponse>(`/talks/${encodeURIComponent(talkId)}/follow-ups${query}`);
+}
+
+export function postFollowUp(talkId: string, followUpId: string, data: FollowUpPostRequest): Promise<FollowUp> {
+  return apiRequest<FollowUp>(
+    `/talks/${encodeURIComponent(talkId)}/follow-ups/${encodeURIComponent(followUpId)}`,
+    { method: "POST", body: data },
+  );
 }

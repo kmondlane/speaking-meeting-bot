@@ -118,6 +118,24 @@ def get_talk_by_invite_token(invite_token: str) -> Optional[Talk]:
     return None
 
 
+async def get_talk_by_invite_token_async(invite_token: str) -> Optional[Talk]:
+    """Async version of get_talk_by_invite_token. Checks in-memory first, then
+    SQLite, so an invite link still works for a talk that ended before a
+    restart."""
+    talk = get_talk_by_invite_token(invite_token)
+    if talk:
+        return talk
+    try:
+        from core.database import load_talk_by_invite_token
+
+        data = await load_talk_by_invite_token(invite_token)
+        if data:
+            return Talk.model_validate_json(data)
+    except Exception:
+        pass
+    return None
+
+
 def get_talk_by_client_id(client_id: str) -> Optional[Talk]:
     """Retrieve a talk by its Pipecat client ID (in-memory only)."""
     for talk in TALK_STORE.values():

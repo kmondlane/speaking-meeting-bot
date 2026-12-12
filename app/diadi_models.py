@@ -113,6 +113,29 @@ class CheckIn(BaseModel):
     created_at: str = Field(..., description="ISO8601 timestamp")
 
 
+class FollowUpMessage(BaseModel):
+    """A short note on an agreement or action item, seen by both people."""
+
+    role: str = Field(..., description="'creator' or 'invitee'")
+    text: Optional[str] = Field(None, max_length=500)
+    status: Optional[str] = Field(
+        None, description="Status this note set: 'open', 'done' or 'needs_change'"
+    )
+    created_at: str
+
+
+class FollowUp(BaseModel):
+    """An agreement or action item from a talk's summary, followed up between
+    talks. Both people see the same item and the same notes."""
+
+    id: str
+    kind: str = Field(..., description="'agreement' or 'action'")
+    title: str
+    detail: Optional[str] = None
+    status: str = Field("open", description="'open', 'done' or 'needs_change'")
+    messages: List[FollowUpMessage] = Field(default_factory=list)
+
+
 class Talk(BaseModel):
     """A Diadi facilitation talk."""
 
@@ -164,6 +187,18 @@ class Talk(BaseModel):
     )
     balance_status: Optional[str] = Field(
         None, description="Final talk balance status, recorded at the end"
+    )
+    remembered_by: List[str] = Field(
+        default_factory=list,
+        description="Roles that agreed Diadi may link this talk with the pair's "
+        "other talks (cross-session memory is opt-in for both)",
+    )
+    follow_ups: List[FollowUp] = Field(
+        default_factory=list,
+        description="Agreements and action items from the summary, followed up",
+    )
+    follow_ups_seeded: bool = Field(
+        False, description="Whether follow-ups were created from the summary"
     )
 
 
@@ -413,6 +448,10 @@ class PartnerTalk(BaseModel):
     balance_status: Optional[str] = None
     escalations: int = 0
     agreements: Optional[int] = None
+    remembered: bool = Field(
+        False, description="Both people agreed Diadi may link this talk"
+    )
+    open_follow_ups: int = 0
 
 
 class PartnerSummary(BaseModel):
@@ -422,6 +461,12 @@ class PartnerSummary(BaseModel):
     talk_count: int
     last_talk_at: Optional[str] = None
     health: RelationshipHealth
+    you_remember: bool = Field(
+        False, description="You've turned on 'Remember our talks' with this partner"
+    )
+    remembered_talks: int = Field(
+        0, description="Finished talks both of you agreed Diadi may link"
+    )
 
 
 class PartnerDetail(PartnerSummary):
@@ -430,3 +475,40 @@ class PartnerDetail(PartnerSummary):
 
 class PartnerListResponse(BaseModel):
     partners: List[PartnerSummary]
+
+
+class RememberRequest(BaseModel):
+    """Turn 'Remember our talks' on or off. The partner sends their invite token."""
+
+    invite_token: Optional[str] = None
+    remember: bool
+
+
+class RememberResponse(BaseModel):
+    talk_id: str
+    role: str
+    remembered_by: List[str]
+
+
+class PartnerRememberResponse(BaseModel):
+    partner_id: str
+    remember: bool
+    talks_updated: int
+
+
+class FollowUpPostRequest(BaseModel):
+    """A note and/or a status change on a follow-up."""
+
+    invite_token: Optional[str] = None
+    text: Optional[str] = Field(None, max_length=500)
+    status: Optional[str] = Field(
+        None, pattern="^(open|done|needs_change)$"
+    )
+
+
+class FollowUpListResponse(BaseModel):
+    talk_id: str
+    ready: bool = Field(
+        ..., description="False until the summary's agreements have been read in"
+    )
+    follow_ups: List[FollowUp]
