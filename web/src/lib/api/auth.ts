@@ -21,6 +21,11 @@ export function renameAccount(name: string): Promise<AccountResponse> {
   return apiRequest<AccountResponse>("/auth/me", { method: "PATCH", body: { name } });
 }
 
+/** Send a confirmation link to a new address; the account moves once it's opened. */
+export function changeEmail(email: string): Promise<SignInResponse> {
+  return apiRequest<SignInResponse>("/auth/email", { method: "POST", body: { email } });
+}
+
 export function signOut(): Promise<AccountResponse> {
   return apiRequest<AccountResponse>("/auth/sign-out", { method: "POST" });
 }

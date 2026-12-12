@@ -67,6 +67,7 @@ async def init_db() -> None:
                 email TEXT NOT NULL,
                 name TEXT,
                 next_path TEXT,
+                account_id TEXT,
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
                 used_at TEXT
@@ -179,15 +180,17 @@ async def save_sign_in_token(
     name: Optional[str],
     next_path: Optional[str],
     expires_at: str,
+    account_id: Optional[str] = None,
 ) -> None:
-    """Only the token's hash is kept, so a copy of the database can't sign anyone in."""
+    """Only the token's hash is kept, so a copy of the database can't sign anyone in.
+    With account_id the token confirms that account's new email address."""
     db = get_db()
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
         "INSERT INTO sign_in_tokens "
-        "(token_hash, email, name, next_path, created_at, expires_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (token_hash, email, name, next_path, now, expires_at),
+        "(token_hash, email, name, next_path, account_id, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (token_hash, email, name, next_path, account_id, now, expires_at),
     )
     await db.commit()
 
@@ -215,11 +218,13 @@ async def use_sign_in_token(token_hash: str, now: str) -> Optional[dict]:
     if cursor.rowcount != 1:
         return None
     cursor = await db.execute(
-        "SELECT email, name, next_path FROM sign_in_tokens WHERE token_hash = ?",
+        "SELECT email, name, next_path, account_id FROM sign_in_tokens WHERE token_hash = ?",
         (token_hash,),
     )
     row = await cursor.fetchone()
-    return {"email": row[0], "name": row[1], "next": row[2]} if row else None
+    if not row:
+        return None
+    return {"email": row[0], "name": row[1], "next": row[2], "account_id": row[3]}
 
 
 async def get_account(account_id: str) -> Optional[dict]:
@@ -255,6 +260,21 @@ async def rename_account(account_id: str, name: str) -> None:
     db = get_db()
     await db.execute("UPDATE accounts SET name = ? WHERE id = ?", (name, account_id))
     await db.commit()
+
+
+async def change_account_email(account_id: str, email: str) -> Optional[str]:
+    """Move an account to a new email address. Returns the old address. Links
+    already sent to the old address stop working."""
+    db = get_db()
+    account = await get_account(account_id)
+    if not account:
+        return None
+    await db.execute("UPDATE accounts SET email = ? WHERE id = ?", (email, account_id))
+    await db.execute(
+        "DELETE FROM sign_in_tokens WHERE email = ? AND used_at IS NULL", (account["email"],)
+    )
+    await db.commit()
+    return account["email"]
 
 
 async def delete_account(account_id: str) -> None:

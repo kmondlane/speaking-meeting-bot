@@ -23,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     AccountResponse,
+    ChangeEmailRequest,
     RenameRequest,
     SignInRequest,
     SignInResponse,
@@ -95,20 +96,25 @@ async def _fresh_session(response: Response, account_id: Optional[str]) -> str:
     return session_id
 
 
-async def _account_view(account_id: Optional[str], next_path: Optional[str] = None):
+async def _account_view(
+    account_id: Optional[str], next_path: Optional[str] = None, email_changed: bool = False
+):
     from core.database import get_account
     from core.notify import email_configured
 
     available = email_configured() or _is_dev()
     account = await get_account(account_id) if account_id else None
     if not account:
-        return AccountResponse(signed_in=False, sign_in_available=available)
+        return AccountResponse(
+            signed_in=False, sign_in_available=available, email_changed=email_changed
+        )
     return AccountResponse(
         signed_in=True,
         email=account["email"],
         name=account["name"],
         sign_in_available=available,
         next=next_path,
+        email_changed=email_changed,
     )
 
 
@@ -116,10 +122,31 @@ async def _account_view(account_id: Optional[str], next_path: Optional[str] = No
 async def request_sign_in(body: SignInRequest, client_request: Request):
     """Email a one-time sign-in link. The answer is the same whether or not
     the address has an account, so the form doesn't tell anyone who uses Diadi."""
-    from core.database import recent_sign_in_tokens, save_sign_in_token
-    from core.notify import email_configured, send_sign_in_link
+    from core.notify import send_sign_in_link
 
-    email = body.email.strip().lower()
+    name = (body.name or "").strip() or None
+    return await _send_link(
+        client_request,
+        body.email.strip().lower(),
+        name=name,
+        next_path=_safe_next(body.next),
+        send=send_sign_in_link,
+    )
+
+
+async def _send_link(
+    client_request: Request,
+    email: str,
+    send,
+    name: Optional[str] = None,
+    next_path: Optional[str] = None,
+    account_id: Optional[str] = None,
+) -> SignInResponse:
+    """Make a one-time link for this address and email it (or, in local
+    development with no email provider, hand it back)."""
+    from core.database import recent_sign_in_tokens, save_sign_in_token
+    from core.notify import email_configured
+
     now = _now()
     if not email_configured() and not _is_dev():
         raise HTTPException(
@@ -132,27 +159,26 @@ async def request_sign_in(body: SignInRequest, client_request: Request):
         raise HTTPException(status_code=429, detail="Too many links asked for. Try again later.")
 
     token = secrets.token_urlsafe(32)
-    name = (body.name or "").strip() or None
     await save_sign_in_token(
-        _hash(token), email, name, _safe_next(body.next), (now + LINK_LIFETIME).isoformat()
+        _hash(token), email, name, next_path, (now + LINK_LIFETIME).isoformat(), account_id
     )
     link = f"{_app_url(client_request).rstrip('/')}/sign-in?token={token}"
     if email_configured():
-        sent = await send_sign_in_link(email, link)
-        if not sent:
+        if not await send(email, link):
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="The sign-in email couldn't be sent. Try again in a minute.",
+                detail="The email couldn't be sent. Try again in a minute.",
             )
         return SignInResponse(sent=True)
-    logger.info("[DIADI] No email provider: returning the sign-in link (development only)")
+    logger.info("[DIADI] No email provider: returning the link (development only)")
     return SignInResponse(sent=False, dev_link=link)
 
 
 @router.post("/verify", response_model=AccountResponse)
 async def verify_sign_in(body: VerifyRequest, client_request: Request, response: Response):
     """Use a sign-in link: once, within 15 minutes. Makes the account on first
-    use, signs this browser in, and keeps the talks this browser made."""
+    use, signs this browser in, and keeps the talks this browser made. A link
+    sent to confirm a new email address moves the account to it instead."""
     from core.database import create_account, get_account_by_email, use_sign_in_token
     from core.talk_store import talks_for_person, update_talk
 
@@ -160,8 +186,10 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
     if not used:
         raise HTTPException(
             status_code=400,
-            detail="This sign-in link has expired or was already used. Ask for a new one.",
+            detail="This link has expired or was already used. Ask for a new one.",
         )
+    if used["account_id"]:
+        return await _confirm_new_email(used, client_request)
     account = await get_account_by_email(used["email"])
     if not account:
         account = await create_account("a_" + uuid.uuid4().hex, used["email"], used["name"])
@@ -176,6 +204,47 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
                 update_talk(talk.id, talk)
     await _fresh_session(response, account_id)
     return await _account_view(account_id, used["next"])
+
+
+async def _confirm_new_email(used: dict, client_request: Request) -> AccountResponse:
+    """Opening the link proves the new address is theirs. This browser stays
+    as it was: signed in if it already was, not signed in otherwise."""
+    from core.database import change_account_email, get_account, get_account_by_email
+    from core.notify import email_changed_message, send_message
+
+    account_id = used["account_id"]
+    if not await get_account(account_id):
+        raise HTTPException(status_code=400, detail="That account no longer exists")
+    owner = await get_account_by_email(used["email"])
+    if owner and owner["id"] != account_id:
+        raise HTTPException(status_code=409, detail="Another account already uses that email")
+    old_email = await change_account_email(account_id, used["email"])
+    if old_email and old_email != used["email"]:
+        # Tell the old address, so a change nobody meant to make doesn't go unnoticed.
+        await send_message(old_email, email_changed_message(used["email"]))
+    _session_id, current = _me(client_request)
+    return await _account_view(current, email_changed=True)
+
+
+@router.post("/email", response_model=SignInResponse, status_code=status.HTTP_202_ACCEPTED)
+async def change_email(body: ChangeEmailRequest, client_request: Request):
+    """Send a link to the new address. The account moves to it once that link
+    is opened; until then nothing changes."""
+    from core.database import get_account
+    from core.notify import email_change_message, send_message
+
+    _session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+    account = await get_account(account_id)
+    email = body.email.strip().lower()
+    if account and account["email"] == email:
+        raise HTTPException(status_code=400, detail="That's already your email")
+
+    async def send(to: str, link: str) -> bool:
+        return await send_message(to, email_change_message(link))
+
+    return await _send_link(client_request, email, send=send, account_id=account_id)
 
 
 @router.get("/me", response_model=AccountResponse)

@@ -42,6 +42,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     inviteToken: apiTalk.invite_token,
     botId: apiTalk.bot_id,
     clientId: apiTalk.client_id,
+    viewerRole: apiTalk.viewer_role ?? undefined,
   };
 }
 

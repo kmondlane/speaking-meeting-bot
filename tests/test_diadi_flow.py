@@ -751,8 +751,10 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     detail = bob_phone.get(f"/partners/{ana['id']}").json()
     assert detail["talks"][0]["open_path"] == f"/invite/{token}"
     assert bob_phone.get(f"/talks/{talk_id}").status_code == 200
-    # Talks you were invited to aren't in your own talk list.
-    assert bob_phone.get("/talks").json()["talks"] == []
+    # The talk is in Bob's own talk list too, marked as one he was invited to.
+    listed = bob_phone.get("/talks").json()["talks"]
+    assert [(t["id"], t["viewer_role"]) for t in listed] == [(talk_id, "invitee")]
+    assert client.get("/talks").json()["talks"][0]["viewer_role"] == "creator"
 
     # Bob's "Remember our talks" is his side only.
     remembered = bob_phone.post(f"/partners/{ana['id']}/remember", json={"remember": True})
@@ -810,3 +812,41 @@ def test_deleting_an_account_removes_what_is_yours(client, many_links):
     _sign_in(client, "ana@example.com")
     assert client.get("/talks").json()["talks"] == []
     assert client.get("/partners").json()["partners"] == []
+
+
+def test_changing_your_account_email(client, many_links):
+    from urllib.parse import parse_qs, urlparse
+
+    talk_id = _create_talk(client)
+    _sign_in(client, "ana@old.example")
+
+    # Not signed in, or the same address: refused.
+    stranger = _another_browser(client)
+    assert stranger.post("/auth/email", json={"email": "x@new.example"}).status_code == 401
+    assert client.post("/auth/email", json={"email": "ANA@old.example"}).status_code == 400
+
+    asked = client.post("/auth/email", json={"email": "Ana@New.example"})
+    assert asked.status_code == 202, asked.text
+    token = parse_qs(urlparse(asked.json()["dev_link"]).query)["token"][0]
+    # Nothing changes until the new address confirms.
+    assert client.get("/auth/me").json()["email"] == "ana@old.example"
+
+    # Opened on another device: the email moves, that device isn't signed in.
+    confirmed = stranger.post("/auth/verify", json={"token": token}).json()
+    assert confirmed["email_changed"] is True and confirmed["signed_in"] is False
+    assert client.get("/auth/me").json()["email"] == "ana@new.example"
+    assert stranger.post("/auth/verify", json={"token": token}).status_code == 400
+
+    # The new address signs in to the same account, with its talks.
+    phone = _another_browser(client)
+    _sign_in(phone, "ana@new.example")
+    assert [t["id"] for t in phone.get("/talks").json()["talks"]] == [talk_id]
+    # The old address is a new, empty account now.
+    other = _another_browser(client)
+    _sign_in(other, "ana@old.example")
+    assert other.get("/talks").json()["talks"] == []
+
+    # An address another account uses can't be taken.
+    taken = phone.post("/auth/email", json={"email": "ana@old.example"})
+    token = parse_qs(urlparse(taken.json()["dev_link"]).query)["token"][0]
+    assert phone.post("/auth/verify", json={"token": token}).status_code == 409

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/common/empty-state";
 import type { Talk, TalkStatus } from "@/types/talk";
-import { getStatusLabel, getTalkStatusGroup } from "@/types/talk";
+import { getStatusLabel, getTalkStatusGroup, otherPersonName, talkHref } from "@/types/talk";
 
 interface RecentTalksListProps {
   talks: Talk[];
@@ -57,8 +57,7 @@ function TalkStatusIcon({ status }: { status: TalkStatus }) {
  */
 function TalkListItem({ talk }: { talk: Talk }) {
   // Find partner name
-  const partner = talk.participants.find((p) => p.role === "invitee");
-  const partnerName = partner?.name || "Partner";
+  const partnerName = otherPersonName(talk) || "Partner";
 
   // Format date
   const date = talk.scheduledAt
@@ -73,7 +72,7 @@ function TalkListItem({ talk }: { talk: Talk }) {
 
   return (
     <Link
-      href={`/talks/${talk.id}`}
+      href={talkHref(talk)}
       className="block group"
     >
       <Card className="p-4 transition-shadow hover:shadow-elevated">

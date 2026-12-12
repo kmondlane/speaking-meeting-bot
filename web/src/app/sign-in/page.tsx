@@ -51,6 +51,7 @@ function Verify({ token }: { token: string }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [error, setError] = React.useState<string | null>(null);
+  const [changed, setChanged] = React.useState(false);
   const started = React.useRef(false);
 
   React.useEffect(() => {
@@ -60,11 +61,29 @@ function Verify({ token }: { token: string }) {
     verifySignIn(token)
       .then((account) => {
         queryClient.invalidateQueries();
+        if (account.email_changed) {
+          if (account.signed_in) router.replace("/account?email=changed");
+          else setChanged(true);
+          return;
+        }
         router.replace(safeNext(account.next) ?? "/hub");
       })
       .catch((err) => setError(parseError(err).message));
   }, [token, router, queryClient]);
 
+  if (changed) {
+    return (
+      <div className="text-center space-y-4" role="status">
+        <h1 className="font-serif text-2xl font-semibold">Your email is changed</h1>
+        <p className="text-muted-foreground">
+          From now on, sign in to Diadi with your new address.
+        </p>
+        <Button asChild variant="outline">
+          <Link href="/sign-in">Sign in</Link>
+        </Button>
+      </div>
+    );
+  }
   if (!error) {
     return (
       <div className="text-center space-y-4" role="status">

@@ -151,10 +151,12 @@ export default function InvitePage() {
     );
   }
 
-  // Talk already started or cancelled
+  // Talk cancelled, or already started without this partner. A partner who
+  // accepted gets the meeting link below instead.
+  const partnerAccepted = talk.participants.some((p) => p.role === "invitee" && p.consented);
   if (
-    talk.status === "in_progress" ||
-    talk.status === "archived"
+    talk.status === "archived" ||
+    ((talk.status === "in_progress" || talk.status === "paused") && !partnerAccepted)
   ) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -210,7 +212,9 @@ export default function InvitePage() {
               </Button>
             )}
             <p className="text-sm text-muted-foreground">
-              Come back to this link after the talk for the summary and what you agreed.
+              {talk.status === "in_progress" || talk.status === "paused"
+                ? "Your talk is under way. Join with the meeting link."
+                : "Come back to this link after the talk for the summary and what you agreed."}
             </p>
           </div>
           <KeepOnAccount talkId={talk.id} inviteToken={token} />

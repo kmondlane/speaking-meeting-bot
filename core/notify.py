@@ -102,6 +102,35 @@ def sign_in_message(link: str) -> dict:
     }
 
 
+def email_change_message(link: str) -> dict:
+    return {
+        "subject": "Confirm your new Diadi email address",
+        "text": (
+            f"Someone asked to move a Diadi account to this address. To confirm, open: {link}\n\n"
+            "It works once and stops working after 15 minutes. "
+            "If it wasn't you, ignore this email and nothing changes."
+        ),
+    }
+
+
+def email_changed_message(new_email: str) -> dict:
+    return {
+        "subject": "Your Diadi email address changed",
+        "text": (
+            f"Your Diadi account now signs in with {new_email}. "
+            "If you didn't make this change, sign in with that address or contact the "
+            "person who runs your Diadi."
+        ),
+    }
+
+
+async def send_message(to_email: str, message: dict) -> bool:
+    if not email_configured():
+        logger.info("[DIADI] Email skipped: no email provider configured")
+        return False
+    return await _send(to_email, message["subject"], message["text"])
+
+
 async def send_sign_in_link(to_email: str, link: str) -> bool:
     """Email a sign-in link. Returns whether it was sent."""
     if not email_configured():

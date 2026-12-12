@@ -44,6 +44,8 @@ export interface Talk {
   bot_id?: string;
   client_id?: string;
   /** Who agreed Diadi may link this talk with the pair's other talks. */
+  /** In your talk list: whether you started it or were invited. */
+  viewer_role?: ParticipantRole | null;
   remembered_by?: ParticipantRole[];
 }
 
@@ -314,6 +316,8 @@ export interface AccountResponse {
   name?: string | null;
   sign_in_available: boolean;
   next?: string | null;
+  /** This link confirmed a new email address for the account. */
+  email_changed?: boolean;
 }
 
 export interface ClaimResponse {

@@ -64,6 +64,19 @@ export interface Talk {
   clientId?: string;
   /** Who agreed Diadi may link this talk with the pair's other talks. */
   rememberedBy?: ParticipantRole[];
+  /** In your talk list: whether you started it or were invited. */
+  viewerRole?: ParticipantRole;
+}
+
+/** Where you open a talk: invited talks open through their invite link. */
+export function talkHref(talk: Pick<Talk, "id" | "inviteToken" | "viewerRole">): string {
+  return talk.viewerRole === "invitee" ? `/invite/${talk.inviteToken}` : `/talks/${talk.id}`;
+}
+
+/** The other person in the talk, as you know them. */
+export function otherPersonName(talk: Pick<Talk, "participants" | "viewerRole">): string | undefined {
+  const role: ParticipantRole = talk.viewerRole === "invitee" ? "creator" : "invitee";
+  return talk.participants.find((p) => p.role === role)?.name;
 }
 
 // =============================================================================

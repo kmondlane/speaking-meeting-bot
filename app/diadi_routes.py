@@ -262,12 +262,12 @@ async def list_talks(
     from core.talk_store import talks_for_person
 
     session_id, account_id = _me(client_request)
-    # The talks you started. Talks you were invited to are on your partners'
-    # pages, where they open through their invite link.
+    # The talks you started and, with an account, the ones you were invited to
+    # and kept. viewer_role says which, so the app opens each the right way.
     talks = [
         t
         for t in await talks_for_person(session_id, account_id)
-        if _role_of(t, session_id, account_id) == "creator"
+        if _role_of(t, session_id, account_id)
         and (not status_filter or t.status.value == status_filter)
     ]
     talks.reverse()
@@ -278,7 +278,12 @@ async def list_talks(
     has_more = (offset + limit) < total
 
     return TalkListResponse(
-        talks=[_public_talk(t) for t in paginated_talks],
+        talks=[
+            _public_talk(t).model_copy(
+                update={"viewer_role": _role_of(t, session_id, account_id)}
+            )
+            for t in paginated_talks
+        ],
         total=total,
         hasMore=has_more,
     )

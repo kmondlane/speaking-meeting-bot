@@ -194,6 +194,11 @@ class Talk(BaseModel):
         description="The partner's account, if they signed in to keep this talk "
         "(never shown by the API)",
     )
+    viewer_role: Optional[str] = Field(
+        None,
+        description="In a list of your talks: whether you started it ('creator') or "
+        "were invited ('invitee'). Never stored.",
+    )
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
     )
@@ -607,6 +612,12 @@ class SignInResponse(BaseModel):
     )
 
 
+class ChangeEmailRequest(BaseModel):
+    email: str = Field(
+        ..., max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+
+
 class VerifyRequest(BaseModel):
     token: str = Field(..., min_length=10, max_length=200)
 
@@ -619,6 +630,9 @@ class AccountResponse(BaseModel):
         True, description="Whether this server can send sign-in emails"
     )
     next: Optional[str] = Field(None, description="Where to go after signing in")
+    email_changed: bool = Field(
+        False, description="This link confirmed a new email address for the account"
+    )
 
 
 class RenameRequest(BaseModel):

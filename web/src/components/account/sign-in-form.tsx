@@ -11,7 +11,7 @@ import { parseError } from "@/lib/api";
 import { requestSignIn } from "@/lib/api/auth";
 
 /** The app's own sign-in page for a dev_link the server returned. */
-function devPath(devLink: string): string | null {
+export function devPath(devLink: string): string | null {
   try {
     const token = new URL(devLink).searchParams.get("token");
     return token ? `/sign-in?token=${encodeURIComponent(token)}` : null;

@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { Talk } from "@/types/talk";
-import { getStatusLabel } from "@/types/talk";
+import { getStatusLabel, otherPersonName, talkHref } from "@/types/talk";
 
 interface ActiveTalkCardProps {
   talk: Talk;
@@ -50,10 +50,9 @@ function StatusBadge({ status }: { status: Talk["status"] }) {
 /**
  * ParticipantInfo shows the partner name for the talk.
  */
-function ParticipantInfo({ participants }: { participants: Talk["participants"] }) {
-  // Find the invitee (partner)
-  const partner = participants.find((p) => p.role === "invitee");
-  const partnerName = partner?.name || "Your Partner";
+function ParticipantInfo({ talk }: { talk: Talk }) {
+  // The other person, whichever side of the talk you're on
+  const partnerName = otherPersonName(talk) || "Your Partner";
 
   return (
     <div className="flex items-center gap-3">
@@ -97,8 +96,12 @@ export function ActiveTalkCard({
         : "View Talk";
 
   // Determine destination
-  const talkLink =
-    isReady || isInProgress || isPaused
+  // A talk you were invited to opens through its invite link, which shows the
+  // meeting link and, afterwards, the summary and follow-ups.
+  const invited = talk.viewerRole === "invitee";
+  const talkLink = invited
+    ? talkHref(talk)
+    : isReady || isInProgress || isPaused
       ? `/talks/${talk.id}/live`
       : `/talks/${talk.id}`;
 
@@ -121,7 +124,7 @@ export function ActiveTalkCard({
         )}
 
         {/* Partner info */}
-        <ParticipantInfo participants={talk.participants} />
+        <ParticipantInfo talk={talk} />
 
         {/* Consent status for ready talks */}
         {isReady && (
@@ -135,7 +138,7 @@ export function ActiveTalkCard({
         <Button asChild className="flex-1">
           <Link href={talkLink}>{ctaText}</Link>
         </Button>
-        {!isInProgress && !isPaused && (
+        {!invited && !isInProgress && !isPaused && (
           <Button variant="outline" asChild>
             <Link href={`/talks/${talk.id}`}>Details</Link>
           </Button>
