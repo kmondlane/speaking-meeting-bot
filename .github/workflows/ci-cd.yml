@@ -189,6 +189,17 @@ jobs:
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/hub && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000/hub
 
+      - name: Put HTTPS in front of the web container
+        # Cloud Run serves the site over HTTPS and forwards plain HTTP to the
+        # container. Same here, with a local certificate, so the production
+        # cookies (Secure, SameSite=Lax) are tested as a real browser gets them.
+        run: |
+          docker run -d --name diadi-tls --network host caddy:2 \
+            caddy reverse-proxy --from https://localhost:8443 --to localhost:3000 \
+            --internal-certs --disable-redirects
+          for i in $(seq 30); do curl -skf -o /dev/null https://localhost:8443/hub && break; sleep 1; done
+          curl -skf -o /dev/null https://localhost:8443/hub
+
       - name: Check the web container's security headers
         run: |
           headers=$(curl -sfI http://localhost:3000/hub | tr -d '\r')
@@ -216,6 +227,7 @@ jobs:
       - name: Walk both people through the production containers
         env:
           E2E_OUT: e2e-containers-out
+          WEB_URL: https://localhost:8443
           E2E_ENV: production
           E2E_BACKEND_IMAGE: diadi-backend:e2e
         run: E2E_LOG_SHOTS=1 poetry run python e2e/run.py
@@ -239,7 +251,9 @@ jobs:
 
       - name: Web container logs
         if: always()
-        run: docker logs diadi-web > e2e-containers-web.log 2>&1 || true
+        run: |
+          docker logs diadi-web > e2e-containers-web.log 2>&1 || true
+          docker logs diadi-tls > e2e-containers-tls.log 2>&1 || true
 
       - name: Keep the screenshots, report and logs
         if: always()
@@ -249,6 +263,7 @@ jobs:
           path: |
             e2e-containers-out
             e2e-containers-web.log
+            e2e-containers-tls.log
           retention-days: 7
 
   prepare:

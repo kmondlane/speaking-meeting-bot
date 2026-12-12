@@ -59,6 +59,9 @@ MODE = os.environ.get("E2E_ENV", "development")
 IMAGE = os.environ.get("E2E_BACKEND_IMAGE", "")
 INBOX_PORT = os.environ.get("E2E_INBOX_PORT", "7015")
 INBOX = f"http://127.0.0.1:{INBOX_PORT}"
+# The production run puts a local TLS proxy in front of the web app, as Cloud
+# Run's front end is, so Secure cookies behave as on the real site.
+LOCAL_TLS = WEB.startswith("https://")
 
 
 class Abort(Exception):
@@ -630,7 +633,7 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
 async def desktop(pw, server: Server, report: Report) -> None:
     walk = Walk("desktop", report)
     browser = await pw.chromium.launch()
-    size = {"viewport": {"width": 1280, "height": 800}}
+    size = {"viewport": {"width": 1280, "height": 800}, "ignore_https_errors": LOCAL_TLS}
     alice = await (await browser.new_context(**size)).new_page()
     bob = await (await browser.new_context(**size)).new_page()
     walk.watch("alice", alice)
@@ -763,6 +766,7 @@ async def phone(pw, report: Report) -> None:
     browser = await pw.webkit.launch()
     device = dict(pw.devices["iPhone 13"])
     device.pop("default_browser_type", None)
+    device["ignore_https_errors"] = LOCAL_TLS
     alice = await (await browser.new_context(**device)).new_page()
     bob = await (await browser.new_context(**device)).new_page()
     walk.watch("alice", alice)
