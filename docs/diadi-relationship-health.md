@@ -81,8 +81,9 @@ facilitator stepped in to cool a talk down.
 
 **5. Agreements.** Whether talks end with something both people agreed to,
 from the post-talk summary. Diadi exists to help pairs move forward, so two
-talks in a row without one is worth noticing. A talk with no summary does
-not count as "no agreement".
+talks in a row without one is worth noticing. A talk with no summary, or
+only the stand-in summary written when the AI summary fails, does not
+count as "no agreement".
 
 ## How the status is worked out
 

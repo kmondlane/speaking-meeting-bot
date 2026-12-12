@@ -214,6 +214,11 @@ class TalkSummary(BaseModel):
         default_factory=list,
         description="Key agreements reached: [{title, description}]",
     )
+    fallback: bool = Field(
+        False,
+        description="True when the AI summary failed and this is a stand-in, "
+        "so an empty agreement list means 'unknown', not 'none reached'",
+    )
 
 
 # =============================================================================

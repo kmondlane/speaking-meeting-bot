@@ -289,6 +289,7 @@ Guidelines:
             balance=self._build_balance_metrics(balance_metrics, participants),
             intervention_count=0,
             key_agreements=[],
+            fallback=True,
         )
 
 

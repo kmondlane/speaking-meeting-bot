@@ -702,7 +702,10 @@ async def _talk_record(talk):
         balance_status=talk.balance_status
         or (summary.balance.status if summary else None),
         escalations=talk.intervention_counts.get("escalation", 0),
-        agreements=len(summary.key_agreements) if summary else None,
+        # A stand-in summary (AI unavailable) says nothing about agreements.
+        agreements=len(summary.key_agreements)
+        if summary and not summary.fallback
+        else None,
     )
 
 
