@@ -17,12 +17,14 @@ This fork adds Diadi, an AI facilitator for two-person talks, on top of the upst
 | Talk API (`/talks/...`: create, invite, consent, start, pause, resume, end, summary) | `app/diadi_routes.py`, `app/services/talk_service.py`, `app/diadi_models.py` |
 | Live talk feed for the frontend (`WS /talks/{talk_id}/events`) | `app/diadi_websockets.py` |
 | Talk state, balance tracking, interventions, SQLite storage | `core/talk_store.py`, `core/balance_tracker.py`, `core/intervention_engine.py`, `core/database.py` |
-| Facilitation steps in the bot (control messages, pause, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
+| Facilitation steps in the bot (control messages, pause, spoken interventions, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
 | Facilitator personas | `config/personas/{neutral_mediator,deep_empath,decision_catalyst}` |
 | Next.js frontend | `web/` |
 | Cloud Run deploy (runs on pushes to `gcp-deployment` only) | `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |
 
 Starting a talk sends its bot through the same launch path as `POST /bots` (`launch_bot` in `app/routes.py`), so Diadi bots get upstream's pipeline, voice and MeetingBaas v2 handling. The only upstream code Diadi touches is `app/main.py`, `app/routes.py`, `app/websockets.py` and `scripts/meetingbaas.py`, each with a short hook marked "Diadi".
+
+To run Diadi end to end (backend, web app, deploy), see [`docs/diadi-setup.md`](docs/diadi-setup.md); [`docs/diadi-readiness.md`](docs/diadi-readiness.md) tracks what is done.
 
 Diadi settings: `/talks` routes use an anonymous session cookie instead of the API key header and fall back to the server's `MEETING_BAAS_API_KEY`; `DIADI_DB_PATH` sets the SQLite file (default `diadi.db`); `CORS_ALLOW_ORIGINS` (or the older `ALLOWED_ORIGINS`) must list the frontend's origin, since the session cookie needs explicit origins.
 

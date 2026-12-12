@@ -51,9 +51,10 @@ class FacilitationState:
 class ControlMessageProcessor(FrameProcessor):
     """Consumes control messages from the server and updates the state."""
 
-    def __init__(self, state: FacilitationState):
+    def __init__(self, state: FacilitationState, speaker: "FacilitationGate | None" = None):
         super().__init__()
         self._state = state
+        self._speaker = speaker
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -86,6 +87,10 @@ class ControlMessageProcessor(FrameProcessor):
         elif action == "resume":
             self._state.paused = False
             logger.info("[DIADI] Facilitation resumed by the server")
+        elif action == "speak":
+            text = str(data.get("text") or "").strip()
+            if text and self._speaker is not None:
+                await self._speaker.say(text)
         elif action == "update_settings":
             settings = data.get("settings") or {}
             if isinstance(settings, dict):
@@ -189,7 +194,8 @@ class FacilitationGate(FrameProcessor):
 
     Sits between the LLM and TTS. While paused, the bot's words (LLM text and
     TTSSpeakFrame) are dropped, so pausing a talk stops the bot speaking;
-    timing and system frames still pass, so the pipeline stays healthy.
+    timing and system frames still pass, so the pipeline stays healthy. It
+    is also where interventions the server asks the bot to speak come in.
     """
 
     def __init__(self, state: FacilitationState):
@@ -208,12 +214,24 @@ class FacilitationGate(FrameProcessor):
             return
         await self.push_frame(frame, direction)
 
+    async def say(self, text: str) -> None:
+        """Speak a line from the server (an intervention), unless paused.
+
+        The line enters the pipeline here, after the LLM, so it is spoken as
+        written and goes to TTS like the bot's own words.
+        """
+        if self._state.paused:
+            logger.info("[DIADI] Not speaking an intervention: facilitation is paused")
+            return
+        await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
+
 
 def build_diadi_processors(output_transport, talk_id: str):
     """Processors for a Diadi bot: (before STT, after STT, before TTS)."""
     emitter = EventEmitter(output_transport, talk_id)
     state = FacilitationState()
-    before_stt = [ControlMessageProcessor(state), SpeechActivityProcessor(emitter)]
+    gate = FacilitationGate(state)
+    before_stt = [ControlMessageProcessor(state, speaker=gate), SpeechActivityProcessor(emitter)]
     after_stt = [DiarizationProcessor(emitter)]
-    before_tts = [FacilitationGate(state)]
+    before_tts = [gate]
     return before_stt, after_stt, before_tts

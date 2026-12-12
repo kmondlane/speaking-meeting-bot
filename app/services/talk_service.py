@@ -414,7 +414,9 @@ class TalkService:
             "event_url": f"/talks/{talk_id}/events",
         }
 
-    async def end_talk(self, talk_id: str, api_key: str) -> Dict[str, Any]:
+    async def end_talk(
+        self, talk_id: str, api_key: str, *, bot_already_gone: bool = False
+    ) -> Dict[str, Any]:
         """End the talk, cleanup resources, generate summary.
 
         This method handles the full talk end lifecycle following the proven
@@ -436,6 +438,8 @@ class TalkService:
         Args:
             talk_id: The talk identifier.
             api_key: The MeetingBaas API key for bot removal.
+            bot_already_gone: The bot is already out of the meeting (MeetingBaas
+                reported the call over), so don't ask MeetingBaas to remove it.
 
         Returns:
             Dict with status and summary_available flag.
@@ -527,7 +531,7 @@ class TalkService:
         # =====================================================================
         # STEP 3: Call MeetingBaas API to make the bot leave FIRST
         # =====================================================================
-        if bot_id:
+        if bot_id and not bot_already_gone:
             try:
                 result = leave_meeting_bot(bot_id=bot_id, api_key=api_key)
                 if result:

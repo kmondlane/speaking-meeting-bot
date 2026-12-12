@@ -262,3 +262,41 @@ def test_talk_ends_and_bot_leaves_when_time_runs_out(
     assert status == "ended"
     leave_bot.assert_called_once()
     assert leave_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+
+@patch("app.routes._send_call_ended", new_callable=AsyncMock)
+@patch("app.routes._report_usage", return_value=None)
+@patch("app.routes.shutdown_bot", new_callable=AsyncMock)
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot")
+def test_talk_ends_when_meetingbaas_says_the_bot_is_out(
+    create_bot, start_process, _terminate, leave_bot, shutdown, _usage, _call_ended, client
+):
+    import time
+    import uuid
+
+    bot_id = str(uuid.uuid4())  # the webhook only accepts bots we launched, by UUID
+    create_bot.return_value = bot_id
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert started.status_code == 200, started.text
+
+    # Someone removed the bot from the call.
+    hook = client.post(
+        "/webhook",
+        json={"event": "bot.status_change", "data": {"bot_id": bot_id, "status": {"code": "bot_left"}}},
+    )
+    assert hook.status_code == 200, hook.text
+    shutdown.assert_awaited_once()
+
+    status = None
+    for _ in range(50):
+        status = client.get(f"/talks/{talk_id}").json()["status"]
+        if status == "ended":
+            break
+        time.sleep(0.1)
+    assert status == "ended"
+    leave_bot.assert_not_called()  # it's already gone; no second removal

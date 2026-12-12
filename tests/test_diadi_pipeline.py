@@ -60,10 +60,13 @@ class WireFormatTest(unittest.TestCase):
 
 
 class RunningPipelineTest(unittest.TestCase):
-    def test_pause_silences_the_bot_in_a_running_pipeline(self):
+    def test_bot_speaks_interventions_and_pause_silences_it(self):
         from tests.diadi_bot_side import bot_pipeline_words_through_pause
 
-        self.assertEqual(bot_pipeline_words_through_pause(), ["before", "after"])
+        self.assertEqual(
+            bot_pipeline_words_through_pause(),
+            ["before", "Bob, we haven't heard from you yet.", "after"],
+        )
 
 
 class TimeUpTest(unittest.IsolatedAsyncioTestCase):
@@ -84,6 +87,43 @@ class TimeUpTest(unittest.IsolatedAsyncioTestCase):
         finally:
             talk_store.TALK_TIMER_STATE.pop("t1", None)
             talk_store.TALK_END_TASKS.pop("t1", None)
+
+
+class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
+    async def _spoken(self, modality, interrupt_authority=True):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        from app.services.talk_service import talk_service
+        from core.talk_store import speak_intervention
+
+        talk = SimpleNamespace(
+            client_id="client-1",
+            facilitator=SimpleNamespace(interrupt_authority=interrupt_authority),
+        )
+        intervention = SimpleNamespace(modality=modality, message="Bob, your turn.")
+        with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
+            await speak_intervention(talk, intervention)
+        return notify
+
+    async def test_voice_interventions_are_sent_to_the_bot_to_speak(self):
+        from core.intervention_engine import InterventionModality
+
+        notify = await self._spoken(InterventionModality.VOICE)
+        notify.assert_awaited_once_with(
+            "client-1", {"action": "speak", "text": "Bob, your turn."}
+        )
+
+    async def test_visual_interventions_stay_on_screen(self):
+        from core.intervention_engine import InterventionModality
+
+        (await self._spoken(InterventionModality.VISUAL)).assert_not_awaited()
+
+    async def test_no_spoken_interventions_without_interrupt_authority(self):
+        from core.intervention_engine import InterventionModality
+
+        notify = await self._spoken(InterventionModality.VOICE, interrupt_authority=False)
+        notify.assert_not_awaited()
 
 
 class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):

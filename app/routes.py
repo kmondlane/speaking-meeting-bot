@@ -1126,6 +1126,15 @@ async def meetingbaas_webhook(request: Request):
             )
             display_name = details[1] if len(details) > 1 and details[1] else "Bot"
             credentials = dict(BOT_CREDENTIALS.get(internal_client_id) or {})
+            # Diadi: a talk whose bot is out of the meeting is over, whoever
+            # ended the call. A talk the user already ended is left alone.
+            diadi_talk_id = persona.get("diadi_talk_id")
+            if diadi_talk_id:
+                from core.talk_store import schedule_talk_end_after_call_ended
+
+                schedule_talk_end_after_call_ended(
+                    str(diadi_talk_id), event_type or status_code
+                )
             await shutdown_bot(
                 internal_client_id,
                 reason=ShutdownReason.with_detail(

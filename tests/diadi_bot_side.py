@@ -80,7 +80,7 @@ _RUN_PIPELINE = """
 import asyncio, json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from pipecat.frames.frames import EndFrame, LLMTextFrame, TextFrame
+from pipecat.frames.frames import EndFrame, LLMTextFrame, TextFrame, TTSSpeakFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from scripts import meetingbaas as m
 from scripts.diadi_pipeline import build_diadi_processors
@@ -92,12 +92,12 @@ class Sink(FrameProcessor):
 
     async def process_frame(self, frame, direction):
         await super().process_frame(frame, direction)
-        if isinstance(frame, LLMTextFrame):
+        if isinstance(frame, (LLMTextFrame, TTSSpeakFrame)):
             self.words.append(frame.text)
         await self.push_frame(frame, direction)
 
-def control(action):
-    return TextFrame(json.dumps({"type": "control", "data": {"action": action}}))
+def control(action, **data):
+    return TextFrame(json.dumps({"type": "control", "data": {"action": action, **data}}))
 
 async def run():
     output = SimpleNamespace(send_message=AsyncMock())
@@ -109,8 +109,10 @@ async def run():
     running = asyncio.create_task(runner.run())
     for frames in (
         [LLMTextFrame("before")],
+        [control("speak", text="Bob, we haven't heard from you yet.")],
         [control("pause")],
         [LLMTextFrame("while paused")],
+        [control("speak", text="spoken while paused")],
         [control("resume")],
         [LLMTextFrame("after")],
     ):
@@ -125,6 +127,7 @@ asyncio.run(run())
 
 
 def bot_pipeline_words_through_pause() -> list:
-    """Words that get past the Diadi processors in a running pipecat pipeline,
-    with a pause and a resume from the server in the middle."""
+    """Words that get past the Diadi processors in a running pipecat pipeline:
+    the bot's own words and lines the server asks it to speak, with a pause
+    and a resume from the server in the middle."""
     return json.loads(_run(_RUN_PIPELINE, ""))

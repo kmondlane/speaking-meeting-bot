@@ -1,6 +1,6 @@
 # Diadi: what "fully usable" means, and where it stands
 
-Last checked: 2026-12-11, on branch `feature/diadi-on-upstream` (PR #3).
+Last checked: 2026-12-12, on branch `feature/diadi-on-upstream` (PR #3).
 
 "Fully usable" here means a new person can deploy Diadi from this repo, start a
 talk from the web app, have the bot join a real meeting and facilitate it, and
@@ -20,6 +20,6 @@ original author's machine or help.
 | 9 | Talk ends and the bot leaves when time is up | Done | `test_talk_ends_and_bot_leaves_when_time_runs_out`, `test_timer_ends_the_talk_when_time_runs_out` |
 | 10 | A failed bot launch can be retried | Done | `test_failed_bot_launch_leaves_the_talk_ready_to_retry` |
 | 11 | Bot joins a real meeting and holds a conversation | **Not tested** | Needs MeetingBaas and OpenAI keys and someone to admit the bot |
-| 12 | Interventions are spoken in the meeting | Not built | They are only shown in the web app today |
-| 13 | Talk ends if the bot is removed or drops | Not built | A child may reconnect, so ending on disconnect needs a grace period |
-| 14 | Setup docs a new user can follow | Partly | README covers the backend; the web app has only the Next.js starter README |
+| 12 | Interventions are spoken in the meeting | Done | Voice interventions are sent to the bot, which speaks them unless paused (`test_bot_speaks_interventions_and_pause_silences_it`, `SpeakInterventionTest`) |
+| 13 | Talk ends if the bot is removed or the call ends | Done | MeetingBaas's end-of-call webhook ends the talk without a second removal (`test_talk_ends_when_meetingbaas_says_the_bot_is_out`) |
+| 14 | Setup docs a new user can follow | Done, untried | `docs/diadi-setup.md` and `web/README.md`; nobody new has followed them yet |

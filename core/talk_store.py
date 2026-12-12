@@ -14,7 +14,12 @@ from loguru import logger
 
 from app.diadi_models import Talk, TalkSummary
 from core.balance_tracker import BalanceTracker
-from core.intervention_engine import InterventionEngine, InterventionType
+from core.intervention_engine import (
+    Intervention,
+    InterventionEngine,
+    InterventionModality,
+    InterventionType,
+)
 
 # In-memory talk storage (Alpha)
 # Maps talk_id -> Talk object
@@ -292,6 +297,8 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     await broadcast_talk_event(
                         talk_id, "intervention", intervention.to_dict()
                     )
+                    if talk:
+                        await speak_intervention(talk, intervention)
                     if tracker and intervention.type == InterventionType.BALANCE:
                         tracker.reset_intervention_timers()
 
@@ -302,6 +309,24 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                 return
 
         await asyncio.sleep(1)
+
+
+async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
+    """Have the bot say a voice intervention in the meeting.
+
+    Visual interventions only appear in the web app. A voice one is also
+    spoken, if the talk lets the facilitator interrupt; the bot stays quiet
+    on its own while the talk is paused.
+    """
+    if intervention.modality != InterventionModality.VOICE:
+        return
+    if not talk.facilitator.interrupt_authority:
+        return
+    from app.services.talk_service import talk_service
+
+    await talk_service._notify_pipecat(
+        talk.client_id, {"action": "speak", "text": intervention.message}
+    )
 
 
 async def end_talk_when_time_is_up(talk_id: str) -> None:
@@ -319,7 +344,33 @@ async def end_talk_when_time_is_up(talk_id: str) -> None:
         TALK_END_TASKS.pop(talk_id, None)
 
 
-# Ends started by the timer, kept so they are not garbage-collected mid-run.
+async def end_talk_after_call_ended(talk_id: str, reason: str) -> None:
+    """End a talk whose bot is already out of the meeting (removed, call
+    over, or never got in), so the talk doesn't sit in progress forever."""
+    from app.services.talk_service import talk_service
+
+    try:
+        await talk_service.end_talk(talk_id, "", bot_already_gone=True)
+        logger.info(f"Talk {talk_id} ended: the bot is out of the meeting ({reason})")
+    except ValueError as e:
+        # Not in progress or paused: nothing to end.
+        logger.info(f"Talk {talk_id}: not ended after the call ended: {e}")
+    except Exception as e:
+        logger.error(f"Talk {talk_id}: failed to end after the call ended: {e}")
+    finally:
+        TALK_END_TASKS.pop(talk_id, None)
+
+
+def schedule_talk_end_after_call_ended(talk_id: str, reason: str) -> None:
+    """Run end_talk_after_call_ended in the background, once per talk."""
+    if talk_id in TALK_END_TASKS:
+        return
+    TALK_END_TASKS[talk_id] = asyncio.create_task(
+        end_talk_after_call_ended(talk_id, reason)
+    )
+
+
+# Ends started in the background, kept so they are not garbage-collected mid-run.
 TALK_END_TASKS: Dict[str, "asyncio.Task[None]"] = {}
 
 
