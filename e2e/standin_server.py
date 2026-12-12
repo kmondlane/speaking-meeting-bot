@@ -57,6 +57,8 @@ def main() -> None:
         patch("app.main.start_admin_server_from_env"),
         patch("app.main.replay_loop", new=AsyncMock()),
         patch("app.routes._poll_bot_admission", new=AsyncMock()),
+        # The check that asks OpenAI whether the server's key works.
+        patch("app.routes.llm_key_rejected", new=AsyncMock(return_value=False)),
         patch("app.routes.create_meeting_bot", return_value="standin-bot"),
         patch("app.routes.start_pipecat_process", return_value=MagicMock(pid=0)),
         patch("core.process.terminate_process_gracefully", return_value=True),

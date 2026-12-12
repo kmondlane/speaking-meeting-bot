@@ -37,7 +37,7 @@ export function QueryProvider({ children }: { children: React.ReactNode }) {
             refetchOnReconnect: true,
 
             // Don't refetch on mount if data is fresh
-            refetchOnMount: false,
+            refetchOnMount: true,
 
             // Use structural sharing for better performance
             structuralSharing: true,

@@ -51,6 +51,8 @@ export interface Talk {
   title?: string;
   goal: string;
   relationshipContext: string;
+  /** The name the creator gave their partner, before the partner gives their own. */
+  partnerName?: string;
   platform: Platform;
   meetingUrl?: string;
   durationMinutes: number;

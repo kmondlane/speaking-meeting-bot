@@ -43,6 +43,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     title: apiTalk.title,
     goal: apiTalk.goal,
     relationshipContext: apiTalk.relationship_context,
+    partnerName: apiTalk.partner_name,
     platform: apiTalk.platform,
     meetingUrl: apiTalk.meeting_url,
     durationMinutes: apiTalk.duration_minutes,
@@ -98,10 +99,10 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
 /**
  * Get partner info from participants
  */
-function getPartnerInfo(participants: Talk['participants']) {
+function getPartnerInfo(participants: Talk['participants'], partnerName?: string) {
   const invitee = participants.find((p) => p.role === 'invitee');
   return {
-    name: invitee?.name || 'Partner',
+    name: invitee?.name || partnerName || 'Partner',
     hasConsented: invitee?.consented || false,
   };
 }
@@ -194,7 +195,7 @@ function PreTalkView({
   isStarting: boolean;
   startError: string | null;
 }) {
-  const partner = getPartnerInfo(talk.participants);
+  const partner = getPartnerInfo(talk.participants, talk.partnerName);
   const inviteLink = getInviteLink(talk.inviteToken);
 
   // Determine partner status for waiting room
@@ -253,7 +254,7 @@ function PostTalkView({
   onRetryLoadSummary: () => void;
 }) {
   const router = useRouter();
-  const partner = getPartnerInfo(talk.participants);
+  const partner = getPartnerInfo(talk.participants, talk.partnerName);
 
   // Format the ended date - use createdAt as proxy since we don't track ended_at
   const endedAt = talk.createdAt;
