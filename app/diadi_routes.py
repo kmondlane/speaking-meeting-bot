@@ -754,6 +754,34 @@ async def get_talk_summary(
 # =============================================================================
 
 
+@router.get(
+    "/talks/{talk_id}/check-in",
+    tags=["talks"],
+    response_model=CheckInResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def get_check_in(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
+    """Whether you have checked in on a talk, and how many of the two people
+    have. It never shows anyone's answers."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, invite_token, client_request)
+    return CheckInResponse(
+        talk_id=talk.id,
+        role=role,
+        check_ins_recorded=len(talk.check_ins),
+        checked_in=any(c.role == role for c in talk.check_ins),
+    )
+
+
 @router.post(
     "/talks/{talk_id}/check-in",
     tags=["talks"],

@@ -1,12 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Heart } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { parseError, recordCheckIn } from "@/lib/api";
+import { getCheckIn, parseError, recordCheckIn } from "@/lib/api";
 import type { CheckInRequest } from "@/lib/api/types";
 
 type Answers = Pick<CheckInRequest, "felt_heard" | "understood" | "progress">;
@@ -75,26 +75,56 @@ interface CheckInPromptProps {
 export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: CheckInPromptProps) {
   const queryClient = useQueryClient();
   const [answers, setAnswers] = React.useState<Partial<Answers>>({});
+  const [changing, setChanging] = React.useState(false);
+  // Whether you already checked in, so the questions don't come back after you answered.
+  const earlier = useQuery({
+    queryKey: ["check-in", talkId, inviteToken ?? null],
+    queryFn: () => getCheckIn(talkId, inviteToken),
+  });
   const mutation = useMutation({
     mutationFn: (data: Answers) => recordCheckIn(talkId, { ...data, invite_token: inviteToken }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["partners"] }),
+    onSuccess: () => {
+      setChanging(false);
+      queryClient.invalidateQueries({ queryKey: ["partners"] });
+      queryClient.invalidateQueries({ queryKey: ["check-in", talkId] });
+    },
   });
 
   const complete =
     answers.felt_heard !== undefined && answers.understood !== undefined && answers.progress !== undefined;
   const set = (key: keyof Answers) => (value: number) => setAnswers((current) => ({ ...current, [key]: value }));
 
-  if (mutation.isSuccess) {
+  const done = mutation.isSuccess
+    ? mutation.data
+    : !changing && earlier.data?.checked_in
+      ? earlier.data
+      : undefined;
+
+  if (done) {
     return (
       <Card className={cn("text-center", className)}>
         <CardContent className="py-8">
           <Heart className="mx-auto h-10 w-10 text-secondary" aria-hidden="true" />
-          <h3 className="mt-4 font-serif text-xl font-semibold">Thanks for checking in</h3>
+          <h3 className="mt-4 font-serif text-xl font-semibold">
+            {mutation.isSuccess ? "Thanks for checking in" : "You've checked in"}
+          </h3>
           <p className="mt-2 text-sm text-muted-foreground">
-            {mutation.data.check_ins_recorded === 2
+            {done.check_ins_recorded === 2
               ? "You've both checked in on this talk."
               : `Diadi will combine this with ${partnerName}'s answers when they check in.`}
           </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-3"
+            onClick={() => {
+              mutation.reset();
+              setAnswers({});
+              setChanging(true);
+            }}
+          >
+            Change my answers
+          </Button>
         </CardContent>
       </Card>
     );

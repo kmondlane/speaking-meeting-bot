@@ -466,6 +466,9 @@ class CheckInResponse(BaseModel):
     check_ins_recorded: int = Field(
         ..., description="How many of the two people have checked in"
     )
+    checked_in: bool = Field(
+        True, description="Whether the person asking has checked in on this talk"
+    )
 
 
 class HealthReasonModel(BaseModel):

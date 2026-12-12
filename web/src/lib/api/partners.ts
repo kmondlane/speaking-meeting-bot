@@ -25,6 +25,12 @@ export function recordCheckIn(talkId: string, data: CheckInRequest): Promise<Che
   });
 }
 
+/** Whether you have checked in on a talk (never anyone's answers). */
+export function getCheckIn(talkId: string, inviteToken?: string): Promise<CheckInResponse> {
+  const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
+  return apiRequest<CheckInResponse>(`/talks/${encodeURIComponent(talkId)}/check-in${query}`);
+}
+
 export function listPartners(): Promise<PartnerListResponse> {
   return apiRequest<PartnerListResponse>("/partners");
 }

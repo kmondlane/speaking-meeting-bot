@@ -155,6 +155,8 @@ export interface CheckInResponse {
   talk_id: string;
   role: ParticipantRole;
   check_ins_recorded: number;
+  /** Whether the person asking has checked in on this talk. */
+  checked_in: boolean;
 }
 
 export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";

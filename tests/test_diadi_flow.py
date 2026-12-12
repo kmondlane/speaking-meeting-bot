@@ -332,7 +332,13 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     theirs = client.post(
         f"/talks/{first}/check-in", json={**answers, "invite_token": token}
     )
-    assert theirs.json() == {"talk_id": first, "role": "invitee", "check_ins_recorded": 2}
+    assert theirs.json() == {
+        "talk_id": first, "role": "invitee", "check_ins_recorded": 2, "checked_in": True
+    }
+    # Coming back later, each person sees that they checked in, not the answers.
+    assert client.get(f"/talks/{first}/check-in").json()["checked_in"] is True
+    seen = client.get(f"/talks/{first}/check-in", params={"invite_token": token}).json()
+    assert seen == {"talk_id": first, "role": "invitee", "check_ins_recorded": 2, "checked_in": True}
     forged = client.post(
         f"/talks/{first}/check-in", json={**answers, "invite_token": "not-the-token"}
     )
@@ -383,6 +389,7 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     )
     pending = _create_talk(client)
     assert client.post(f"/talks/{pending}/check-in", json=answers).status_code == 409
+    assert client.get(f"/talks/{second}/check-in").json()["checked_in"] is False
     client.post(f"/talks/{second}/check-in", json=answers)
 
     partner = client.get("/partners").json()["partners"][0]
