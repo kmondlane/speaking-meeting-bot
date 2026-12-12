@@ -70,6 +70,11 @@ export default function PartnersPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{partner.name}</span>
                         <HealthBadge health={partner.health} />
+                        {partner.unread_follow_ups > 0 && (
+                          <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
+                            {partner.unread_follow_ups} new {partner.unread_follow_ups === 1 ? "note" : "notes"}
+                          </span>
+                        )}
                       </div>
                       <p className="text-sm text-muted-foreground truncate">
                         {partner.relationship_context}

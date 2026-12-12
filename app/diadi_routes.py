@@ -23,6 +23,8 @@ from app.diadi_models import (
     FollowUpMessage,
     FollowUpPostRequest,
     HealthReasonModel,
+    NotifyRequest,
+    NotifyResponse,
     PartnerDetail,
     PartnerListResponse,
     PartnerRememberResponse,
@@ -37,6 +39,7 @@ from app.diadi_models import (
     Talk,
     TalkListResponse,
     TalkStatus,
+    TalkAccessRequest,
     TalkSummary,
 )
 from app.services.talk_service import talk_service
@@ -54,7 +57,25 @@ def _public_talk(talk: Talk) -> Talk:
     The owner's session id is the creator's session cookie, so it must never
     leave the server (anyone holding it could act as the creator). Check-in
     answers stay private to each person, as the check-in screen promises."""
-    return talk.model_copy(update={"owner_session_id": None, "check_ins": []})
+    return talk.model_copy(
+        update={
+            "owner_session_id": None,
+            "check_ins": [],
+            "notify_emails": {},
+            "notified_at": {},
+        }
+    )
+
+
+def _unread_for(talk: Talk, role: str) -> int:
+    """Notes the other person added after this person last read the follow-ups."""
+    seen = talk.follow_ups_seen.get(role, "")
+    return sum(
+        1
+        for item in talk.follow_ups
+        for message in item.messages
+        if message.role != role and message.created_at > seen
+    )
 
 
 def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) -> str:
@@ -832,6 +853,7 @@ async def _partner(partner_id: str, talks, with_talks: bool):
         health=_health_model(assess(remembered) if remembered else not_remembered()),
         you_remember="creator" in latest.remembered_by,
         remembered_talks=len(remembered),
+        unread_follow_ups=sum(_unread_for(t, "creator") for t in talks),
     )
     if not with_talks:
         return PartnerSummary(**fields)
@@ -850,6 +872,7 @@ async def _partner(partner_id: str, talks, with_talks: bool):
                 agreements=records[t.id].agreements,
                 remembered=_is_remembered(t),
                 open_follow_ups=sum(1 for f in t.follow_ups if f.status != "done"),
+                unread_follow_ups=_unread_for(t, "creator"),
             )
             for t in reversed(talks)
         ],
@@ -927,8 +950,17 @@ async def _carry_over_creator_memory(talk: Talk) -> None:
         return
     groups = await _partner_groups(talk.owner_session_id)
     earlier = [t for t in groups.get(_partner_id_of(talk), []) if t.id != talk.id]
-    if earlier and "creator" in earlier[-1].remembered_by:
+    if not earlier:
+        return
+    changed = False
+    if "creator" in earlier[-1].remembered_by:
         talk.remembered_by = ["creator"]
+        changed = True
+    # The creator asked for emails about notes with this partner before.
+    if earlier[-1].notify_emails.get("creator"):
+        talk.notify_emails = {"creator": earlier[-1].notify_emails["creator"]}
+        changed = True
+    if changed:
         update_talk(talk.id, talk)
 
 
@@ -1046,11 +1078,112 @@ async def list_follow_ups(
     talk = await get_talk_async(talk_id)
     if not talk:
         raise HTTPException(status_code=404, detail="Talk not found")
-    _role_for(talk, invite_token, client_request)
+    role = _role_for(talk, invite_token, client_request)
     talk = await _seed_follow_ups(talk)
+    return _follow_up_list(talk, role)
+
+
+def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
+    from core.notify import email_configured
+
     return FollowUpListResponse(
-        talk_id=talk.id, ready=talk.follow_ups_seeded, follow_ups=talk.follow_ups
+        talk_id=talk.id,
+        ready=talk.follow_ups_seeded,
+        follow_ups=talk.follow_ups,
+        role=role,
+        unread=_unread_for(talk, role),
+        email_notices=bool(talk.notify_emails.get(role)),
+        email_available=email_configured(),
     )
+
+
+@router.post(
+    "/talks/{talk_id}/follow-ups/seen",
+    tags=["talks"],
+    response_model=FollowUpListResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def mark_follow_ups_seen(
+    talk_id: str, body: TalkAccessRequest, client_request: Request
+):
+    """This person has read the follow-ups, so nothing in them is new for them."""
+    from datetime import datetime
+
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    talk.follow_ups_seen[role] = datetime.utcnow().isoformat()
+    update_talk(talk.id, talk)
+    return _follow_up_list(talk, role)
+
+
+@router.post(
+    "/talks/{talk_id}/notify",
+    tags=["talks"],
+    response_model=NotifyResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def set_note_emails(talk_id: str, body: NotifyRequest, client_request: Request):
+    """Get an email when the other person adds a follow-up note, or stop. The
+    address is never shown to the other person, and the email holds no note."""
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    email = (body.email or "").strip()
+    if email:
+        talk.notify_emails[role] = email
+    else:
+        talk.notify_emails.pop(role, None)
+    update_talk(talk.id, talk)
+    return NotifyResponse(talk_id=talk.id, role=role, email_notices=bool(email))
+
+
+def _app_url(client_request: Request) -> str:
+    """The web app's address for links in emails."""
+    configured = os.getenv("DIADI_APP_URL")
+    if configured:
+        return configured
+    return (
+        client_request.headers.get("x-forwarded-proto", "http")
+        + "://"
+        + client_request.headers.get("host", "localhost:7014")
+    )
+
+
+async def _tell_the_other_person(talk: Talk, from_role: str, app_url: str) -> None:
+    """Email the other person about a new note, if they asked for that and
+    haven't just been emailed about this talk."""
+    from datetime import datetime
+
+    from core.notify import due, follow_up_link, send_follow_up_notice
+    from core.talk_store import update_talk
+
+    to_role = "invitee" if from_role == "creator" else "creator"
+    email = talk.notify_emails.get(to_role)
+    if not email or not due(talk.notified_at.get(to_role)):
+        return
+    if from_role == "creator":
+        creator = next((p for p in talk.participants if p.role == "creator"), None)
+        from_name = creator.name if creator else "Your partner"
+    else:
+        invitee = next((p for p in talk.participants if p.role == "invitee"), None)
+        from_name = invitee.name if invitee else talk.partner_name
+    link = follow_up_link(app_url, talk.id, to_role, talk.invite_token)
+    if await send_follow_up_notice(email, from_name, link):
+        talk.notified_at[to_role] = datetime.utcnow().isoformat()
+        update_talk(talk.id, talk)
 
 
 @router.post(
@@ -1096,5 +1229,8 @@ async def post_follow_up(
     )
     if body.status:
         item.status = body.status
+    # Writing a note means you've read what's there.
+    talk.follow_ups_seen[role] = datetime.utcnow().isoformat()
     update_talk(talk.id, talk)
+    await _tell_the_other_person(talk, role, _app_url(client_request))
     return item

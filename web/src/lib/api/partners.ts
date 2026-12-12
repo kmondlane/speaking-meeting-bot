@@ -8,6 +8,8 @@ import type {
   FollowUp,
   FollowUpListResponse,
   FollowUpPostRequest,
+  NotifyRequest,
+  NotifyResponse,
   PartnerDetail,
   PartnerListResponse,
   PartnerRememberResponse,
@@ -62,4 +64,20 @@ export function postFollowUp(talkId: string, followUpId: string, data: FollowUpP
     `/talks/${encodeURIComponent(talkId)}/follow-ups/${encodeURIComponent(followUpId)}`,
     { method: "POST", body: data },
   );
+}
+
+/** The reader has seen the follow-ups, so nothing in them is new for them. */
+export function markFollowUpsSeen(talkId: string, inviteToken?: string): Promise<FollowUpListResponse> {
+  return apiRequest<FollowUpListResponse>(`/talks/${encodeURIComponent(talkId)}/follow-ups/seen`, {
+    method: "POST",
+    body: { invite_token: inviteToken },
+  });
+}
+
+/** Get, or stop getting, an email when the other person adds a note. */
+export function setNoteEmails(talkId: string, data: NotifyRequest): Promise<NotifyResponse> {
+  return apiRequest<NotifyResponse>(`/talks/${encodeURIComponent(talkId)}/notify`, {
+    method: "POST",
+    body: data,
+  });
 }

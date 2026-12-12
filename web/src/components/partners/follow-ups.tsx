@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, MessageSquare, RefreshCw } from "lucide-react";
+import { Bell, BellOff, CheckCircle2, Circle, MessageSquare, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { listFollowUps, parseError, postFollowUp } from "@/lib/api";
+import { listFollowUps, markFollowUpsSeen, parseError, postFollowUp, setNoteEmails } from "@/lib/api";
 import type { FollowUp, FollowUpMessage, FollowUpPostRequest } from "@/lib/api/types";
 import type { ParticipantRole } from "@/types/talk";
 
@@ -167,6 +168,83 @@ function FollowUpItem({
   );
 }
 
+function NoteEmails({
+  talkId,
+  inviteToken,
+  partnerName,
+  enabled,
+}: {
+  talkId: string;
+  inviteToken?: string;
+  partnerName: string;
+  enabled: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+  const mutation = useMutation({
+    mutationFn: (next?: string) => setNoteEmails(talkId, { invite_token: inviteToken, email: next }),
+    onSuccess: () => {
+      setEmail("");
+      setOpen(false);
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+    },
+  });
+
+  if (enabled) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Bell className="h-4 w-4" aria-hidden="true" />
+          We&apos;ll email you when {partnerName} adds a note.
+        </span>
+        <Button size="sm" variant="ghost" disabled={mutation.isPending} onClick={() => mutation.mutate(undefined)}>
+          <BellOff className="mr-1 h-4 w-4" aria-hidden="true" />
+          Stop emails
+        </Button>
+      </div>
+    );
+  }
+  if (!open) {
+    return (
+      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+        <Bell className="mr-1 h-4 w-4" aria-hidden="true" />
+        Email me when {partnerName} adds a note
+      </Button>
+    );
+  }
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (email.trim()) mutation.mutate(email.trim());
+      }}
+    >
+      <div className="flex gap-2">
+        <Input
+          type="email"
+          aria-label="Your email"
+          placeholder="you@example.com"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+        />
+        <Button size="sm" type="submit" disabled={!email.trim() || mutation.isPending}>
+          Turn on
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        The email only says there&apos;s a new note and links here. {partnerName} never sees your address.
+      </p>
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-status-error">
+          {parseError(mutation.error).message}
+        </p>
+      )}
+    </form>
+  );
+}
+
 interface FollowUpsProps {
   talkId: string;
   partnerName: string;
@@ -180,15 +258,35 @@ interface FollowUpsProps {
  * through between talks. Both see the same items and the same notes.
  */
 export function FollowUps({ talkId, partnerName, inviteToken, className }: FollowUpsProps) {
+  const queryClient = useQueryClient();
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["follow-ups", talkId, inviteToken ?? "creator"],
     queryFn: () => listFollowUps(talkId, inviteToken),
   });
+  // Notes that were new when this opened stay marked as new while it's open;
+  // the server is told they've been read.
+  const [newOnOpen, setNewOnOpen] = React.useState(0);
+  const unread = data?.unread ?? 0;
+  React.useEffect(() => {
+    if (unread > 0) {
+      setNewOnOpen(unread);
+      markFollowUpsSeen(talkId, inviteToken)
+        .then(() => queryClient.invalidateQueries({ queryKey: ["partners"] }))
+        .catch(() => undefined);
+    }
+  }, [unread, talkId, inviteToken, queryClient]);
 
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="font-serif text-xl">Follow-ups</CardTitle>
+        <CardTitle className="font-serif text-xl">
+          Follow-ups
+          {newOnOpen > 0 && (
+            <span className="ml-2 rounded-full bg-primary px-2 py-0.5 align-middle font-sans text-xs text-primary-foreground">
+              {newOnOpen} new {newOnOpen === 1 ? "note" : "notes"}
+            </span>
+          )}
+        </CardTitle>
         <CardDescription>
           What you agreed in this talk. You and {partnerName} see the same list and each other&apos;s notes.
         </CardDescription>
@@ -223,6 +321,14 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
               />
             ))}
           </ul>
+        )}
+        {data && data.ready && data.follow_ups.length > 0 && data.email_available && (
+          <NoteEmails
+            talkId={talkId}
+            inviteToken={inviteToken}
+            partnerName={partnerName}
+            enabled={data.email_notices}
+          />
         )}
       </CardContent>
     </Card>

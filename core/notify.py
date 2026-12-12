@@ -1,0 +1,90 @@
+"""Telling one of a talk's two people that the other added a follow-up note.
+
+Diadi has no accounts, so a person who wants to hear about new notes leaves
+an email address on that talk (opt-in, either person, removable). The email
+says only that there is a new note and links back to the talk: the note
+itself, and anything else from the talk, never goes in the email.
+
+Sending uses Resend's HTTP API when RESEND_API_KEY and DIADI_EMAIL_FROM are
+set; otherwise nothing is sent and the notice is only logged, so the rest of
+the app works the same without an email provider. DIADI_APP_URL is the web
+app's address for the link (for example https://diadi.example.com).
+"""
+
+import os
+from datetime import datetime, timedelta
+from typing import Optional
+
+from loguru import logger
+
+RESEND_URL = "https://api.resend.com/emails"
+# One email per person per talk in this window, however many notes arrive.
+THROTTLE = timedelta(minutes=15)
+
+
+def email_configured() -> bool:
+    return bool(os.getenv("RESEND_API_KEY") and os.getenv("DIADI_EMAIL_FROM"))
+
+
+def due(last_sent_iso: Optional[str], now: Optional[datetime] = None) -> bool:
+    """Whether enough time has passed since the last email to this person."""
+    if not last_sent_iso:
+        return True
+    try:
+        last = datetime.fromisoformat(last_sent_iso)
+    except ValueError:
+        return True
+    return (now or datetime.utcnow()) - last >= THROTTLE
+
+
+def follow_up_link(app_url: str, talk_id: str, role: str, invite_token: Optional[str]) -> str:
+    """Where the recipient reads the note: the creator's talk page, or the
+    partner's invite link (their only way in)."""
+    base = app_url.rstrip("/")
+    if role == "invitee" and invite_token:
+        return f"{base}/invite/{invite_token}"
+    return f"{base}/talks/{talk_id}"
+
+
+def message_for(from_name: str, link: str) -> dict:
+    subject = "A new note on what you agreed in Diadi"
+    text = (
+        f"{from_name} added a note to one of the things you agreed in your Diadi talk.\n\n"
+        f"Read it and reply here: {link}\n\n"
+        "You get this because you asked Diadi to email you about new notes on this talk. "
+        "You can turn it off on the same page."
+    )
+    return {"subject": subject, "text": text}
+
+
+async def _send(to_email: str, subject: str, text: str) -> bool:
+    import aiohttp
+
+    payload = {
+        "from": os.environ["DIADI_EMAIL_FROM"],
+        "to": [to_email],
+        "subject": subject,
+        "text": text,
+    }
+    headers = {"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"}
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(
+                RESEND_URL, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=10)
+            ) as response:
+                if response.status >= 300:
+                    logger.warning(f"[DIADI] Follow-up email not sent: HTTP {response.status}")
+                    return False
+                return True
+    except Exception as exc:
+        logger.warning(f"[DIADI] Follow-up email not sent: {exc}")
+        return False
+
+
+async def send_follow_up_notice(to_email: str, from_name: str, link: str) -> bool:
+    """Email one person that a new note is waiting. Returns whether it was sent."""
+    message = message_for(from_name, link)
+    if not email_configured():
+        logger.info("[DIADI] Follow-up email skipped: no email provider configured")
+        return False
+    return await _send(to_email, message["subject"], message["text"])

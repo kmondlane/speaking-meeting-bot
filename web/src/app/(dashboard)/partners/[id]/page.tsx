@@ -32,6 +32,9 @@ function talkFacts(talk: PartnerTalk): string {
   if (talk.agreements != null) {
     facts.push(talk.agreements > 0 ? `${talk.agreements} agreed` : "no agreement");
   }
+  if (talk.unread_follow_ups > 0) {
+    facts.push(`${talk.unread_follow_ups} new ${talk.unread_follow_ups === 1 ? "note" : "notes"}`);
+  }
   if (talk.open_follow_ups > 0) {
     facts.push(`${talk.open_follow_ups} open ${talk.open_follow_ups === 1 ? "follow-up" : "follow-ups"}`);
   }

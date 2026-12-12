@@ -208,6 +208,17 @@ class Talk(BaseModel):
     follow_ups_seeded: bool = Field(
         False, description="Whether follow-ups were created from the summary"
     )
+    follow_ups_seen: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Role -> when they last read the follow-ups (ISO8601)",
+    )
+    notify_emails: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Role -> email for new-note notices (opt-in; never shown by the API)",
+    )
+    notified_at: Dict[str, str] = Field(
+        default_factory=dict, description="Role -> when they were last emailed"
+    )
 
 
 class TalkBalanceMetrics(BaseModel):
@@ -476,6 +487,9 @@ class PartnerTalk(BaseModel):
         False, description="Both people agreed Diadi may link this talk"
     )
     open_follow_ups: int = 0
+    unread_follow_ups: int = Field(
+        0, description="Notes from your partner you haven't read yet"
+    )
 
 
 class PartnerSummary(BaseModel):
@@ -490,6 +504,9 @@ class PartnerSummary(BaseModel):
     )
     remembered_talks: int = Field(
         0, description="Finished talks both of you agreed Diadi may link"
+    )
+    unread_follow_ups: int = Field(
+        0, description="Notes from this partner you haven't read yet, across talks"
     )
 
 
@@ -536,3 +553,35 @@ class FollowUpListResponse(BaseModel):
         ..., description="False until the summary's agreements have been read in"
     )
     follow_ups: List[FollowUp]
+    role: str = Field("creator", description="Who is reading: 'creator' or 'invitee'")
+    unread: int = Field(0, description="Notes from the other person you haven't read yet")
+    email_notices: bool = Field(
+        False, description="You get an email when the other person adds a note"
+    )
+    email_available: bool = Field(
+        False, description="This Diadi can send email (an email provider is set up)"
+    )
+
+
+class TalkAccessRequest(BaseModel):
+    """Identifies the caller: the creator by their session, the partner by token."""
+
+    invite_token: Optional[str] = None
+
+
+class NotifyRequest(BaseModel):
+    """Get, or stop getting, an email when the other person adds a note."""
+
+    invite_token: Optional[str] = None
+    email: Optional[str] = Field(
+        None,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Where to send notices; leave empty to stop them",
+    )
+
+
+class NotifyResponse(BaseModel):
+    talk_id: str
+    role: str
+    email_notices: bool

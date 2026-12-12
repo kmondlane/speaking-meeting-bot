@@ -441,8 +441,8 @@ def test_both_people_follow_up_on_what_they_agreed(
 
     # The AI summary failed here (fake key), so its stand-in action items are
     # not agreements: follow-ups wait for a real summary.
-    waiting = client.get(f"/talks/{talk_id}/follow-ups")
-    assert waiting.json() == {"talk_id": talk_id, "ready": False, "follow_ups": []}
+    waiting = client.get(f"/talks/{talk_id}/follow-ups").json()
+    assert (waiting["ready"], waiting["follow_ups"]) == (False, [])
 
     TALK_SUMMARIES[talk_id] = TalkSummary(
         talk_id=talk_id,
@@ -459,24 +459,64 @@ def test_both_people_follow_up_on_what_they_agreed(
     )
     mine = client.get(f"/talks/{talk_id}/follow-ups").json()
     theirs = client.get(f"/talks/{talk_id}/follow-ups?invite_token={token}").json()
-    assert mine == theirs  # both see the same list
+    assert mine["follow_ups"] == theirs["follow_ups"]  # both see the same list
+    assert (mine["role"], theirs["role"]) == ("creator", "invitee")
     assert mine["ready"] is True
     assert [(f["id"], f["kind"], f["title"]) for f in mine["follow_ups"]] == [
         ("a1", "agreement", "Launch on March 3"),
         ("t1", "action", "Bob drafts the launch post"),
     ]
 
-    note = client.post(
-        f"/talks/{talk_id}/follow-ups/t1",
-        json={"invite_token": token, "text": "Running a day late, sorry"},
-    )
-    assert note.status_code == 200, note.text
+    # The creator asks to be emailed about new notes; the address stays private.
+    assert client.post(
+        f"/talks/{talk_id}/notify", json={"email": "not-an-email"}
+    ).status_code == 422
+    on = client.post(f"/talks/{talk_id}/notify", json={"email": "ana@example.com"})
+    assert on.json() == {"talk_id": talk_id, "role": "creator", "email_notices": True}
+    assert client.get(f"/talks/{talk_id}").json()["notify_emails"] == {}
+    assert client.get(f"/talks/invite/{token}").json()["notify_emails"] == {}
+
+    sent = AsyncMock(return_value=True)
+    with patch("core.notify.email_configured", return_value=True), patch(
+        "core.notify._send", sent
+    ), patch.dict("os.environ", {"DIADI_APP_URL": "https://diadi.test"}):
+        note = client.post(
+            f"/talks/{talk_id}/follow-ups/t1",
+            json={"invite_token": token, "text": "Running a day late, sorry"},
+        )
+        assert note.status_code == 200, note.text
+        # A second note soon after doesn't send a second email.
+        client.post(
+            f"/talks/{talk_id}/follow-ups/a1",
+            json={"invite_token": token, "text": "Still good for March 3"},
+        )
+    sent.assert_awaited_once()
+    to_email, subject, text = sent.await_args.args
+    assert to_email == "ana@example.com"
+    assert f"https://diadi.test/talks/{talk_id}" in text
+    assert "Running a day late" not in text  # the note itself stays in Diadi
+
+    # The creator sees two unread notes until they read the follow-ups.
+    assert client.get(f"/talks/{talk_id}/follow-ups").json()["unread"] == 2
+    partner = client.get("/partners").json()["partners"][0]
+    assert partner["unread_follow_ups"] == 2
+    seen = client.post(f"/talks/{talk_id}/follow-ups/seen", json={}).json()
+    assert seen["unread"] == 0
+    assert client.get("/partners").json()["partners"][0]["unread_follow_ups"] == 0
+    # The partner wrote them, so none are unread for them.
+    assert client.get(
+        f"/talks/{talk_id}/follow-ups?invite_token={token}"
+    ).json()["unread"] == 0
+
     done = client.post(f"/talks/{talk_id}/follow-ups/t1", json={"status": "done"}).json()
     assert done["status"] == "done"
     assert [(m["role"], m["text"], m["status"]) for m in done["messages"]] == [
         ("invitee", "Running a day late, sorry", None),
         ("creator", None, "done"),
     ]
+    assert client.get(
+        f"/talks/{talk_id}/follow-ups?invite_token={token}"
+    ).json()["unread"] == 1
     assert client.get(
         f"/talks/{talk_id}/follow-ups?invite_token={token}"
     ).json()["follow_ups"][1]["status"] == "done"

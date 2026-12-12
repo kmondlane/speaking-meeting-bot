@@ -188,6 +188,8 @@ export interface PartnerTalk {
   /** Both people agreed Diadi may link this talk. */
   remembered: boolean;
   open_follow_ups: number;
+  /** Notes from your partner you haven't read yet. */
+  unread_follow_ups: number;
 }
 
 export interface PartnerSummary {
@@ -201,6 +203,8 @@ export interface PartnerSummary {
   you_remember: boolean;
   /** Finished talks both of you agreed Diadi may link. */
   remembered_talks: number;
+  /** Notes from this partner you haven't read yet, across talks. */
+  unread_follow_ups: number;
 }
 
 export interface PartnerDetail extends PartnerSummary {
@@ -255,6 +259,26 @@ export interface FollowUpListResponse {
   /** False until the talk summary's agreements have been read in. */
   ready: boolean;
   follow_ups: FollowUp[];
+  /** Who is reading: the creator, or the partner on their invite link. */
+  role: ParticipantRole;
+  /** Notes from the other person you haven't read yet. */
+  unread: number;
+  /** You get an email when the other person adds a note. */
+  email_notices: boolean;
+  /** This Diadi can send email. */
+  email_available: boolean;
+}
+
+export interface NotifyRequest {
+  invite_token?: string;
+  /** Where to send notices; leave out to stop them. */
+  email?: string;
+}
+
+export interface NotifyResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  email_notices: boolean;
 }
 
 export interface FollowUpPostRequest {
