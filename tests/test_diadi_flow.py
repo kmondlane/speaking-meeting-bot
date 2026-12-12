@@ -300,3 +300,70 @@ def test_talk_ends_when_meetingbaas_says_the_bot_is_out(
         time.sleep(0.1)
     assert status == "ended"
     leave_bot.assert_not_called()  # it's already gone; no second removal
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_check_ins_after_talks_give_the_pair_a_health_status(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    start_process.return_value = MagicMock()
+
+    def finished_talk():
+        talk_id = _create_talk(client)
+        assert client.post(
+            f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}
+        ).status_code == 200
+        assert client.post(f"/talks/{talk_id}/end").status_code == 200
+        return talk_id
+
+    first = finished_talk()
+    token = client.get(f"/talks/{first}").json()["invite_token"]
+    answers = {"felt_heard": 5, "understood": 4, "progress": 4}
+
+    mine = client.post(f"/talks/{first}/check-in", json=answers)
+    assert mine.status_code == 200, mine.text
+    assert mine.json()["role"] == "creator"
+    theirs = client.post(
+        f"/talks/{first}/check-in", json={**answers, "invite_token": token}
+    )
+    assert theirs.json() == {"talk_id": first, "role": "invitee", "check_ins_recorded": 2}
+    forged = client.post(
+        f"/talks/{first}/check-in", json={**answers, "invite_token": "not-the-token"}
+    )
+    assert forged.status_code == 403
+
+    # Someone else's session is neither the creator nor holding the invite.
+    from fastapi.testclient import TestClient
+
+    stranger = TestClient(client.app)
+    assert stranger.post(f"/talks/{first}/check-in", json=answers).status_code == 403
+    assert stranger.get("/partners").json() == {"partners": []}
+
+    # One talk is too early to tell.
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1
+    assert partners[0]["health"]["status"] == "too_early"
+
+    second = finished_talk()
+    pending = _create_talk(client)
+    assert client.post(f"/talks/{pending}/check-in", json=answers).status_code == 409
+    client.post(f"/talks/{second}/check-in", json=answers)
+
+    partner = client.get("/partners").json()["partners"][0]
+    assert partner["talk_count"] == 3
+    assert partner["health"]["status"] == "steady", partner["health"]
+    assert partner["health"]["label"] == "Steady"
+
+    detail = client.get(f"/partners/{partner['id']}").json()
+    assert [t["id"] for t in detail["talks"]][1:] == [second, first]
+    assert detail["talks"][2]["check_ins_recorded"] == 2
+    assert "check_in_score" not in detail["talks"][2]  # each person's answers stay private
+
+    # The partner sees the same status from their invite link.
+    shared = client.get(f"/talks/invite/{token}/health").json()
+    assert shared == partner["health"]
+    assert client.get("/talks/invite/not-the-token/health").status_code == 404
+    assert client.get("/partners/unknown").status_code == 404

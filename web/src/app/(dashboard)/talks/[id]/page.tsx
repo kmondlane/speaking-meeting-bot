@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Talk as ApiTalk, TalkSummary as ApiTalkSummary } from '@/lib/api/types';
 import type { Talk, TalkStatus, TalkSummary } from '@/types/talk';
-import type { TalkRating } from '@/components/recap';
+import { CheckInPrompt } from '@/components/partners';
 
 // Lazy load recap components - only needed for ended sessions
 const SynthesisBoard = lazy(() => import('@/components/recap/synthesis-board').then(m => ({ default: m.SynthesisBoard })));
@@ -28,7 +28,6 @@ const KeyAgreements = lazy(() => import('@/components/recap/key-agreements').the
 const KeyAgreementsSkeleton = lazy(() => import('@/components/recap/key-agreements').then(m => ({ default: m.KeyAgreementsSkeleton })));
 const ActionItems = lazy(() => import('@/components/recap/action-items').then(m => ({ default: m.ActionItems })));
 const ActionItemsSkeleton = lazy(() => import('@/components/recap/action-items').then(m => ({ default: m.ActionItemsSkeleton })));
-const RatingPrompt = lazy(() => import('@/components/recap/rating-prompt').then(m => ({ default: m.RatingPrompt })));
 const RatingPromptSkeleton = lazy(() => import('@/components/recap/rating-prompt').then(m => ({ default: m.RatingPromptSkeleton })));
 
 // =============================================================================
@@ -254,30 +253,6 @@ function PostTalkView({
 }) {
   const router = useRouter();
   const partner = getPartnerInfo(talk.participants);
-  const [isRatingSubmitting, setIsRatingSubmitting] = useState(false);
-  const [ratingSubmitted, setRatingSubmitted] = useState(false);
-
-  // Format the ended date - use createdAt as proxy since we don't track ended_at
-  const endedAt = talk.createdAt;
-
-  // Handle rating submission
-  const handleRatingSubmit = useCallback(async (rating: TalkRating) => {
-    setIsRatingSubmitting(true);
-    try {
-      // TODO: Implement rating submission API endpoint
-      console.log('Rating submitted:', rating);
-      // Simulate API call
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      setRatingSubmitted(true);
-    } finally {
-      setIsRatingSubmitting(false);
-    }
-  }, []);
-
-  const handleSkipRating = useCallback(() => {
-    setRatingSubmitted(true);
-  }, []);
-
   // Handle share and download actions
   const handleShare = useCallback(() => {
     // TODO: Implement share functionality
@@ -348,6 +323,8 @@ function PostTalkView({
           </CardContent>
         </Card>
 
+        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
+
         <Button
           variant="outline"
           className="w-full"
@@ -387,6 +364,8 @@ function PostTalkView({
           </CardContent>
         </Card>
 
+        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
+
         <Button
           variant="outline"
           className="w-full"
@@ -422,15 +401,8 @@ function PostTalkView({
           </CardContent>
         </Card>
 
-        {/* Rating Prompt - only show if not submitted */}
-        {!ratingSubmitted && (
-          <RatingPrompt
-            talkId={talk.id}
-            onSubmit={handleRatingSubmit}
-            onSkip={handleSkipRating}
-            isSubmitting={isRatingSubmitting}
-          />
-        )}
+        {/* Check-in: feeds how the two of you are doing on the Partners page */}
+        <CheckInPrompt talkId={talk.id} partnerName={partner.name} />
 
         {/* Return to Hub button */}
         <div className="pt-4">

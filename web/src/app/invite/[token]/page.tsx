@@ -6,6 +6,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
 import { getTalkByInviteToken, recordConsent } from "@/lib/api/talks";
 import { ConsentForm } from "@/components/talk/consent-form";
+import { CheckInPrompt, HealthBadge, HealthReasons } from "@/components/partners";
+import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import type { Talk, ConsentRequest } from "@/lib/api/types";
@@ -129,10 +131,26 @@ export default function InvitePage() {
     );
   }
 
-  // Talk already started or ended
+  // Talk ended: the partner can check in, and sees the same status the creator does
+  if (talk.status === "ended") {
+    const creator = talk.participants.find((p) => p.role === "creator");
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-4">
+          <CheckInPrompt
+            talkId={talk.id}
+            partnerName={creator?.name || "Your partner"}
+            inviteToken={token}
+          />
+          <SharedHealth inviteToken={token} />
+        </div>
+      </div>
+    );
+  }
+
+  // Talk already started or cancelled
   if (
     talk.status === "in_progress" ||
-    talk.status === "ended" ||
     talk.status === "archived"
   ) {
     return (
@@ -147,7 +165,7 @@ export default function InvitePage() {
           <p className="text-muted-foreground">
             {talk.status === "archived"
               ? "This talk has been cancelled."
-              : "This talk has already started or ended."}
+              : "This talk has already started."}
           </p>
           <Button asChild variant="outline">
             <Link href="/">Go to Home</Link>
@@ -269,6 +287,27 @@ export default function InvitePage() {
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** How the two of you are doing, as the person who invited you sees it too. */
+function SharedHealth({ inviteToken }: { inviteToken: string }) {
+  const { data } = useQuery({
+    queryKey: ["partners", "invite", inviteToken],
+    queryFn: () => getHealthByInviteToken(inviteToken),
+  });
+  if (!data) return null;
+  return (
+    <div className="rounded-card border p-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-serif text-lg font-semibold">How you two are doing</h2>
+        <HealthBadge health={data} />
+      </div>
+      <HealthReasons reasons={data.reasons} />
+      <p className="text-xs text-muted-foreground">
+        You both see this same status. Neither of you sees the other&apos;s answers.
+      </p>
     </div>
   );
 }

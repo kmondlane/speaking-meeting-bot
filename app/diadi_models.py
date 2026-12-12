@@ -100,6 +100,19 @@ class FacilitatorConfig(BaseModel):
     )
 
 
+class CheckIn(BaseModel):
+    """One person's answers after a talk: how heard, understood and moved
+    forward they felt (1-5 each). Feeds the pair's relationship health."""
+
+    role: str = Field(..., description="'creator' or 'invitee'")
+    felt_heard: int = Field(..., ge=1, le=5, description="I felt heard")
+    understood: int = Field(
+        ..., ge=1, le=5, description="My partner understood what matters to me"
+    )
+    progress: int = Field(..., ge=1, le=5, description="We moved forward")
+    created_at: str = Field(..., description="ISO8601 timestamp")
+
+
 class Talk(BaseModel):
     """A Diadi facilitation talk."""
 
@@ -141,6 +154,16 @@ class Talk(BaseModel):
     )
     owner_session_id: Optional[str] = Field(
         None, description="Anonymous user session that owns this talk"
+    )
+    check_ins: List[CheckIn] = Field(
+        default_factory=list, description="Post-talk check-ins, one per person"
+    )
+    intervention_counts: Dict[str, int] = Field(
+        default_factory=dict,
+        description="How often each kind of intervention fired, recorded at the end",
+    )
+    balance_status: Optional[str] = Field(
+        None, description="Final talk balance status, recorded at the end"
     )
 
 
@@ -327,3 +350,78 @@ class TalkListResponse(BaseModel):
     total: int = Field(..., description="Total number of talks")
     hasMore: bool = Field(..., description="Whether there are more talks")
 
+
+
+# =============================================================================
+# Check-ins and relationship health
+# =============================================================================
+
+
+class CheckInRequest(BaseModel):
+    """Answers after a talk. The partner sends the invite token from their link;
+    the creator is known from their session."""
+
+    invite_token: Optional[str] = Field(
+        None, description="Invite token, when the partner is checking in"
+    )
+    felt_heard: int = Field(..., ge=1, le=5)
+    understood: int = Field(..., ge=1, le=5)
+    progress: int = Field(..., ge=1, le=5)
+
+
+class CheckInResponse(BaseModel):
+    talk_id: str
+    role: str
+    check_ins_recorded: int = Field(
+        ..., description="How many of the two people have checked in"
+    )
+
+
+class HealthReasonModel(BaseModel):
+    signal: str = Field(..., description="Which signal this reason comes from")
+    tone: str = Field(..., description="'concern', 'positive' or 'info'")
+    message: str
+
+
+class RelationshipHealth(BaseModel):
+    status: str = Field(
+        ..., description="'steady', 'needs_care', 'strained' or 'too_early'"
+    )
+    label: str = Field(..., description="The status in words")
+    trend: str = Field(
+        ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
+    )
+    reasons: List[HealthReasonModel]
+    talks_considered: int
+    signals: Dict[str, Optional[float]]
+
+
+class PartnerTalk(BaseModel):
+    id: str
+    title: Optional[str] = None
+    goal: str
+    status: TalkStatus
+    created_at: str
+    check_ins_recorded: int = Field(
+        0, description="How many of the two people checked in (answers stay private)"
+    )
+    balance_status: Optional[str] = None
+    escalations: int = 0
+    agreements: Optional[int] = None
+
+
+class PartnerSummary(BaseModel):
+    id: str
+    name: str
+    relationship_context: str
+    talk_count: int
+    last_talk_at: Optional[str] = None
+    health: RelationshipHealth
+
+
+class PartnerDetail(PartnerSummary):
+    talks: List[PartnerTalk]
+
+
+class PartnerListResponse(BaseModel):
+    partners: List[PartnerSummary]

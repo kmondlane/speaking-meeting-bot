@@ -10,16 +10,26 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.diadi_models import (
+    CheckIn,
+    CheckInRequest,
+    CheckInResponse,
     ConsentRequest,
     ConsentResponse,
     CreateTalkRequest,
     CreateTalkResponse,
     EndTalkResponse,
+    HealthReasonModel,
+    PartnerDetail,
+    PartnerListResponse,
+    PartnerSummary,
+    PartnerTalk,
+    RelationshipHealth,
     PauseResumeResponse,
     StartTalkRequest,
     StartTalkResponse,
     Talk,
     TalkListResponse,
+    TalkStatus,
     TalkSummary,
 )
 from app.services.talk_service import talk_service
@@ -597,3 +607,200 @@ async def get_talk_summary(talk_id: str, client_request: Request):
         )
 
     return summary
+
+
+
+# =============================================================================
+# Post-talk check-ins and relationship health
+# =============================================================================
+
+
+@router.post(
+    "/talks/{talk_id}/check-in",
+    tags=["talks"],
+    response_model=CheckInResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+        409: {"description": "Talk has not ended"},
+    },
+)
+async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Request):
+    """Record one person's check-in after a talk (how heard, understood and
+    moved forward they felt). The partner proves who they are with their invite
+    token; the creator with their session. Checking in again replaces the
+    earlier answers."""
+    from datetime import datetime
+
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    if talk.status != TalkStatus.ENDED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Check-ins open once the talk has ended",
+        )
+
+    session_id = getattr(client_request.state, "user_session_id", None)
+    if body.invite_token:
+        if body.invite_token != talk.invite_token:
+            raise HTTPException(status_code=403, detail="Invalid invite token")
+        role = "invitee"
+    elif session_id and session_id == talk.owner_session_id:
+        role = "creator"
+    else:
+        raise HTTPException(status_code=403, detail="Not part of this talk")
+
+    check_in = CheckIn(
+        role=role,
+        felt_heard=body.felt_heard,
+        understood=body.understood,
+        progress=body.progress,
+        created_at=datetime.utcnow().isoformat(),
+    )
+    talk.check_ins = [c for c in talk.check_ins if c.role != role] + [check_in]
+    update_talk(talk.id, talk)
+    return CheckInResponse(
+        talk_id=talk.id, role=role, check_ins_recorded=len(talk.check_ins)
+    )
+
+
+async def _partner_groups(owner_session_id: Optional[str]):
+    """The owner's talks grouped by partner, oldest talk first in each group."""
+    from core.relationship_health import partner_key
+    from core.talk_store import list_talks_async
+
+    from core.talk_store import TALK_STORE
+
+    if not owner_session_id:
+        return {}
+    # Saving to the database runs in the background, so the in-memory copy of a
+    # talk is the newest one (for example a check-in made a moment ago).
+    by_id = {t.id: t for t in await list_talks_async(owner_session_id=owner_session_id)}
+    by_id.update(TALK_STORE)
+    talks = [t for t in by_id.values() if t.owner_session_id == owner_session_id]
+    groups = {}
+    for talk in sorted(talks, key=lambda t: t.created_at):
+        groups.setdefault(partner_key(talk.partner_name), []).append(talk)
+    return groups
+
+
+async def _talk_record(talk):
+    from core.relationship_health import CheckInScores, TalkRecord
+    from core.talk_store import get_summary_async
+
+    summary = await get_summary_async(talk.id)
+    return TalkRecord(
+        talk_id=talk.id,
+        created_at=talk.created_at,
+        check_ins=[
+            CheckInScores(c.role, c.felt_heard, c.understood, c.progress)
+            for c in talk.check_ins
+        ],
+        balance_status=talk.balance_status
+        or (summary.balance.status if summary else None),
+        escalations=talk.intervention_counts.get("escalation", 0),
+        agreements=len(summary.key_agreements) if summary else None,
+    )
+
+
+def _health_model(result) -> RelationshipHealth:
+    return RelationshipHealth(
+        status=result.status.value,
+        label=result.label,
+        trend=result.trend.value,
+        reasons=[
+            HealthReasonModel(signal=r.signal, tone=r.tone, message=r.message)
+            for r in result.reasons
+        ],
+        talks_considered=result.talks_considered,
+        signals=result.signals,
+    )
+
+
+async def _partner(partner_id: str, talks, with_talks: bool):
+    from core.relationship_health import assess
+
+    records = {t.id: await _talk_record(t) for t in talks}
+    ended = [records[t.id] for t in talks if t.status == TalkStatus.ENDED]
+    latest = talks[-1]
+    fields = dict(
+        id=partner_id,
+        name=latest.partner_name,
+        relationship_context=latest.relationship_context,
+        talk_count=len(talks),
+        last_talk_at=latest.created_at,
+        health=_health_model(assess(ended)),
+    )
+    if not with_talks:
+        return PartnerSummary(**fields)
+    return PartnerDetail(
+        **fields,
+        talks=[
+            PartnerTalk(
+                id=t.id,
+                title=t.title,
+                goal=t.goal,
+                status=t.status,
+                created_at=t.created_at,
+                check_ins_recorded=len(t.check_ins),
+                balance_status=records[t.id].balance_status,
+                escalations=records[t.id].escalations,
+                agreements=records[t.id].agreements,
+            )
+            for t in reversed(talks)
+        ],
+    )
+
+
+@router.get(
+    "/talks/invite/{invite_token}/health",
+    tags=["partners"],
+    response_model=RelationshipHealth,
+    responses={404: {"description": "Talk not found for invite token"}},
+)
+async def get_health_by_invite_token(invite_token: str):
+    """The same health status the creator sees, for the invited partner.
+
+    Diadi promises symmetric visibility: neither person gets a private read
+    on the relationship. The partner has no account, so their invite link is
+    how they see it."""
+    from core.relationship_health import partner_key
+
+    talk = talk_service.get_talk_by_invite_token(invite_token)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found for invite token")
+    groups = await _partner_groups(talk.owner_session_id)
+    talks = groups.get(partner_key(talk.partner_name), [talk])
+    partner = await _partner(partner_key(talk.partner_name), talks, with_talks=False)
+    return partner.health
+
+
+@router.get("/partners", tags=["partners"], response_model=PartnerListResponse)
+async def list_partners(client_request: Request):
+    """Everyone you've had a talk with, each with the pair's health status."""
+    owner_session_id = getattr(client_request.state, "user_session_id", None)
+    groups = await _partner_groups(owner_session_id)
+    partners = [
+        await _partner(pid, talks, with_talks=False) for pid, talks in groups.items()
+    ]
+    partners.sort(key=lambda p: p.last_talk_at or "", reverse=True)
+    return PartnerListResponse(partners=partners)
+
+
+@router.get(
+    "/partners/{partner_id}",
+    tags=["partners"],
+    response_model=PartnerDetail,
+    responses={404: {"description": "No talks with this partner"}},
+)
+async def get_partner(partner_id: str, client_request: Request):
+    """One partner: the pair's health status, why, and your talks together."""
+    owner_session_id = getattr(client_request.state, "user_session_id", None)
+    groups = await _partner_groups(owner_session_id)
+    talks = groups.get(partner_id)
+    if not talks:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    return await _partner(partner_id, talks, with_talks=True)

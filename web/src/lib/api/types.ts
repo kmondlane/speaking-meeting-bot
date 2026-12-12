@@ -130,3 +130,68 @@ export interface TalkListResponse {
   total: number;
   hasMore: boolean;
 }
+
+// Post-talk check-ins and relationship health (app/diadi_models.py)
+
+export interface CheckInRequest {
+  /** The partner sends the invite token from their link; the creator sends none. */
+  invite_token?: string;
+  felt_heard: number;
+  understood: number;
+  progress: number;
+}
+
+export interface CheckInResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  check_ins_recorded: number;
+}
+
+export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";
+export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
+export type HealthReasonTone = "concern" | "positive" | "info";
+
+export interface HealthReason {
+  signal: string;
+  tone: HealthReasonTone;
+  message: string;
+}
+
+export interface RelationshipHealth {
+  status: HealthStatus;
+  label: string;
+  trend: HealthTrend;
+  reasons: HealthReason[];
+  talks_considered: number;
+  signals: Record<string, number | null>;
+}
+
+export interface PartnerTalk {
+  id: string;
+  title?: string | null;
+  goal: string;
+  status: TalkStatus;
+  created_at: string;
+  /** How many of the two checked in. Each person's answers stay private. */
+  check_ins_recorded: number;
+  balance_status?: BalanceStatus | null;
+  escalations: number;
+  agreements?: number | null;
+}
+
+export interface PartnerSummary {
+  id: string;
+  name: string;
+  relationship_context: string;
+  talk_count: number;
+  last_talk_at?: string | null;
+  health: RelationshipHealth;
+}
+
+export interface PartnerDetail extends PartnerSummary {
+  talks: PartnerTalk[];
+}
+
+export interface PartnerListResponse {
+  partners: PartnerSummary[];
+}

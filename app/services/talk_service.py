@@ -4,6 +4,7 @@ Handles talk lifecycle, state transitions, and business logic.
 """
 
 import json
+from collections import Counter
 import secrets
 import re
 from datetime import datetime
@@ -527,6 +528,18 @@ class TalkService:
                 "status": balance_snapshot["status"],
             }
             store_balance_metrics(talk_id, balance_metrics)
+
+        # Keep what relationship health needs on the talk itself, since the
+        # engines and trackers are gone once the talk ends.
+        talk.intervention_counts = dict(
+            Counter(
+                str(entry["type"])
+                for entry in (intervention_history or [])
+                if entry.get("type")
+            )
+        )
+        if balance_metrics:
+            talk.balance_status = balance_metrics["status"]
 
         # =====================================================================
         # STEP 3: Call MeetingBaas API to make the bot leave FIRST

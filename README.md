@@ -24,7 +24,7 @@ This fork adds Diadi, an AI facilitator for two-person talks, on top of the upst
 
 Starting a talk sends its bot through the same launch path as `POST /bots` (`launch_bot` in `app/routes.py`), so Diadi bots get upstream's pipeline, voice and MeetingBaas v2 handling. The only upstream code Diadi touches is `app/main.py`, `app/routes.py`, `app/websockets.py` and `scripts/meetingbaas.py`, each with a short hook marked "Diadi".
 
-To run Diadi end to end (backend, web app, deploy), see [`docs/diadi-setup.md`](docs/diadi-setup.md); [`docs/diadi-readiness.md`](docs/diadi-readiness.md) tracks what is done.
+To run Diadi end to end (backend, web app, deploy), see [`docs/diadi-setup.md`](docs/diadi-setup.md); [`docs/diadi-readiness.md`](docs/diadi-readiness.md) tracks what is done. How a pair's relationship health status works, and the research behind it, is in [`docs/diadi-relationship-health.md`](docs/diadi-relationship-health.md); a plan for messaging between partners is in [`docs/diadi-async-messaging.md`](docs/diadi-async-messaging.md).
 
 Diadi settings: `/talks` routes use an anonymous session cookie instead of the API key header and fall back to the server's `MEETING_BAAS_API_KEY`; `DIADI_DB_PATH` sets the SQLite file (default `diadi.db`); `CORS_ALLOW_ORIGINS` (or the older `ALLOWED_ORIGINS`) must list the frontend's origin, since the session cookie needs explicit origins.
 
