@@ -70,6 +70,21 @@ def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) 
     raise HTTPException(status_code=403, detail="Not part of this talk")
 
 
+async def _require_part_of_talk(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+) -> None:
+    """403 unless the caller is the talk's creator (by session) or, where an
+    invite token is accepted, its partner. A missing talk is left to the route
+    to report. Talks made without a session (internal or very old ones) have
+    no owner to check."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if talk is None or talk.owner_session_id is None:
+        return
+    _role_for(talk, invite_token, client_request)
+
+
 def _is_remembered(talk: Talk) -> bool:
     return BOTH_ROLES.issubset(talk.remembered_by)
 
@@ -192,8 +207,10 @@ async def list_talks(
     from core.talk_store import list_talks_async
 
     owner_session_id = getattr(client_request.state, "user_session_id", None)
-    talks = await list_talks_async(
-        owner_session_id=owner_session_id, status=status_filter
+    talks = (
+        await list_talks_async(owner_session_id=owner_session_id, status=status_filter)
+        if owner_session_id
+        else []
     )
 
     # Apply pagination
@@ -255,7 +272,7 @@ async def get_talk_by_invite_token(invite_token: str):
         404: {"description": "Talk not found"},
     },
 )
-async def get_talk(talk_id: str):
+async def get_talk(talk_id: str, client_request: Request):
     """
     Get a single talk by ID.
 
@@ -268,6 +285,7 @@ async def get_talk(talk_id: str):
     Raises:
         HTTPException: 404 if talk not found.
     """
+    await _require_part_of_talk(talk_id, client_request)
     talk = talk_service.get_talk(talk_id)
 
     if not talk:
@@ -383,6 +401,7 @@ async def start_talk(
     Raises:
         HTTPException: 404 if talk not found, 400 if not ready, 500 if start fails.
     """
+    await _require_part_of_talk(talk_id, client_request)
     api_key = _meetingbaas_api_key(client_request)
 
     try:
@@ -436,7 +455,7 @@ async def start_talk(
         404: {"description": "Talk not found"},
     },
 )
-async def pause_talk(talk_id: str):
+async def pause_talk(talk_id: str, client_request: Request):
     """
     Pause AI facilitation for a talk (kill switch).
 
@@ -453,6 +472,7 @@ async def pause_talk(talk_id: str):
     Raises:
         HTTPException: 404 if talk not found, 400 if not in progress.
     """
+    await _require_part_of_talk(talk_id, client_request)
     try:
         talk = await talk_service.pause_facilitation(talk_id)
         return PauseResumeResponse(status=talk.status)
@@ -487,7 +507,7 @@ async def pause_talk(talk_id: str):
         404: {"description": "Talk not found"},
     },
 )
-async def resume_talk(talk_id: str):
+async def resume_talk(talk_id: str, client_request: Request):
     """
     Resume AI facilitation for a paused talk.
 
@@ -503,6 +523,7 @@ async def resume_talk(talk_id: str):
     Raises:
         HTTPException: 404 if talk not found, 400 if not paused.
     """
+    await _require_part_of_talk(talk_id, client_request)
     try:
         talk = await talk_service.resume_facilitation(talk_id)
         return PauseResumeResponse(status=talk.status)
@@ -560,6 +581,7 @@ async def end_talk(talk_id: str, client_request: Request):
     Raises:
         HTTPException: 404 if talk not found, 400 if talk cannot be ended.
     """
+    await _require_part_of_talk(talk_id, client_request)
     api_key = _meetingbaas_api_key(client_request)
 
     try:
@@ -602,7 +624,9 @@ async def end_talk(talk_id: str, client_request: Request):
         404: {"description": "Talk not found or summary not available"},
     },
 )
-async def get_talk_summary(talk_id: str, client_request: Request):
+async def get_talk_summary(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
     """
     Get the summary for a completed talk.
 
@@ -625,6 +649,7 @@ async def get_talk_summary(talk_id: str, client_request: Request):
     Raises:
         HTTPException: 404 if talk not found or summary not yet available.
     """
+    await _require_part_of_talk(talk_id, client_request, invite_token)
     # Import here to avoid circular dependency
     from core.talk_store import get_talk_async, get_summary_async
 

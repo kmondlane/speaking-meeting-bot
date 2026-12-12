@@ -129,6 +129,17 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         await websocket.close(code=4004, reason="Talk not found")
         return
 
+    # Only the talk's creator (session cookie) or its partner (invite token)
+    # may follow a talk. Talks made without a session have no owner to check.
+    from app.middleware import COOKIE_NAME
+
+    if talk.owner_session_id is not None and not (
+        websocket.cookies.get(COOKIE_NAME) == talk.owner_session_id
+        or websocket.query_params.get("invite_token") == talk.invite_token
+    ):
+        await websocket.close(code=4003, reason="Not part of this talk")
+        return
+
     # Reject connections for ended talks with normal closure code
     # so the frontend doesn't attempt to reconnect
     if talk.status == TalkStatus.ENDED:

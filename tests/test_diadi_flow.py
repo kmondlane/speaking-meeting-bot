@@ -490,3 +490,48 @@ def test_both_people_follow_up_on_what_they_agreed(
     assert client.post(
         f"/talks/{talk_id}/follow-ups/zz", json={"status": "done"}
     ).status_code == 404
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_only_the_two_people_can_see_or_run_a_talk(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    import time
+
+    from starlette.websockets import WebSocketDisconnect
+
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+
+    # Anyone who learns a talk's id, but isn't one of its two people.
+    stranger = TestClient(client.app)
+    assert stranger.get(f"/talks/{talk_id}").status_code == 403
+    for action in ("start", "pause", "resume", "end"):
+        response = stranger.post(
+            f"/talks/{talk_id}/{action}", json={"meeting_url": MEETING_URL}
+        )
+        assert response.status_code == 403, action
+    assert stranger.get("/talks").json()["talks"] == []
+    with stranger.websocket_connect(f"/talks/{talk_id}/events") as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    assert closed.value.code == 4003
+
+    assert client.post(
+        f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}
+    ).status_code == 200
+    assert client.post(f"/talks/{talk_id}/end").status_code == 200
+    for _ in range(50):
+        if client.get(f"/talks/{talk_id}/summary").status_code == 200:
+            break
+        time.sleep(0.1)
+    assert client.get(f"/talks/{talk_id}/summary").status_code == 200
+    assert stranger.get(f"/talks/{talk_id}/summary").status_code == 403
+    # The partner reads the summary with their invite token.
+    assert stranger.get(
+        f"/talks/{talk_id}/summary?invite_token={token}"
+    ).status_code == 200
