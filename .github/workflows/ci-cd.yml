@@ -145,7 +145,7 @@ jobs:
       - name: Walk both people through Diadi
         env:
           E2E_OUT: e2e-out
-        run: poetry run python e2e/run.py
+        run: E2E_LOG_SHOTS=1 poetry run python e2e/run.py
 
       - name: Keep the screenshots, report and logs
         if: always()

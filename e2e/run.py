@@ -20,6 +20,7 @@ Exit status is 1 if any step failed.
 """
 
 import asyncio
+import base64
 import os
 import re
 import signal
@@ -201,6 +202,11 @@ class Walk:
         for who, page in self.pages.items():
             try:
                 await page.screenshot(path=str(OUT / self.name / f"{self.n:02d}-{label}-{who}.png"))
+                if os.environ.get("E2E_LOG_SHOTS") and (self.name == "phone" or "FAILED" in label):
+                    jpg = await page.screenshot(type="jpeg", quality=45, full_page=True)
+                    print(f"=====SHOT {self.name}-{self.n:02d}-{label}-{who}.jpg", flush=True)
+                    print(base64.b64encode(jpg).decode(), flush=True)
+                    print("=====END", flush=True)
             except Exception:
                 pass
 
@@ -237,6 +243,7 @@ class Walk:
                         f"{page.url}\n{tree}"
                     )
                     detail += f"\n    {who} at {page.url}"
+                    print(f"----- {who} page at {page.url} -----\n{tree[:6000]}\n-----", flush=True)
                 except Exception:
                     pass
             self.report.add(self.name, label, False, detail[:1500])
@@ -294,10 +301,13 @@ async def make_talk(page: Page, walk: Walk, state: dict) -> None:
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]
         await page.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
-        await expect(shown(page.get_by_text("Waiting for Bob..."))).to_be_visible(timeout=WAIT)
+
+    async def waiting_room():
+        await expect(shown(page.get_by_text(re.compile(r"Waiting for Bob")))).to_be_visible(timeout=WAIT)
 
     await walk.step("Alice fills in the new talk wizard (and fixes a missing name)", wizard_identity, True)
-    await walk.step("Alice creates the talk and waits for Bob", wizard_rest, True)
+    await walk.step("Alice creates the talk", wizard_rest, True)
+    await walk.step("Alice's talk page says it is waiting for Bob", waiting_room)
 
 
 async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
