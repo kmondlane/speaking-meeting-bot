@@ -23,8 +23,8 @@
     --primary-foreground: 0 0% 98%; /* #FFFFFF */
 
     /* Secondary CTA (olive/sage green) */
-    --secondary: 0 0% 96.1%; /* #6B7B5C */
-    --secondary-foreground: 0 0% 9%; /* #FFFFFF */
+    --secondary: 91 14% 42%; /* #6B7B5C, 4.5:1 on white as text */
+    --secondary-foreground: 0 0% 100%; /* #FFFFFF */
 
     /* Muted elements */
     --muted: 0 0% 96.1%; /* Light gray background */

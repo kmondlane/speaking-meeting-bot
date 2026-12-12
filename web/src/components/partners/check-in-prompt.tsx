@@ -37,7 +37,7 @@ function ScaleQuestion({
       <legend id={id} className="text-sm font-medium">
         {question}
       </legend>
-      <div role="radiogroup" aria-labelledby={id} className="grid grid-cols-5 gap-1.5">
+      <div role="radiogroup" aria-labelledby={id} className="grid grid-cols-5 gap-1">
         {SCALE.map((option) => (
           <button
             key={option.value}
@@ -47,7 +47,7 @@ function ScaleQuestion({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              "rounded-lg border px-1 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "min-w-0 rounded-lg border px-0 py-2 text-[11px] leading-tight sm:px-1 sm:text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               value === option.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted",
             )}
           >
