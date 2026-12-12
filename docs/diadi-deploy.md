@@ -92,6 +92,23 @@ On every start the backend logs one warning per missing setting
 - Long talks: Cloud Run closes a request after 60 minutes, so a live screen
   open longer than that reconnects.
 
+## What CI proves before a deploy
+
+The "End-to-end (production containers)" job builds both images exactly as
+the deploy does, runs them in production mode behind a local HTTPS proxy (as
+Cloud Run's front end is), and walks two people through Diadi in Chromium
+(desktop) and WebKit (iPhone 13): emailed sign-in, a whole talk with the bot,
+pause and resume from both sides, the summary, follow-ups and note emails,
+check-ins and the shared health status, a redeploy that restores from the
+backup, an email change and deleting accounts and talks. It also checks the
+web app's security headers and that the backend hides its bot API and docs.
+
+Stand-ins in that job: MeetingBaas (creating and removing the meeting bot),
+the bot process itself (speech-to-text, voice and the talking model; the test
+plays the bot over the real websocket), the OpenAI summary, and Resend (the
+app sends real Resend requests to a local inbox). The backup folder is a
+local mount, not a Cloud Storage bucket. Everything else is the real code.
+
 ## Pre-launch checklist
 
 Before the first deploy:
