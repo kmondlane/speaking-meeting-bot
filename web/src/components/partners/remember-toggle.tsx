@@ -42,10 +42,10 @@ export function RememberToggle({
   const otherOn = rememberedBy.includes(otherRole);
 
   const mutation = useMutation({
-    mutationFn: (remember: boolean) =>
-      partnerId
-        ? setPartnerMemory(partnerId, remember)
-        : setTalkMemory(talkId as string, { remember, invite_token: inviteToken }),
+    mutationFn: async (remember: boolean): Promise<void> => {
+      if (partnerId) await setPartnerMemory(partnerId, remember);
+      else await setTalkMemory(talkId as string, { remember, invite_token: inviteToken });
+    },
     onMutate: (remember) => setOn(remember),
     onError: () => setOn((current) => !current),
     onSettled: () => {
