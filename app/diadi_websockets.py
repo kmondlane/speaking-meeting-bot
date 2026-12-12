@@ -1,0 +1,297 @@
+"""Diadi live-talk websockets, kept apart from upstream's app/websockets.py.
+
+Two pieces:
+- /talks/{talk_id}/events: the Diadi frontend's live feed (balance, interventions,
+  timing, AI status).
+- handle_pipecat_message(): called by upstream's /pipecat/{client_id} handler for
+  each message. A Diadi bot sends its events as JSON in protobuf text frames (see
+  scripts/diadi_pipeline.py); this records or broadcasts them and returns True.
+  Anything else returns False and upstream handles it as before.
+"""
+
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.diadi_models import TalkStatus
+from core.talk_store import (
+    TALK_EVENTS,
+    broadcast_talk_event,
+    get_talk_async,
+    get_talk_by_client_id,
+    record_speaker_activity,
+    record_speaker_durations,
+    record_speech_activity,
+    record_tension,
+    register_event_connection,
+    unregister_event_connection,
+)
+from meetingbaas_pipecat.utils.logger import logger
+from protobufs import frames_pb2
+
+diadi_websocket_router = APIRouter(include_in_schema=False)
+
+
+async def handle_pipecat_message(message: dict, client_id: str) -> bool:
+    """Handle a Diadi event from a Pipecat child; False means not ours."""
+    # Only bots started for a talk send Diadi events; skip the parse otherwise.
+    if get_talk_by_client_id(client_id) is None:
+        return False
+    if message.get("bytes") is not None:
+        try:
+            frame = frames_pb2.Frame()
+            frame.ParseFromString(message["bytes"])
+        except Exception:
+            return False
+        if not frame.HasField("text"):
+            return False
+        return await _handle_pipecat_event_payload(frame.text.text, client_id)
+    if message.get("text") is not None:
+        return await _handle_pipecat_event_payload(message["text"], client_id)
+    return False
+
+
+async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bool:
+    """Parse and broadcast a Pipecat event payload if it matches event shape."""
+    try:
+        payload = json.loads(payload_text)
+    except json.JSONDecodeError:
+        return False
+
+    event_type = payload.get("type")
+    event_data = payload.get("data")
+    if not event_type or not isinstance(event_data, dict):
+        return False
+
+    talk_id = payload.get("session_id")
+    if not talk_id:
+        talk = get_talk_by_client_id(client_id)
+        talk_id = talk.id if talk else None
+
+    if not talk_id:
+        return False
+
+    if event_type == "speech_activity":
+        is_speaking = event_data.get("is_speaking")
+        if isinstance(is_speaking, bool):
+            record_speech_activity(talk_id, is_speaking)
+        return True
+
+    if event_type == "speaker_durations":
+        durations = (
+            event_data.get("durations_ms")
+            or event_data.get("durationsMs")
+            or {}
+        )
+        if isinstance(durations, dict):
+            record_speaker_durations(talk_id, durations)
+        return True
+
+    if event_type == "tension":
+        # Only a number comes from the bot; it stays on the server and feeds
+        # the cool-down offer in the talk timer.
+        level = event_data.get("level")
+        if isinstance(level, (int, float)) and not isinstance(level, bool):
+            record_tension(talk_id, level)
+        return True
+
+    if event_type == "speaker_activity":
+        speaker_label = event_data.get("speaker_id") or event_data.get("speaker_label")
+        is_speaking = event_data.get("is_speaking")
+        if speaker_label is not None and isinstance(is_speaking, bool):
+            record_speaker_activity(talk_id, str(speaker_label), is_speaking)
+        return True
+
+    await broadcast_talk_event(talk_id, event_type, event_data)
+    return True
+
+
+async def _may_follow(websocket: WebSocket, talk) -> bool:
+    """The talk's creator (this browser, or their account on any device) or its
+    partner (invite link, or the account they keep the talk on)."""
+    from app.middleware import COOKIE_NAME
+
+    if websocket.query_params.get("invite_token") == talk.invite_token:
+        return True
+    session_id = websocket.cookies.get(COOKIE_NAME)
+    if not session_id:
+        return False
+    if session_id == talk.owner_session_id:
+        return True
+    try:
+        from core.database import get_user_session
+
+        session = await get_user_session(session_id)
+    except Exception:
+        return False
+    account_id = session.get("account_id") if session else None
+    return bool(account_id) and account_id in (
+        talk.owner_account_id,
+        talk.invitee_account_id,
+    )
+
+
+@diadi_websocket_router.websocket("/talks/{talk_id}/events")
+async def talk_events_websocket(websocket: WebSocket, talk_id: str):
+    """WebSocket endpoint for real-time talk events.
+
+    This endpoint is used by the Diadi frontend to receive real-time updates
+    about talk state, talk balance, interventions, and timing.
+
+    Events sent from server:
+        - session_state: Current talk status
+        - balance_update: Talk time balance between participants
+        - intervention: AI intervention notification
+        - time_remaining: Time warning updates
+        - participant_status: Participant join/leave events
+        - ai_status: AI facilitator status (listening, preparing, etc.)
+        - error: Error notifications
+
+    Messages accepted from client:
+        - ping: Heartbeat (responds with pong)
+        - update_settings: Update facilitator settings mid-talk
+        - intervention_ack: Acknowledge intervention was seen/dismissed
+    """
+    await websocket.accept()
+
+    # Validate talk exists (a talk from before a restart is in the database)
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        logger.warning(f"Talk events WebSocket: Talk {talk_id} not found")
+        await websocket.close(code=4004, reason="Talk not found")
+        return
+
+    # Only the talk's creator or its partner may follow a talk. Talks made
+    # without a session have no owner to check.
+    if talk.owner_session_id is not None and not await _may_follow(websocket, talk):
+        await websocket.close(code=4003, reason="Not part of this talk")
+        return
+
+    # Reject connections for ended talks with normal closure code
+    # so the frontend doesn't attempt to reconnect
+    if talk.status == TalkStatus.ENDED:
+        logger.info(f"Talk events WebSocket: Talk {talk_id} has ended, closing connection")
+        await websocket.close(code=1000, reason="Talk ended")
+        return
+
+    # Register this connection for talk events
+    register_event_connection(talk_id, websocket)
+    logger.info(
+        f"Talk events WebSocket connected for talk {talk_id}. "
+        f"Total connections: {len(TALK_EVENTS.get(talk_id, []))}"
+    )
+
+    try:
+        # Send initial talk state
+        facilitator_paused = talk.status == TalkStatus.PAUSED
+        if facilitator_paused:
+            ai_status = "paused"
+        elif talk.status == TalkStatus.IN_PROGRESS:
+            ai_status = "listening"
+        else:
+            ai_status = "idle"
+
+        await websocket.send_json(
+            {
+                "type": "session_state",
+                "data": {
+                    "status": talk.status.value,
+                    "goal": talk.goal,
+                    "durationMinutes": talk.duration_minutes,
+                    "participants": [
+                        {
+                            "id": p.id,
+                            "name": p.name,
+                            "role": p.role,
+                            "consented": p.consented,
+                        }
+                        for p in talk.participants
+                    ],
+                    "facilitatorConfig": {
+                        "persona": talk.facilitator.persona.value,
+                        "interruptAuthority": talk.facilitator.interrupt_authority,
+                        "directInquiry": talk.facilitator.direct_inquiry,
+                        "silenceDetection": talk.facilitator.silence_detection,
+                    },
+                    "botId": talk.bot_id,
+                    "clientId": talk.client_id,
+                    "facilitatorPaused": facilitator_paused,
+                    "aiStatus": ai_status,
+                },
+                "timestamp": datetime.utcnow().isoformat(),
+            }
+        )
+
+        # Listen for client messages
+        while True:
+            try:
+                data = await websocket.receive_text()
+                message = json.loads(data)
+                message_type = message.get("type")
+
+                if message_type == "ping":
+                    # Heartbeat response
+                    await websocket.send_json(
+                        {
+                            "type": "pong",
+                            "timestamp": datetime.utcnow().isoformat(),
+                        }
+                    )
+
+                elif message_type == "update_settings":
+                    # Update facilitator settings mid-talk
+                    settings = message.get("data") or message.get("settings", {})
+                    logger.info(
+                        f"Talk {talk_id}: Received settings update: {settings}"
+                    )
+                    # TODO: Forward settings to Pipecat process
+                    # await update_pipecat_settings(talk.client_id, settings)
+
+                    # Acknowledge the update
+                    await websocket.send_json(
+                        {
+                            "type": "settings_updated",
+                            "data": settings,
+                            "timestamp": datetime.utcnow().isoformat(),
+                        }
+                    )
+
+                elif message_type == "intervention_ack":
+                    # Log that intervention was acknowledged
+                    intervention_id = (
+                        message.get("data", {}).get("intervention_id")
+                        or message.get("intervention_id")
+                    )
+                    logger.info(
+                        f"Talk {talk_id}: Intervention {intervention_id} acknowledged"
+                    )
+                    # Could track this for analytics
+
+                else:
+                    logger.debug(
+                        f"Talk {talk_id}: Unknown message type: {message_type}"
+                    )
+
+            except json.JSONDecodeError as e:
+                logger.warning(f"Talk {talk_id}: Invalid JSON received: {e}")
+                await websocket.send_json(
+                    {
+                        "type": "error",
+                        "data": {"message": "Invalid JSON format"},
+                        "timestamp": datetime.utcnow().isoformat(),
+                    }
+                )
+
+    except WebSocketDisconnect:
+        logger.info(f"Talk events WebSocket disconnected for talk {talk_id}")
+    except Exception as e:
+        logger.error(f"Talk events WebSocket error for talk {talk_id}: {e}")
+    finally:
+        # Unregister connection
+        unregister_event_connection(talk_id, websocket)
+        remaining = len(TALK_EVENTS.get(talk_id, []))
+        logger.info(
+            f"Talk events WebSocket cleaned up for talk {talk_id}. "
+            f"Remaining connections: {remaining}"
+        )

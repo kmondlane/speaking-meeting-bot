@@ -30,7 +30,7 @@ import { getInterventionLabel } from '@/types/intervention';
 
 export interface InterventionOverlayProps {
   /** Optional session ID for analytics */
-  sessionId?: string;
+  talkId?: string;
   /** Callback when intervention is acknowledged */
   onAcknowledge?: (interventionId: string) => void;
   /** Callback when intervention is dismissed (auto or manual) */
@@ -417,7 +417,7 @@ function InterventionCard({
         </div>
 
         {/* Message */}
-        <p className="text-base sm:text-lg font-serif italic leading-relaxed mb-4 sm:mb-6">
+        <p id="intervention-message" className="text-base sm:text-lg font-serif italic leading-relaxed mb-4 sm:mb-6">
           &ldquo;{intervention.message}&rdquo;
         </p>
 
@@ -469,13 +469,13 @@ function InterventionCard({
  * handling auto-dismiss, and emitting callbacks.
  */
 export function InterventionOverlay({
-  sessionId: _sessionId,
+  talkId: _talkId,
   onAcknowledge,
   onDismiss,
   className,
 }: InterventionOverlayProps) {
-  // sessionId available for future analytics integration
-  void _sessionId;
+  // talkId available for future analytics integration
+  void _talkId;
   const { current, isOverlayVisible, dismiss, acknowledge } =
     useInterventionStore();
   const autoDismissTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -543,7 +543,7 @@ export function InterventionOverlay({
       )}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="intervention-title"
+      aria-label="A note from your facilitator"
       aria-describedby="intervention-message"
     >
       {/* Click outside to dismiss (only for non-critical) */}

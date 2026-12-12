@@ -1,0 +1,412 @@
+"""SQLite database layer for persistent storage.
+
+Provides async database access via aiosqlite for:
+- Anonymous user sessions (browser cookie-based)
+- Talk persistence (survives server restarts)
+- Talk summary persistence
+"""
+
+import os
+from datetime import datetime, timezone
+from typing import Optional
+
+import aiosqlite
+from loguru import logger
+
+# Database file path (configurable via environment variable)
+DB_PATH = os.getenv("DIADI_DB_PATH", "diadi.db")
+
+# Module-level connection (initialized on startup, closed on shutdown)
+_db: Optional[aiosqlite.Connection] = None
+
+
+async def init_db() -> None:
+    """Initialize the database connection and create tables.
+
+    Should be called once during FastAPI startup.
+    """
+    global _db
+    try:
+        _db = await aiosqlite.connect(DB_PATH)
+        _db.row_factory = aiosqlite.Row
+        await _db.execute("PRAGMA journal_mode=WAL")
+        await _db.execute("PRAGMA foreign_keys=ON")
+
+        await _db.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                metadata TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS talks (
+                id TEXT PRIMARY KEY,
+                owner_session_id TEXT NOT NULL REFERENCES user_sessions(id),
+                data TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS talk_summaries (
+                talk_id TEXT PRIMARY KEY REFERENCES talks(id),
+                data TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS accounts (
+                id TEXT PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE,
+                name TEXT,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sign_in_tokens (
+                token_hash TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                name TEXT,
+                next_path TEXT,
+                account_id TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_talks_owner
+                ON talks(owner_session_id);
+            CREATE INDEX IF NOT EXISTS idx_talks_created
+                ON talks(created_at DESC);
+            """
+        )
+        # Sessions made before accounts existed have no account column yet.
+        cursor = await _db.execute("PRAGMA table_info(user_sessions)")
+        columns = {row[1] for row in await cursor.fetchall()}
+        if "account_id" not in columns:
+            await _db.execute("ALTER TABLE user_sessions ADD COLUMN account_id TEXT")
+        await _db.commit()
+        logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
+    except Exception as e:
+        logger.error(f"Failed to initialize database at {DB_PATH}: {e}")
+        raise
+
+
+async def close_db() -> None:
+    """Close the database connection.
+
+    Should be called during FastAPI shutdown.
+    """
+    global _db
+    if _db:
+        await _db.close()
+        _db = None
+        logger.info(f"Database connection closed ({DB_PATH})")
+
+
+def get_db() -> aiosqlite.Connection:
+    """Get the active database connection.
+
+    Raises:
+        RuntimeError: If the database has not been initialized.
+    """
+    if _db is None:
+        logger.error("Database not initialized — init_db() was not called")
+        raise RuntimeError("Database not initialized. Call init_db() first.")
+    return _db
+
+
+# =========================================================================
+# User Session Operations
+# =========================================================================
+
+
+async def create_user_session(session_id: str) -> None:
+    """Create a new anonymous user session."""
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "INSERT INTO user_sessions (id, created_at, last_seen_at) VALUES (?, ?, ?)",
+        (session_id, now, now),
+    )
+    await db.commit()
+
+
+async def get_user_session(session_id: str) -> Optional[dict]:
+    """Look up a user session by ID. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id, created_at, last_seen_at, account_id FROM user_sessions WHERE id = ?",
+        (session_id,),
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row[0],
+        "created_at": row[1],
+        "last_seen_at": row[2],
+        "account_id": row[3],
+    }
+
+
+async def touch_user_session(session_id: str) -> None:
+    """Update the last_seen_at timestamp for a user session."""
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "UPDATE user_sessions SET last_seen_at = ? WHERE id = ?",
+        (now, session_id),
+    )
+    await db.commit()
+
+
+# =========================================================================
+# Accounts (email sign-in links)
+# =========================================================================
+
+
+async def set_session_account(session_id: str, account_id: Optional[str]) -> None:
+    """Sign a browser session in to an account (or out, with None)."""
+    db = get_db()
+    await db.execute(
+        "UPDATE user_sessions SET account_id = ? WHERE id = ?", (account_id, session_id)
+    )
+    await db.commit()
+
+
+async def save_sign_in_token(
+    token_hash: str,
+    email: str,
+    name: Optional[str],
+    next_path: Optional[str],
+    expires_at: str,
+    account_id: Optional[str] = None,
+) -> None:
+    """Only the token's hash is kept, so a copy of the database can't sign anyone in.
+    With account_id the token confirms that account's new email address."""
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "INSERT INTO sign_in_tokens "
+        "(token_hash, email, name, next_path, account_id, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (token_hash, email, name, next_path, account_id, now, expires_at),
+    )
+    await db.commit()
+
+
+async def recent_sign_in_tokens(email: str, since: str) -> int:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT COUNT(*) FROM sign_in_tokens WHERE email = ? AND created_at >= ?",
+        (email, since),
+    )
+    row = await cursor.fetchone()
+    return int(row[0]) if row else 0
+
+
+async def use_sign_in_token(token_hash: str, now: str) -> Optional[dict]:
+    """Mark a sign-in token used and return it, if it exists, is unused and
+    hasn't expired. A token works once."""
+    db = get_db()
+    cursor = await db.execute(
+        "UPDATE sign_in_tokens SET used_at = ? "
+        "WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+        (now, token_hash, now),
+    )
+    await db.commit()
+    if cursor.rowcount != 1:
+        return None
+    cursor = await db.execute(
+        "SELECT email, name, next_path, account_id FROM sign_in_tokens WHERE token_hash = ?",
+        (token_hash,),
+    )
+    row = await cursor.fetchone()
+    if not row:
+        return None
+    return {"email": row[0], "name": row[1], "next": row[2], "account_id": row[3]}
+
+
+async def get_account(account_id: str) -> Optional[dict]:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id, email, name, created_at FROM accounts WHERE id = ?", (account_id,)
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return None
+    return {"id": row[0], "email": row[1], "name": row[2], "created_at": row[3]}
+
+
+async def get_account_by_email(email: str) -> Optional[dict]:
+    db = get_db()
+    cursor = await db.execute("SELECT id FROM accounts WHERE email = ?", (email,))
+    row = await cursor.fetchone()
+    return await get_account(row[0]) if row else None
+
+
+async def create_account(account_id: str, email: str, name: Optional[str]) -> dict:
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        "INSERT INTO accounts (id, email, name, created_at) VALUES (?, ?, ?, ?)",
+        (account_id, email, name, now),
+    )
+    await db.commit()
+    return {"id": account_id, "email": email, "name": name, "created_at": now}
+
+
+async def rename_account(account_id: str, name: str) -> None:
+    db = get_db()
+    await db.execute("UPDATE accounts SET name = ? WHERE id = ?", (name, account_id))
+    await db.commit()
+
+
+async def change_account_email(account_id: str, email: str) -> Optional[str]:
+    """Move an account to a new email address. Returns the old address. Links
+    already sent to the old address stop working."""
+    db = get_db()
+    account = await get_account(account_id)
+    if not account:
+        return None
+    await db.execute("UPDATE accounts SET email = ? WHERE id = ?", (email, account_id))
+    await db.execute(
+        "DELETE FROM sign_in_tokens WHERE email = ? AND used_at IS NULL", (account["email"],)
+    )
+    await db.commit()
+    return account["email"]
+
+
+async def delete_account(account_id: str) -> None:
+    """Remove the account, its sign-in tokens, and sign out its sessions."""
+    db = get_db()
+    account = await get_account(account_id)
+    if account:
+        await db.execute("DELETE FROM sign_in_tokens WHERE email = ?", (account["email"],))
+    await db.execute(
+        "UPDATE user_sessions SET account_id = NULL WHERE account_id = ?", (account_id,)
+    )
+    await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+    await db.commit()
+
+
+async def sessions_for_account(account_id: str) -> list[str]:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id FROM user_sessions WHERE account_id = ?", (account_id,)
+    )
+    return [row[0] for row in await cursor.fetchall()]
+
+
+async def load_talks_for_account(account_id: str) -> list[str]:
+    """Talks this account created or was invited to."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT data FROM talks "
+        "WHERE json_extract(data, '$.owner_account_id') = ? "
+        "OR json_extract(data, '$.invitee_account_id') = ? "
+        "ORDER BY created_at DESC",
+        (account_id, account_id),
+    )
+    return [row[0] for row in await cursor.fetchall()]
+
+
+# =========================================================================
+# Talk Persistence Operations
+# =========================================================================
+
+
+async def persist_talk(talk_id: str, owner_session_id: str, data_json: str) -> None:
+    """Insert or update a talk in the database."""
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        """
+        INSERT INTO talks (id, owner_session_id, data, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+        """,
+        (talk_id, owner_session_id, data_json, now, now),
+    )
+    await db.commit()
+
+
+async def load_talk(talk_id: str) -> Optional[str]:
+    """Load a talk's JSON data from the database. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute("SELECT data FROM talks WHERE id = ?", (talk_id,))
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+async def load_talk_by_invite_token(invite_token: str) -> Optional[str]:
+    """Load a talk's JSON data by its invite token, so a partner's link keeps
+    working after a restart. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT data FROM talks WHERE json_extract(data, '$.invite_token') = ?",
+        (invite_token,),
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+async def load_talks_for_owner(owner_session_id: str) -> list[str]:
+    """Load all talk JSON blobs for a given owner, newest first."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT data FROM talks WHERE owner_session_id = ? ORDER BY created_at DESC",
+        (owner_session_id,),
+    )
+    rows = await cursor.fetchall()
+    return [row[0] for row in rows]
+
+
+async def delete_talk_from_db(talk_id: str) -> bool:
+    """Delete a talk from the database. Returns True if deleted."""
+    db = get_db()
+    # The summary row refers to the talk, so it goes first.
+    await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
+    cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
+    await db.commit()
+    return cursor.rowcount > 0
+
+
+async def get_talk_owner(talk_id: str) -> Optional[str]:
+    """Get the owner_session_id for a talk. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT owner_session_id FROM talks WHERE id = ?", (talk_id,)
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
+# =========================================================================
+# Talk Summary Persistence Operations
+# =========================================================================
+
+
+async def persist_talk_summary(talk_id: str, data_json: str) -> None:
+    """Insert or update a talk summary in the database."""
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        """
+        INSERT INTO talk_summaries (talk_id, data, created_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(talk_id) DO UPDATE SET data = excluded.data, created_at = excluded.created_at
+        """,
+        (talk_id, data_json, now),
+    )
+    await db.commit()
+
+
+async def load_talk_summary(talk_id: str) -> Optional[str]:
+    """Load a talk summary's JSON data. Returns None if not found."""
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT data FROM talk_summaries WHERE talk_id = ?", (talk_id,)
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None

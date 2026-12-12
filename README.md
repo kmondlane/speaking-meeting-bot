@@ -8,6 +8,26 @@
 
 This repository expands upon [Pipecat](https://github.com/pipecat-ai/pipecat)'s Python framework for building voice and multimodal conversational agents. Our implementation creates AI meeting agents that can join and participate in Google Meet and Microsoft Teams meetings with distinct personalities and capabilities defined in Markdown files.
 
+## Diadi (this fork)
+
+This fork adds Diadi, an AI facilitator for two-person talks, on top of the upstream Meeting BaaS speaking bot. Diadi is kept as a layer so upstream changes merge with few conflicts:
+
+| Piece | Where |
+| --- | --- |
+| Talk API (`/talks/...`: create, invite, consent, start, pause, resume, end, summary) | `app/diadi_routes.py`, `app/services/talk_service.py`, `app/diadi_models.py` |
+| Live talk feed for the frontend (`WS /talks/{talk_id}/events`) | `app/diadi_websockets.py` |
+| Talk state, balance tracking, interventions, SQLite storage | `core/talk_store.py`, `core/balance_tracker.py`, `core/intervention_engine.py`, `core/database.py` |
+| Facilitation steps in the bot (control messages, pause, spoken interventions, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
+| Facilitator personas | `config/personas/{neutral_mediator,deep_empath,decision_catalyst}` |
+| Next.js frontend | `web/` |
+| Cloud Run deploy (runs on pushes to `gcp-deployment` only) | `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |
+
+Starting a talk sends its bot through the same launch path as `POST /bots` (`launch_bot` in `app/routes.py`), so Diadi bots get upstream's pipeline, voice and MeetingBaas v2 handling. The only upstream code Diadi touches is `app/main.py`, `app/routes.py`, `app/websockets.py` and `scripts/meetingbaas.py`, each with a short hook marked "Diadi".
+
+To run Diadi end to end (backend, web app, deploy), see [`docs/diadi-setup.md`](docs/diadi-setup.md); [`docs/diadi-readiness.md`](docs/diadi-readiness.md) tracks what is done. How a pair's relationship health status works, and the research behind it, is in [`docs/diadi-relationship-health.md`](docs/diadi-relationship-health.md); a plan for messaging between partners is in [`docs/diadi-async-messaging.md`](docs/diadi-async-messaging.md).
+
+Diadi settings: `/talks` routes use an anonymous session cookie instead of the API key header and fall back to the server's `MEETING_BAAS_API_KEY`; `DIADI_DB_PATH` sets the SQLite file (default `diadi.db`); `CORS_ALLOW_ORIGINS` (or the older `ALLOWED_ORIGINS`) must list the frontend's origin, since the session cookie needs explicit origins.
+
 ## Overview
 
 This project extends [Pipecat's WebSocket server implementation](https://github.com/pipecat-ai/pipecat/tree/main/examples/websocket-server) to create:
@@ -58,14 +78,14 @@ The project follows a streamlined API-first approach with:
    }
    ```
 
-   - Required fields: `meeting_url` and `meeting_baas_api_key`
-   - The WebSocket URL is determined automatically (see WebSocket URL Resolution below)
-   - Returns: MeetingBaas bot ID and client ID for WebSocket connections
+   - Required field: `meeting_url`
+   - Authentication: send `x-meeting-baas-api-key` as a request header
+   - Optional override: `websocket_url`
+   - Returns: MeetingBaas `bot_id`
 
-3. WebSocket endpoints:
-   - `/ws/{client_id}/output`: Meeting audio stream (meeting -> server)
-   - `/ws/{client_id}/input`: Bot audio stream (server -> meeting)
-   - Legacy `/ws/{client_id}` is deprecated
+3. WebSocket endpoint (`/ws/{client_id}`):
+   - Real-time communication channel for audio streaming
+   - Binary audio data and control messages
 4. Pipecat WebSocket endpoint (`/pipecat/{client_id}`):
    - Connection point for Pipecat services
    - Bidirectional conversion between raw audio and Protobuf frames
@@ -164,14 +184,8 @@ Each persona is defined in the `@personas` directory with:
 # Install Poetry (Unix/macOS)
 curl -sSL https://install.python-poetry.org | python3 -
 
-# Install Poetry (Windows PowerShell)
+# Install Poetry (Windows)
 (Invoke-WebRequest -Uri https://install.python-poetry.org -UseBasicParsing).Content | py -
-```
-
-**Windows Note:** If `poetry` command is not found after installation, you can run commands directly using the virtual environment:
-```powershell
-# Instead of: poetry run python ...
-.\.venv\Scripts\python.exe ...
 ```
 
 ### 2. Install System Dependencies
@@ -187,9 +201,6 @@ sudo apt-get install llvm python3-dev cython
 
 # Fedora/RHEL
 sudo dnf install llvm-devel python3-devel Cython
-
-# Windows
-# No additional system dependencies required - Poetry will handle everything
 ```
 
 ### 3. Set up Project with Poetry
@@ -209,20 +220,8 @@ LLVM_CONFIG=$(brew --prefix llvm)/bin/llvm-config poetry install
 # On Linux (path may vary):
 # LLVM_CONFIG=/usr/bin/llvm-config poetry install
 
-# On Windows (PowerShell):
-# poetry install
-
 # Activate virtual environment
 poetry env activate
-```
-
-**Windows Alternative (if poetry not in PATH):**
-```powershell
-# Install dependencies
-.\.venv\Scripts\python.exe -m pip install -e .
-
-# Or if you have a requirements.txt
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 ### 4. Compile Protocol Buffers
@@ -237,42 +236,15 @@ poetry run python -m grpc_tools.protoc --proto_path=./protobufs --python_out=./p
 cp env.example .env
 ```
 
-Edit `.env` with your MeetingBaas credentials and add the `BASE_URL` variable for production deployments.
+Edit `.env` with your MeetingBaas credentials and add the runtime settings needed for your environment.
 
 Example `.env` file:
 
 ```
 MEETING_BAAS_API_KEY=your_api_key_here
 BASE_URL=https://your-server-domain.com  # For production
-```
-
-## Quick Start (Windows)
-
-If you just want to get the bot running quickly on Windows:
-
-### 1. Start the Server
-```powershell
-# Option 1: Using poetry (if available)
-poetry run python app/main.py --port 7014 --local-dev
-
-# Option 2: Using venv directly (if poetry not in PATH)
-.\.venv\Scripts\python.exe -m uvicorn app:app --host 0.0.0.0 --port 7014
-```
-
-### 2. Start ngrok (separate terminal)
-```powershell
-ngrok start --all --config config\ngrok\config.yml
-```
-
-### 3. Update BASE_URL
-Copy the ngrok HTTPS URL from http://localhost:4040 and set it in your `.env`:
-```
-BASE_URL=https://xxxx.ngrok-free.app
-```
-
-### 4. Create a Bot
-```powershell
-curl -X POST "http://localhost:7014/bots" -H "Content-Type: application/json" -H "x-meeting-baas-api-key: YOUR_API_KEY" -d "{\"meeting_url\": \"https://meet.google.com/xxx-yyyy-zzz\", \"personas\": [\"1940s_noir_detective\"]}"
+PORT=7014
+CORS_ALLOW_ORIGINS=https://your-frontend.example.com
 ```
 
 ## Running Meeting Agents
@@ -283,7 +255,7 @@ There are two ways to run the server:
 
 ```bash
 # Standard mode
-poetry run uvicorn app:app --reload --host 0.0.0.0 --port ${PORT}
+poetry run api --host 0.0.0.0 --port ${PORT}
 
 # Local development mode with ngrok auto-configuration
 poetry run python app/main.py --local-dev
@@ -319,7 +291,7 @@ The local development mode simplifies WebSocket setup by:
    ngrok start --all --config config/ngrok/config.yml
    ```
 
-   This will create two tunnels (ports 7014 and 7015) for running multiple bots.
+   This creates two public URLs that both forward to the server on port 7014. With `--local-dev` the server hands one URL to each bot (two bots on ngrok's free tier); with `BASE_URL` set as in the next step, every bot shares that one URL instead, which works for any number of bots.
 
 5. Copy the ngrok HTTPS URL (e.g., `https://xxxx.ngrok-free.app`) and set it as `BASE_URL` in your `.env` file:
 
@@ -338,25 +310,167 @@ The local development mode simplifies WebSocket setup by:
 The WebSocket URL is optional in all cases. The server determines the appropriate URL based on the priority list described in the [WebSocket URL Resolution](#websocket-url-resolution) section:
 
 ```bash
-curl -X POST http://localhost:${PORT}/run-bots \
+curl -X POST http://localhost:${PORT}/bots \
   -H "Content-Type: application/json" \
+  -H "x-meeting-baas-api-key: your-api-key" \
   -d '{
     "meeting_url": "https://meet.google.com/xxx-yyyy-zzz",
-    "personas": ["interviewer"],
-    "meeting_baas_api_key": "your-api-key"
+    "personas": ["interviewer"]
   }'
+```
+
+You can attach external prompt context and MCP servers per bot. External
+context is loaded before the Pipecat process starts and capped by
+`prompt_data_token_limit` using an approximate token budget. URL sources block
+localhost and private-network targets by default; set
+`PROMPT_DATA_ALLOW_PRIVATE_URLS=true` only in trusted deployments.
+
+You can also select the bot LLM per request with `llm_provider` and
+`llm_model`. Supported providers are `openai`, `anthropic`, and `zai`.
+Provider credentials and base URLs are server-side environment variables only:
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ZAI_API_KEY`, and optional
+`ZAI_BASE_URL`. OpenAI defaults to Pipecat's Responses API service for newest
+models; set `OPENAI_API_SURFACE=chat` to use the older Chat Completions bridge.
+The Z.ai integration uses the OpenAI-compatible Chat Completions bridge;
+Anthropic uses Pipecat's native Claude bridge. The API rejects unconfigured
+providers before creating the upstream MeetingBaaS bot.
+
+MCP servers are live-query capable only when their config is connectable.
+`http`, `streamable_http`, and `sse` servers require `transport`, `url`, and
+optional `headers`. For trusted local mcpproxy groups, prefer `mcp_profile`
+instead of hand-writing the loopback server config:
+
+- `mcp_profile: "professional"` connects to `MCP_PROXY_PROFESSIONAL_URL` or
+  `http://127.0.0.1:8111/mcp`.
+- `mcp_profile: "personal"` connects to `MCP_PROXY_PERSONAL_URL` or
+  `http://127.0.0.1:8110/mcp`.
+- `mcp_profile: "all"` connects to `MCP_PROXY_ALL_URL` or
+  `http://127.0.0.1:8109/mcp`.
+- `mcp_profile_tool_access: "read_only"` exposes only `retrieve_tools`,
+  `call_tool_read`, `read_cache`, and `set_profile`.
+- `mcp_profile_tool_access: "read_write"` additionally exposes
+  `call_tool_write`; presets never expose `upstream_servers`,
+  `call_tool_destructive`, `code_execution`, registry, or quarantine tools.
+
+You can combine `mcp_profile` with explicit `mcp.servers`; the preset is
+prepended, and request MCP instructions are appended after the safety
+instructions. Local process `stdio` MCP is intentionally not accepted by
+the public API because it would execute caller-supplied commands. Remote MCP
+URLs also block localhost and private-network targets by default; production
+deployments should use `MCP_ALLOWED_PRIVATE_URLS` with exact `http://host:port/path`
+entries for trusted loopback MCPs instead of the broad
+`MCP_ALLOW_PRIVATE_URLS=true` development bypass. If `transport` is omitted, the
+server is treated as metadata-only and MCP tools are not executed. Secrets are
+not required in the request, but `headers` are available for deployments that
+need them. Use `tool_allowlist` to constrain which server tools the bot may
+call, and set `enabled: false` to document a server without connecting to it.
+
+```bash
+curl -X POST http://localhost:${PORT}/bots \
+  -H "Content-Type: application/json" \
+  -H "x-meeting-baas-api-key: your-api-key" \
+  -d '{
+    "meeting_url": "https://meet.google.com/xxx-yyyy-zzz",
+    "personas": ["account_executive"],
+    "llm_provider": "anthropic",
+    "llm_model": "claude-opus-4-8",
+    "mcp_profile": "professional",
+    "mcp_profile_tool_access": "read_only",
+    "prompt_data_token_limit": 4000,
+    "prompt_data_sources": [
+      {
+        "name": "CRM account notes",
+        "type": "url",
+        "url": "https://example.com/account-notes.md"
+      },
+      {
+        "name": "Call objective",
+        "type": "text",
+        "text": "Confirm timeline, budget, and integration constraints."
+      }
+    ],
+    "mcp": {
+      "instructions": "Use CRM context only when relevant. Google Drive is available through the professional mcpproxy profile.",
+      "servers": [
+        {
+          "name": "remote-crm",
+          "enabled": true,
+          "transport": "streamable_http",
+          "url": "https://mcp.example.com/mcp",
+          "headers": {
+            "Authorization": "Bearer optional-token"
+          },
+          "tools": ["get_account", "list_recent_calls"],
+          "tool_allowlist": ["get_account", "list_recent_calls"],
+          "timeout_seconds": 15
+        }
+      ]
+    },
+    "speech_speed": 1.25
+  }'
+```
+
+`speech_speed` overrides `CARTESIA_TTS_SPEED`, `TTS_SPEED`, or
+`SPEECH_SPEED`. The Cartesia runner clamps speed to `0.6..1.5`.
+
+LLM defaults are resolved as request value, then provider-specific env, then
+generic `LLM_MODEL`, then service default:
+
+- OpenAI: `OPENAI_MODEL`, default `gpt-5.5`. `OPENAI_API_SURFACE` defaults to
+  `responses`; set it to `chat` for compatibility with older OpenAI-compatible
+  paths. `OPENAI_SERVICE_TIER` is passed through when set.
+- Anthropic: `ANTHROPIC_MODEL`, default `claude-opus-4-8`. Low-latency example:
+  `claude-haiku-4-5`.
+- Z.ai: `ZAI_MODEL`, default `glm-5.2`; `ZAI_BASE_URL` defaults to
+  `https://api.z.ai/api/paas/v4/`.
+
+### OpenAPI Snapshots
+
+This repo contains four OpenAPI files with different roles:
+
+- `openapi.json` is this FastAPI service snapshot for generic tooling.
+- `speaking-bot-openapi.json` is the same service snapshot, named explicitly
+  for the speaking-bots MCP sync.
+- `meeting-baas-openapi-v1.json` is the upstream MeetingBaaS v1 API snapshot.
+- `openapi-v2.json` is the upstream MeetingBaaS v2 API snapshot.
+
+The service snapshots include `/bots`, `/bots/{bot_id}`,
+`/personas/generate-image`, `/health`, `/ready`, `/webhook`, and the current
+`BotRequest` fields for `prompt_data_sources`, `prompt_data_token_limit`, `mcp`,
+`mcp_profile`, `mcp_profile_tool_access`, and `speech_speed`.
+
+Regenerate the service snapshot after API model changes:
+
+```bash
+poetry run python scripts/export_openapi.py
 ```
 
 You can still manually specify a WebSocket URL if needed:
 
 ```bash
-curl -X POST http://localhost:${PORT}/run-bots \
+curl -X POST http://localhost:${PORT}/bots \
   -H "Content-Type: application/json" \
+  -H "x-meeting-baas-api-key: your-api-key" \
   -d '{
     "meeting_url": "https://meet.google.com/xxx-yyyy-zzz",
     "personas": ["interviewer"],
-    "websocket_url": "ws://your-custom-websocket-url:${PORT}",
-    "meeting_baas_api_key": "your-api-key"
+    "websocket_url": "wss://your-custom-websocket-url.example.com"
+  }'
+```
+
+### Bring Your Own Keys
+
+Each bot can carry its own provider keys instead of using the server's: pass a `credentials` object with any of `llm_api_key` (for the provider in `llm_provider`), `stt_api_key` (Deepgram) and `tts_api_key` (Cartesia). Keys you leave out fall back to the server's environment. They are passed to that bot's Pipecat process through its environment only and are never stored, logged or returned.
+
+```bash
+curl -X POST http://localhost:${PORT}/bots \
+  -H "Content-Type: application/json" \
+  -H "x-meeting-baas-api-key: your-api-key" \
+  -d '{
+    "meeting_url": "https://meet.google.com/xxx-yyyy-zzz",
+    "prompt": "You are a concise meeting assistant.",
+    "llm_provider": "openai",
+    "credentials": {"llm_api_key": "sk-...", "tts_api_key": "your-cartesia-key"}
   }'
 ```
 
@@ -392,37 +506,6 @@ The persona architecture is designed to support:
 
 ## Troubleshooting
 
-### Common Issues
-
-| Issue | Solution |
-|-------|----------|
-| `poetry` command not found | Use `.\.venv\Scripts\python.exe` directly (Windows) or `python3` (Linux/macOS) |
-| Server won't start | Check that port 7014 is not in use: `netstat -ano \| findstr :7014` |
-| Ngrok errors | Ensure your authtoken is configured: `ngrok config add-authtoken YOUR_TOKEN` |
-| Bot creation fails | Verify `BASE_URL` is set correctly and ngrok is running |
-| API key errors | Check your `.env` file has all required keys |
-| Bot joins but doesn't speak | Check server logs for `[Pipecat STDERR]` errors - see detailed troubleshooting below |
-| Old bots keep reconnecting | After server restart, old bots in meetings will fail. Remove them from MeetingBaas dashboard |
-
-### Bot Joins But Doesn't Respond to Voice
-
-If your bot joins the meeting successfully (entry_message appears in chat) but doesn't respond to voice:
-
-1. **Check server logs** for `[Pipecat STDOUT]` and `[Pipecat STDERR]` output
-2. **Verify environment variables** are set:
-   ```powershell
-   # Windows PowerShell
-   echo $env:OPENAI_API_KEY
-   echo $env:CARTESIA_API_KEY
-   echo $env:DEEPGRAM_API_KEY
-   ```
-3. **Common causes:**
-   - Missing API keys (OPENAI_API_KEY, CARTESIA_API_KEY, DEEPGRAM_API_KEY)
-   - Pipecat subprocess crashed on startup
-   - PYTHONPATH not set correctly for subprocess
-
-### General Checklist
-
 - Verify Poetry environment is activated
 - Check Ngrok connection status
 - Validate environment variables
@@ -444,14 +527,6 @@ This is a normal occurrence and can be easily resolved with a quick bot respawn.
 ## Running the API Server
 
 ### Local Development
-
-Quick start (recommended):
-
-```powershell
-.\scripts\dev_up.ps1
-```
-
-This script starts ngrok, updates `BASE_URL` in `.env`, and launches the API server with basic health checks.
 
 ```bash
 # Install dependencies
@@ -518,8 +593,29 @@ For production deployment, always set the BASE_URL environment variable:
 export BASE_URL=https://your-server-domain.com
 
 # Run the API server in production mode
-poetry run uvicorn app:app --host 0.0.0.0 --port ${PORT}
+poetry run api --host 0.0.0.0 --port ${PORT}
 ```
+
+### MeetingBaas hosted deployment (preprod / prod)
+
+The hosted service runs on the MeetingBaas Kubernetes clusters, rolled by `.github/workflows/ci-cd.yml` with the same conventions as the other services:
+
+- A pull request runs lint and the unit tests on a GitHub-hosted runner. PRs target `preprod` from a `feat/`, `fix/`, `chore/` or `bugfix/` branch; `preprod` is promoted into `main`.
+- A push to `preprod` builds the image, pushes it to the preprod registry as `speaking-bot-v2:<YYYY-MM-DD>-<sha12>` and rolls `https://speaking.pre-prod-meetingbaas.com`.
+- A `vX.Y.Z` tag on the head of `main` builds `speaking-bot-v2:<YYYY-MM-DD>-vX.Y.Z` in the prod registry and rolls `https://speaking.meetingbaas.com`.
+- "Run workflow" on the Actions tab redeploys preprod by hand, optionally with an existing image tag.
+
+The chart (`charts/speaking_bot_chart`) and the per-environment values and secrets (`environment-overrides/speaking_bot_chart/<env>.yaml`) live in the private `kubernetes-config-private` repo, which the pipeline clones at deploy time (`.ci/scripts/checkout-deployment.sh`). The service keeps every bot's Pipecat process and state in one pod, so it runs as a single replica; a rollout ends the bots that are live at that moment.
+
+To deploy from a laptop that has a clone of the deployment repo:
+
+```bash
+ENVIRON=preprod IMAGE_TAG=2026-10-12-abcdef123456 \
+  .ci/scripts/deploy.sh --service speaking-bot --environment preprod --image-tag 2026-10-12-abcdef123456 \
+  --deployment-dir ../kubernetes-config-private
+```
+
+Install the commit-message and branch-name hooks once with `.ci/scripts/git/install-hooks.sh`.
 
 ### API Documentation
 
@@ -527,6 +623,9 @@ Once the server is running, you can access:
 
 - Interactive API docs: `http://localhost:${PORT}/docs`
 - OpenAPI specification: `http://localhost:${PORT}/openapi.json`
+- Committed service OpenAPI snapshots: `openapi.json`, `speaking-bot-openapi.json`
+- Health endpoint: `http://localhost:${PORT}/health`
+- Readiness endpoint: `http://localhost:${PORT}/ready`
 
 ## Future Development
 

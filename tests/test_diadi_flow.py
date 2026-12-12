@@ -1,0 +1,863 @@
+"""A whole Diadi talk through the server, with MeetingBaas and the bot faked.
+
+Create -> start -> the bot connects on /pipecat and sends talk events -> the
+frontend's /talks/{id}/events feed receives them -> pause reaches the bot as a
+control message the bot's own processors act on -> end. Only the MeetingBaas
+API calls and the Pipecat child process are mocked; the routes, websockets,
+talk storage and wire format are the real ones.
+"""
+
+import json
+import signal
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+MEETING_URL = "https://meet.google.com/abc-defg-hij"
+
+
+@pytest.fixture(autouse=True)
+def fail_instead_of_hanging():
+    """A websocket read that never gets its message would block forever."""
+
+    def _timeout(signum, frame):
+        raise TimeoutError("Diadi flow test timed out waiting on a websocket")
+
+    previous = signal.signal(signal.SIGALRM, _timeout)
+    signal.alarm(600)
+    yield
+    signal.alarm(0)
+    signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    from core import database
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-flow.db"))
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    monkeypatch.setenv("MEETING_BAAS_API_KEY", "test-api-key")
+
+    with patch("config.validation.run_startup_validation"), patch(
+        "core.process.start_pipecat_warmup"
+    ), patch("app.main.start_admin_server_from_env"), patch(
+        "app.main.replay_loop", new=AsyncMock()
+    ), patch("app.routes._poll_bot_admission", new=AsyncMock()):
+        from app.main import create_app
+
+        with TestClient(create_app()) as test_client:
+            yield test_client
+
+    # Bots a test started but never ended would count as live in later tests.
+    from core.connection import MEETING_DETAILS
+    from core.process import PIPECAT_PROCESSES
+
+    MEETING_DETAILS.clear()
+    PIPECAT_PROCESSES.clear()
+
+
+def _receive_until(ws, event_type, limit=20):
+    for _ in range(limit):
+        message = ws.receive_json()
+        if message.get("type") == event_type:
+            return message
+    raise AssertionError(f"no {event_type} event in {limit} messages")
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot")
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot")
+def test_talk_runs_end_to_end_with_the_bot_faked(
+    create_bot, start_process, _terminate, leave_bot, client
+):
+    from tests.diadi_bot_side import bot_receives_control, bot_serializes_events
+
+    create_bot.return_value = "mock-bot-id"
+    start_process.return_value = MagicMock()
+    leave_bot.return_value = True
+
+    created = client.post(
+        "/talks",
+        json={
+            "goal": "Agree on the launch date",
+            "relationship_context": "Co-founders",
+            "partner_name": "Bob",
+            "platform": "meet",
+            "meeting_url": MEETING_URL,
+            "skip_consent": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    talk_id = created.json()["id"]
+
+    # The exact bytes the bot's serializer would send for three events.
+    speaking, durations, listening = bot_serializes_events(
+        [
+            {"type": "ai_status", "data": {"status": "speaking"}, "session_id": talk_id},
+            {
+                "type": "speaker_durations",
+                "data": {"durations_ms": {"0": 4000, "1": 1000}},
+                "session_id": talk_id,
+            },
+            {"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id},
+        ]
+    )
+
+    started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert started.status_code == 200, started.text
+    client_id = started.json()["client_id"]
+    assert started.json()["status"] == "in_progress"
+
+    # The bot was launched through upstream's /bots path, marked as a Diadi bot.
+    assert create_bot.called and start_process.called
+    assert start_process.call_args.kwargs["persona_data"]["diadi_talk_id"] == talk_id
+
+    with client.websocket_connect(f"/talks/{talk_id}/events") as feed:
+        state = feed.receive_json()
+        assert state["type"] == "session_state"
+        assert state["data"]["status"] == "in_progress"
+
+        with client.websocket_connect(f"/pipecat/{client_id}") as bot:
+            # Bot -> server: a generic event is relayed to the frontend feed.
+            bot.send_bytes(speaking)
+            relayed = _receive_until(feed, "ai_status")
+            assert relayed["data"] == {"status": "speaking"}
+
+            # Bot -> server: diarized talk time lands in the balance tracker.
+            bot.send_bytes(durations)
+            # A second event as a barrier: once it is relayed, the first was handled.
+            bot.send_bytes(listening)
+            _receive_until(feed, "ai_status")
+
+            from core.talk_store import TALK_BALANCE_TRACKERS, get_talk
+
+            tracker = TALK_BALANCE_TRACKERS[talk_id]
+            speaking = sorted(
+                tracker.get_current_speaking_time(p.id) for p in get_talk(talk_id).participants
+            )
+            assert speaking[-1] >= 4000 and speaking[0] >= 1000
+
+            # Server -> bot: pausing sends a control frame the bot acts on.
+            paused = client.post(f"/talks/{talk_id}/pause")
+            assert paused.status_code == 200, paused.text
+            control_bytes = _receive_control(bot)
+
+    # The bot's own deserializer and processors act on it: paused, words held back.
+    assert bot_receives_control(control_bytes) == {
+        "is_text_frame": True,
+        "paused": True,
+        "control_passed_on": 0,
+        "bot_words_passed_on": 0,
+    }
+
+    ended = client.post(f"/talks/{talk_id}/end")
+    assert ended.status_code == 200, ended.text
+    leave_bot.assert_called_once()
+    assert client.get(f"/talks/{talk_id}").json()["status"] == "ended"
+
+
+def _receive_control(bot, limit=20) -> bytes:
+    """The next control frame the server sends the bot, skipping any audio."""
+    from protobufs import frames_pb2
+
+    for _ in range(limit):
+        data = bot.receive_bytes()
+        frame = frames_pb2.Frame()
+        frame.ParseFromString(data)
+        if frame.HasField("text") and json.loads(frame.text.text).get("type") == "control":
+            return data
+    raise AssertionError(f"no control frame in {limit} messages")
+
+
+def _create_talk(client, **extra):
+    created = client.post(
+        "/talks",
+        json={
+            "goal": "Agree on the launch date",
+            "relationship_context": "Co-founders",
+            "partner_name": "Bob",
+            "platform": "meet",
+            "meeting_url": MEETING_URL,
+            "skip_consent": True,
+            **extra,
+        },
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["id"]
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot")
+def test_failed_bot_launch_leaves_the_talk_ready_to_retry(
+    create_bot, start_process, _terminate, _leave_bot, client
+):
+    talk_id = _create_talk(client)
+
+    create_bot.return_value = None  # MeetingBaas refused the bot
+    failed = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert failed.status_code >= 400
+    assert client.get(f"/talks/{talk_id}").json()["status"] == "ready"
+    start_process.assert_not_called()
+
+    create_bot.return_value = "mock-bot-id"
+    start_process.return_value = MagicMock()
+    retried = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["status"] == "in_progress"
+    assert client.post(f"/talks/{talk_id}/end").status_code == 200
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_bot_uses_the_servers_key_whatever_the_browser_sends(
+    create_bot, start_process, _terminate, leave_bot, client
+):
+    start_process.return_value = MagicMock()
+    stale_header = {"x-meeting-baas-api-key": "dev-key"}  # what an old frontend build sends
+    talk_id = _create_talk(client)
+
+    started = client.post(
+        f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}, headers=stale_header
+    )
+    assert started.status_code == 200, started.text
+    assert create_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+    ended = client.post(f"/talks/{talk_id}/end", headers=stale_header)
+    assert ended.status_code == 200, ended.text
+    assert leave_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_talk_ends_and_bot_leaves_when_time_runs_out(
+    create_bot, start_process, _terminate, leave_bot, client
+):
+    import time
+    from datetime import datetime, timedelta
+
+    from core.talk_store import TALK_TIMER_STATE
+
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client, duration_minutes=15)
+    started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert started.status_code == 200, started.text
+
+    # Wind the talk's clock past its 15 minutes; the timer checks every second.
+    TALK_TIMER_STATE[talk_id].started_at = datetime.utcnow() - timedelta(minutes=16)
+
+    status = None
+    for _ in range(50):
+        status = client.get(f"/talks/{talk_id}").json()["status"]
+        if status == "ended":
+            break
+        time.sleep(0.2)
+    assert status == "ended"
+    leave_bot.assert_called_once()
+    assert leave_bot.call_args.kwargs["api_key"] == "test-api-key"
+
+
+@patch("app.routes._send_call_ended", new_callable=AsyncMock)
+@patch("app.routes._report_usage", return_value=None)
+@patch("app.routes.shutdown_bot", new_callable=AsyncMock)
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot")
+def test_talk_ends_when_meetingbaas_says_the_bot_is_out(
+    create_bot, start_process, _terminate, leave_bot, shutdown, _usage, _call_ended, client
+):
+    import time
+    import uuid
+
+    bot_id = str(uuid.uuid4())  # the webhook only accepts bots we launched, by UUID
+    create_bot.return_value = bot_id
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert started.status_code == 200, started.text
+
+    # Someone removed the bot from the call.
+    hook = client.post(
+        "/webhook",
+        json={"event": "bot.status_change", "data": {"bot_id": bot_id, "status": {"code": "bot_left"}}},
+    )
+    assert hook.status_code == 200, hook.text
+    shutdown.assert_awaited_once()
+
+    status = None
+    for _ in range(50):
+        status = client.get(f"/talks/{talk_id}").json()["status"]
+        if status == "ended":
+            break
+        time.sleep(0.1)
+    assert status == "ended"
+    leave_bot.assert_not_called()  # it's already gone; no second removal
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_check_ins_after_talks_give_the_pair_a_health_status(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    start_process.return_value = MagicMock()
+
+    def finished_talk():
+        talk_id = _create_talk(client)
+        assert client.post(
+            f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}
+        ).status_code == 200
+        assert client.post(f"/talks/{talk_id}/end").status_code == 200
+        return talk_id
+
+    first = finished_talk()
+    shown = client.get(f"/talks/{first}").json()
+    token = shown["invite_token"]
+    # The owner's session id is the creator's cookie: it never leaves the server.
+    assert shown["owner_session_id"] is None
+    answers = {"felt_heard": 5, "understood": 4, "progress": 4}
+
+    mine = client.post(f"/talks/{first}/check-in", json=answers)
+    assert mine.status_code == 200, mine.text
+    assert mine.json()["role"] == "creator"
+    theirs = client.post(
+        f"/talks/{first}/check-in", json={**answers, "invite_token": token}
+    )
+    assert theirs.json() == {
+        "talk_id": first, "role": "invitee", "check_ins_recorded": 2, "checked_in": True
+    }
+    # Coming back later, each person sees that they checked in, not the answers.
+    assert client.get(f"/talks/{first}/check-in").json()["checked_in"] is True
+    seen = client.get(f"/talks/{first}/check-in", params={"invite_token": token}).json()
+    assert seen == {"talk_id": first, "role": "invitee", "check_ins_recorded": 2, "checked_in": True}
+    forged = client.post(
+        f"/talks/{first}/check-in", json={**answers, "invite_token": "not-the-token"}
+    )
+    assert forged.status_code == 403
+
+    # Someone else's session is neither the creator nor holding the invite.
+    from fastapi.testclient import TestClient
+
+    stranger = TestClient(client.app)
+    assert stranger.post(f"/talks/{first}/check-in", json=answers).status_code == 403
+    assert stranger.get("/partners").json() == {"partners": []}
+    assert stranger.post(
+        f"/talks/{first}/remember", json={"remember": True}
+    ).status_code == 403
+
+    # Check-in answers stay private, including from the talk itself.
+    assert client.get(f"/talks/invite/{token}").json()["check_ins"] == []
+
+    # Until both people turn on "Remember our talks", Diadi links nothing.
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1
+    assert partners[0]["health"]["status"] == "too_early"
+    assert partners[0]["health"]["reasons"][0]["signal"] == "memory"
+    assert partners[0]["remembered_talks"] == 0
+
+    assert client.post(
+        f"/talks/{first}/remember", json={"remember": True}
+    ).json()["remembered_by"] == ["creator"]
+    assert client.post(
+        f"/talks/{first}/remember", json={"remember": True, "invite_token": token}
+    ).json()["remembered_by"] == ["creator", "invitee"]
+
+    # One remembered talk is still too early to tell.
+    partners = client.get("/partners").json()["partners"]
+    assert partners[0]["health"]["status"] == "too_early"
+    assert partners[0]["health"]["reasons"][0]["signal"] == "talks"
+    assert partners[0]["remembered_talks"] == 1
+    assert partners[0]["you_remember"] is True
+
+    second = finished_talk()
+    second_token = client.get(f"/talks/{second}").json()["invite_token"]
+    # The creator's choice carries to the next talk; the partner agrees again
+    # because their invite link is new.
+    assert client.get(f"/talks/{second}").json()["remembered_by"] == ["creator"]
+    client.post(
+        f"/talks/{second}/remember",
+        json={"remember": True, "invite_token": second_token},
+    )
+    pending = _create_talk(client)
+    assert client.post(f"/talks/{pending}/check-in", json=answers).status_code == 409
+    assert client.get(f"/talks/{second}/check-in").json()["checked_in"] is False
+    client.post(f"/talks/{second}/check-in", json=answers)
+
+    partner = client.get("/partners").json()["partners"][0]
+    assert partner["talk_count"] == 3
+    assert partner["health"]["status"] == "steady", partner["health"]
+    assert partner["health"]["label"] == "Steady"
+
+    detail = client.get(f"/partners/{partner['id']}").json()
+    assert [t["id"] for t in detail["talks"]][1:] == [second, first]
+    assert detail["talks"][2]["check_ins_recorded"] == 2
+    assert "check_in_score" not in detail["talks"][2]  # each person's answers stay private
+
+    # The partner sees the same status from their invite link.
+    shared = client.get(f"/talks/invite/{token}/health").json()
+    assert shared == partner["health"]
+    assert client.get("/talks/invite/not-the-token/health").status_code == 404
+    assert client.get("/partners/unknown").status_code == 404
+    assert detail["talks"][2]["remembered"] is True
+
+    # The partner's link still works for an ended talk after a restart, when
+    # it is no longer held in memory.
+    from core.talk_store import TALK_STORE
+
+    TALK_STORE.pop(first)
+    assert client.get(f"/talks/invite/{token}").status_code == 200
+    # And so does the creator's own page for it (this was "Talk not found").
+    reopened = client.get(f"/talks/{first}")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["id"] == first
+
+    # Either person can stop it at any time; the creator for the whole pair.
+    stopped = client.post(f"/partners/{partner['id']}/remember", json={"remember": False})
+    assert stopped.json()["talks_updated"] == 3
+    after = client.get("/partners").json()["partners"][0]
+    assert after["health"]["reasons"][0]["signal"] == "memory"
+    assert client.get(f"/talks/invite/{token}/health").json()["status"] == "too_early"
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_both_people_follow_up_on_what_they_agreed(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    import time
+
+    from app.diadi_models import TalkBalanceMetrics, TalkSummary
+    from core.talk_store import TALK_SUMMARIES
+
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    client.post(f"/talks/{talk_id}/end")
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    for _ in range(50):
+        if client.get(f"/talks/{talk_id}/summary").status_code == 200:
+            break
+        time.sleep(0.1)
+
+    # The AI summary failed here (fake key), so its stand-in action items are
+    # not agreements: follow-ups wait for a real summary.
+    waiting = client.get(f"/talks/{talk_id}/follow-ups").json()
+    assert (waiting["ready"], waiting["follow_ups"]) == (False, [])
+
+    TALK_SUMMARIES[talk_id] = TalkSummary(
+        talk_id=talk_id,
+        duration_minutes=30,
+        consensus_summary="They agreed on a date.",
+        action_items=["Bob drafts the launch post"],
+        balance=TalkBalanceMetrics(
+            participant_a={"id": "a", "name": "Alice", "percentage": 50},
+            participant_b={"id": "b", "name": "Bob", "percentage": 50},
+            status="balanced",
+        ),
+        intervention_count=0,
+        key_agreements=[{"title": "Launch on March 3", "description": "Both sign off"}],
+    )
+    mine = client.get(f"/talks/{talk_id}/follow-ups").json()
+    theirs = client.get(f"/talks/{talk_id}/follow-ups?invite_token={token}").json()
+    assert mine["follow_ups"] == theirs["follow_ups"]  # both see the same list
+    assert (mine["role"], theirs["role"]) == ("creator", "invitee")
+    assert mine["ready"] is True
+    assert [(f["id"], f["kind"], f["title"]) for f in mine["follow_ups"]] == [
+        ("a1", "agreement", "Launch on March 3"),
+        ("t1", "action", "Bob drafts the launch post"),
+    ]
+
+    # The creator asks to be emailed about new notes; the address stays private.
+    assert client.post(
+        f"/talks/{talk_id}/notify", json={"email": "not-an-email"}
+    ).status_code == 422
+    on = client.post(f"/talks/{talk_id}/notify", json={"email": "ana@example.com"})
+    assert on.json() == {"talk_id": talk_id, "role": "creator", "email_notices": True}
+    assert client.get(f"/talks/{talk_id}").json()["notify_emails"] == {}
+    assert client.get(f"/talks/invite/{token}").json()["notify_emails"] == {}
+
+    sent = AsyncMock(return_value=True)
+    with patch("core.notify.email_configured", return_value=True), patch(
+        "core.notify._send", sent
+    ), patch.dict("os.environ", {"DIADI_APP_URL": "https://diadi.test"}):
+        note = client.post(
+            f"/talks/{talk_id}/follow-ups/t1",
+            json={"invite_token": token, "text": "Running a day late, sorry"},
+        )
+        assert note.status_code == 200, note.text
+        # A second note soon after doesn't send a second email.
+        client.post(
+            f"/talks/{talk_id}/follow-ups/a1",
+            json={"invite_token": token, "text": "Still good for March 3"},
+        )
+    sent.assert_awaited_once()
+    to_email, subject, text = sent.await_args.args
+    assert to_email == "ana@example.com"
+    assert f"https://diadi.test/talks/{talk_id}" in text
+    assert "Running a day late" not in text  # the note itself stays in Diadi
+
+    # The creator sees two unread notes until they read the follow-ups.
+    assert client.get(f"/talks/{talk_id}/follow-ups").json()["unread"] == 2
+    partner = client.get("/partners").json()["partners"][0]
+    assert partner["unread_follow_ups"] == 2
+    seen = client.post(f"/talks/{talk_id}/follow-ups/seen", json={}).json()
+    assert seen["unread"] == 0
+    assert client.get("/partners").json()["partners"][0]["unread_follow_ups"] == 0
+    # The partner wrote them, so none are unread for them.
+    assert client.get(
+        f"/talks/{talk_id}/follow-ups?invite_token={token}"
+    ).json()["unread"] == 0
+
+    done = client.post(f"/talks/{talk_id}/follow-ups/t1", json={"status": "done"}).json()
+    assert done["status"] == "done"
+    assert [(m["role"], m["text"], m["status"]) for m in done["messages"]] == [
+        ("invitee", "Running a day late, sorry", None),
+        ("creator", None, "done"),
+    ]
+    assert client.get(
+        f"/talks/{talk_id}/follow-ups?invite_token={token}"
+    ).json()["unread"] == 1
+    assert client.get(
+        f"/talks/{talk_id}/follow-ups?invite_token={token}"
+    ).json()["follow_ups"][1]["status"] == "done"
+
+    stranger = TestClient(client.app)
+    assert stranger.get(f"/talks/{talk_id}/follow-ups").status_code == 403
+    assert client.post(f"/talks/{talk_id}/follow-ups/t1", json={}).status_code == 400
+    assert client.post(
+        f"/talks/{talk_id}/follow-ups/t1", json={"text": "x" * 501}
+    ).status_code == 422
+    assert client.post(
+        f"/talks/{talk_id}/follow-ups/zz", json={"status": "done"}
+    ).status_code == 404
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_only_the_two_people_can_see_or_run_a_talk(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    import time
+
+    from starlette.websockets import WebSocketDisconnect
+
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+
+    # Anyone who learns a talk's id, but isn't one of its two people.
+    stranger = TestClient(client.app)
+    assert stranger.get(f"/talks/{talk_id}").status_code == 403
+    for action in ("start", "pause", "resume", "end"):
+        response = stranger.post(
+            f"/talks/{talk_id}/{action}", json={"meeting_url": MEETING_URL}
+        )
+        assert response.status_code == 403, action
+    assert stranger.get("/talks").json()["talks"] == []
+    with stranger.websocket_connect(f"/talks/{talk_id}/events") as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    assert closed.value.code == 4003
+
+    assert client.post(
+        f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL}
+    ).status_code == 200
+    assert client.post(f"/talks/{talk_id}/end").status_code == 200
+    for _ in range(50):
+        if client.get(f"/talks/{talk_id}/summary").status_code == 200:
+            break
+        time.sleep(0.1)
+    assert client.get(f"/talks/{talk_id}/summary").status_code == 200
+    assert stranger.get(f"/talks/{talk_id}/summary").status_code == 403
+    # The partner reads the summary with their invite token.
+    assert stranger.get(
+        f"/talks/{talk_id}/summary?invite_token={token}"
+    ).status_code == 200
+
+
+def test_partners_are_people_not_just_names(client):
+    first = _create_talk(client, creator_name="Ana")
+    # The invite shows the creator's own name, not a placeholder.
+    shown = client.get(f"/talks/{first}").json()
+    creator = next(p for p in shown["participants"] if p["role"] == "creator")
+    assert creator["name"] == "Ana"
+
+    # The same name joins the same partner unless the creator says otherwise.
+    _create_talk(client)
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1 and partners[0]["talk_count"] == 2
+    bob = partners[0]["id"]
+
+    # A second Bob is someone new.
+    _create_talk(client, new_partner=True)
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 2
+    other_bob = next(p["id"] for p in partners if p["id"] != bob)
+
+    # Picking a partner keeps talks together even if the name is typed differently.
+    _create_talk(client, partner_name="Robert", partner_id=bob)
+    partners = {p["id"]: p for p in client.get("/partners").json()["partners"]}
+    assert partners[bob]["talk_count"] == 3
+    assert partners[bob]["name"] == "Robert"
+    assert partners[other_bob]["talk_count"] == 1
+
+    # Nobody can file a talk under someone else's partner.
+    stranger = TestClient(client.app)
+    refused = stranger.post(
+        "/talks",
+        json={
+            "goal": "Agree on the launch date",
+            "relationship_context": "Co-founders",
+            "partner_name": "Bob",
+            "partner_id": bob,
+            "platform": "meet",
+            "meeting_url": MEETING_URL,
+            "skip_consent": True,
+        },
+    )
+    assert refused.status_code == 404
+
+
+def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    stranger = TestClient(client.app)
+    assert stranger.delete(f"/talks/{talk_id}").status_code == 403
+
+    assert client.delete(f"/talks/{talk_id}").status_code == 204
+    assert client.get(f"/talks/{talk_id}").status_code == 404
+    assert client.get(f"/talks/invite/{token}").status_code == 404
+    assert client.get("/partners").json()["partners"] == []
+    assert client.delete(f"/talks/{talk_id}").status_code == 404
+
+
+# =============================================================================
+# Accounts: email sign-in links
+# =============================================================================
+
+
+def _another_browser(client):
+    """A second browser (its own cookies) served on the app's own event loop.
+
+    A TestClient that isn't entered runs each request on a short-lived loop.
+    Database writes the app leaves running in the background then finish on a
+    closed loop, which stops the shared database connection for good and
+    hangs every later test."""
+    other = TestClient(client.app)
+    other.portal = client.portal
+    return other
+
+
+def _sign_in(client, email, **extra):
+    from urllib.parse import parse_qs, urlparse
+
+    asked = client.post("/auth/sign-in", json={"email": email, **extra})
+    assert asked.status_code == 202, asked.text
+    assert asked.json()["sent"] is False  # no email provider in tests
+    token = parse_qs(urlparse(asked.json()["dev_link"]).query)["token"][0]
+    verified = client.post("/auth/verify", json={"token": token})
+    assert verified.status_code == 200, verified.text
+    return token, verified.json()
+
+
+@pytest.fixture
+def many_links(monkeypatch):
+    from app import diadi_auth
+
+    monkeypatch.setattr(diadi_auth, "PER_MINUTE", 100)
+    monkeypatch.setattr(diadi_auth, "PER_HOUR", 100)
+
+
+def test_signing_in_keeps_your_talks_on_any_device(client, many_links):
+    laptop = client
+    first = _create_talk(laptop, creator_name="Ana")
+    assert laptop.get("/auth/me").json()["signed_in"] is False
+
+    token, me = _sign_in(laptop, "Ana@Example.com", name="Ana", next="/hub")
+    assert me["signed_in"] and me["email"] == "ana@example.com"
+    assert me["name"] == "Ana" and me["next"] == "/hub"
+    # A link works once.
+    assert laptop.post("/auth/verify", json={"token": token}).status_code == 400
+    # The talk made before signing in came along.
+    assert [t["id"] for t in laptop.get("/talks").json()["talks"]] == [first]
+
+    phone = _another_browser(client)
+    assert phone.get("/talks").json()["talks"] == []
+    assert phone.get(f"/talks/{first}").status_code == 403
+    _sign_in(phone, "ana@example.com", next="//elsewhere.example")
+    assert phone.get(f"/talks/{first}").status_code == 200
+    partners = phone.get("/partners").json()["partners"]
+    assert len(partners) == 1 and partners[0]["role"] == "creator"
+
+    # A talk started on the phone shows on the laptop, with the same partner.
+    second = _create_talk(phone)
+    assert {t["id"] for t in laptop.get("/talks").json()["talks"]} == {first, second}
+    assert laptop.get("/partners").json()["partners"][0]["talk_count"] == 2
+    # No account details leak through a talk.
+    shown = laptop.get(f"/talks/{second}").json()
+    assert shown["owner_account_id"] is None and shown["owner_session_id"] is None
+
+    renamed = phone.patch("/auth/me", json={"name": "Ana M"})
+    assert renamed.json()["name"] == "Ana M"
+
+    # Signing out leaves the talks on the account, not on the browser.
+    assert laptop.post("/auth/sign-out").json()["signed_in"] is False
+    assert laptop.get("/talks").json()["talks"] == []
+    assert laptop.get(f"/talks/{first}").status_code == 403
+    assert len(phone.get("/talks").json()["talks"]) == 2
+
+
+def test_sign_in_links_are_limited_and_need_an_email_provider_in_production(
+    client, monkeypatch
+):
+    assert client.post("/auth/sign-in", json={"email": "not-an-email"}).status_code == 422
+    assert client.post("/auth/sign-in", json={"email": "a@example.com"}).status_code == 202
+    # One link a minute per address.
+    assert client.post("/auth/sign-in", json={"email": "a@example.com"}).status_code == 429
+    assert client.post("/auth/verify", json={"token": "x" * 40}).status_code == 400
+    assert client.patch("/auth/me", json={"name": "A"}).status_code == 401
+    assert client.delete("/auth/me").status_code == 401
+
+    monkeypatch.setenv("DIADI_ENV", "production")
+    refused = client.post("/auth/sign-in", json={"email": "b@example.com"})
+    assert refused.status_code == 503
+
+
+def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
+    talk_id = _create_talk(client, creator_name="Ana", skip_consent=False)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+
+    bob = _another_browser(client)
+    claim = {"invite_token": token}
+    assert bob.post(f"/talks/{talk_id}/claim", json=claim).status_code == 401
+    _sign_in(bob, "bob@example.com")
+    assert bob.post(f"/talks/{talk_id}/claim", json={"invite_token": "wrong"}).status_code == 403
+    consent = bob.post(
+        f"/talks/{talk_id}/consent",
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True},
+    )
+    assert consent.status_code == 200, consent.text
+
+    # On another device Bob finds the talk without the invite link.
+    bob_phone = _another_browser(client)
+    _sign_in(bob_phone, "bob@example.com")
+    partners = bob_phone.get("/partners").json()["partners"]
+    assert len(partners) == 1
+    ana = partners[0]
+    assert ana["name"] == "Ana" and ana["role"] == "invitee"
+    assert ana["relationship_context"] == ""  # Ana's own framing stays hers
+    detail = bob_phone.get(f"/partners/{ana['id']}").json()
+    assert detail["talks"][0]["open_path"] == f"/invite/{token}"
+    assert bob_phone.get(f"/talks/{talk_id}").status_code == 200
+    # The talk is in Bob's own talk list too, marked as one he was invited to.
+    listed = bob_phone.get("/talks").json()["talks"]
+    assert [(t["id"], t["viewer_role"]) for t in listed] == [(talk_id, "invitee")]
+    assert client.get("/talks").json()["talks"][0]["viewer_role"] == "creator"
+
+    # Bob's "Remember our talks" is his side only.
+    remembered = bob_phone.post(f"/partners/{ana['id']}/remember", json={"remember": True})
+    assert remembered.status_code == 200
+    assert client.get(f"/talks/{talk_id}").json()["remembered_by"] == ["invitee"]
+
+    # Nobody else can take the talk, and the creator can't claim her own.
+    carol = _another_browser(client)
+    _sign_in(carol, "carol@example.com")
+    assert carol.post(f"/talks/{talk_id}/claim", json=claim).status_code == 409
+    _sign_in(client, "ana@example.com")
+    assert client.post(f"/talks/{talk_id}/claim", json=claim).status_code == 400
+
+    # Bob invites Ana back: one partner on each side, not two.
+    back = _create_talk(bob_phone, partner_name="Ana", partner_id=ana["id"])
+    assert len(bob_phone.get("/partners").json()["partners"]) == 1
+    back_token = bob_phone.get(f"/talks/{back}").json()["invite_token"]
+    assert client.post(f"/talks/{back}/claim", json={"invite_token": back_token}).json()[
+        "claimed"
+    ]
+    ana_partners = client.get("/partners").json()["partners"]
+    assert len(ana_partners) == 1 and ana_partners[0]["talk_count"] == 2
+
+
+def test_deleting_an_account_removes_what_is_yours(client, many_links):
+    _sign_in(client, "ana@example.com")
+    mine = _create_talk(client, creator_name="Ana")
+    mine_token = client.get(f"/talks/{mine}").json()["invite_token"]
+
+    carol = _another_browser(client)
+    invited = _create_talk(carol, creator_name="Carol", partner_name="Ana")
+    invited_token = carol.get(f"/talks/{invited}").json()["invite_token"]
+    claim = {"invite_token": invited_token}
+    assert client.post(f"/talks/{invited}/claim", json=claim).status_code == 200
+    noted = client.post(
+        f"/talks/{invited}/notify",
+        json={"invite_token": invited_token, "email": "ana@example.com"},
+    )
+    assert noted.status_code == 200, noted.text
+    client.post(f"/talks/{invited}/remember", json={"remember": True, **claim})
+
+    assert client.delete("/auth/me").status_code == 204
+    assert client.get("/auth/me").json()["signed_in"] is False
+    # Talks she started are gone, invite links included.
+    assert client.get(f"/talks/invite/{mine_token}").status_code == 404
+    # Carol keeps her talk, without Ana's account, email or memory choice on it.
+    kept = carol.get(f"/talks/{invited}")
+    assert kept.status_code == 200
+    assert kept.json()["remembered_by"] == []
+    from core.talk_store import TALK_STORE
+
+    assert "invitee" not in TALK_STORE[invited].notify_emails
+
+    # Signing in again starts a new, empty account.
+    _sign_in(client, "ana@example.com")
+    assert client.get("/talks").json()["talks"] == []
+    assert client.get("/partners").json()["partners"] == []
+
+
+def test_changing_your_account_email(client, many_links):
+    from urllib.parse import parse_qs, urlparse
+
+    talk_id = _create_talk(client)
+    _sign_in(client, "ana@old.example")
+
+    # Not signed in, or the same address: refused.
+    stranger = _another_browser(client)
+    assert stranger.post("/auth/email", json={"email": "x@new.example"}).status_code == 401
+    assert client.post("/auth/email", json={"email": "ANA@old.example"}).status_code == 400
+
+    asked = client.post("/auth/email", json={"email": "Ana@New.example"})
+    assert asked.status_code == 202, asked.text
+    token = parse_qs(urlparse(asked.json()["dev_link"]).query)["token"][0]
+    # Nothing changes until the new address confirms.
+    assert client.get("/auth/me").json()["email"] == "ana@old.example"
+
+    # Opened on another device: the email moves, that device isn't signed in.
+    confirmed = stranger.post("/auth/verify", json={"token": token}).json()
+    assert confirmed["email_changed"] is True and confirmed["signed_in"] is False
+    assert client.get("/auth/me").json()["email"] == "ana@new.example"
+    assert stranger.post("/auth/verify", json={"token": token}).status_code == 400
+
+    # The new address signs in to the same account, with its talks.
+    phone = _another_browser(client)
+    _sign_in(phone, "ana@new.example")
+    assert [t["id"] for t in phone.get("/talks").json()["talks"]] == [talk_id]
+    # The old address is a new, empty account now.
+    other = _another_browser(client)
+    _sign_in(other, "ana@old.example")
+    assert other.get("/talks").json()["talks"] == []
+
+    # An address another account uses can't be taken.
+    taken = phone.post("/auth/email", json={"email": "ana@old.example"})
+    token = parse_qs(urlparse(taken.json()["dev_link"]).query)["token"][0]
+    assert phone.post("/auth/verify", json={"token": token}).status_code == 409

@@ -1,0 +1,671 @@
+"""Data models for Diadi talks (facilitated conversations) layered on the bot API."""
+
+from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+# =============================================================================
+# Diadi Talk Enums
+# =============================================================================
+
+
+class TalkStatus(str, Enum):
+    """Status of a Diadi facilitation talk."""
+
+    DRAFT = "draft"
+    PENDING_CONSENT = "pending_consent"
+    READY = "ready"
+    IN_PROGRESS = "in_progress"
+    PAUSED = "paused"
+    ENDING = "ending"
+    ENDED = "ended"
+    ARCHIVED = "archived"
+
+
+class Platform(str, Enum):
+    """Meeting platform for the session."""
+
+    ZOOM = "zoom"
+    MEET = "meet"
+    TEAMS = "teams"
+    DIADI = "diadi"  # Future: native video
+
+
+class FacilitatorPersona(str, Enum):
+    """Available AI facilitator personas."""
+
+    NEUTRAL_MEDIATOR = "neutral_mediator"
+    DEEP_EMPATH = "deep_empath"
+    DECISION_CATALYST = "decision_catalyst"
+
+
+class InterventionType(str, Enum):
+    """Types of AI interventions."""
+
+    BALANCE = "balance"
+    SILENCE = "silence"
+    GOAL_DRIFT = "goal_drift"
+    TIME_WARNING = "time_warning"
+    ESCALATION = "escalation"
+    ICEBREAKER = "icebreaker"
+
+
+class InterventionModality(str, Enum):
+    """How the intervention is delivered."""
+
+    VISUAL = "visual"
+    VOICE = "voice"
+
+
+# =============================================================================
+# Diadi Talk Models
+# =============================================================================
+
+
+class Participant(BaseModel):
+    """A participant in a Diadi talk."""
+
+    id: str = Field(..., description="Unique identifier for the participant")
+    name: str = Field(..., description="Display name of the participant")
+    role: str = Field(
+        ..., description="Role in the session: 'creator' or 'invitee'"
+    )
+    consented: bool = Field(
+        default=False,
+        description="Whether the participant has consented to AI facilitation",
+    )
+
+
+class FacilitatorConfig(BaseModel):
+    """Configuration for the AI facilitator."""
+
+    persona: FacilitatorPersona = Field(
+        default=FacilitatorPersona.NEUTRAL_MEDIATOR,
+        description="The facilitator persona to use",
+    )
+    interrupt_authority: bool = Field(
+        default=True,
+        description="Facilitator may pause speakers to clarify",
+    )
+    direct_inquiry: bool = Field(
+        default=True,
+        description="Asks challenging, data-driven questions",
+    )
+    silence_detection: bool = Field(
+        default=False,
+        description="Nudges room if silence > 20s",
+    )
+
+
+class CheckIn(BaseModel):
+    """One person's answers after a talk: how heard, understood and moved
+    forward they felt (1-5 each). Feeds the pair's relationship health."""
+
+    role: str = Field(..., description="'creator' or 'invitee'")
+    felt_heard: int = Field(..., ge=1, le=5, description="I felt heard")
+    understood: int = Field(
+        ..., ge=1, le=5, description="My partner understood what matters to me"
+    )
+    progress: int = Field(..., ge=1, le=5, description="We moved forward")
+    created_at: str = Field(..., description="ISO8601 timestamp")
+
+
+class FollowUpMessage(BaseModel):
+    """A short note on an agreement or action item, seen by both people."""
+
+    role: str = Field(..., description="'creator' or 'invitee'")
+    text: Optional[str] = Field(None, max_length=500)
+    status: Optional[str] = Field(
+        None, description="Status this note set: 'open', 'done' or 'needs_change'"
+    )
+    created_at: str
+
+
+class FollowUp(BaseModel):
+    """An agreement or action item from a talk's summary, followed up between
+    talks. Both people see the same item and the same notes."""
+
+    id: str
+    kind: str = Field(..., description="'agreement' or 'action'")
+    title: str
+    detail: Optional[str] = None
+    status: str = Field("open", description="'open', 'done' or 'needs_change'")
+    messages: List[FollowUpMessage] = Field(default_factory=list)
+
+
+class Talk(BaseModel):
+    """A Diadi facilitation talk."""
+
+    id: str = Field(..., description="Unique talk identifier")
+    title: Optional[str] = Field(None, description="Optional talk title")
+    goal: str = Field(..., max_length=200, description="Talk goal (max 200 chars)")
+    relationship_context: str = Field(
+        ..., description="Description of the relationship dynamic"
+    )
+    partner_name: str = Field(..., description="Name of the invited partner")
+    partner_id: Optional[str] = Field(
+        None,
+        description=(
+            "The creator's partner this talk is with. Talks with the same "
+            "partner_id are the same pair, whatever name was typed. Older "
+            "talks have none and are grouped by name."
+        ),
+    )
+    platform: Platform = Field(
+        default=Platform.MEET, description="Meeting platform to use"
+    )
+    meeting_url: Optional[str] = Field(
+        None, description="URL of the external meeting"
+    )
+    duration_minutes: int = Field(
+        default=30, description="Planned talk duration in minutes"
+    )
+    scheduled_at: Optional[str] = Field(
+        None, description="ISO8601 timestamp for scheduled talks"
+    )
+    status: TalkStatus = Field(
+        default=TalkStatus.DRAFT, description="Current talk status"
+    )
+    participants: List[Participant] = Field(
+        default_factory=list, description="Talk participants"
+    )
+    facilitator: FacilitatorConfig = Field(
+        default_factory=FacilitatorConfig, description="Facilitator configuration"
+    )
+    created_at: str = Field(..., description="ISO8601 timestamp of creation")
+    invite_token: str = Field(..., description="Token for partner invitation link")
+    bot_id: Optional[str] = Field(
+        None, description="MeetingBaas bot ID when talk is active"
+    )
+    client_id: Optional[str] = Field(
+        None, description="Internal client ID for WebSocket routing"
+    )
+    owner_session_id: Optional[str] = Field(
+        None, description="Anonymous user session that owns this talk"
+    )
+    owner_account_id: Optional[str] = Field(
+        None, description="The creator's account, once they sign in (never shown by the API)"
+    )
+    invitee_account_id: Optional[str] = Field(
+        None,
+        description="The partner's account, if they signed in to keep this talk "
+        "(never shown by the API)",
+    )
+    viewer_role: Optional[str] = Field(
+        None,
+        description="In a list of your talks: whether you started it ('creator') or "
+        "were invited ('invitee'). Never stored.",
+    )
+    check_ins: List[CheckIn] = Field(
+        default_factory=list, description="Post-talk check-ins, one per person"
+    )
+    intervention_counts: Dict[str, int] = Field(
+        default_factory=dict,
+        description="How often each kind of intervention fired, recorded at the end",
+    )
+    balance_status: Optional[str] = Field(
+        None, description="Final talk balance status, recorded at the end"
+    )
+    remembered_by: List[str] = Field(
+        default_factory=list,
+        description="Roles that agreed Diadi may link this talk with the pair's "
+        "other talks (cross-session memory is opt-in for both)",
+    )
+    follow_ups: List[FollowUp] = Field(
+        default_factory=list,
+        description="Agreements and action items from the summary, followed up",
+    )
+    follow_ups_seeded: bool = Field(
+        False, description="Whether follow-ups were created from the summary"
+    )
+    follow_ups_seen: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Role -> when they last read the follow-ups (ISO8601)",
+    )
+    notify_emails: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Role -> email for new-note notices (opt-in; never shown by the API)",
+    )
+    notified_at: Dict[str, str] = Field(
+        default_factory=dict, description="Role -> when they were last emailed"
+    )
+
+
+class TalkBalanceMetrics(BaseModel):
+    """Talk balance metrics for a talk."""
+
+    participant_a: Dict[str, Any] = Field(
+        ..., description="Metrics for participant A: {id, name, percentage}"
+    )
+    participant_b: Dict[str, Any] = Field(
+        ..., description="Metrics for participant B: {id, name, percentage}"
+    )
+    status: str = Field(
+        ...,
+        description="Balance status: 'balanced', 'mild_imbalance', or 'severe_imbalance'",
+    )
+
+
+class InterventionRecord(BaseModel):
+    """Record of an intervention during a talk."""
+
+    id: str = Field(..., description="Unique intervention identifier")
+    type: InterventionType = Field(..., description="Type of intervention")
+    modality: InterventionModality = Field(
+        ..., description="How the intervention was delivered"
+    )
+    message: str = Field(..., description="The intervention message")
+    target_participant: Optional[str] = Field(
+        None, description="ID of the targeted participant, if any"
+    )
+    created_at: str = Field(..., description="ISO8601 timestamp")
+
+
+class TalkSummary(BaseModel):
+    """Post-talk summary."""
+
+    talk_id: str = Field(..., description="ID of the talk")
+    duration_minutes: int = Field(..., description="Actual talk duration")
+    consensus_summary: str = Field(..., description="AI-generated summary of consensus")
+    action_items: List[str] = Field(
+        default_factory=list, description="List of action items"
+    )
+    balance: TalkBalanceMetrics = Field(..., description="Final talk balance metrics")
+    intervention_count: int = Field(
+        ..., description="Number of interventions during talk"
+    )
+    key_agreements: List[Dict[str, str]] = Field(
+        default_factory=list,
+        description="Key agreements reached: [{title, description}]",
+    )
+    fallback: bool = Field(
+        False,
+        description="True when the AI summary failed and this is a stand-in, "
+        "so an empty agreement list means 'unknown', not 'none reached'",
+    )
+
+
+# =============================================================================
+# Diadi Talk Request/Response Models
+# =============================================================================
+
+
+class CreateTalkRequest(BaseModel):
+    """Request to create a new talk."""
+
+    goal: str = Field(..., max_length=200, description="Talk goal (max 200 chars)")
+    relationship_context: str = Field(
+        ..., description="Description of the relationship dynamic"
+    )
+    partner_name: str = Field(..., max_length=100, description="Name of the invited partner")
+    partner_id: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="Talk with someone you've talked with before (an id from GET /partners)",
+    )
+    new_partner: bool = Field(
+        False,
+        description=(
+            "This is someone new, even if you've talked with someone of the "
+            "same name before. Without it and without partner_id, a talk with "
+            "a name you've used before joins that partner."
+        ),
+    )
+    creator_name: Optional[str] = Field(
+        None, max_length=100, description="Your name, as your partner will see it"
+    )
+    facilitator: FacilitatorConfig = Field(
+        default_factory=FacilitatorConfig, description="Facilitator configuration"
+    )
+    duration_minutes: int = Field(default=30, description="Talk duration in minutes")
+    scheduled_at: Optional[str] = Field(
+        None,
+        description="ISO8601 timestamp for scheduled talks, or null for immediate",
+    )
+    platform: Platform = Field(default=Platform.MEET, description="Meeting platform")
+    meeting_url: Optional[str] = Field(
+        None,
+        max_length=2000,
+        # Shown to the partner as a link, so only a web address.
+        pattern=r"^https?://\S+$",
+        description="URL for external meeting platforms (Zoom/Meet/Teams). Not required for diadi platform.",
+    )
+    skip_consent: bool = Field(
+        default=False,
+        description="Skip partner consent for testing (creates talk in ready status)",
+    )
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "goal": "Discuss our equity split and reach agreement on fair terms",
+                "relationship_context": "Co-founders, 3 years working together, high trust but recent friction",
+                "partner_name": "David Miller",
+                "facilitator": {
+                    "persona": "neutral_mediator",
+                    "interrupt_authority": True,
+                    "direct_inquiry": True,
+                    "silence_detection": False,
+                },
+                "duration_minutes": 45,
+                "scheduled_at": None,
+                "platform": "meet",
+                "meeting_url": "https://meet.google.com/abc-defg-hij",
+            }
+        }
+
+
+class CreateTalkResponse(BaseModel):
+    """Response after creating a talk."""
+
+    id: str = Field(..., description="Unique talk identifier")
+    status: TalkStatus = Field(
+        ..., description="Talk status (pending_consent or ready)"
+    )
+    invite_link: str = Field(..., description="Full URL for partner invitation")
+    invite_token: str = Field(..., description="Token for invitation")
+
+
+class ConsentRequest(BaseModel):
+    """Request to record consent for a session."""
+
+    invite_token: str = Field(..., description="Invitation token from the invite link")
+    invitee_name: str = Field(..., description="Name of the invitee")
+    consented: bool = Field(..., description="Whether the invitee consents")
+
+
+class ConsentResponse(BaseModel):
+    """Response after recording consent."""
+
+    status: TalkStatus = Field(..., description="Updated talk status")
+    participants: List[Participant] = Field(
+        ..., description="Updated participants list"
+    )
+
+
+class StartTalkRequest(BaseModel):
+    """Request to start a talk."""
+
+    meeting_url: Optional[str] = Field(
+        None, description="URL of the meeting to join (required for external platforms)"
+    )
+
+
+class StartTalkResponse(BaseModel):
+    """Response after starting a talk."""
+
+    status: TalkStatus = Field(..., description="Talk status (in_progress)")
+    bot_id: str = Field(..., description="MeetingBaas bot ID")
+    client_id: str = Field(..., description="Internal client ID")
+    event_url: str = Field(..., description="WebSocket URL for talk events")
+
+
+class TalkEventPayload(BaseModel):
+    """Payload for WebSocket talk events."""
+
+    type: str = Field(
+        ...,
+        description="Event type: 'balance_update' | 'intervention' | 'session_state' | etc.",
+    )
+    data: Dict[str, Any] = Field(..., description="Event data payload")
+    timestamp: str = Field(
+        default_factory=lambda: datetime.utcnow().isoformat(),
+        description="ISO8601 timestamp of the event",
+    )
+
+
+class PauseResumeResponse(BaseModel):
+    """Response model for pause/resume actions."""
+
+    status: TalkStatus = Field(
+        ..., description="Talk status after pause/resume"
+    )
+
+
+class EndTalkResponse(BaseModel):
+    """Response after ending a talk."""
+
+    status: TalkStatus = Field(..., description="Talk status (ended)")
+    summary_available: bool = Field(
+        default=False, description="Whether the summary is ready"
+    )
+
+
+class TalkListResponse(BaseModel):
+    """Response for listing talks."""
+
+    talks: List[Talk] = Field(..., description="List of talks")
+    total: int = Field(..., description="Total number of talks")
+    hasMore: bool = Field(..., description="Whether there are more talks")
+
+
+
+# =============================================================================
+# Check-ins and relationship health
+# =============================================================================
+
+
+class CheckInRequest(BaseModel):
+    """Answers after a talk. The partner sends the invite token from their link;
+    the creator is known from their session."""
+
+    invite_token: Optional[str] = Field(
+        None, description="Invite token, when the partner is checking in"
+    )
+    felt_heard: int = Field(..., ge=1, le=5)
+    understood: int = Field(..., ge=1, le=5)
+    progress: int = Field(..., ge=1, le=5)
+
+
+class CheckInResponse(BaseModel):
+    talk_id: str
+    role: str
+    check_ins_recorded: int = Field(
+        ..., description="How many of the two people have checked in"
+    )
+    checked_in: bool = Field(
+        True, description="Whether the person asking has checked in on this talk"
+    )
+
+
+class HealthReasonModel(BaseModel):
+    signal: str = Field(..., description="Which signal this reason comes from")
+    tone: str = Field(..., description="'concern', 'positive' or 'info'")
+    message: str
+
+
+class RelationshipHealth(BaseModel):
+    status: str = Field(
+        ..., description="'steady', 'needs_care', 'strained' or 'too_early'"
+    )
+    label: str = Field(..., description="The status in words")
+    trend: str = Field(
+        ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
+    )
+    reasons: List[HealthReasonModel]
+    talks_considered: int
+    signals: Dict[str, Optional[float]]
+
+
+class PartnerTalk(BaseModel):
+    id: str
+    title: Optional[str] = None
+    goal: str
+    status: TalkStatus
+    created_at: str
+    check_ins_recorded: int = Field(
+        0, description="How many of the two people checked in (answers stay private)"
+    )
+    balance_status: Optional[str] = None
+    escalations: int = 0
+    agreements: Optional[int] = None
+    remembered: bool = Field(
+        False, description="Both people agreed Diadi may link this talk"
+    )
+    open_follow_ups: int = 0
+    unread_follow_ups: int = Field(
+        0, description="Notes from your partner you haven't read yet"
+    )
+    role: str = Field("creator", description="Whether you started this talk or were invited")
+    open_path: str = Field(
+        "", description="Where in the app you open this talk: /talks/{id} or /invite/{token}"
+    )
+
+
+class PartnerSummary(BaseModel):
+    id: str
+    name: str
+    relationship_context: str
+    talk_count: int
+    last_talk_at: Optional[str] = None
+    health: RelationshipHealth
+    you_remember: bool = Field(
+        False, description="You've turned on 'Remember our talks' with this partner"
+    )
+    remembered_talks: int = Field(
+        0, description="Finished talks both of you agreed Diadi may link"
+    )
+    unread_follow_ups: int = Field(
+        0, description="Notes from this partner you haven't read yet, across talks"
+    )
+    role: str = Field(
+        "creator", description="Whether you started your latest talk with them or were invited"
+    )
+
+
+class PartnerDetail(PartnerSummary):
+    talks: List[PartnerTalk]
+
+
+class PartnerListResponse(BaseModel):
+    partners: List[PartnerSummary]
+
+
+class RememberRequest(BaseModel):
+    """Turn 'Remember our talks' on or off. The partner sends their invite token."""
+
+    invite_token: Optional[str] = None
+    remember: bool
+
+
+class RememberResponse(BaseModel):
+    talk_id: str
+    role: str
+    remembered_by: List[str]
+
+
+class PartnerRememberResponse(BaseModel):
+    partner_id: str
+    remember: bool
+    talks_updated: int
+
+
+class FollowUpPostRequest(BaseModel):
+    """A note and/or a status change on a follow-up."""
+
+    invite_token: Optional[str] = None
+    text: Optional[str] = Field(None, max_length=500)
+    status: Optional[str] = Field(
+        None, pattern="^(open|done|needs_change)$"
+    )
+
+
+class FollowUpListResponse(BaseModel):
+    talk_id: str
+    ready: bool = Field(
+        ..., description="False until the summary's agreements have been read in"
+    )
+    follow_ups: List[FollowUp]
+    role: str = Field("creator", description="Who is reading: 'creator' or 'invitee'")
+    unread: int = Field(0, description="Notes from the other person you haven't read yet")
+    email_notices: bool = Field(
+        False, description="You get an email when the other person adds a note"
+    )
+    email_available: bool = Field(
+        False, description="This Diadi can send email (an email provider is set up)"
+    )
+
+
+class TalkAccessRequest(BaseModel):
+    """Identifies the caller: the creator by their session, the partner by token."""
+
+    invite_token: Optional[str] = None
+
+
+class SignInRequest(BaseModel):
+    """Ask for a sign-in link by email. Works the same for a new or existing account."""
+
+    email: str = Field(
+        ..., max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+    name: Optional[str] = Field(None, max_length=100)
+    next: Optional[str] = Field(
+        None, max_length=300, description="App path to return to after signing in"
+    )
+
+
+class SignInResponse(BaseModel):
+    sent: bool = Field(..., description="Whether an email went out")
+    dev_link: Optional[str] = Field(
+        None,
+        description="Local development only, when no email provider is set: the link itself",
+    )
+
+
+class ChangeEmailRequest(BaseModel):
+    email: str = Field(
+        ..., max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+
+
+class VerifyRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=200)
+
+
+class AccountResponse(BaseModel):
+    signed_in: bool
+    email: Optional[str] = None
+    name: Optional[str] = None
+    sign_in_available: bool = Field(
+        True, description="Whether this server can send sign-in emails"
+    )
+    next: Optional[str] = Field(None, description="Where to go after signing in")
+    email_changed: bool = Field(
+        False, description="This link confirmed a new email address for the account"
+    )
+
+
+class RenameRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+
+
+class ClaimRequest(BaseModel):
+    """The invited partner, signed in, keeps this talk on their account."""
+
+    invite_token: str
+
+
+class ClaimResponse(BaseModel):
+    talk_id: str
+    claimed: bool
+
+
+class NotifyRequest(BaseModel):
+    """Get, or stop getting, an email when the other person adds a note."""
+
+    invite_token: Optional[str] = None
+    email: Optional[str] = Field(
+        None,
+        max_length=254,
+        pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        description="Where to send notices; leave empty to stop them",
+    )
+
+
+class NotifyResponse(BaseModel):
+    talk_id: str
+    role: str
+    email_notices: bool

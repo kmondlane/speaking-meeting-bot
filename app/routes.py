@@ -1,57 +1,95 @@
 """API routes for the Speaking Meeting Bot application."""
 
 import asyncio
+import contextlib
+import json
+import os
 import uuid
 from datetime import datetime
-from io import BytesIO
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional
 import random
 
+import openai
+
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 
 from app.models import (
+    AcceptedResponse,
     BotRequest,
-    ConsentRequest,
-    ConsentResponse,
-    CreateSessionRequest,
-    CreateSessionResponse,
-    EndSessionResponse,
+    BriefingReport,
+    Escalation,
+    EscalationResponseRequest,
     JoinResponse,
     LeaveBotRequest,
-    PauseResumeResponse,
+    LeaveResponse,
+    OwnerMessageRequest,
     PersonaImageRequest,
     PersonaImageResponse,
-    Session,
-    SessionListResponse,
-    SessionStatus,
-    SessionSummary,
-    StartSessionRequest,
-    StartSessionResponse,
+    UsageReport,
 )
 from app.services.image_service import image_service
+from app.services.prompt_context import (
+    PromptContextError,
+    load_prompt_context,
+    merge_context_blocks,
+)
+from app.services.mcp_presets import resolve_mcp_config
+from utils.authority import (
+    MESSAGE_TYPE_ESCALATION_RESPONSE,
+    append_owner_message,
+    read_escalations,
+)
+from utils.briefing import generate_briefing, load_briefing, save_briefing
+from utils.customer_events import EVENT_ENDED, CustomerEventSink
+from utils.llm_config import (
+    PROVIDER_KEY_ENVS,
+    missing_llm_provider_credential,
+    resolve_llm_provider,
+)
+from utils.llm_key_check import llm_key_rejected
+from utils.provider_usage_report import schedule_provider_usage_report
+from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
+from utils.mcp_client import split_mcp_runtime_headers
 from config.persona_utils import persona_manager
-from core.connection import MEETING_DETAILS, PIPECAT_PROCESSES, registry
-from core.process import start_pipecat_process, terminate_process_gracefully
-from core.router import router as message_router
+from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES
+from core.lifecycle import ShutdownReason, shutdown_bot
+from core.process import start_pipecat_process
 
 # Import from the app module (will be defined in __init__.py)
 from meetingbaas_pipecat.utils.logger import logger
-from scripts.meetingbaas_api import create_meeting_bot, leave_meeting_bot
+import aiohttp
+
+from scripts.meetingbaas_api import (
+    MEETING_BAAS_API_URL,
+    MeetingBaasError,
+    create_meeting_bot,
+    leave_meeting_bot,
+)
 from utils.ngrok import (
     LOCAL_DEV_MODE,
     determine_websocket_url,
     log_ngrok_status,
-    release_ngrok_url,
     update_ngrok_client_id,
 )
-from config.prompts import PERSONA_INTERACTION_INSTRUCTIONS
+from utils.runtime import (
+    build_public_base_url,
+    get_internal_pipecat_ws_url,
+    get_state_dir,
+)
 
 # Import the new persona detail extraction service
 from app.services.persona_detail_extraction import extract_persona_details_from_prompt
-
-# Import session service
-from app.services.session_service import session_service
+from app.display_name import resolve_display_name
+from app.ownership import OWNER_DIGEST_KEY, key_digest, owned_by
+from app.peer_forwarding import (
+    forward_bot_request,
+    forward_leave_request,
+    forward_scoped_request,
+    is_forwarded,
+)
+from core.drain import is_draining
+from utils.pod_routing import with_pod_prefix
 
 router = APIRouter()
 
@@ -76,6 +114,24 @@ async def join_meeting(request: BotRequest, client_request: Request):
     Launches an AI-powered bot that joins a video meeting through MeetingBaas
     and processes audio using Pipecat's voice AI framework.
     """
+    return await launch_bot(request, client_request)
+
+
+async def launch_bot(
+    request: BotRequest,
+    client_request: Request,
+    *,
+    api_key: str | None = None,
+    allow_forward: bool = True,
+    persona_extras: Dict[str, Any] | None = None,
+):
+    """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
+
+    api_key overrides the request's x-meeting-baas-api-key header. Diadi passes
+    allow_forward=False because a talk's state lives in this process, so its
+    bot must run here rather than on the meeting's owner pod. persona_extras
+    are merged into the persona dict the Pipecat child receives.
+    """
     # Validate required parameters
     if not request.meeting_url:
         return JSONResponse(
@@ -84,7 +140,22 @@ async def join_meeting(request: BotRequest, client_request: Request):
         )
 
     # Get API key from request state (set by middleware)
-    api_key = client_request.state.api_key
+    api_key = api_key or client_request.state.api_key
+
+    # A pod being rolled out takes no new bots; the owner pod of a meeting
+    # takes every bot sent to it, so sibling bots share one floor file.
+    if is_draining():
+        return JSONResponse(
+            content={"message": "This instance is draining for a rollout, retry", "status": "error"},
+            status_code=503,
+        )
+    forwarded = None
+    if allow_forward:
+        forwarded = await forward_bot_request(
+            request.meeting_url, await client_request.body(), client_request
+        )
+    if forwarded is not None:
+        return forwarded
 
     # Log local dev mode status
     if LOCAL_DEV_MODE:
@@ -93,7 +164,12 @@ async def join_meeting(request: BotRequest, client_request: Request):
         logger.info("🔍 Running in standard mode")
 
     # Determine WebSocket URL (works in all cases now)
-    websocket_url, temp_client_id = determine_websocket_url(None, client_request)
+    websocket_url, temp_client_id = determine_websocket_url(
+        request.websocket_url, client_request
+    )
+    # Our own base URL gets this pod's prefix so the audio socket lands here.
+    if not request.websocket_url:
+        websocket_url = with_pod_prefix(websocket_url)
 
     logger.info(f"Starting bot for meeting {request.meeting_url}")
     logger.info(f"WebSocket URL: {websocket_url}")
@@ -122,9 +198,9 @@ async def join_meeting(request: BotRequest, client_request: Request):
         log_ngrok_status()
 
     # --- Streamlined Persona and Prompt Resolution Logic ---
-    final_prompt: str = ""
     resolved_persona_data: Dict[str, Any] = {}
     persona_name_for_logging: str = "Unknown"
+    bot_name_selected_persona = False
 
     if request.prompt:  # Case 1: Custom prompt provided (dynamic persona)
         logger.info(f"Processing custom prompt for bot {bot_client_id}")
@@ -153,24 +229,30 @@ async def join_meeting(request: BotRequest, client_request: Request):
                 "is_temporary": True,  # Mark as temporary persona
             }
             persona_name_for_logging = resolved_persona_data["name"]
-            final_prompt = request.prompt + PERSONA_INTERACTION_INSTRUCTIONS
             logger.info(
                 f"Dynamically created persona '{persona_name_for_logging}' from prompt."
             )
         else:
-            # Fallback if prompt details extraction fails or returns unexpected type
-            logger.warning(
-                "Failed to extract persona details from custom prompt or received unexpected type. Falling back to default bot persona."
-            )
-            resolved_persona_data = persona_manager.get_persona("baas_onboarder")
-            resolved_persona_data["is_temporary"] = (
-                False  # Ensure fallback is not marked temporary
-            )
-            persona_name_for_logging = resolved_persona_data.get(
-                "name", "baas_onboarder"
-            )
-            final_prompt = (
-                resolved_persona_data["prompt"] + PERSONA_INTERACTION_INSTRUCTIONS
+            # No server OpenAI key, or the extraction failed: the caller still
+            # gets the persona they wrote. Falling back to the onboarder persona
+            # here used to put a random character in the meeting.
+            prompt_derived_details = None
+            resolved_persona_data = {
+                "name": (request.bot_name or "").strip() or "Assistant",
+                "prompt": request.prompt,
+                "description": request.prompt,
+                "gender": "neutral",
+                "characteristics": [],
+                "image": None,
+                "cartesia_voice_id": None,
+                "relevant_links": [],
+                "additional_content": None,
+                "is_temporary": True,
+            }
+            persona_name_for_logging = resolved_persona_data["name"]
+            logger.info(
+                f"Persona '{persona_name_for_logging}' taken from the prompt as written "
+                "(no persona extraction)"
             )
 
     else:  # Case 2: No custom prompt, use pre-defined persona
@@ -196,14 +278,17 @@ async def join_meeting(request: BotRequest, client_request: Request):
                     "No personas found, using fallback persona: baas_onboarder."
                 )
 
+        # A bot_name that is just the chosen persona's key shows the persona's
+        # name, whichever field picked the persona.
+        bot_name_selected_persona = (
+            request.bot_name or ""
+        ).strip() == resolved_persona_name
+
         try:
             resolved_persona_data = persona_manager.get_persona(resolved_persona_name)
             resolved_persona_data["is_temporary"] = False  # Mark as not temporary
             persona_name_for_logging = resolved_persona_data.get(
                 "name", resolved_persona_name
-            )
-            final_prompt = (
-                resolved_persona_data["prompt"] + PERSONA_INTERACTION_INSTRUCTIONS
             )
             logger.info(f"Using pre-defined persona '{persona_name_for_logging}'.")
         except KeyError as e:
@@ -216,9 +301,6 @@ async def join_meeting(request: BotRequest, client_request: Request):
             )
             persona_name_for_logging = resolved_persona_data.get(
                 "name", "baas_onboarder"
-            )
-            final_prompt = (
-                resolved_persona_data["prompt"] + PERSONA_INTERACTION_INSTRUCTIONS
             )
             logger.info(f"Using fallback persona '{persona_name_for_logging}'.")
 
@@ -247,7 +329,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
                         f"Generated image URL for '{persona_name_for_logging}': {generated_image}"
                     )
                 else:
-                    logger.warning(f"Image generation returned no URL.")
+                    logger.warning("Image generation returned no URL.")
                     resolved_persona_data["image"] = (
                         None  # Ensure no invalid image data is stored
                     )
@@ -256,38 +338,202 @@ async def join_meeting(request: BotRequest, client_request: Request):
                     f"Failed to generate image for '{persona_name_for_logging}': {e}"
                 )
 
-    # Populate voice ID if not present
+    # Populate voice ID if not present. Matching a voice to the persona is a
+    # server-side OpenAI call; without that key the bot speaks with the
+    # server's default voice (CARTESIA_VOICE_ID) instead of failing to start.
     if not resolved_persona_data.get("cartesia_voice_id"):
-        from config.voice_utils import (
-            VoiceUtils,
-        )  # Import here to avoid circular dependency issues
+        if os.getenv("OPENAI_API_KEY"):
+            from config.voice_utils import (
+                VoiceUtils,
+            )  # Import here to avoid circular dependency issues
 
-        voice_utils = VoiceUtils()
-        cartesia_voice_id = await voice_utils.match_voice_to_persona(
-            persona_details=resolved_persona_data
-        )  # Pass the whole dict
-        resolved_persona_data["cartesia_voice_id"] = cartesia_voice_id
-        logger.info(
-            f"Resolved Cartesia voice ID for '{persona_name_for_logging}': {cartesia_voice_id}"
-        )
+            try:
+                cartesia_voice_id = await VoiceUtils().match_voice_to_persona(
+                    persona_details=resolved_persona_data
+                )
+            except Exception as e:
+                logger.warning(f"Voice matching failed, using the default voice: {e}")
+                cartesia_voice_id = None
+            resolved_persona_data["cartesia_voice_id"] = cartesia_voice_id
+            logger.info(
+                f"Resolved Cartesia voice ID for '{persona_name_for_logging}': {cartesia_voice_id}"
+            )
+        else:
+            logger.info("No server OpenAI key: using the default voice")
 
-    logger.info(f"Final resolved persona data for Pipecat process:")
+    logger.info("Final resolved persona data for Pipecat process:")
     logger.info(f"  Name: {resolved_persona_data.get('name')}")
     logger.info(f"  Image: {resolved_persona_data.get('image')}")
     logger.info(f"  Voice ID: {resolved_persona_data.get('cartesia_voice_id')}")
     logger.info(f"  Is Temporary: {resolved_persona_data.get('is_temporary')}")
 
-    # Store all relevant details in MEETING_DETAILS dictionary
-    # Note: Index 5 stores the full resolved_persona_data for use by websocket handler
+    try:
+        prompt_context = await load_prompt_context(
+            request.prompt_data_sources,
+            request.prompt_data_token_limit,
+        )
+    except PromptContextError as e:
+        return JSONResponse(
+            content={"message": e.message, "status": "error"},
+            status_code=e.status_code,
+        )
+
+    if prompt_context.block:
+        resolved_persona_data["additional_content"] = merge_context_blocks(
+            [
+                resolved_persona_data.get("additional_content") or "",
+                prompt_context.block,
+            ]
+        )
+
+    if prompt_context.sources:
+        resolved_persona_data["prompt_data_sources"] = prompt_context.sources
+        resolved_persona_data["prompt_data_estimated_tokens"] = (
+            prompt_context.estimated_tokens
+        )
+        logger.info(
+            f"Loaded {len(prompt_context.sources)} prompt data source(s), "
+            f"estimated {prompt_context.estimated_tokens} tokens"
+        )
+
+    try:
+        resolved_mcp = resolve_mcp_config(
+            request.mcp_profile,
+            request.mcp_profile_tool_access,
+            request.mcp,
+        )
+    except ValueError as e:
+        return JSONResponse(
+            content={"message": str(e), "status": "error"},
+            status_code=422,
+        )
+
+    mcp_runtime_headers = []
+    if resolved_mcp:
+        mcp_payload, mcp_runtime_headers = split_mcp_runtime_headers(resolved_mcp)
+        resolved_persona_data["mcp"] = mcp_payload
+
+    if request.llm_provider:
+        resolved_persona_data["llm_provider"] = request.llm_provider
+
+    if request.llm_model:
+        resolved_persona_data["llm_model"] = request.llm_model
+
+    try:
+        resolved_llm_provider = resolve_llm_provider(resolved_persona_data)
+    except ValueError as e:
+        # A caller-supplied llm_provider that fails to resolve is a bad request
+        # (4xx); a resolution failure with no caller input is a server-side
+        # config problem (503). Mirrors the credential block below.
+        return JSONResponse(
+            content={"message": str(e), "status": "error"},
+            status_code=400 if request.llm_provider else 503,
+        )
+
+    # Bring-your-own keys: plain strings from here on, kept in memory only and
+    # handed to the Pipecat child through its environment.
+    credentials = request.credentials.reveal() if request.credentials else {}
+    if credentials:
+        logger.info(
+            f"Caller supplied credentials for {', '.join(sorted(credentials))}"
+        )
+    # Recorded before the callback secret joins the dict: it is not a provider key.
+    resolved_persona_data["key_sources"] = key_sources(credentials)
+    if request.callback_secret:
+        credentials["callback_secret"] = request.callback_secret.get_secret_value()
+
+    missing_key_env = missing_llm_provider_credential(
+        resolved_llm_provider, credentials.get("llm_api_key")
+    )
+    if missing_key_env:
+        return JSONResponse(
+            content={
+                "message": (
+                    f"This server has no {resolved_llm_provider} key ({missing_key_env} "
+                    "is unset). Pass your own in credentials.llm_api_key, or choose "
+                    "a provider the server has a key for."
+                ),
+                "status": "error",
+            },
+            status_code=400,
+        )
+
+    # A key the provider refuses would leave the bot in the call unable to answer.
+    callers_llm_key = credentials.get("llm_api_key")
+    llm_key = callers_llm_key or os.getenv(PROVIDER_KEY_ENVS[resolved_llm_provider], "")
+    if await llm_key_rejected(resolved_llm_provider, llm_key):
+        if callers_llm_key:
+            message = (
+                f"{resolved_llm_provider} rejected the key in credentials.llm_api_key. "
+                "Check the key, and that llm_provider names the provider it belongs to."
+            )
+        else:
+            message = (
+                f"{resolved_llm_provider} rejected this server's key. "
+                "Pass your own in credentials.llm_api_key."
+            )
+        return JSONResponse(
+            content={"message": message, "status": "error"},
+            # Not 503: peer forwarding reads that as a draining pod.
+            status_code=400 if callers_llm_key else 502,
+        )
+
+    if request.speech_speed is not None:
+        resolved_persona_data["speech_speed"] = request.speech_speed
+    if request.speech_volume is not None:
+        resolved_persona_data["speech_volume"] = request.speech_volume
+    if request.speech_emotion is not None:
+        resolved_persona_data["speech_emotion"] = request.speech_emotion
+    if request.respond_mode != "always":
+        resolved_persona_data["respond_mode"] = request.respond_mode
+    if request.wake_phrases:
+        resolved_persona_data["wake_phrases"] = request.wake_phrases
+    if request.language:
+        resolved_persona_data["language"] = request.language
+    if request.callback_url:
+        resolved_persona_data["callback_url"] = request.callback_url
+    if request.authority:
+        resolved_persona_data["authority"] = request.authority.model_dump()
+    if request.briefing:
+        resolved_persona_data["briefing"] = request.briefing.model_dump(exclude_none=True)
+
+    # Store all relevant details in MEETING_DETAILS dictionary.
+    # Index 5 carries the FULL resolved persona dict (prompt, voice, image…):
+    # the Pipecat child is spawned later from app/websockets.py when MeetingBaas
+    # connects, and dynamic (prompt-derived) personas exist only in this dict —
+    # they are never written to config/personas, so the child cannot re-resolve
+    # them from disk.
+    # Index 6 carries MCP headers in memory only. They must not be serialized
+    # into the persona payload file, but websocket fallback spawns still need
+    # them to authenticate to header-protected MCP servers.
+    if credentials:
+        BOT_CREDENTIALS[bot_client_id] = credentials
+
+    if persona_extras:
+        resolved_persona_data.update(persona_extras)
+
+    # Index 1 is the name the call shows. Floor control matches the roster's
+    # speaking names against it (app/websockets.py), so it must be that name,
+    # not the persona's.
+    display_name = resolve_display_name(
+        request.bot_name,
+        resolved_persona_data.get("name", persona_name_for_logging),
+        bot_name_selected_persona,
+    )
+    logger.info(f"Display name in the call: {display_name}")
+    # The child introduces itself by this name (authority prompt), not the persona's.
+    resolved_persona_data["display_name"] = display_name
+    # Only the creating key may drive or read this bot through the per-bot routes.
+    resolved_persona_data[OWNER_DIGEST_KEY] = key_digest(api_key)
+
     MEETING_DETAILS[bot_client_id] = (
         request.meeting_url,
-        resolved_persona_data.get(
-            "name", persona_name_for_logging
-        ),  # Use display name from resolved data
+        display_name,
         None,  # meetingbaas_bot_id, will be set after creation
         request.enable_tools,
         streaming_audio_frequency,
-        resolved_persona_data,  # Full persona data for Pipecat subprocess
+        resolved_persona_data,
+        mcp_runtime_headers,
     )
 
     # Get image URL: Prioritize request.bot_image > persona_data.image > generate_image (if custom prompt and details derived)
@@ -348,7 +594,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
                     logger.info(f"Generated image: {bot_image}")
                 else:
                     logger.error(
-                        f"Failed to generate image from prompt derived details: No URL returned."
+                        "Failed to generate image from prompt derived details: No URL returned."
                     )
                     bot_image = None
             except Exception as e:
@@ -372,24 +618,54 @@ async def join_meeting(request: BotRequest, client_request: Request):
         # For temporary personas without a specified entry_message, provide a dynamic default
         final_entry_message = f"Hello, I'm {persona_name_for_logging}, ready to assist you throughout this session."
 
+    # The Pipecat child reads the entry message from the persona dict it gets
+    # handed (core/process.py doesn't pass --entry-message), so the resolved
+    # request-level message must live there — otherwise the child falls back
+    # to the persona's on-disk message or a generic default.
+    resolved_persona_data["entry_message"] = final_entry_message
+
+    # Same channel for per-request turn-taking tuning: the child applies these
+    # over its VAD_* env defaults.
+    if request.turn_config:
+        resolved_persona_data["turn_config"] = request.turn_config.model_dump(
+            exclude_none=True
+        )
+
     # Create bot directly through MeetingBaas API
     # Use persona display name from resolved_persona_data for MeetingBaas API call
     # Use the websocket_url as the webhook_url (same base URL, different endpoint)
-    webhook_url = f"{websocket_url}/webhook"
-    meetingbaas_bot_id = create_meeting_bot(
-        meeting_url=request.meeting_url,
-        websocket_url=websocket_url,
-        bot_id=bot_client_id,
-        persona_name=resolved_persona_data.get(
-            "name", persona_name_for_logging
-        ),  # Use resolved display name
-        api_key=api_key,
-        bot_image=bot_image_str,  # Use the pre-stringified value
-        entry_message=final_entry_message,
-        extra=request.extra,
-        streaming_audio_frequency=streaming_audio_frequency,
-        webhook_url=webhook_url,
+    public_base_url = build_public_base_url(
+        client_request, configured_base_url=os.getenv("BASE_URL")
     )
+    webhook_url = f"{with_pod_prefix(public_base_url)}/webhook"
+    try:
+        meetingbaas_bot_id = create_meeting_bot(
+            meeting_url=request.meeting_url,
+            websocket_url=websocket_url,
+            bot_id=bot_client_id,
+            bot_name=display_name,
+            api_key=api_key,
+            bot_image=bot_image_str,  # Use the pre-stringified value
+            entry_message=final_entry_message,
+            extra=request.extra,
+            streaming_audio_frequency=streaming_audio_frequency,
+            webhook_url=webhook_url,
+            transcription_enabled=request.transcription_enabled,
+            transcription_provider=request.transcription_provider,
+        )
+    except MeetingBaasError as e:
+        # Surface the upstream rejection (409 bot-already-exists, 401 bad key, …)
+        # instead of a generic 500 the caller can't act on.
+        MEETING_DETAILS.pop(bot_client_id, None)
+        BOT_CREDENTIALS.pop(bot_client_id, None)
+        return JSONResponse(
+            content={
+                "message": f"MeetingBaas API rejected the bot: {e.message}",
+                "status": "error",
+                "upstream_status": e.status_code,
+            },
+            status_code=e.status_code if 400 <= e.status_code < 600 else 502,
+        )
 
     if meetingbaas_bot_id:
         # Update the meetingbaas_bot_id in MEETING_DETAILS
@@ -404,7 +680,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
 
         # Start the Pipecat process as a subprocess
         # The Pipecat process should connect to our LOCAL WebSocket server, not the external one
-        pipecat_websocket_url = f"ws://localhost:7014/pipecat/{bot_client_id}"
+        pipecat_websocket_url = get_internal_pipecat_ws_url(bot_client_id)
         process = start_pipecat_process(
             client_id=bot_client_id,
             websocket_url=pipecat_websocket_url,  # Use internal URL, not external
@@ -414,17 +690,29 @@ async def join_meeting(request: BotRequest, client_request: Request):
             enable_tools=request.enable_tools,
             api_key=api_key,
             meetingbaas_bot_id=meetingbaas_bot_id,
+            mcp_runtime_headers=mcp_runtime_headers,
+            credentials=credentials or None,
         )
 
         # Store the process for later termination
         PIPECAT_PROCESSES[bot_client_id] = process
 
-        # Return bot_id and client_id in the response
-        return JoinResponse(bot_id=meetingbaas_bot_id, client_id=bot_client_id)
+        # Poll the bot's lifecycle status until it is actually in the call and
+        # write the ready signal then. Complements the roster heuristic in
+        # app/websockets.py: per-bot callbacks only fire on completion/failure,
+        # so GET /v2/bots/{id}/status is the API-only way to see
+        # in_waiting_room → in_call_recording transitions.
+        asyncio.create_task(
+            _poll_bot_admission(meetingbaas_bot_id, bot_client_id, api_key)
+        )
+
+        # Return only the bot_id in the response
+        return JoinResponse(bot_id=meetingbaas_bot_id)
     else:
         # Clean up MEETING_DETAILS if bot creation failed
         if bot_client_id in MEETING_DETAILS:
             MEETING_DETAILS.pop(bot_client_id)
+        BOT_CREDENTIALS.pop(bot_client_id, None)
 
         return JSONResponse(
             content={
@@ -438,7 +726,7 @@ async def join_meeting(request: BotRequest, client_request: Request):
 @router.delete(
     "/bots/{bot_id}",
     tags=["bots"],
-    response_model=Dict[str, Any],
+    response_model=LeaveResponse,
     responses={
         200: {"description": "Bot successfully removed from meeting"},
         400: {"description": "Bad request - Missing required fields or identifiers"},
@@ -488,6 +776,16 @@ async def leave_bot(
             break
 
     if not client_id:
+        if is_forwarded(client_request):
+            return JSONResponse(
+                content={"message": "Bot is not hosted on this instance", "status": "error"},
+                status_code=404,
+            )
+        forwarded = await forward_leave_request(
+            meetingbaas_bot_id, await client_request.body(), client_request
+        )
+        if forwarded is not None:
+            return forwarded
         logger.warning(f"No client ID found for bot ID {meetingbaas_bot_id}")
 
     success = True
@@ -507,70 +805,18 @@ async def leave_bot(
     else:
         logger.warning("No MeetingBaas bot ID or API key found, skipping API call")
 
-    # 2. Close WebSocket connections if they exist
+    # 2 + 3. Close the sockets, let the child exit (or make it), forget the bot.
     if client_id:
-        # Mark the client as closing to prevent further messages
-        message_router.mark_closing(client_id)
-
-        # Close Pipecat WebSocket first
-        if client_id in registry.pipecat_connections:
-            try:
-                await registry.disconnect(client_id, is_pipecat=True)
-                logger.info(f"Closed Pipecat WebSocket for client {client_id}")
-            except Exception as e:
-                success = False
-                logger.error(f"Error closing Pipecat WebSocket: {e}")
-
-        # Then close client WebSockets (output/input) if they exist
-        if registry.get_client_output(client_id):
-            try:
-                await registry.disconnect(client_id, client_direction="output")
-                logger.info(f"Closed client OUTPUT WebSocket for client {client_id}")
-            except Exception as e:
-                success = False
-                logger.error(f"Error closing client OUTPUT WebSocket: {e}")
-
-        if registry.get_client_input(client_id):
-            try:
-                await registry.disconnect(client_id, client_direction="input")
-                logger.info(f"Closed client INPUT WebSocket for client {client_id}")
-            except Exception as e:
-                success = False
-                logger.error(f"Error closing client INPUT WebSocket: {e}")
-
-        # Add a small delay to allow for clean disconnection
-        await asyncio.sleep(0.5)
-
-    # 3. Terminate the Pipecat process after WebSockets are closed
-    if client_id and client_id in PIPECAT_PROCESSES:
-        process = PIPECAT_PROCESSES[client_id]
-        if process and process.poll() is None:  # If process is still running
-            try:
-                if terminate_process_gracefully(process, timeout=3.0):
-                    logger.info(
-                        f"Gracefully terminated Pipecat process for client {client_id}"
-                    )
-                else:
-                    logger.warning(
-                        f"Had to forcefully kill Pipecat process for client {client_id}"
-                    )
-            except Exception as e:
-                success = False
-                logger.error(f"Error terminating Pipecat process: {e}")
-
-        # Remove from our storage
-        PIPECAT_PROCESSES.pop(client_id, None)
-
-        # Clean up meeting details
-        if client_id in MEETING_DETAILS:
-            MEETING_DETAILS.pop(client_id, None)
-
-        # Release ngrok URL if in local dev mode
-        if LOCAL_DEV_MODE and client_id:
-            release_ngrok_url(client_id)
-            log_ngrok_status()
-    else:
-        logger.warning(f"No Pipecat process found for client {client_id}")
+        # Shutdown forgets the bot, persona included; the usage report needs it.
+        details = MEETING_DETAILS.get(client_id) or ()
+        persona = details[5] if len(details) > 5 and isinstance(details[5], dict) else {}
+        try:
+            await shutdown_bot(client_id, reason=ShutdownReason.REMOVED_BY_CALLER)
+        except Exception as e:
+            success = False
+            logger.error(f"Error shutting down bot {client_id}: {e}")
+        # No webhook will do it: once forgotten, the bot fails the webhook gate.
+        _report_usage(client_id, meetingbaas_bot_id, persona)
 
     return {
         "message": "Bot removal request processed",
@@ -630,6 +876,11 @@ async def generate_persona_image(request: PersonaImageRequest) -> PersonaImageRe
             generated_at=datetime.utcnow(),
         )
 
+    except HTTPException:
+        # Deliberate HTTP errors (e.g. the 400 for a missing image URL) already
+        # carry the right status — re-raise unchanged instead of collapsing
+        # them into a 500 below.
+        raise
     except Exception as e:
         logger.error(f"Error generating image: {str(e)}")
         if isinstance(e, ValueError):
@@ -644,574 +895,839 @@ async def generate_persona_image(request: PersonaImageRequest) -> PersonaImageRe
         raise HTTPException(status_code=status_code, detail=str(e))
 
 
-# =============================================================================
-# Diadi Session Routes
-# =============================================================================
+# Directory for signaling between webhook and Pipecat process
+READY_SIGNALS_DIR = os.path.join(get_state_dir(), "ready_signals")
 
 
-@router.post(
-    "/sessions",
-    tags=["sessions"],
-    response_model=CreateSessionResponse,
-    status_code=status.HTTP_201_CREATED,
-    responses={
-        201: {"description": "Session successfully created"},
-        400: {"description": "Bad request - Missing required fields or invalid data"},
-    },
-)
-async def create_session(
-    request: CreateSessionRequest,
-    client_request: Request,
-):
+def _resolve_internal_client_id(bot_id: str | None) -> str | None:
+    """Map a webhook's bot_id to one of OUR launched bots, or None.
+
+    Requires a well-formed UUID and a match in MEETING_DETAILS. Returning None
+    for anything else is what makes the unauthenticated /webhook safe: unknown
+    or crafted bot_ids never reach filesystem joins or OpenAI spend.
     """
-    Create a new Diadi facilitation session.
-
-    Creates a session in pending_consent status and generates an invite token
-    for the partner. The creator is implicitly consented.
-    """
+    if not bot_id or not isinstance(bot_id, str):
+        return None
     try:
-        # Get creator name from the first participant (creator)
-        # For now, we use a placeholder - in production, this would come from auth
-        creator_name = "Session Creator"
+        uuid.UUID(bot_id)
+    except (ValueError, AttributeError, TypeError):
+        return None
+    for internal_id, details in MEETING_DETAILS.items():
+        if len(details) > 2 and details[2] == bot_id:
+            return internal_id
+    return None
 
-        session = await session_service.create_session(
-            creator_name=creator_name,
-            partner_name=request.partner_name,
-            goal=request.goal,
-            relationship_context=request.relationship_context,
-            facilitator_config=request.facilitator,
-            duration_minutes=request.duration_minutes,
-            platform=request.platform,
-            scheduled_at=request.scheduled_at,
-            meeting_url=request.meeting_url,
-            skip_consent=request.skip_consent,
-        )
+# Bot lifecycle codes from GET /v2/bots/{id}/status that mean "in the call"
+# (release the entry message) vs "over" (stop polling).
+_IN_CALL_STATUSES = {
+    "in_call_recording",
+    "in_call_not_recording",
+    "recording_paused",
+    "recording_resumed",
+}
+_TERMINAL_STATUSES = {
+    "completed",
+    "failed",
+    "call_ended",
+    "recording_succeeded",
+    "recording_failed",
+    "transcribing",
+    "transcription_failed",
+    "awaiting_reconciliation",
+    # v2 states that also mean "this bot will never enter the call" — without
+    # them the poller kept hitting the API until the full wall-clock cap.
+    "bot_rejected",
+    "waiting_room_timeout",
+    "invalid_meeting_url",
+    "meeting_error",
+    "bot_removed",
+    "removed_from_meeting",
+}
 
-        # Build the invite link
-        # In production, this would use BASE_URL or request headers
-        base_url = (
-            client_request.headers.get("x-forwarded-proto", "http")
-            + "://"
-            + client_request.headers.get("host", "localhost:7014")
-        )
-        invite_link = f"{base_url}/invite/{session.invite_token}"
 
-        return CreateSessionResponse(
-            id=session.id,
-            session_id=session.id,
-            status=session.status,
-            invite_link=invite_link,
-            invite_token=session.invite_token,
-        )
+async def _poll_bot_admission(
+    meetingbaas_bot_id: str, client_id: str, api_key: str, max_wait_secs: int = 900
+) -> None:
+    """Poll the bot's status until it's in the call, then write its ready file.
 
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(e),
+    Per-bot callbacks only deliver completion/failure, and the status-change
+    webhook stream requires account-level SVIX configuration — polling
+    GET /v2/bots/{id}/status is the pure-API way to know when a lobbied bot
+    is actually admitted. Also logs lifecycle transitions (in_waiting_room …)
+    for observability.
+    """
+    url = f"{MEETING_BAAS_API_URL}/v2/bots/{meetingbaas_bot_id}/status"
+    headers = {"x-meeting-baas-api-key": api_key}
+    last_status = None
+    # Monotonic deadline, not a fixed iteration count: each request can take up
+    # to 10s, so counting iterations let a flaky upstream stretch a nominal
+    # 900s budget toward 90 minutes.
+    loop = asyncio.get_event_loop()
+    deadline = loop.time() + max_wait_secs
+    try:
+        async with aiohttp.ClientSession() as session:
+            while loop.time() < deadline:
+                try:
+                    async with session.get(
+                        url, headers=headers, timeout=aiohttp.ClientTimeout(total=10)
+                    ) as resp:
+                        if resp.status == 200:
+                            body = await resp.json()
+                            bot_status = body.get("data", {}).get("status")
+                            if bot_status != last_status:
+                                logger.info(
+                                    f"Bot {meetingbaas_bot_id} lifecycle: {bot_status}"
+                                )
+                                last_status = bot_status
+                            if bot_status in _IN_CALL_STATUSES:
+                                os.makedirs(READY_SIGNALS_DIR, exist_ok=True)
+                                ready_file = os.path.join(
+                                    READY_SIGNALS_DIR, f"{client_id}.ready"
+                                )
+                                with open(ready_file, "w") as f:
+                                    f.write(datetime.now().isoformat())
+                                logger.info(
+                                    f"Bot {meetingbaas_bot_id} admitted — ready signal written for {client_id}"
+                                )
+                                return
+                            if bot_status in _TERMINAL_STATUSES:
+                                logger.info(
+                                    f"Bot {meetingbaas_bot_id} reached terminal status "
+                                    f"'{bot_status}' before admission — shutting it down"
+                                )
+                                details = MEETING_DETAILS.get(client_id) or ()
+                                persona = (
+                                    details[5]
+                                    if len(details) > 5 and isinstance(details[5], dict)
+                                    else {}
+                                )
+                                await shutdown_bot(
+                                    client_id,
+                                    reason=ShutdownReason.with_detail(
+                                        ShutdownReason.NEVER_ADMITTED, bot_status
+                                    ),
+                                )
+                                _report_usage(client_id, meetingbaas_bot_id, persona)
+                                return
+                except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                    logger.debug(f"Status poll error for {meetingbaas_bot_id}: {e}")
+                await asyncio.sleep(2)
+        logger.warning(
+            f"Bot {meetingbaas_bot_id} not admitted within {max_wait_secs}s — poll ended"
         )
     except Exception as e:
-        logger.error(f"Error creating session: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create session",
-        )
-
-
-@router.get(
-    "/sessions",
-    tags=["sessions"],
-    response_model=SessionListResponse,
-    responses={
-        200: {"description": "List of sessions returned"},
-    },
-)
-async def list_sessions(
-    status_filter: Optional[str] = None,
-    limit: int = 50,
-    offset: int = 0,
-):
-    """
-    List all sessions, optionally filtered by status.
-
-    Args:
-        status_filter: Optional status to filter by (e.g., "draft", "in_progress").
-        limit: Maximum number of sessions to return (default 50).
-        offset: Number of sessions to skip for pagination (default 0).
-
-    Returns:
-        Object with sessions array, total count, and hasMore flag.
-    """
-    sessions = session_service.list_sessions(status=status_filter)
-
-    # Apply pagination
-    total = len(sessions)
-    paginated_sessions = sessions[offset : offset + limit]
-    has_more = (offset + limit) < total
-
-    return SessionListResponse(
-        sessions=paginated_sessions,
-        total=total,
-        hasMore=has_more,
-    )
-
-
-@router.get(
-    "/sessions/invite/{invite_token}",
-    tags=["sessions"],
-    response_model=Session,
-    responses={
-        200: {"description": "Session details returned"},
-        404: {"description": "Session not found for invite token"},
-    },
-)
-async def get_session_by_invite_token(invite_token: str):
-    """
-    Get a session by its invite token.
-
-    This endpoint is used by partners to view session details before consenting.
-    The invite token is included in the invite link shared by the session creator.
-
-    Args:
-        invite_token: The unique invite token from the invite link.
-
-    Returns:
-        The Session object (with limited fields for privacy).
-
-    Raises:
-        HTTPException: 404 if no session found for the invite token.
-    """
-    session = session_service.get_session_by_invite_token(invite_token)
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found for invite token",
-        )
-
-    return session
-
-
-@router.get(
-    "/sessions/{session_id}",
-    tags=["sessions"],
-    response_model=Session,
-    responses={
-        200: {"description": "Session details returned"},
-        404: {"description": "Session not found"},
-    },
-)
-async def get_session(session_id: str):
-    """
-    Get a single session by ID.
-
-    Args:
-        session_id: The unique session identifier.
-
-    Returns:
-        The Session object.
-
-    Raises:
-        HTTPException: 404 if session not found.
-    """
-    session = session_service.get_session(session_id)
-
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found",
-        )
-
-    return session
-
-
-@router.post(
-    "/sessions/{session_id}/consent",
-    tags=["sessions"],
-    response_model=ConsentResponse,
-    responses={
-        200: {"description": "Consent recorded successfully"},
-        400: {"description": "Invalid invite token or consent already recorded"},
-        404: {"description": "Session not found"},
-    },
-)
-async def record_consent(session_id: str, request: ConsentRequest):
-    """
-    Record partner consent for a session.
-
-    When a partner receives an invite link, they view the session details and
-    can choose to consent or decline. This endpoint records their decision.
-
-    - If consented: Partner is added to participants, and if both parties have
-      consented, the session status transitions to "ready".
-    - If declined: The session is archived privately (creator is not notified
-      of the specific reason).
-
-    Args:
-        session_id: The session identifier.
-        request: ConsentRequest with invite_token, invitee_name, and consented flag.
-
-    Returns:
-        ConsentResponse with updated status and participants list.
-
-    Raises:
-        HTTPException: 404 if session not found, 400 if invalid token.
-    """
-    try:
-        session = await session_service.record_consent(
-            session_id=session_id,
-            invite_token=request.invite_token,
-            invitee_name=request.invitee_name,
-            consented=request.consented,
-        )
-
-        return ConsentResponse(
-            status=session.status,
-            participants=session.participants,
-        )
-
-    except ValueError as e:
-        error_message = str(e)
-        if "not found" in error_message.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_message,
-            )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-    except Exception as e:
-        logger.error(f"Error recording consent: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to record consent",
-        )
-
-
-@router.post(
-    "/sessions/{session_id}/start",
-    tags=["sessions"],
-    response_model=StartSessionResponse,
-    responses={
-        200: {"description": "Session started successfully"},
-        400: {"description": "Session not ready to start or invalid request"},
-        404: {"description": "Session not found"},
-        500: {"description": "Failed to start session (MeetingBaas or Pipecat error)"},
-    },
-)
-async def start_session(
-    session_id: str,
-    request: StartSessionRequest,
-    client_request: Request,
-):
-    """
-    Start a Diadi facilitation session.
-
-    This endpoint initiates the live session by:
-    1. Loading the configured facilitator persona
-    2. Creating a MeetingBaas bot to join the meeting
-    3. Starting a Pipecat process for AI audio pipeline
-    4. Transitioning the session status to "in_progress"
-
-    Prerequisites:
-    - Session must exist and be in "ready" status (both participants consented)
-    - A valid meeting URL must be provided
-
-    Args:
-        session_id: The session identifier.
-        request: StartSessionRequest with meeting_url.
-
-    Returns:
-        StartSessionResponse with status, bot_id, client_id, and event_url.
-
-    Raises:
-        HTTPException: 404 if session not found, 400 if not ready, 500 if start fails.
-    """
-    # Get API key from request state (set by middleware)
-    api_key = client_request.state.api_key
-
-    # Determine WebSocket base URL for MeetingBaas
-    websocket_url, _ = determine_websocket_url(None, client_request)
-
-    try:
-        result = await session_service.start_session(
-            session_id=session_id,
-            meeting_url=request.meeting_url,
-            api_key=api_key,
-            websocket_base_url=websocket_url,
-        )
-
-        return StartSessionResponse(
-            status=result["status"],
-            bot_id=result["bot_id"],
-            client_id=result["client_id"],
-            event_url=result["event_url"],
-        )
-
-    except ValueError as e:
-        error_message = str(e)
-        if "not found" in error_message.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_message,
-            )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-    except RuntimeError as e:
-        logger.error(f"Failed to start session {session_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e),
-        )
-    except Exception as e:
-        logger.error(f"Unexpected error starting session {session_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to start session",
-        )
-
-
-@router.post(
-    "/sessions/{session_id}/pause",
-    tags=["sessions"],
-    response_model=PauseResumeResponse,
-    responses={
-        200: {"description": "Facilitation paused successfully"},
-        400: {"description": "Session not in progress"},
-        404: {"description": "Session not found"},
-    },
-)
-async def pause_session(session_id: str):
-    """
-    Pause AI facilitation for a session (kill switch).
-
-    This immediately pauses AI interventions while keeping the session active.
-    The session status transitions from "in_progress" to "paused".
-    Participants can still continue their conversation without AI assistance.
-
-    Args:
-        session_id: The session identifier.
-
-    Returns:
-        PauseResumeResponse with status "paused".
-
-    Raises:
-        HTTPException: 404 if session not found, 400 if not in progress.
-    """
-    try:
-        session = await session_service.pause_facilitation(session_id)
-        return PauseResumeResponse(status=session.status)
-
-    except ValueError as e:
-        error_message = str(e)
-        if "not found" in error_message.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_message,
-            )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-    except Exception as e:
-        logger.error(f"Error pausing session {session_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to pause session",
-        )
-
-
-@router.post(
-    "/sessions/{session_id}/resume",
-    tags=["sessions"],
-    response_model=PauseResumeResponse,
-    responses={
-        200: {"description": "Facilitation resumed successfully"},
-        400: {"description": "Session not paused"},
-        404: {"description": "Session not found"},
-    },
-)
-async def resume_session(session_id: str):
-    """
-    Resume AI facilitation for a paused session.
-
-    This re-enables AI interventions for a previously paused session.
-    The session status transitions from "paused" back to "in_progress".
-
-    Args:
-        session_id: The session identifier.
-
-    Returns:
-        PauseResumeResponse with status "in_progress".
-
-    Raises:
-        HTTPException: 404 if session not found, 400 if not paused.
-    """
-    try:
-        session = await session_service.resume_facilitation(session_id)
-        return PauseResumeResponse(status=session.status)
-
-    except ValueError as e:
-        error_message = str(e)
-        if "not found" in error_message.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_message,
-            )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-    except Exception as e:
-        logger.error(f"Error resuming session {session_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to resume session",
-        )
-
-
-@router.post(
-    "/sessions/{session_id}/end",
-    tags=["sessions"],
-    response_model=EndSessionResponse,
-    responses={
-        200: {"description": "Session ended successfully"},
-        400: {"description": "Session cannot be ended (not in progress or paused)"},
-        404: {"description": "Session not found"},
-    },
-)
-async def end_session(session_id: str, client_request: Request):
-    """
-    End a Diadi facilitation session.
-
-    This endpoint ends the session by:
-    1. Terminating the Pipecat AI process
-    2. Making the MeetingBaas bot leave the meeting
-    3. Closing all WebSocket connections
-    4. Cleaning up in-memory state
-    5. Broadcasting session end event to connected clients
-    6. Triggering async summary generation
-
-    The session must be in "in_progress" or "paused" status to be ended.
-
-    Args:
-        session_id: The session identifier.
-
-    Returns:
-        EndSessionResponse with status "ended" and summaryAvailable flag.
-
-    Raises:
-        HTTPException: 404 if session not found, 400 if session cannot be ended.
-    """
-    # Get API key from request state (set by middleware)
-    api_key = client_request.state.api_key
-
-    try:
-        result = await session_service.end_session(
-            session_id=session_id,
-            api_key=api_key,
-        )
-
-        return EndSessionResponse(
-            status=result["status"],
-            summary_available=result["summary_available"],
-        )
-
-    except ValueError as e:
-        error_message = str(e)
-        if "not found" in error_message.lower():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=error_message,
-            )
-        else:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=error_message,
-            )
-    except Exception as e:
-        logger.error(f"Error ending session {session_id}: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to end session",
-        )
-
-
-@router.get(
-    "/sessions/{session_id}/summary",
-    tags=["sessions"],
-    response_model=SessionSummary,
-    responses={
-        200: {"description": "Session summary returned"},
-        404: {"description": "Session not found or summary not available"},
-    },
-)
-async def get_session_summary(session_id: str, client_request: Request):
-    """
-    Get the summary for a completed session.
-
-    Returns the AI-generated summary including:
-    - Consensus summary of the conversation
-    - Key agreements reached
-    - Action items identified
-    - Talk balance metrics
-    - Intervention count
-
-    The summary is generated asynchronously when a session ends.
-    It may take a few seconds to become available after session end.
-
-    Args:
-        session_id: The session identifier.
-
-    Returns:
-        SessionSummary object with conversation insights.
-
-    Raises:
-        HTTPException: 404 if session not found or summary not yet available.
-    """
-    # Import here to avoid circular dependency
-    from core.session_store import get_session, get_summary
-
-    # First check if the session exists
-    session = get_session(session_id)
-    if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found",
-        )
-
-    # Get the summary
-    summary = get_summary(session_id)
-    if not summary:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Summary not available",
-        )
-
-    return summary
+        logger.error(f"Status poller crashed for {meetingbaas_bot_id}: {e}")
 
 
 @router.post(
     "/webhook",
     tags=["webhook"],
     status_code=status.HTTP_200_OK,
+    # MeetingBaas's callback into this server, not a customer endpoint.
+    include_in_schema=False,
 )
 async def meetingbaas_webhook(request: Request):
     """
     Webhook endpoint for MeetingBaas callbacks.
 
-    Receives events like bot_joined, bot_left, transcription, etc.
+    Receives events like bot_joined, bot_left, call_ended, transcription, etc.
+    - On 'in_call_recording': signals Pipecat to start speaking
+    - On call end: generates a summary from the transcript
     """
+    # Optional shared-secret gate. When WEBHOOK_SECRET is set we require the
+    # matching x-mb-secret header (MeetingBaas echoes callback_config.secret).
+    # Left unset it stays open — but the bot_id must still be one WE launched
+    # (checked below), so an unauthenticated caller can't drive arbitrary work.
+    expected_secret = os.getenv("WEBHOOK_SECRET")
+    if expected_secret and request.headers.get("x-mb-secret") != expected_secret:
+        logger.warning("Webhook rejected: missing/invalid x-mb-secret")
+        return JSONResponse(status_code=401, content={"status": "unauthorized"})
+
     try:
         body = await request.json()
-        logger.info(f"Received MeetingBaas webhook: {body}")
+
+        # Extract event info - MeetingBaaS uses nested structure:
+        # {'event': 'bot.status_change', 'data': {'bot_id': '...', 'status': {'code': 'in_call_recording'}}}
+        event_type = body.get("event") or body.get("type") or ""
+        data = body.get("data", {}) if isinstance(body.get("data"), dict) else {}
+        bot_id = body.get("bot_id") or body.get("botId") or data.get("bot_id")
+
+        # The actual status code is nested in data.status.code for status_change events
+        status_code = ""
+        if isinstance(data.get("status"), dict):
+            status_code = data["status"].get("code", "")
+
+        # Combine event type and status code for checking
+        event_type_lower = str(event_type).lower()
+        status_code_lower = str(status_code).lower()
+
+        # Redacted log: never dump the full body — v2 callbacks carry signed
+        # recording/transcript URLs and participant PII.
+        logger.info(
+            f"Webhook event: {event_type}, status_code: {status_code}, bot_id: {bot_id}"
+        )
+
+        # Only act on bots we actually launched. Rejects forged/unknown bot_ids
+        # (which otherwise reached filename joins and OpenAI summary spend) and
+        # blocks path traversal via a crafted bot_id.
+        internal_client_id = _resolve_internal_client_id(bot_id)
+        if internal_client_id is None:
+            logger.warning(f"Webhook ignored: unknown/unregistered bot_id {bot_id!r}")
+            return {"status": "ignored"}
+
+        # Check for "in_call_not_recording" or "in_call_recording" - bot can speak as soon as it's in the call
+        ready_events = [
+            "in_call_not_recording",
+            "in_call_recording",
+            "recording_started",
+            "bot_ready",
+        ]
+
+        # Check both event_type and status_code for ready events
+        is_ready_event = any(
+            ready in event_type_lower for ready in ready_events
+        ) or any(ready in status_code_lower for ready in ready_events)
+
+        if is_ready_event:
+            logger.info(
+                f"Bot {bot_id} is ready (in_call_recording) - signaling Pipecat to start speaking"
+            )
+            # Write ready signal file for this bot's own client_id.
+            os.makedirs(READY_SIGNALS_DIR, exist_ok=True)
+            ready_file = os.path.join(
+                READY_SIGNALS_DIR, f"{internal_client_id}.ready"
+            )
+            with open(ready_file, "w") as f:
+                f.write(datetime.now().isoformat())
+            logger.info(f"Created ready signal for client {internal_client_id}")
+
+        # Events after which this bot will never be in the call again. "failed"
+        # was missing: a bot that never got in (lobby timeout, bad URL) kept its
+        # child alive until the next deploy.
+        end_events = ["call_ended", "bot_left", "meeting_ended", "complete", "failed"]
+
+        # Check both event_type and status_code for end events
+        is_end_event = any(end in event_type_lower for end in end_events) or any(
+            end in status_code_lower for end in end_events
+        )
+
+        if is_end_event:
+            logger.info(f"Call over for bot {bot_id} ({event_type or status_code})")
+
+            # Tear the bot down first: closing its socket makes the child end
+            # its pipeline and write the final transcript, which the summary
+            # below then reads complete.
+            failed = "failed" in event_type_lower or "failed" in status_code_lower
+            # Snapshot what the briefing and the call-end event need: shutdown
+            # forgets the bot, keys included.
+            details = MEETING_DETAILS.get(internal_client_id) or ()
+            persona = (
+                details[5] if len(details) > 5 and isinstance(details[5], dict) else {}
+            )
+            display_name = details[1] if len(details) > 1 and details[1] else "Bot"
+            credentials = dict(BOT_CREDENTIALS.get(internal_client_id) or {})
+            # Diadi: a talk whose bot is out of the meeting is over, whoever
+            # ended the call. A talk the user already ended is left alone.
+            diadi_talk_id = persona.get("diadi_talk_id")
+            if diadi_talk_id:
+                from core.talk_store import schedule_talk_end_after_call_ended
+
+                schedule_talk_end_after_call_ended(
+                    str(diadi_talk_id), event_type or status_code
+                )
+            await shutdown_bot(
+                internal_client_id,
+                reason=ShutdownReason.with_detail(
+                    ShutdownReason.BOT_FAILED if failed else ShutdownReason.CALL_ENDED,
+                    event_type or status_code,
+                ),
+            )
+
+            # Locate this bot's own transcript — keyed by the MeetingBaas
+            # bot_id, then its internal client_id. No "any recent transcript"
+            # fallback: it used to summarize an UNRELATED bot's call (and bill
+            # OpenAI for it) whenever the real file was missing.
+            transcript_dir = os.path.join(get_state_dir(), "transcripts")
+            transcript_file = None
+            for name in (bot_id, internal_client_id):
+                candidate = os.path.join(transcript_dir, f"{name}.json")
+                if os.path.exists(candidate):
+                    transcript_file = candidate
+                    break
+
+            briefing = None
+            if _wants_briefing(persona):
+                if transcript_file and _claim_summary(bot_id):
+                    briefing = await asyncio.to_thread(
+                        _generate_briefing_sync,
+                        transcript_file,
+                        bot_id,
+                        internal_client_id,
+                        persona,
+                        credentials,
+                        display_name,
+                        failed=failed,
+                        reason=event_type or status_code,
+                    )
+                elif not transcript_file:
+                    logger.warning(f"No transcript file found for bot {bot_id}")
+                briefing = briefing or load_briefing(get_state_dir(), bot_id)
+            elif transcript_file and not os.getenv("OPENAI_API_KEY"):
+                logger.info("No server OpenAI key: skipping the call summary")
+            elif transcript_file and _claim_summary(bot_id):
+                # Summary generation makes a blocking OpenAI call; run it off the
+                # event loop so it can't stall floor refresh / admission polling
+                # (and so a slow model can't make MeetingBaas retry the webhook).
+                # _claim_summary gave us the exclusive claim; _generate_summary_sync
+                # releases it on failure (it swallows exceptions internally) and
+                # keeps it on success so a re-delivered call_ended is a no-op.
+                await asyncio.to_thread(
+                    _generate_summary_sync, transcript_file, bot_id
+                )
+            elif not transcript_file:
+                logger.warning(f"No transcript file found for bot {bot_id}")
+
+            usage = _report_usage(internal_client_id, bot_id, persona)
+            await _send_call_ended(
+                persona,
+                credentials,
+                internal_client_id,
+                bot_id,
+                failed=failed,
+                reason=event_type or status_code,
+                usage=usage,
+                briefing=briefing,
+            )
+
         return {"status": "ok"}
     except Exception as e:
         logger.error(f"Error processing webhook: {e}")
         return {"status": "error", "message": str(e)}
+
+
+def _live_client_id(meetingbaas_bot_id: str) -> str | None:
+    """Our client id for a MeetingBaas bot id, while the bot is registered."""
+    for client_id, details in MEETING_DETAILS.items():
+        if len(details) > 2 and details[2] == meetingbaas_bot_id:
+            return client_id
+    return None
+
+
+def _owned_client_id(meetingbaas_bot_id: str, api_key: str | None) -> str | None:
+    """The live bot's client id, only for the key that created it."""
+    client_id = _live_client_id(meetingbaas_bot_id)
+    if client_id is None:
+        return None
+    details = MEETING_DETAILS.get(client_id) or ()
+    persona = details[5] if len(details) > 5 and isinstance(details[5], dict) else {}
+    return client_id if owned_by(persona, api_key) else None
+
+
+def _without_owner(record: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in record.items() if k != OWNER_DIGEST_KEY}
+
+
+async def _or_peers(local, client_request: Request, method: str, path: str, body: bytes | None = None):
+    """A per-bot answer from this pod, or from the pod that hosts the bot.
+
+    With several replicas the bot's files and registration live on one pod;
+    a local 404 is only final once the peers have said 404 too.
+    """
+    if not (isinstance(local, JSONResponse) and local.status_code == 404):
+        return local
+    if is_forwarded(client_request):
+        return local
+    forwarded = await forward_scoped_request(method, path, body, client_request)
+    return forwarded if forwarded is not None else local
+
+
+def _not_found(bot_id: str) -> JSONResponse:
+    return JSONResponse(
+        content={"message": f"No live bot with id {bot_id}", "status": "error"},
+        status_code=404,
+    )
+
+
+@router.post(
+    "/bots/{bot_id}/messages",
+    tags=["bots"],
+    response_model=AcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        202: {"description": "Queued; the bot relays it within a second or two"},
+        404: {"description": "No live bot with that ID"},
+    },
+)
+async def send_owner_message(bot_id: str, request: OwnerMessageRequest, client_request: Request):
+    """
+    Have the bot relay a message from its owner to the meeting.
+
+    For things that come up while the owner is away: "tell them I'll join at
+    half past", "we can go with option B". The bot says it in its own words,
+    briefly, and the text appears in the transcript as its turn. Only the API
+    key that created the bot may use this.
+    """
+    client_id = _owned_client_id(bot_id, client_request.state.api_key)
+    if not client_id:
+        return await _or_peers(
+            _not_found(bot_id),
+            client_request,
+            "POST",
+            f"/bots/{bot_id}/messages",
+            request.model_dump_json().encode(),
+        )
+    record = append_owner_message(get_state_dir(), client_id, request.text)
+    logger.info(f"Owner message queued for bot {bot_id}")
+    return AcceptedResponse(message_id=record["message_id"])
+
+
+@router.get(
+    "/bots/{bot_id}/escalations",
+    tags=["bots"],
+    response_model=list[Escalation],
+    responses={404: {"description": "No live bot with that ID"}},
+)
+async def list_escalations(bot_id: str, client_request: Request):
+    """
+    The decisions the bot has handed back to its owner during this call.
+
+    Each entry carries the question, its category, who asked, and the owner's
+    answer once one was posted. The same list is in the call-end event. Only
+    the API key that created the bot may read it.
+    """
+    client_id = _owned_client_id(bot_id, client_request.state.api_key)
+    if not client_id:
+        return await _or_peers(
+            _not_found(bot_id), client_request, "GET", f"/bots/{bot_id}/escalations"
+        )
+    return read_escalations(get_state_dir(), client_id)
+
+
+@router.post(
+    "/bots/{bot_id}/escalations/{escalation_id}/response",
+    tags=["bots"],
+    response_model=AcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        202: {"description": "Queued; the bot relays the answer to the meeting"},
+        404: {"description": "No live bot, or no such escalation"},
+    },
+)
+async def answer_escalation(
+    bot_id: str,
+    escalation_id: str,
+    request: EscalationResponseRequest,
+    client_request: Request,
+):
+    """
+    Answer an escalation the bot raised.
+
+    The bot tells the participants the owner's answer, word for word in
+    substance, and the escalation is marked answered in the briefing. An
+    escalation that is never answered stays open and is reported as
+    unresolved; the bot never assumes approval. Only the API key that created
+    the bot may answer.
+    """
+    client_id = _owned_client_id(bot_id, client_request.state.api_key)
+    if not client_id:
+        return await _or_peers(
+            _not_found(bot_id),
+            client_request,
+            "POST",
+            f"/bots/{bot_id}/escalations/{escalation_id}/response",
+            request.model_dump_json().encode(),
+        )
+    known = {item.get("escalation_id") for item in read_escalations(get_state_dir(), client_id)}
+    if escalation_id not in known:
+        return JSONResponse(
+            content={"message": f"No escalation {escalation_id} on bot {bot_id}", "status": "error"},
+            status_code=404,
+        )
+    record = append_owner_message(
+        get_state_dir(),
+        client_id,
+        request.response,
+        message_type=MESSAGE_TYPE_ESCALATION_RESPONSE,
+        escalation_id=escalation_id,
+        decision=request.decision,
+    )
+    logger.info(f"Escalation {escalation_id} answered for bot {bot_id}")
+    return AcceptedResponse(message_id=record["message_id"])
+
+
+@router.get(
+    "/bots/{bot_id}/usage",
+    tags=["bots"],
+    response_model=UsageReport,
+    responses={404: {"description": "No usage recorded for that bot yet"}},
+)
+async def get_bot_usage(bot_id: str, client_request: Request):
+    """
+    What the bot has consumed so far on speech-to-text, text-to-speech and the LLM.
+
+    Live while the bot is in the call, final once it has left. key_sources says
+    per provider whether the bot ran on the server's key (billed by Meeting
+    BaaS) or on one the request brought. Only the API key that created the bot
+    may read it.
+    """
+    api_key = client_request.state.api_key
+    directory = usage_dir(get_state_dir())
+    client_id = _owned_client_id(bot_id, api_key)
+    if client_id:
+        # Live: ownership comes from the registered bot, the file may predate
+        # the final report and carry no digest yet.
+        usage = load_usage(directory, client_id, bot_id)
+    else:
+        usage = load_usage(directory, bot_id)
+        if usage is not None and not owned_by(usage, api_key):
+            usage = None
+    if usage is None:
+        return await _or_peers(
+            JSONResponse(
+                content={"message": f"No usage recorded for bot {bot_id}", "status": "error"},
+                status_code=404,
+            ),
+            client_request,
+            "GET",
+            f"/bots/{bot_id}/usage",
+        )
+    return _without_owner(usage)
+
+
+@router.get(
+    "/bots/{bot_id}/briefing",
+    tags=["bots"],
+    response_model=BriefingReport,
+    responses={404: {"description": "No briefing for that bot (yet)"}},
+)
+async def get_bot_briefing(bot_id: str, client_request: Request):
+    """
+    The post-meeting briefing: summary, decisions, actions, open items, what the
+    bot said and what it escalated. Written once the call ends, on the bot's own
+    LLM key; also delivered in the speaking_bot.ended event. Only the API key
+    that created the bot may read it.
+    """
+    briefing = load_briefing(get_state_dir(), bot_id)
+    if briefing is not None and not owned_by(briefing, client_request.state.api_key):
+        briefing = None
+    if briefing is None:
+        return await _or_peers(
+            JSONResponse(
+                content={"message": f"No briefing for bot {bot_id}", "status": "error"},
+                status_code=404,
+            ),
+            client_request,
+            "GET",
+            f"/bots/{bot_id}/briefing",
+        )
+    return _without_owner(briefing)
+
+
+def _wants_briefing(persona: Dict[str, Any]) -> bool:
+    """Only a bot that asked for a briefing gets one: it is an LLM call on a key."""
+    config = persona.get("briefing")
+    return isinstance(config, dict) and config.get("enabled", True) is not False
+
+
+def _llm_key_for(persona: Dict[str, Any], credentials: Dict[str, str]) -> str | None:
+    """The key the bot itself ran on: the caller's, else the server's for that provider."""
+    try:
+        provider = resolve_llm_provider(persona)
+    except ValueError:
+        return None
+    return credentials.get("llm_api_key") or os.getenv(PROVIDER_KEY_ENVS[provider]) or None
+
+
+def _generate_briefing_sync(
+    transcript_file: str,
+    bot_id: str,
+    internal_client_id: str,
+    persona: Dict[str, Any],
+    credentials: Dict[str, str],
+    display_name: str,
+    *,
+    failed: bool,
+    reason: str,
+) -> Dict[str, Any] | None:
+    """Blocking briefing call, run off the event loop; None when it could not run."""
+    api_key = _llm_key_for(persona, credentials)
+    if not api_key:
+        logger.info(f"No LLM key for bot {bot_id}: skipping the briefing")
+        _release_summary_claim(bot_id)
+        return None
+    try:
+        with open(transcript_file) as handle:
+            transcript = json.load(handle)
+        messages = transcript.get("messages", [])
+        heard = transcript.get("heard") or None
+        escalations = read_escalations(get_state_dir(), internal_client_id)
+        coverage = {
+            "call_ended_by": reason,
+            "bot_failed": failed,
+            "turns_captured": len(heard) if heard else len(messages),
+            "open_escalations": sum(1 for item in escalations if item.get("status") != "answered"),
+        }
+        briefing = generate_briefing(
+            persona=persona,
+            api_key=api_key,
+            bot_name=display_name,
+            messages=messages,
+            escalations=escalations,
+            coverage=coverage,
+            heard=heard,
+        )
+        briefing["bot_id"] = bot_id
+        briefing["escalations_raised"] = escalations
+        briefing[OWNER_DIGEST_KEY] = persona.get(OWNER_DIGEST_KEY)
+        save_briefing(get_state_dir(), bot_id, briefing)
+        logger.info(f"[WEBHOOK] Briefing written for bot {bot_id}")
+        return briefing
+    except Exception as e:
+        logger.error(f"[WEBHOOK] Briefing failed for bot {bot_id}: {e}")
+        _release_summary_claim(bot_id)
+        return None
+
+
+def _finalize_usage(
+    internal_client_id: str, bot_id: str, persona: Dict[str, Any]
+) -> Dict[str, Any] | None:
+    """Close the child's usage ledger and file it under the MeetingBaas bot id too."""
+    directory = usage_dir(get_state_dir())
+    usage = load_usage(directory, internal_client_id)
+    if usage is None:
+        return None
+    usage["meetingbaas_bot_id"] = bot_id
+    usage[OWNER_DIGEST_KEY] = persona.get(OWNER_DIGEST_KEY)
+    if not usage.get("ended_at"):
+        usage["ended_at"] = datetime.now().timestamp()
+        usage["duration_seconds"] = round(
+            max(0.0, usage["ended_at"] - float(usage.get("started_at") or usage["ended_at"])), 3
+        )
+    save_usage(directory, bot_id, usage)
+    return usage
+
+
+def _report_usage(
+    internal_client_id: str, bot_id: str | None, persona: Dict[str, Any]
+) -> Dict[str, Any] | None:
+    """Finalise the bot's ledger and send it to the API; the last step of every shutdown.
+
+    Called after ``shutdown_bot`` from each path that ends a bot (the
+    end-of-call webhook, ``DELETE /bots/{id}``, a bot never admitted), so the
+    voice pipeline on our keys is billed whichever way the call ended.
+    """
+    if not bot_id:
+        return None
+    usage = _finalize_usage(internal_client_id, bot_id, persona)
+    if usage is not None:
+        schedule_provider_usage_report(
+            usage, usage_directory=usage_dir(get_state_dir()), log=logger.info
+        )
+    return usage
+
+
+async def _send_call_ended(
+    persona: Dict[str, Any],
+    credentials: Dict[str, str],
+    internal_client_id: str,
+    bot_id: str,
+    *,
+    failed: bool,
+    reason: str,
+    usage: Dict[str, Any] | None,
+    briefing: Dict[str, Any] | None,
+) -> None:
+    callback_url = persona.get("callback_url")
+    if not callback_url:
+        return
+    sink = CustomerEventSink(
+        callback_url,
+        credentials.get("callback_secret"),
+        bot_id=internal_client_id,
+        meetingbaas_bot_id=bot_id,
+        log=logger.info,
+    )
+    delivered = await sink.send(
+        EVENT_ENDED,
+        {
+            "status": "failed" if failed else "completed",
+            "reason": reason,
+            "usage": _without_owner(usage) if usage else None,
+            "briefing": _without_owner(briefing) if briefing else None,
+            "escalations": read_escalations(get_state_dir(), internal_client_id),
+        },
+    )
+    logger.info(f"[EVENTS] {EVENT_ENDED} for bot {bot_id}: {'delivered' if delivered else 'not delivered'}")
+
+
+def _summary_claim_path(bot_id: str) -> str:
+    summaries_dir = os.path.join(get_state_dir(), "call_summaries")
+    os.makedirs(summaries_dir, exist_ok=True)
+    return os.path.join(summaries_dir, f"{bot_id}.claim")
+
+
+def _claim_summary(bot_id: str | None) -> bool:
+    """Atomically claim summary generation for bot_id; True if we won it.
+
+    Concurrent call_ended callbacks used to both pass the "summary exists?"
+    check and each fire an OpenAI call. O_CREAT|O_EXCL makes the claim atomic
+    across processes/threads: only one caller creates the file, the rest get
+    FileExistsError and skip. bot_id is a validated UUID (see the webhook gate),
+    so it is safe in the filename.
+    """
+    if not bot_id:
+        return False
+    try:
+        fd = os.open(
+            _summary_claim_path(bot_id), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600
+        )
+        os.close(fd)
+        return True
+    except FileExistsError:
+        logger.info(f"[WEBHOOK] Summary already claimed for bot {bot_id}, skipping")
+        return False
+    except OSError as e:
+        logger.warning(f"Could not claim summary for bot {bot_id}: {e}")
+        return False
+
+
+def _release_summary_claim(bot_id: str | None) -> None:
+    """Drop the claim so a genuine retry can regenerate after a failure."""
+    if not bot_id:
+        return
+    with contextlib.suppress(OSError):
+        os.remove(_summary_claim_path(bot_id))
+
+
+def _generate_summary_sync(transcript_file: str, bot_id: str | None = None) -> None:
+    """Generate a call summary from a transcript file using OpenAI.
+
+    Uses bot_id in filename to prevent duplicate summaries when multiple
+    call_ended webhooks are received for the same bot.
+    """
+    try:
+        # Check if summary already exists for this bot_id
+        summaries_dir = os.path.join(get_state_dir(), "call_summaries")
+        os.makedirs(summaries_dir, exist_ok=True)
+
+        if bot_id:
+            # Check if a summary file for this bot_id already exists
+            existing_summary = os.path.join(summaries_dir, f"{bot_id}.md")
+            if os.path.exists(existing_summary):
+                logger.info(
+                    f"[WEBHOOK] Summary already exists for bot {bot_id}, skipping generation"
+                )
+                return
+
+        with open(transcript_file, "r") as f:
+            transcript_data = json.load(f)
+
+        messages = transcript_data.get("messages", [])
+        persona_name = transcript_data.get("persona_name", "Bot")
+
+        if not messages or len(messages) < 2:
+            logger.info("Not enough messages in transcript to generate summary")
+            return
+
+        # Format the conversation for the summary prompt
+        conversation_text = ""
+        for msg in messages:
+            role = "Bot" if msg["role"] == "assistant" else "Prospect"
+            content = msg.get("content", "")
+            if content:
+                conversation_text += f"{role}: {content}\n"
+
+        # Generate summary using OpenAI
+        client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
+        summary_prompt = f"""You are analyzing a sales discovery call transcript. Please extract the following information and provide a structured summary:
+
+TRANSCRIPT:
+{conversation_text}
+
+Please provide:
+1. Prospect Name (if mentioned)
+2. Company Name (if mentioned)
+3. Summary of the conversation (key points discussed, pain points, current situation, goals)
+4. Qualification Status (yes/no/maybe - based on whether they seem like a good fit)
+5. Recommended Next Steps
+
+Format your response as JSON with these keys: prospect_name, company_name, summary, qualified, next_steps"""
+
+        response = client.chat.completions.create(
+            model="gpt-4o",
+            messages=[
+                {
+                    "role": "system",
+                    "content": "You are a helpful assistant that analyzes sales call transcripts. Always respond with valid JSON.",
+                },
+                {"role": "user", "content": summary_prompt},
+            ],
+            temperature=0.3,
+        )
+
+        summary_text = response.choices[0].message.content
+
+        # Try to parse as JSON, otherwise use as-is
+        try:
+            # Clean up the response if it has markdown code blocks
+            if "```json" in summary_text:
+                summary_text = summary_text.split("```json")[1].split("```")[0]
+            elif "```" in summary_text:
+                summary_text = summary_text.split("```")[1].split("```")[0]
+
+            summary_data = json.loads(summary_text)
+        except json.JSONDecodeError:
+            summary_data = {
+                "prospect_name": "Unknown",
+                "company_name": "Unknown",
+                "summary": summary_text,
+                "qualified": "unknown",
+                "next_steps": "Review transcript manually",
+            }
+
+        # Save the summary - use bot_id in filename to prevent duplicates
+        # summaries_dir already created at top of function
+        if bot_id:
+            filename = f"{bot_id}.md"
+        else:
+            # Fallback to timestamp + prospect name if no bot_id
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            prospect_name = summary_data.get("prospect_name", "Unknown")
+            safe_name = "".join(c if c.isalnum() else "_" for c in prospect_name)
+            filename = f"{timestamp}_{safe_name}.md"
+        filepath = os.path.join(summaries_dir, filename)
+
+        content = f"""# Discovery Call Summary (Auto-Generated)
+
+**Date:** {datetime.now().strftime("%Y-%m-%d %H:%M")}
+**Prospect:** {summary_data.get("prospect_name", "Unknown")}
+**Company:** {summary_data.get("company_name", "Unknown")}
+**Qualified:** {summary_data.get("qualified", "Unknown")}
+**Bot Persona:** {persona_name}
+
+## Summary
+{summary_data.get("summary", "No summary available")}
+
+## Next Steps
+{summary_data.get("next_steps", "No next steps identified")}
+
+---
+*This summary was auto-generated from the call transcript when the meeting ended.*
+"""
+
+        with open(filepath, "w") as f:
+            f.write(content)
+
+        logger.info(f"[WEBHOOK] Generated call summary: {filepath}")
+
+        # Optionally, clean up the transcript file
+        # os.remove(transcript_file)
+
+    except Exception as e:
+        logger.error(f"[WEBHOOK] Error generating summary from transcript: {e}")
+        # This function swallows the exception (returns normally), so the
+        # caller's except never fires — release the claim here so a genuine
+        # retry can regenerate. On success the claim is kept as a dedup
+        # tombstone.
+        _release_summary_claim(bot_id)

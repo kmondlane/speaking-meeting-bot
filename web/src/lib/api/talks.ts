@@ -1,0 +1,70 @@
+/**
+ * The Diadi /talks API. No MeetingBaas key is sent: the server uses its own.
+ */
+import { apiRequest } from "./client";
+import type {
+  ConsentRequest,
+  ConsentResponse,
+  CreateTalkRequest,
+  CreateTalkResponse,
+  EndTalkResponse,
+  ListTalksParams,
+  PauseResumeResponse,
+  StartTalkRequest,
+  StartTalkResponse,
+  Talk,
+  TalkListResponse,
+  TalkSummary,
+} from "./types";
+
+const talkPath = (talkId: string, suffix = "") => `/talks/${encodeURIComponent(talkId)}${suffix}`;
+
+export function createTalk(request: CreateTalkRequest): Promise<CreateTalkResponse> {
+  return apiRequest<CreateTalkResponse>("/talks", { method: "POST", body: request });
+}
+
+export function listTalks(params: ListTalksParams = {}): Promise<TalkListResponse> {
+  return apiRequest<TalkListResponse>("/talks", {
+    query: { status_filter: params.status, limit: params.limit, offset: params.offset },
+  });
+}
+
+export function getTalk(talkId: string): Promise<Talk> {
+  return apiRequest<Talk>(talkPath(talkId));
+}
+
+export function getTalkByInviteToken(inviteToken: string): Promise<Talk> {
+  return apiRequest<Talk>(`/talks/invite/${encodeURIComponent(inviteToken)}`);
+}
+
+export function recordConsent(talkId: string, data: ConsentRequest): Promise<ConsentResponse> {
+  return apiRequest<ConsentResponse>(talkPath(talkId, "/consent"), { method: "POST", body: data });
+}
+
+export function startTalk(
+  talkId: string,
+  request: StartTalkRequest = {},
+): Promise<StartTalkResponse> {
+  return apiRequest<StartTalkResponse>(talkPath(talkId, "/start"), { method: "POST", body: request });
+}
+
+export function pauseTalk(talkId: string): Promise<PauseResumeResponse> {
+  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/pause"), { method: "POST" });
+}
+
+export function resumeTalk(talkId: string): Promise<PauseResumeResponse> {
+  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/resume"), { method: "POST" });
+}
+
+export function endTalk(talkId: string): Promise<EndTalkResponse> {
+  return apiRequest<EndTalkResponse>(talkPath(talkId, "/end"), { method: "POST" });
+}
+
+export function getTalkSummary(talkId: string): Promise<TalkSummary> {
+  return apiRequest<TalkSummary>(talkPath(talkId, "/summary"));
+}
+
+/** The creator deletes a talk and everything Diadi kept from it. */
+export function deleteTalk(talkId: string): Promise<void> {
+  return apiRequest<void>(`/talks/${encodeURIComponent(talkId)}`, { method: "DELETE" });
+}

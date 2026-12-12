@@ -1,0 +1,36 @@
+"use client";
+
+import type { ParticipantRole } from "@/types/talk";
+import { CheckInPrompt } from "./check-in-prompt";
+import { DeleteTalk } from "./delete-talk";
+import { FollowUps } from "./follow-ups";
+import { RememberToggle } from "./remember-toggle";
+
+interface AfterTalkProps {
+  talkId: string;
+  partnerName: string;
+  rememberedBy: ParticipantRole[];
+  /** Set when the invited partner views this from their invite link. */
+  inviteToken?: string;
+}
+
+/**
+ * AfterTalk is what either person can do once a talk ends: follow up on what
+ * was agreed, check in on how it felt, and choose whether Diadi may link this
+ * talk with their others. Both people get the same controls.
+ */
+export function AfterTalk({ talkId, partnerName, rememberedBy, inviteToken }: AfterTalkProps) {
+  return (
+    <>
+      <FollowUps talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
+      <CheckInPrompt talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
+      <RememberToggle
+        talkId={talkId}
+        partnerName={partnerName}
+        rememberedBy={rememberedBy}
+        inviteToken={inviteToken}
+      />
+      {!inviteToken && <DeleteTalk talkId={talkId} partnerName={partnerName} />}
+    </>
+  );
+}

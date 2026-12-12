@@ -5,12 +5,14 @@ from pathlib import Path
 from typing import Dict, List, Optional, Any
 
 import aiohttp
+from dotenv import load_dotenv
 from loguru import logger
 from openai import OpenAI
 
 from config.persona_utils import PersonaManager
 
-# Environment variables loaded centrally in app/__init__.py
+# Load environment variables
+load_dotenv()
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 SUPPORTED_LANGUAGES = [
@@ -110,7 +112,7 @@ class VoiceUtils:
             if persona_details:
                 # If persona_details are provided, use them directly (for temporary personas)
                 persona = persona_details
-                logger.info(f"Using provided persona details for voice matching.")
+                logger.info("Using provided persona details for voice matching.")
             elif persona_key:
                 # Otherwise, try to get persona details from persona_manager
                 persona = self.persona_manager.personas.get(persona_key)

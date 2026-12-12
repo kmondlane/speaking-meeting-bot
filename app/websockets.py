@@ -1,166 +1,260 @@
 """WebSocket routes for the Speaking Meeting Bot API."""
 
 import json
+import os
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from protobufs import frames_pb2
-
-from core.connection import MEETING_DETAILS, PIPECAT_PROCESSES, registry
-from core.process import start_pipecat_process, terminate_process_gracefully
+from app.diadi_websockets import handle_pipecat_message
+from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
+from core.process import start_pipecat_process
 from core.router import router as message_router
-from core.session_store import (
-    SESSION_EVENTS,
-    broadcast_session_event,
-    get_session,
-    get_session_by_client_id,
-    record_speaker_activity,
-    record_speaker_durations,
-    record_speech_activity,
-    register_event_connection,
-    unregister_event_connection,
-)
-from app.models import SessionStatus
 from meetingbaas_pipecat.utils.logger import logger
+from utils.floor import floor_key, write_floor
 from utils.ngrok import LOCAL_DEV_MODE, log_ngrok_status, release_ngrok_url
+from utils.speakers import write_speakers
+from utils.runtime import get_internal_pipecat_ws_url, get_state_dir
 
 websocket_router = APIRouter()
 
+# Last floor holder written per meeting key — avoids rewriting the floor file
+# on every speaker-state update (MeetingBaas sends them continuously).
+_last_floor_speaker: dict = {}
 
-async def _load_meeting_details(client_id: str):
-    if client_id not in MEETING_DETAILS:
-        logger.error(f"No meeting details found for client {client_id}")
-        return None
+# Last set of currently-speaking participant names per meeting key — so the
+# [SPEAKER-STATE] observability line only logs on change, not every frame.
+_last_speaking_set: dict = {}
 
-    meeting_details = MEETING_DETAILS[client_id]
-    meeting_url = meeting_details[0] if len(meeting_details) > 0 else None
-    persona_name = meeting_details[1] if len(meeting_details) > 1 else None
-    meetingbaas_bot_id = meeting_details[2] if len(meeting_details) > 2 else None
-    enable_tools = meeting_details[3] if len(meeting_details) > 3 else False
-    streaming_audio_frequency = (
-        meeting_details[4] if len(meeting_details) > 4 else "16khz"
-    )
-    resolved_persona_data = (
-        meeting_details[5] if len(meeting_details) > 5 else {"name": persona_name}
-    )
+# Client IDs that already got their ready signal (see below).
+_ready_signaled: set = set()
 
-    logger.info(
-        f"Retrieved meeting details for {client_id}: {meeting_url}, {persona_name}, {meetingbaas_bot_id}, {enable_tools}, {streaming_audio_frequency}"
-    )
-
-    return (
-        meeting_url,
-        persona_name,
-        meetingbaas_bot_id,
-        enable_tools,
-        streaming_audio_frequency,
-        resolved_persona_data,
-    )
+# Per meeting key: the last speaker set written to the speakers file, when, and
+# whether the end of that speech has been recorded (see _record_speakers).
+_speakers_written: dict = {}
+# While the same people keep talking, refresh the file's timestamp this often
+# so it does not go stale mid-utterance.
+SPEAKERS_REFRESH_SECS = 1.0
 
 
-async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bool:
-    """Parse and broadcast a Pipecat event payload if it matches event shape."""
+def _record_speakers(meeting_url: str, key: str, speaking_now: list) -> None:
+    """Keep the per-meeting speakers file current without a write per message.
+
+    Written on a change of speakers, refreshed about once a second while they
+    keep talking, and written once more when speech stops: a long utterance
+    arrives as one state change at the start and one at the end, and the final
+    transcription lands a beat after that end, so the record must still be
+    fresh then. Repeated silence updates write nothing.
+    """
+    now = time.monotonic()
+    names, written_at, end_recorded = _speakers_written.get(key, ([], 0.0, True))
     try:
-        payload = json.loads(payload_text)
-    except json.JSONDecodeError:
-        return False
+        if speaking_now:
+            if speaking_now != names or now - written_at >= SPEAKERS_REFRESH_SECS:
+                write_speakers(meeting_url, speaking_now)
+                _speakers_written[key] = (speaking_now, now, False)
+        elif names and not end_recorded:
+            write_speakers(meeting_url, names)
+            _speakers_written[key] = (names, now, True)
+    except OSError as e:
+        logger.debug(f"Could not write speakers file for {key}: {e}")
 
-    event_type = payload.get("type")
-    event_data = payload.get("data")
-    if not event_type or not isinstance(event_data, dict):
-        return False
 
-    session_id = payload.get("session_id")
-    if not session_id:
-        session = get_session_by_client_id(client_id)
-        session_id = session.id if session else None
+def _signal_ready_from_roster(client_id: str) -> None:
+    """Write the ready-signal file for THIS bot's own websocket, once.
 
-    if not session_id:
-        return False
+    The bot-specific callback_config only delivers bot.completed/bot.failed —
+    the in_call_recording status webhook exists only on account-level SVIX
+    webhooks. So the reliable in-band readiness signal is the participant
+    roster: MeetingBaas only streams it once the bot is actually admitted
+    into the call (a lobbied bot can't see the roster).
 
-    if event_type == "speech_activity":
-        is_speaking = event_data.get("is_speaking")
-        if isinstance(is_speaking, bool):
-            record_speech_activity(session_id, is_speaking)
-        return True
+    Crucially, only signal the bot on WHOSE socket the roster arrived. A
+    roster arriving for one admitted bot does NOT mean its siblings are in the
+    call too — the old "signal every bot sharing the meeting URL" released
+    lobbied siblings early, so they greeted into the waiting room.
+    """
+    if not client_id or client_id in _ready_signaled:
+        return
+    ready_dir = os.path.join(get_state_dir(), "ready_signals")
+    os.makedirs(ready_dir, exist_ok=True)
+    try:
+        with open(os.path.join(ready_dir, f"{client_id}.ready"), "w") as f:
+            f.write(datetime.now().isoformat())
+    except OSError as e:
+        # Do NOT mark as signaled on failure — a transient write error would
+        # otherwise early-return every later roster message and the bot would
+        # stay silent forever. Leave it unset so the next roster retries.
+        logger.warning(f"Could not write ready signal for {client_id}: {e}")
+        return
+    _ready_signaled.add(client_id)
+    logger.info(f"Roster seen — ready signal for {client_id}")
 
-    if event_type == "speaker_durations":
-        durations = (
-            event_data.get("durations_ms")
-            or event_data.get("durationsMs")
-            or {}
+
+def _update_floor_from_speaker_state(
+    meeting_url: str, text_data: str, client_id: str = ""
+) -> None:
+    """Track which of OUR bots is speaking in this meeting.
+
+    MeetingBaas sends participant state as a JSON list of
+    {"name", "id", "timestamp", "isSpeaking"}. We match speaking participants
+    against the display names of our own bots in the same meeting (from
+    MEETING_DETAILS) and record the result in the per-meeting floor file that
+    the Pipecat children poll (see utils/floor.py).
+    """
+    try:
+        payload = json.loads(text_data)
+    except ValueError:
+        return
+    if not isinstance(payload, list):
+        return
+
+    key = floor_key(meeting_url)
+
+    # Observability: log EVERY participant currently speaking (humans included),
+    # on change only. This is an independent, real-time speaking oracle derived
+    # from MeetingBaas' speaker-state stream — useful for correlating against
+    # other speaking indicators. Grep the journal for "[SPEAKER-STATE]".
+    speaking_now = sorted(
+        p.get("name", "?")
+        for p in payload
+        if isinstance(p, dict) and p.get("isSpeaking")
+    )
+    if _last_speaking_set.get(key) != speaking_now:
+        logger.info(f"[SPEAKER-STATE] {key} speaking now: {speaking_now}")
+        _last_speaking_set[key] = speaking_now
+
+    # Record who is talking (humans included) for the children's speaker
+    # labeling.
+    _record_speakers(meeting_url, key, speaking_now)
+
+    # A roster message on this socket means THIS bot is admitted and in the
+    # call — release its own entry message (not its siblings').
+    _signal_ready_from_roster(client_id)
+
+    our_names = {
+        details[1]
+        for details in MEETING_DETAILS.values()
+        if len(details) > 1 and floor_key(details[0]) == key
+    }
+
+    speaker = None
+    for participant in payload:
+        if not isinstance(participant, dict) or not participant.get("isSpeaking"):
+            continue
+        if participant.get("name") in our_names:
+            speaker = participant["name"]
+            break
+
+    # Refresh the file whenever one of ours speaks (keeps the staleness
+    # timestamp alive); write the release only on change.
+    if speaker is not None or _last_floor_speaker.get(key) is not None:
+        try:
+            write_floor(meeting_url, speaker)
+        except OSError as e:
+            logger.warning(f"Could not write floor file for {key}: {e}")
+        _last_floor_speaker[key] = speaker
+
+
+def find_client_id_by_meetingbaas_bot_id(meetingbaas_bot_id: str) -> str | None:
+    """Look up the internal client_id by MeetingBaas bot_id."""
+    for internal_id, details in MEETING_DETAILS.items():
+        if len(details) > 2 and details[2] == meetingbaas_bot_id:
+            return internal_id
+    return None
+
+
+@websocket_router.websocket("/ws/{client_id}")
+async def websocket_endpoint(websocket: WebSocket, client_id: str):
+    """Handle WebSocket connections from clients."""
+    await registry.connect(websocket, client_id)
+    logger.info(f"Client {client_id} connected")
+
+    try:
+        # Get meeting details from our in-memory storage
+        # First try direct lookup, then try to find by MeetingBaas bot_id
+        internal_client_id = client_id
+        if client_id not in MEETING_DETAILS:
+            # MeetingBaas might be connecting with its own bot_id instead of our internal client_id
+            internal_client_id = find_client_id_by_meetingbaas_bot_id(client_id)
+            if internal_client_id:
+                logger.info(f"Found internal client_id {internal_client_id} for MeetingBaas bot_id {client_id}")
+            else:
+                logger.error(f"No meeting details found for client {client_id}")
+                await websocket.close(code=1008, reason="Missing meeting details")
+                return
+
+        # Get stored meeting details with fallbacks to ensure compatibility
+        meeting_details = MEETING_DETAILS[internal_client_id]
+        meeting_url = meeting_details[0] if len(meeting_details) > 0 else None
+        persona_name = meeting_details[1] if len(meeting_details) > 1 else None
+        meetingbaas_bot_id = meeting_details[2] if len(meeting_details) > 2 else None
+        enable_tools = meeting_details[3] if len(meeting_details) > 3 else False
+
+        # Default to 16khz if not specified
+        streaming_audio_frequency = (
+            meeting_details[4] if len(meeting_details) > 4 else "16khz"
         )
-        if isinstance(durations, dict):
-            record_speaker_durations(session_id, durations)
-        return True
 
-    if event_type == "speaker_activity":
-        speaker_label = event_data.get("speaker_id") or event_data.get("speaker_label")
-        is_speaking = event_data.get("is_speaking")
-        if speaker_label is not None and isinstance(is_speaking, bool):
-            record_speaker_activity(session_id, str(speaker_label), is_speaking)
-        return True
+        # Full resolved persona dict from routes.py (index 5). Required for
+        # dynamic prompt-derived personas, which exist only in memory; fall
+        # back to a name-only dict for entries stored before this field.
+        persona_data = (
+            meeting_details[5]
+            if len(meeting_details) > 5 and isinstance(meeting_details[5], dict)
+            else {"name": persona_name}
+        )
+        mcp_runtime_headers = (
+            meeting_details[6]
+            if len(meeting_details) > 6 and isinstance(meeting_details[6], list)
+            else []
+        )
 
-    await broadcast_session_event(session_id, event_type, event_data)
-    return True
-
-
-@websocket_router.websocket("/ws/{client_id}/output")
-async def websocket_output_endpoint(websocket: WebSocket, client_id: str):
-    """Handle meeting -> server audio stream (output from meeting)."""
-    await registry.connect(websocket, client_id, client_direction="output")
-
-    try:
-        meeting_details = await _load_meeting_details(client_id)
-        if not meeting_details:
-            await websocket.close(code=1008, reason="Missing meeting details")
-            return
-
-        (
-            meeting_url,
-            _persona_name,
-            meetingbaas_bot_id,
-            enable_tools,
-            streaming_audio_frequency,
-            resolved_persona_data,
-        ) = meeting_details
+        logger.info(
+            f"Retrieved meeting details for {internal_client_id}: {meeting_url}, {persona_name}, {meetingbaas_bot_id}, {enable_tools}, {streaming_audio_frequency}"
+        )
 
         # Check if a Pipecat process is already running for this client
         if (
-            client_id in PIPECAT_PROCESSES
-            and PIPECAT_PROCESSES[client_id].poll() is None
+            internal_client_id in PIPECAT_PROCESSES
+            and PIPECAT_PROCESSES[internal_client_id].poll() is None
         ):
-            logger.info(f"Pipecat process already running for client {client_id}")
+            logger.info(f"Pipecat process already running for client {internal_client_id}")
         else:
+            # A fresh child needs a fresh ready signal. The previous process may
+            # have already consumed and deleted its .ready file, but
+            # _ready_signaled still holds this ID — so later roster messages
+            # would early-return and the replacement child would wait out the
+            # full 900s. Clear the stale ready state so the next roster re-signals.
+            _ready_signaled.discard(internal_client_id)
+
             # Start Pipecat process if not already running
-            pipecat_websocket_url = f"ws://localhost:7014/pipecat/{client_id}"
-            logger.info(
-                f"Starting new Pipecat process for client {client_id} (previous process not running)"
-            )
+            pipecat_websocket_url = get_internal_pipecat_ws_url(internal_client_id)
             process = start_pipecat_process(
-                client_id=client_id,
+                client_id=internal_client_id,
                 websocket_url=pipecat_websocket_url,
                 meeting_url=meeting_url,
-                persona_data=resolved_persona_data,  # Use full persona data
+                persona_data=persona_data,
                 streaming_audio_frequency=streaming_audio_frequency,
                 enable_tools=enable_tools,
                 api_key="",
                 meetingbaas_bot_id=meetingbaas_bot_id or "",
+                mcp_runtime_headers=mcp_runtime_headers,
+                # Memory only; absent after an API restart, so the respawned
+                # child falls back to the server's keys.
+                credentials=BOT_CREDENTIALS.get(internal_client_id),
             )
 
             # Store the process for cleanup
-            PIPECAT_PROCESSES[client_id] = process
+            PIPECAT_PROCESSES[internal_client_id] = process
 
-        # Process messages from meeting audio stream
+        # Process messages - route to Pipecat using internal_client_id
         while True:
             try:
                 message = await websocket.receive()
             except RuntimeError as e:
-                if (
-                    'Cannot call "receive" once a disconnect message has been received'
-                    in str(e)
-                ):
+                if "Cannot call \"receive\" once a disconnect message has been received" in str(e):
                     logger.info(f"WebSocket for client {client_id} closed by client.")
                     break
                 raise
@@ -168,51 +262,39 @@ async def websocket_output_endpoint(websocket: WebSocket, client_id: str):
             # logger.info(f"Received message type: {type(message)}, keys: {list(message.keys())}")
             if "bytes" in message:
                 audio_data = message["bytes"]
-                logger.debug(
-                    f"Received audio data ({len(audio_data)} bytes) from client {client_id}"
-                )
-                message_router.set_audio_source(client_id, "output")
-                await message_router.send_to_pipecat(audio_data, client_id)
+                # Audio logging disabled - we confirmed audio is being received
+                # Route to Pipecat using internal_client_id
+                await message_router.send_to_pipecat(audio_data, internal_client_id)
             elif "text" in message:
                 text_data = message["text"]
-                logger.info(
+                logger.debug(
                     f"Received text message from client {client_id}: {text_data[:100]}..."
                 )
+                # Speaker-state updates drive the bot-vs-bot floor control
+                _update_floor_from_speaker_state(
+                    meeting_url, text_data, internal_client_id
+                )
     except WebSocketDisconnect:
-        logger.info(f"Output WebSocket disconnected for client {client_id}")
+        logger.info(f"WebSocket disconnected for client {client_id}")
     except Exception as e:
         logger.error(f"Error in WebSocket connection: {e} (repr: {repr(e)})")
     finally:
-        # Clean up when output stream closes (authoritative)
-        if client_id in PIPECAT_PROCESSES:
-            process = PIPECAT_PROCESSES[client_id]
-            if process and process.poll() is None:  # If process is still running
-                try:
-                    if terminate_process_gracefully(process, timeout=3.0):
-                        logger.info(
-                            f"Gracefully terminated Pipecat process for client {client_id}"
-                        )
-                    else:
-                        logger.warning(
-                            f"Had to forcefully kill Pipecat process for client {client_id}"
-                        )
-                except Exception as e:
-                    logger.error(f"Error terminating process: {e}")
-            # Remove from our storage
-            PIPECAT_PROCESSES.pop(client_id, None)
-
-        if client_id in MEETING_DETAILS:
-            MEETING_DETAILS.pop(client_id, None)
-
-        # Mark client as closing to prevent further message sending
-        message_router.mark_closing(client_id)
-
-        # Disconnect both client sockets if present
+        # NON-DESTRUCTIVE teardown. MeetingBaas opens this audio socket and
+        # reconnects it freely — on network blips and on the waiting-room ->
+        # admitted transition. The old code killed the Pipecat process AND
+        # popped MEETING_DETAILS on ANY disconnect, so the first transient drop
+        # (routinely while the bot is still in the lobby) orphaned the bot:
+        # every reconnect then failed with "No meeting details found" and the
+        # bot went permanently silent. Bot state must outlive a single socket.
+        #
+        # Only close THIS socket instance here. The pipeline, MEETING_DETAILS,
+        # and process are torn down solely on explicit removal (DELETE /bots ->
+        # leave_bot) or the bot.completed webhook.
         try:
-            await registry.disconnect(client_id, client_direction="output")
-            await registry.disconnect(client_id, client_direction="input")
-            logger.info(f"Client {client_id} disconnected")
+            await registry.disconnect(client_id)
+            logger.info(f"Client {client_id} socket closed (bot state preserved for reconnect)")
         except Exception as e:
+            # Only log at debug level since this is expected during abrupt disconnections
             logger.debug(f"Error disconnecting client {client_id}: {e}")
 
         # Release ngrok URL
@@ -221,139 +303,31 @@ async def websocket_output_endpoint(websocket: WebSocket, client_id: str):
             log_ngrok_status()
 
 
-@websocket_router.websocket("/ws/{client_id}/input")
-async def websocket_input_endpoint(websocket: WebSocket, client_id: str):
-    """Handle server -> meeting audio stream (input to meeting)."""
-    await registry.connect(websocket, client_id, client_direction="input")
-    logger.info(f"Client {client_id} INPUT connected")
-
-    try:
-        meeting_details = await _load_meeting_details(client_id)
-        if not meeting_details:
-            await websocket.close(code=1008, reason="Missing meeting details")
-            return
-
-        (
-            meeting_url,
-            _persona_name,
-            meetingbaas_bot_id,
-            enable_tools,
-            streaming_audio_frequency,
-            resolved_persona_data,
-        ) = meeting_details
-
-        # Ensure Pipecat is running even if INPUT connects first
-        if (
-            client_id in PIPECAT_PROCESSES
-            and PIPECAT_PROCESSES[client_id].poll() is None
-        ):
-            logger.info(f"Pipecat process already running for client {client_id}")
-        else:
-            pipecat_websocket_url = f"ws://localhost:7014/pipecat/{client_id}"
-            logger.info(
-                f"Starting new Pipecat process for client {client_id} (previous process not running)"
-            )
-            process = start_pipecat_process(
-                client_id=client_id,
-                websocket_url=pipecat_websocket_url,
-                meeting_url=meeting_url,
-                persona_data=resolved_persona_data,  # Use full persona data
-                streaming_audio_frequency=streaming_audio_frequency,
-                enable_tools=enable_tools,
-                api_key="",
-                meetingbaas_bot_id=meetingbaas_bot_id or "",
-            )
-            PIPECAT_PROCESSES[client_id] = process
-
-        while True:
-            message = await websocket.receive()
-            if "text" in message:
-                text_data = message["text"]
-                logger.info(
-                    f"Received text message from client INPUT {client_id}: {text_data[:100]}..."
-                )
-            elif "bytes" in message:
-                audio_data = message["bytes"]
-                logger.debug(
-                    f"Received audio data ({len(audio_data)} bytes) from client INPUT {client_id}"
-                )
-                message_router.set_audio_source(client_id, "input")
-                await message_router.send_to_pipecat(audio_data, client_id)
-    except WebSocketDisconnect:
-        logger.info(f"Input WebSocket disconnected for client {client_id}")
-    except Exception as e:
-        logger.error(f"Error in INPUT WebSocket connection: {e} (repr: {repr(e)})")
-    finally:
-        try:
-            await registry.disconnect(client_id, client_direction="input")
-            logger.info(f"Client {client_id} INPUT disconnected")
-        except Exception as e:
-            logger.debug(f"Error disconnecting client INPUT {client_id}: {e}")
-
-
-@websocket_router.websocket("/ws/{client_id}")
-async def websocket_legacy_endpoint(websocket: WebSocket, client_id: str):
-    """Legacy single-endpoint WebSocket (deprecated)."""
-    logger.warning(
-        f"Legacy /ws/{client_id} endpoint used; consider updating to /ws/{client_id}/output"
-    )
-    await websocket_output_endpoint(websocket, client_id)
-
-
 @websocket_router.websocket("/pipecat/{client_id}")
 async def pipecat_websocket(websocket: WebSocket, client_id: str):
     """Handle WebSocket connections from Pipecat."""
     await registry.connect(websocket, client_id, is_pipecat=True)
+    # Un-blacklist a reconnecting child and replay audio buffered while it was
+    # starting, so speech from the warmup window still reaches STT.
+    await message_router.on_pipecat_connected(client_id)
     try:
         while True:
             message = await websocket.receive()
+            # Diadi: talk events ride in protobuf text frames (app/diadi_websockets.py).
+            if await handle_pipecat_message(message, client_id):
+                continue
             if "bytes" in message:
                 data = message["bytes"]
                 logger.debug(
                     f"Received binary data ({len(data)} bytes) from Pipecat client {client_id}"
                 )
-                try:
-                    frame = frames_pb2.Frame()
-                    frame.ParseFromString(data)
-                except Exception as e:
-                    logger.debug(
-                        f"Failed to parse Pipecat frame for {client_id}: {e}"
-                    )
-                    await message_router.send_from_pipecat(data, client_id)
-                    continue
-
-                if frame.HasField("text"):
-                    handled = await _handle_pipecat_event_payload(
-                        frame.text.text, client_id
-                    )
-                    if handled:
-                        continue
-                    logger.info(
-                        f"Received text frame from Pipecat client {client_id}: {frame.text.text[:100]}..."
-                    )
-                    continue
-
-                if frame.HasField("audio"):
-                    # Forward Pipecat audio to meeting clients with conversion
-                    await message_router.send_from_pipecat(data, client_id)
-                    continue
-
-                if frame.HasField("transcription"):
-                    logger.debug(
-                        f"Received transcription frame from Pipecat client {client_id}"
-                    )
-                    continue
-
-                logger.debug(
-                    f"Received unsupported Pipecat frame from client {client_id}"
-                )
+                # Forward Pipecat messages to client with conversion
+                await message_router.send_from_pipecat(data, client_id)
             elif "text" in message:
                 data = message["text"]
-                handled = await _handle_pipecat_event_payload(data, client_id)
-                if not handled:
-                    logger.info(
-                        f"Received text message from Pipecat client {client_id}: {data[:100]}..."
-                    )
+                logger.info(
+                    f"Received text message from Pipecat client {client_id}: {data[:100]}..."
+                )
     except WebSocketDisconnect:
         logger.info(f"Pipecat WebSocket disconnected for client {client_id}")
     except Exception as e:
@@ -375,160 +349,3 @@ async def pipecat_websocket(websocket: WebSocket, client_id: str):
         if LOCAL_DEV_MODE:
             release_ngrok_url(client_id)
             log_ngrok_status()
-
-
-# =============================================================================
-# Session Events WebSocket (Diadi)
-# =============================================================================
-
-
-@websocket_router.websocket("/sessions/{session_id}/events")
-async def session_events_websocket(websocket: WebSocket, session_id: str):
-    """WebSocket endpoint for real-time session events.
-
-    This endpoint is used by the Diadi frontend to receive real-time updates
-    about session state, talk balance, interventions, and timing.
-
-    Events sent from server:
-        - session_state: Current session status
-        - balance_update: Talk time balance between participants
-        - intervention: AI intervention notification
-        - time_remaining: Time warning updates
-        - participant_status: Participant join/leave events
-        - ai_status: AI facilitator status (listening, preparing, etc.)
-        - error: Error notifications
-
-    Messages accepted from client:
-        - ping: Heartbeat (responds with pong)
-        - update_settings: Update facilitator settings mid-session
-        - intervention_ack: Acknowledge intervention was seen/dismissed
-    """
-    await websocket.accept()
-
-    # Validate session exists
-    session = get_session(session_id)
-    if not session:
-        logger.warning(f"Session events WebSocket: Session {session_id} not found")
-        await websocket.close(code=4004, reason="Session not found")
-        return
-
-    # Register this connection for session events
-    register_event_connection(session_id, websocket)
-    logger.info(
-        f"Session events WebSocket connected for session {session_id}. "
-        f"Total connections: {len(SESSION_EVENTS.get(session_id, []))}"
-    )
-
-    try:
-        # Send initial session state
-        facilitator_paused = session.status == SessionStatus.PAUSED
-        if facilitator_paused:
-            ai_status = "paused"
-        elif session.status == SessionStatus.IN_PROGRESS:
-            ai_status = "listening"
-        else:
-            ai_status = "idle"
-
-        await websocket.send_json(
-            {
-                "type": "session_state",
-                "data": {
-                    "status": session.status.value,
-                    "goal": session.goal,
-                    "durationMinutes": session.duration_minutes,
-                    "participants": [
-                        {
-                            "id": p.id,
-                            "name": p.name,
-                            "role": p.role,
-                            "consented": p.consented,
-                        }
-                        for p in session.participants
-                    ],
-                    "facilitatorConfig": {
-                        "persona": session.facilitator.persona.value,
-                        "interruptAuthority": session.facilitator.interrupt_authority,
-                        "directInquiry": session.facilitator.direct_inquiry,
-                        "silenceDetection": session.facilitator.silence_detection,
-                    },
-                    "botId": session.bot_id,
-                    "clientId": session.client_id,
-                    "facilitatorPaused": facilitator_paused,
-                    "aiStatus": ai_status,
-                },
-                "timestamp": datetime.utcnow().isoformat(),
-            }
-        )
-
-        # Listen for client messages
-        while True:
-            try:
-                data = await websocket.receive_text()
-                message = json.loads(data)
-                message_type = message.get("type")
-
-                if message_type == "ping":
-                    # Heartbeat response
-                    await websocket.send_json(
-                        {
-                            "type": "pong",
-                            "timestamp": datetime.utcnow().isoformat(),
-                        }
-                    )
-
-                elif message_type == "update_settings":
-                    # Update facilitator settings mid-session
-                    settings = message.get("data") or message.get("settings", {})
-                    logger.info(
-                        f"Session {session_id}: Received settings update: {settings}"
-                    )
-                    # TODO: Forward settings to Pipecat process
-                    # await update_pipecat_settings(session.client_id, settings)
-
-                    # Acknowledge the update
-                    await websocket.send_json(
-                        {
-                            "type": "settings_updated",
-                            "data": settings,
-                            "timestamp": datetime.utcnow().isoformat(),
-                        }
-                    )
-
-                elif message_type == "intervention_ack":
-                    # Log that intervention was acknowledged
-                    intervention_id = (
-                        message.get("data", {}).get("intervention_id")
-                        or message.get("intervention_id")
-                    )
-                    logger.info(
-                        f"Session {session_id}: Intervention {intervention_id} acknowledged"
-                    )
-                    # Could track this for analytics
-
-                else:
-                    logger.debug(
-                        f"Session {session_id}: Unknown message type: {message_type}"
-                    )
-
-            except json.JSONDecodeError as e:
-                logger.warning(f"Session {session_id}: Invalid JSON received: {e}")
-                await websocket.send_json(
-                    {
-                        "type": "error",
-                        "data": {"message": "Invalid JSON format"},
-                        "timestamp": datetime.utcnow().isoformat(),
-                    }
-                )
-
-    except WebSocketDisconnect:
-        logger.info(f"Session events WebSocket disconnected for session {session_id}")
-    except Exception as e:
-        logger.error(f"Session events WebSocket error for session {session_id}: {e}")
-    finally:
-        # Unregister connection
-        unregister_event_connection(session_id, websocket)
-        remaining = len(SESSION_EVENTS.get(session_id, []))
-        logger.info(
-            f"Session events WebSocket cleaned up for session {session_id}. "
-            f"Remaining connections: {remaining}"
-        )

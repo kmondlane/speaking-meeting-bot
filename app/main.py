@@ -1,56 +1,73 @@
 """Main application module for the Speaking Meeting Bot API."""
 
 import argparse
+import asyncio
 import logging
 import os
 import sys
-from typing import Dict, List, Optional, Tuple
 
-from fastapi import FastAPI, Request, HTTPException, status
+from fastapi import FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
+from app.customer_webhooks import webhooks as customer_webhooks
+from app.diadi_auth import router as diadi_auth_router
+from app.diadi_routes import router as diadi_router
+from app.diadi_websockets import diadi_websocket_router
+from app.middleware import (
+    AnonymousSessionMiddleware,
+    RequestLoggingMiddleware,
+    is_diadi_path,
+)
 from app.routes import router as app_router
 from app.websockets import websocket_router
-from config.validation import (
-    print_startup_summary,
-    run_startup_validation,
-    validate_api_connectivity,
-    validate_personas,
-    validate_port,
-)
 from meetingbaas_pipecat.utils.logger import configure_logger
-from utils.ngrok import LOCAL_DEV_MODE, NGROK_URL_INDEX, NGROK_URLS, load_ngrok_urls
+from utils.runtime import build_public_base_url, get_state_dir, parse_cors_origins
+from utils.provider_usage_report import replay_loop
+from utils.usage_meter import usage_dir
+from utils.ngrok import load_ngrok_urls
+from core.admin_server import start_admin_server_from_env
+from core.drain import is_draining
+from utils.pod_routing import pod_name
 
 # Configure logging with the prettier logger
 logger = configure_logger()
 logger.name = "meetingbaas-api"  # Set logger name after configuring
+APP_VERSION = os.getenv("APP_VERSION", "0.1.0")
 
 # Set logging level for pipecat WebSocket client to WARNING to reduce noise
-pipecat_ws_logger = logging.getLogger("pipecat.transports.network.websocket_client")
+pipecat_ws_logger = logging.getLogger("pipecat.transports.websocket.client")
 pipecat_ws_logger.setLevel(logging.WARNING)
 
 
 async def api_key_middleware(request: Request, call_next):
     """Middleware to check for MeetingBaas API key in headers."""
-    # Skip API key check for docs, openapi, and health endpoints
-    if request.url.path in [
-        "/docs",
-        "/openapi.json",
-        "/redoc",
-        "/health",
-        "/health/detailed",
-    ]:
+    # Skip API key check for docs and openapi endpoints.
+    # /webhook is exempt too: MeetingBaas status callbacks (in_call_recording,
+    # call_ended, …) don't carry our API key, and the handler only matches the
+    # payload's bot_id against bots we launched ourselves. Blocking it meant
+    # the ready signal never arrived and every bot sat mute through the full
+    # 60s ready-wait timeout before speaking its entry message.
+    if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook", "/health/detailed"]:
+        return await call_next(request)
+
+    # Diadi: /talks, /partners and /auth routes are authenticated by the anonymous
+    # session cookie (app/middleware.py). A header key is still passed through
+    # when present, and starting a talk falls back to the server's
+    # MEETING_BAAS_API_KEY.
+    if is_diadi_path(request.url.path):
+        header_key = request.headers.get("x-meeting-baas-api-key")
+        if header_key:
+            request.state.api_key = header_key
         return await call_next(request)
 
     api_key = request.headers.get("x-meeting-baas-api-key")
     if not api_key:
         return JSONResponse(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            content={
-                "message": "Missing MeetingBaas API key in x-meeting-baas-api-key header"
-            },
+            content={"message": "Missing MeetingBaas API key in x-meeting-baas-api-key header"},
         )
 
     # Add the API key to the request state for use in routes
@@ -68,7 +85,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Speaking Meeting Bot API",
         description="API for deploying AI-powered speaking agents in video meetings. Combines MeetingBaas for meeting connectivity with Pipecat for voice AI processing.",
-        version="0.0.1",
+        version=APP_VERSION,
         contact={
             "name": "Speaking Bot API by MeetingBaas",
             "url": "https://meetingbaas.com",
@@ -80,6 +97,72 @@ def create_app() -> FastAPI:
 
     # Add API key middleware
     app.middleware("http")(api_key_middleware)
+
+    # Diadi: session cookie for /talks, request logging, SQLite lifecycle.
+    # Last added runs first, so logging wraps the session middleware.
+    app.add_middleware(AnonymousSessionMiddleware)
+    app.add_middleware(RequestLoggingMiddleware)
+
+    @app.on_event("startup")
+    async def _diadi_db_startup() -> None:
+        from core.database import DB_PATH, init_db
+        from core.db_backup import Backups, backup_interval, backup_path, restore_if_missing
+
+        # With DIADI_DB_BACKUP_PATH set, a fresh container (a redeploy) starts
+        # from the last copy, and copies keep being made while it runs.
+        copy_path = backup_path()
+        restore_if_missing(DB_PATH, copy_path)
+        await init_db()
+        if copy_path:
+            app.state.diadi_backups = Backups(DB_PATH, copy_path, backup_interval())
+            app.state.diadi_backups.start()
+
+    @app.on_event("shutdown")
+    async def _diadi_db_shutdown() -> None:
+        from core.database import close_db
+
+        await close_db()
+        backups = getattr(app.state, "diadi_backups", None)
+        if backups:
+            await backups.stop()
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error_without_input(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # FastAPI's default 422 echoes the offending input back. Request bodies
+        # can carry secrets (credentials.*, mcp.servers[].headers), so return
+        # the location, message and type only.
+        errors = [
+            {k: v for k, v in error.items() if k not in ("input", "ctx")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content={"detail": errors},
+        )
+
+    @app.on_event("startup")
+    async def _warm_pipecat_imports() -> None:
+        # One throwaway --warmup child so real bot spawns don't pay the
+        # multi-minute cold import of pipecat/torch/LLM SDKs (see core/process).
+        from core.process import start_pipecat_warmup
+
+        start_pipecat_warmup()
+
+    @app.on_event("startup")
+    async def _serve_rollout_admin() -> None:
+        start_admin_server_from_env()
+
+    @app.on_event("startup")
+    async def _replay_unreported_usage() -> None:
+        # Usage ledgers the API could not take at call end are sent again
+        # from here, long after their bots are forgotten.
+        from meetingbaas_pipecat.utils.logger import logger
+
+        asyncio.get_running_loop().create_task(
+            replay_loop(usage_dir(get_state_dir()), log=logger.info)
+        )
 
     # Set the server URL for the OpenAPI schema
     app.openapi_schema = None  # Clear any existing schema
@@ -94,6 +177,7 @@ def create_app() -> FastAPI:
             version=app.version,
             description=app.description,
             routes=app.routes,
+            webhooks=app.webhooks.routes,
         )
 
         # Ensure we extend, not replace, existing components
@@ -105,7 +189,7 @@ def create_app() -> FastAPI:
             "name": "x-meeting-baas-api-key",
             "description": "MeetingBaas API key for authentication",
         }
-
+        
         schemas = components.setdefault("schemas", {})
         schemas.update(
             {
@@ -115,42 +199,44 @@ def create_app() -> FastAPI:
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Name of the persona to generate an image for",
+                            "description": "Name of the persona to generate an image for"
                         },
                         "description": {
                             "type": "string",
-                            "description": "Detailed description of the persona's appearance and characteristics",
+                            "description": "Detailed description of the persona's appearance and characteristics"
                         },
                         "gender": {
                             "type": "string",
                             "description": "Gender of the persona (optional)",
-                            "enum": ["male", "female", "non-binary"],
+                            "enum": ["male", "female", "non-binary"]
                         },
                         "characteristics": {
                             "type": "array",
-                            "items": {"type": "string"},
-                            "description": "List of specific characteristics or features of the persona",
-                        },
-                    },
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "List of specific characteristics or features of the persona"
+                        }
+                    }
                 },
                 "PersonaImageResponse": {
                     "type": "object",
                     "properties": {
                         "name": {
                             "type": "string",
-                            "description": "Name of the persona",
+                            "description": "Name of the persona"
                         },
                         "image_url": {
                             "type": "string",
-                            "description": "URL of the generated image",
+                            "description": "URL of the generated image"
                         },
                         "generated_at": {
                             "type": "string",
                             "format": "date-time",
-                            "description": "Timestamp when the image was generated",
-                        },
-                    },
-                },
+                            "description": "Timestamp when the image was generated"
+                        }
+                    }
+                }
             }
         )
 
@@ -160,9 +246,7 @@ def create_app() -> FastAPI:
         # Update the paths to include the required description parameter
         if "paths" in openapi_schema:
             if "/personas/generate-image" in openapi_schema["paths"]:
-                openapi_schema["paths"]["/personas/generate-image"]["post"][
-                    "requestBody"
-                ] = {
+                openapi_schema["paths"]["/personas/generate-image"]["post"]["requestBody"] = {
                     "required": True,
                     "content": {
                         "application/json": {
@@ -170,7 +254,7 @@ def create_app() -> FastAPI:
                                 "$ref": "#/components/schemas/PersonaImageRequest"
                             }
                         }
-                    },
+                    }
                 }
 
         openapi_schema["servers"] = [
@@ -185,11 +269,18 @@ def create_app() -> FastAPI:
 
     app.openapi = custom_openapi
 
+    # Diadi's deployment used ALLOWED_ORIGINS; it still works as a fallback.
+    # The Diadi frontend sends its session cookie, which needs explicit origins.
+    cors_origins = parse_cors_origins(
+        os.getenv("CORS_ALLOW_ORIGINS") or os.getenv("ALLOWED_ORIGINS")
+    )
+    allow_credentials = "*" not in cors_origins
+
     # Add CORS middleware
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=cors_origins,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
     )
@@ -197,15 +288,25 @@ def create_app() -> FastAPI:
     # Include the routers
     app.include_router(app_router)
     app.include_router(websocket_router)
+    app.include_router(diadi_router)
+    app.include_router(diadi_auth_router)
+    app.include_router(diadi_websocket_router)
+    # Declared only: the callback_url events, so they appear in the OpenAPI document
+    app.webhooks.include_router(customer_webhooks)
 
     # Add a health endpoint
-    @app.get("/health", tags=["system"])
+    # Operational endpoints stay out of the public OpenAPI document (and the
+    # generated docs); they are still served.
+    @app.get("/health", tags=["system"], include_in_schema=False)
     async def health():
         """Health check endpoint"""
+        public_base_url = os.getenv("BASE_URL")
         return {
             "status": "ok",
             "service": "speaking-meeting-bot",
-            "version": "1.0.0",
+            "version": APP_VERSION,
+            "pod": pod_name(),
+            "public_base_url": public_base_url,
             "endpoints": [
                 {
                     "path": "/bots",
@@ -241,22 +342,13 @@ def create_app() -> FastAPI:
             ],
         }
 
-    @app.get("/health/detailed", tags=["system"])
+    @app.get("/health/detailed", tags=["system"], include_in_schema=False)
     async def health_detailed():
-        """
-        Detailed health check that validates API connectivity.
+        """Diadi: checks personas and the server's provider keys."""
+        from config.validation import validate_api_connectivity, validate_personas
 
-        Returns status of all external services and configuration.
-        """
-        # Check API connectivity
         api_status = await validate_api_connectivity()
-
-        # Check personas
-        personas_valid, persona_count, persona_names = validate_personas()
-
-        # Check ngrok (if in local dev mode)
-        ngrok_available = bool(NGROK_URLS) if LOCAL_DEV_MODE else True
-
+        personas_valid, persona_count, _ = validate_personas()
         checks = {
             "personas_loaded": personas_valid,
             "persona_count": persona_count,
@@ -265,27 +357,45 @@ def create_app() -> FastAPI:
             "deepgram_api": api_status.get(
                 "deepgram", api_status.get("stt_provider", False)
             ),
-            "ngrok_available": ngrok_available,
         }
-
         all_ok = all(
-            [
-                checks["personas_loaded"],
-                checks["openai_api"],
-                checks["cartesia_api"],
-                checks["deepgram_api"],
-                checks["ngrok_available"],
-            ]
+            checks[k]
+            for k in ("personas_loaded", "openai_api", "cartesia_api", "deepgram_api")
         )
-
         return {
             "status": "ok" if all_ok else "degraded",
             "service": "speaking-meeting-bot",
-            "version": "1.0.0",
+            "version": APP_VERSION,
             "checks": checks,
-            "message": None
-            if all_ok
-            else "Some services unavailable - check 'checks' for details",
+        }
+
+    @app.get("/ready", tags=["system"], include_in_schema=False)
+    async def ready(request: Request):
+        """Readiness endpoint with externally visible base URL resolution."""
+        # Draining: the Service must stop sending new bots here while the
+        # live ones finish, so readiness fails on purpose.
+        if is_draining():
+            return JSONResponse(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                content={
+                    "status": "draining",
+                    "service": "speaking-meeting-bot",
+                    "version": APP_VERSION,
+                    "pod": pod_name(),
+                },
+            )
+        return {
+            "status": "ready",
+            "service": "speaking-meeting-bot",
+            "version": APP_VERSION,
+            "pod": pod_name(),
+            "public_base_url": build_public_base_url(
+                request, configured_base_url=os.getenv("BASE_URL")
+            ),
+            "cors": {
+                "allow_origins": cors_origins,
+                "allow_credentials": allow_credentials,
+            },
         }
 
     return app
@@ -293,77 +403,35 @@ def create_app() -> FastAPI:
 
 def start_server(host: str = "0.0.0.0", port: int = 7014, local_dev: bool = False):
     """Start the Uvicorn server for the FastAPI application."""
-    # Validate port
-    port_env = os.getenv("PORT", str(port))
-    server_port, port_error = validate_port(port_env, port)
-    if port_error:
-        logger.warning(port_error)
-
-    # Run startup validation (will exit if critical errors)
-    run_startup_validation(local_dev)
-
-    # Global variables for ngrok URL tracking
-    NGROK_URLS = []
-    NGROK_URL_INDEX = 0
-
-    # Set LOCAL_DEV_MODE based on parameter
-    LOCAL_DEV_MODE = local_dev
-
-    # Reset the ngrok URL counter when starting the server
-    NGROK_URL_INDEX = 0
+    # If the PORT environment variable is set, use it; otherwise, use the default.
+    try:
+        server_port = int(os.getenv("PORT", str(port)))
+    except ValueError:
+        logger.error(
+            f"Invalid value for PORT environment variable: {os.getenv('PORT')}. "
+            f"Falling back to default port {port}."
+        )
+        server_port = port
+    logger.info(f"Starting server on {host}:{server_port}")
 
     if local_dev:
+        print("\n⚠️ Starting in local development mode")
         # Cache the ngrok URLs at server start
-        NGROK_URLS = load_ngrok_urls()
+        ngrok_urls = load_ngrok_urls()
 
-        # Fail fast if ngrok not running in local dev mode
-        if not NGROK_URLS:
-            logger.error("=" * 50)
-            logger.error("STARTUP FAILED: ngrok not running")
-            logger.error("=" * 50)
-            logger.error("Local dev mode requires ngrok for WebSocket tunneling.")
-            logger.error("")
-            logger.error("To fix this:")
-            logger.error("  1. Run: ngrok start --all")
-            logger.error("  2. Or configure config/ngrok/config.yml")
-            logger.error("=" * 50)
-            sys.exit(1)
-
-    # Print startup summary
-    print_startup_summary(server_port, local_dev, NGROK_URLS)
+        if ngrok_urls:
+            print(f"✅ {len(ngrok_urls)} Bot(s) available from Ngrok")
+            for i, url in enumerate(ngrok_urls):
+                print(f"  Bot {i + 1}: {url}")
+        else:
+            print(
+                "⚠️ No ngrok URLs configured. Using auto-detection for WebSocket URLs."
+            )
+        print("\n")
 
     logger.info(f"Starting WebSocket server on {host}:{server_port}")
 
     # Pass the local_dev flag as a command-line argument to the uvicorn process
-    # #region agent log
-    log_path = r"c:\Users\kmond\meeting bot\speaking-meeting-bot\.cursor\debug.log"
-    import json as _json
-    import time as _time
-
-    try:
-        with open(log_path, "a", encoding="utf-8") as _f:
-            _f.write(
-                _json.dumps(
-                    {
-                        "sessionId": "debug-session",
-                        "runId": "run1",
-                        "hypothesisId": "K",
-                        "location": "app/main.py:build_args",
-                        "message": "Building uvicorn command args",
-                        "data": {
-                            "sys_executable": sys.executable,
-                            "cwd": os.getcwd(),
-                            "app_module_exists": os.path.exists("app/__init__.py"),
-                        },
-                        "timestamp": int(_time.time() * 1000),
-                    }
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
-
     args = [
         sys.executable,
         "-m",
@@ -373,6 +441,15 @@ def start_server(host: str = "0.0.0.0", port: int = 7014, local_dev: bool = Fals
         host,
         "--port",
         str(server_port),
+        # Keep websocket peers alive through load spikes: with the 20s default
+        # ping timeout, a starved event loop (e.g. while a Pipecat child cold-
+        # imports torch) let the audio sockets die with "keepalive ping
+        # timeout" mid-warmup. Pings still flow every 20s; peers just get 60s
+        # to answer before the connection is declared dead.
+        "--ws-ping-interval",
+        "20",
+        "--ws-ping-timeout",
+        "60",
     ]
 
     if local_dev:
@@ -386,50 +463,9 @@ def start_server(host: str = "0.0.0.0", port: int = 7014, local_dev: bool = Fals
         if os.path.exists(".local_dev_mode"):
             os.remove(".local_dev_mode")
 
-    # Import and run uvicorn directly instead of spawning a subprocess
-    # This avoids path resolution issues with os.execv on Windows
-    import uvicorn
-
-    # #region agent log
-    log_path = r"c:\Users\kmond\meeting bot\speaking-meeting-bot\.cursor\debug.log"
-    import json as _json
-    import time as _time
-
-    try:
-        with open(log_path, "a", encoding="utf-8") as _f:
-            _f.write(
-                _json.dumps(
-                    {
-                        "sessionId": "debug-session",
-                        "runId": "run1",
-                        "hypothesisId": "M",
-                        "location": "app/main.py:start_uvicorn",
-                        "message": "Starting uvicorn directly",
-                        "data": {
-                            "host": host,
-                            "port": server_port,
-                            "local_dev": local_dev,
-                            "cwd": os.getcwd(),
-                        },
-                        "timestamp": int(_time.time() * 1000),
-                    }
-                )
-                + "\n"
-            )
-    except Exception:
-        pass
-    # #endregion
-
-    # Import the app
-    from app import app
-
-    # Run uvicorn directly
-    uvicorn.run(
-        app,
-        host=host,
-        port=server_port,
-        reload=local_dev,
-    )
+    # Use os.execv to replace the current process with uvicorn
+    # This way all arguments are directly passed to uvicorn
+    os.execv(sys.executable, args)
 
 
 if __name__ == "__main__":
@@ -438,7 +474,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--port",
         type=int,
-        default=int(os.getenv("PORT", "7014")),  # Read from env var, fallback to 7014
+        default=int(os.getenv("PORT", "7014")), # Read from env var, fallback to 7014
         help="Port to listen on",
     )
     parser.add_argument(
