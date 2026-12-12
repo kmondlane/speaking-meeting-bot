@@ -39,8 +39,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
 USER nextjs
 
-# Cloud Run injects PORT env var
+# Cloud Run injects PORT env var. server.js listens on HOSTNAME, which a
+# container runtime sets to the container's own name; listen everywhere.
 ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
 EXPOSE 3000
 
 CMD ["node", "server.js"]

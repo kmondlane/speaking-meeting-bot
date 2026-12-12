@@ -13,6 +13,16 @@ on WEB_URL. Alice starts talks and Bob is invited. Two passes:
 The meeting and the bot are stand-ins: this script plays the bot over the
 real /pipecat websocket, sending the same bytes the bot's serializer sends.
 
+Two ways to run the backend:
+
+- E2E_ENV=development (default): the source tree's standin_server.py, with
+  the sign-in link handed back to the page.
+- E2E_ENV=production with E2E_BACKEND_IMAGE set: the backend's own Docker
+  image in production mode. Sign-in and email-change links are read out of
+  the mail the app sends to a stand-in for Resend, its database lives on the
+  container's own disk, and a redeploy is a new container that restores from
+  the backup on a mounted folder, as on Cloud Run.
+
 Every step is recorded as passed or failed, with a screenshot of each
 browser, and the run goes on after a failure where it can. Results go to
 E2E_OUT (default e2e-out): report.md, screenshots, and the server logs.
@@ -45,6 +55,10 @@ MEETING = "https://meet.google.com/abc-defg-hij"
 GOAL = "Agree on the launch date and who does what"
 WAIT = 15_000
 PIPECAT_TOKEN = "standin-pipecat-token"
+MODE = os.environ.get("E2E_ENV", "development")
+IMAGE = os.environ.get("E2E_BACKEND_IMAGE", "")
+INBOX_PORT = os.environ.get("E2E_INBOX_PORT", "7015")
+INBOX = f"http://127.0.0.1:{INBOX_PORT}"
 
 
 class Abort(Exception):
@@ -61,36 +75,67 @@ class Server:
 
     def __init__(self, backup_path: Path):
         self.backup_path = backup_path
+        self.backup_dir = str(backup_path.parent)
         self.proc = None
         self.count = 0
+        self.name = ""
+        self.log = None
 
-    def start(self) -> None:
-        self.count += 1
-        data = OUT / "server" / f"disk-{self.count}"
-        data.mkdir(parents=True, exist_ok=True)
+    def _env(self, data: str) -> dict:
         env = dict(
-            os.environ,
-            DIADI_ENV="development",
-            DIADI_DB_PATH=str(data / "diadi.db"),
-            DIADI_DB_BACKUP_PATH=str(self.backup_path),
+            DIADI_ENV=MODE,
+            DIADI_DB_PATH=f"{data}/diadi.db",
+            DIADI_DB_BACKUP_PATH=f"{self.backup_dir}/diadi.db",
             DIADI_DB_BACKUP_INTERVAL="5",
             CORS_ALLOW_ORIGINS=WEB,
             DIADI_APP_URL=WEB,
+            BASE_URL=API,
             PIPECAT_INTERNAL_TOKEN=PIPECAT_TOKEN,
             PORT=API.rsplit(":", 1)[-1],
         )
+        if MODE == "production":
+            env.update(
+                STANDIN_EMAIL_PORT=INBOX_PORT,
+                BOT_API_ENABLED="false",
+                DIADI_COOKIE_SAMESITE="lax",
+                DIADI_TRUSTED_PROXY_HOPS="2",
+            )
+        return env
+
+    def start(self) -> None:
+        self.count += 1
+        self.name = f"diadi-backend-{RUN}-{self.count}"
         log = open(OUT / "server" / f"server-{self.count}.log", "w")
-        self.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "e2e" / "standin_server.py")],
-            cwd=ROOT,
-            env=env,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-        )
+        if IMAGE:
+            # The real image, as deployed: its database on the container's
+            # own disk (gone with the container) and the backup on a mount.
+            self.backup_dir = "/backup"
+            cmd = ["docker", "run", "-d", "--name", self.name, "--network", "host",
+                   "-v", f"{self.backup_path.parent}:/backup"]
+            for key, value in self._env("/data").items():
+                cmd += ["-e", f"{key}={value}"]
+            cmd += [IMAGE, "python", "e2e/standin_server.py"]
+            subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT)
+            self.log = log
+            self.proc = None
+        else:
+            data = OUT / "server" / f"disk-{self.count}"
+            data.mkdir(parents=True, exist_ok=True)
+            self.backup_dir = str(self.backup_path.parent)
+            self.proc = subprocess.Popen(
+                [sys.executable, str(ROOT / "e2e" / "standin_server.py")],
+                cwd=ROOT,
+                env=dict(os.environ, **self._env(str(data))),
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
         deadline = time.time() + 90
         while time.time() < deadline:
-            if self.proc.poll() is not None:
+            if self.proc is not None and self.proc.poll() is not None:
                 raise RuntimeError(f"backend exited with {self.proc.returncode}")
+            if IMAGE and not self._container_running():
+                self._collect_logs()
+                raise RuntimeError("backend container exited")
             try:
                 with urllib.request.urlopen(f"{API}/health", timeout=2) as r:
                     if r.status == 200:
@@ -99,7 +144,23 @@ class Server:
                 time.sleep(0.5)
         raise RuntimeError("backend never answered /health")
 
+    def _container_running(self) -> bool:
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", self.name],
+            capture_output=True, text=True,
+        )
+        return out.stdout.strip() == "true"
+
+    def _collect_logs(self) -> None:
+        subprocess.run(["docker", "logs", self.name], stdout=self.log, stderr=subprocess.STDOUT)
+        subprocess.run(["docker", "rm", "-f", self.name], capture_output=True)
+
     def stop(self) -> None:
+        if IMAGE:
+            # docker stop sends SIGTERM and waits, as Cloud Run does.
+            subprocess.run(["docker", "stop", "-t", "30", self.name], capture_output=True)
+            self._collect_logs()
+            return
         if self.proc and self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
             try:
@@ -270,13 +331,44 @@ class Walk:
 # ---------------------------------------------------------------------------
 
 
+def mailed_link(to: str, subject: str, after: int = 0) -> str:
+    """The link in the newest mail with this subject the app sent to an
+    address (production run: the stand-in inbox in place of Resend)."""
+    import json as _json
+
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        with urllib.request.urlopen(f"{INBOX}/emails?to={to}", timeout=5) as r:
+            mails = [m for m in _json.loads(r.read()) if m["subject"] == subject][after:]
+        if mails:
+            found = re.search(r"https?://\S+", mails[-1]["text"])
+            if found:
+                return found.group(0)
+        time.sleep(0.5)
+    raise AssertionError(f'no "{subject}" mail reached {to}')
+
+
+def mail_count(to: str, subject: str) -> int:
+    import json as _json
+
+    with urllib.request.urlopen(f"{INBOX}/emails?to={to}", timeout=5) as r:
+        return len([m for m in _json.loads(r.read()) if m["subject"] == subject])
+
+
 async def sign_in_from(page: Page, email: str, name: str = "") -> None:
     if name:
         await page.locator("#sign-in-name").fill(name)
     await page.get_by_label("Email", exact=True).fill(email)
+    before = mail_count(email, "Your Diadi sign-in link") if MODE == "production" else 0
     await page.get_by_role("button", name="Email me a sign-in link").click()
     await expect(page.get_by_text("Check your email")).to_be_visible(timeout=WAIT)
-    await page.get_by_role("link", name="Open the sign-in link (local development only)").click()
+    if MODE == "production":
+        # No link on the page in production: open the one in the mail.
+        dev = page.get_by_role("link", name="Open the sign-in link (local development only)")
+        assert await dev.count() == 0, "production showed the development sign-in link"
+        await page.goto(mailed_link(email, "Your Diadi sign-in link", before))
+    else:
+        await page.get_by_role("link", name="Open the sign-in link (local development only)").click()
 
 
 async def make_talk(page: Page, walk: Walk, state: dict) -> None:
@@ -619,10 +711,19 @@ async def desktop(pw, server: Server, report: Report) -> None:
             new_email = f"alice-new-{RUN}@example.com"
             await alice.locator("#new-email").fill(new_email)
             await alice.get_by_role("button", name="Send link").click()
-            await alice.get_by_role("link", name="Open the confirmation link (local development only)").click()
+            if MODE == "production":
+                await expect(alice.get_by_text(f"Check {new_email}")).to_be_visible(timeout=WAIT)
+                dev = alice.get_by_role("link", name="Open the confirmation link (local development only)")
+                assert await dev.count() == 0, "production showed the development confirmation link"
+                await alice.goto(mailed_link(new_email, "Confirm your new Diadi email address"))
+            else:
+                await alice.get_by_role("link", name="Open the confirmation link (local development only)").click()
             await alice.wait_for_url("**/account?email=changed", timeout=WAIT)
             await expect(alice.get_by_text(f"Your email is now {new_email}")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text(f"Signed in as {new_email}")).to_be_visible()
+            if MODE == "production":
+                # The old address is told, in case it wasn't her.
+                assert mail_count(alice_email, "Your Diadi email address changed") == 1
 
         async def alice_deletes():
             await alice.get_by_role("button", name="Delete my account").click()
