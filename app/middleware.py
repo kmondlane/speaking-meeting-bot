@@ -37,6 +37,15 @@ SKIP_PATHS = frozenset({
 })
 
 
+def is_diadi_path(path: str) -> bool:
+    """Diadi's product routes, authenticated by the anonymous session cookie."""
+    return (
+        path.startswith("/talks")
+        or path == "/partners"
+        or path.startswith("/partners/")
+    )
+
+
 class RequestLoggingMiddleware(BaseHTTPMiddleware):
     """Log method, path, status code, and duration for each HTTP request."""
 
@@ -70,9 +79,9 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
-        # Only Diadi's /talks routes use the session; the upstream bot API
-        # (/bots, /personas, /webhook, ...) is keyed by API key instead.
-        if not request.url.path.startswith("/talks") or request.url.path in SKIP_PATHS:
+        # Only Diadi's /talks and /partners routes use the session; the upstream
+        # bot API (/bots, /personas, /webhook, ...) is keyed by API key instead.
+        if not is_diadi_path(request.url.path) or request.url.path in SKIP_PATHS:
             return await call_next(request)
 
         # Skip for CORS preflight requests (handled by CORSMiddleware)

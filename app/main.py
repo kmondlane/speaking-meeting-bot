@@ -15,7 +15,11 @@ from fastapi.responses import JSONResponse
 from app.customer_webhooks import webhooks as customer_webhooks
 from app.diadi_routes import router as diadi_router
 from app.diadi_websockets import diadi_websocket_router
-from app.middleware import AnonymousSessionMiddleware, RequestLoggingMiddleware
+from app.middleware import (
+    AnonymousSessionMiddleware,
+    RequestLoggingMiddleware,
+    is_diadi_path,
+)
 from app.routes import router as app_router
 from app.websockets import websocket_router
 from meetingbaas_pipecat.utils.logger import configure_logger
@@ -48,10 +52,11 @@ async def api_key_middleware(request: Request, call_next):
     if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook", "/health/detailed"]:
         return await call_next(request)
 
-    # Diadi: /talks routes are authenticated by the anonymous session cookie
-    # (app/middleware.py). A header key is still passed through when present,
-    # and starting a talk falls back to the server's MEETING_BAAS_API_KEY.
-    if request.url.path.startswith("/talks"):
+    # Diadi: /talks and /partners routes are authenticated by the anonymous
+    # session cookie (app/middleware.py). A header key is still passed through
+    # when present, and starting a talk falls back to the server's
+    # MEETING_BAAS_API_KEY.
+    if is_diadi_path(request.url.path):
         header_key = request.headers.get("x-meeting-baas-api-key")
         if header_key:
             request.state.api_key = header_key

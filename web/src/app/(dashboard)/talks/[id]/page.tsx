@@ -253,6 +253,10 @@ function PostTalkView({
 }) {
   const router = useRouter();
   const partner = getPartnerInfo(talk.participants);
+
+  // Format the ended date - use createdAt as proxy since we don't track ended_at
+  const endedAt = talk.createdAt;
+
   // Handle share and download actions
   const handleShare = useCallback(() => {
     // TODO: Implement share functionality
