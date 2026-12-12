@@ -128,12 +128,12 @@ async def create_talk(
     for the partner. The creator is implicitly consented.
     """
     try:
-        # Get creator name from the first participant (creator)
-        # For now, we use a placeholder - in production, this would come from auth
-        creator_name = "Talk Creator"
+        # The partner sees this name on their invite.
+        creator_name = (request.creator_name or "").strip() or "Your partner"
 
         # Link talk to anonymous user session
         owner_session_id = getattr(client_request.state, "user_session_id", None)
+        partner_id = await _choose_partner_id(request, owner_session_id)
 
         talk = await talk_service.create_talk(
             creator_name=creator_name,
@@ -148,6 +148,10 @@ async def create_talk(
             skip_consent=request.skip_consent,
             owner_session_id=owner_session_id,
         )
+        from core.talk_store import update_talk
+
+        talk.partner_id = partner_id
+        update_talk(talk.id, talk)
         await _carry_over_creator_memory(talk)
 
         # Build the invite link
@@ -166,6 +170,8 @@ async def create_talk(
             invite_token=talk.invite_token,
         )
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -722,9 +728,36 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
     )
 
 
+def _partner_id_of(talk) -> str:
+    """Which of the creator's partners a talk is with. Talks made before
+    partner ids existed fall back to the typed name."""
+    from core.relationship_health import partner_key
+
+    return talk.partner_id or partner_key(talk.partner_name)
+
+
+async def _choose_partner_id(request, owner_session_id: Optional[str]) -> str:
+    """The partner a new talk is with: the one the creator picked, a new one,
+    or (when they did neither) the partner they last used that name for."""
+    import uuid
+
+    from core.relationship_health import partner_key
+
+    groups = await _partner_groups(owner_session_id)
+    if request.partner_id:
+        if request.partner_id not in groups:
+            raise HTTPException(status_code=404, detail="Partner not found")
+        return request.partner_id
+    if not request.new_partner:
+        key = partner_key(request.partner_name)
+        for pid, talks in reversed(list(groups.items())):
+            if partner_key(talks[-1].partner_name) == key:
+                return pid
+    return "p_" + uuid.uuid4().hex[:16]
+
+
 async def _partner_groups(owner_session_id: Optional[str]):
     """The owner's talks grouped by partner, oldest talk first in each group."""
-    from core.relationship_health import partner_key
     from core.talk_store import list_talks_async
 
     from core.talk_store import TALK_STORE
@@ -738,7 +771,7 @@ async def _partner_groups(owner_session_id: Optional[str]):
     talks = [t for t in by_id.values() if t.owner_session_id == owner_session_id]
     groups = {}
     for talk in sorted(talks, key=lambda t: t.created_at):
-        groups.setdefault(partner_key(talk.partner_name), []).append(talk)
+        groups.setdefault(_partner_id_of(talk), []).append(talk)
     return groups
 
 
@@ -835,7 +868,7 @@ async def get_health_by_invite_token(invite_token: str):
     Diadi promises symmetric visibility: neither person gets a private read
     on the relationship. The partner has no account, so their invite link is
     how they see it."""
-    from core.relationship_health import not_remembered, partner_key
+    from core.relationship_health import not_remembered
     from core.talk_store import get_talk_by_invite_token_async
 
     talk = await get_talk_by_invite_token_async(invite_token)
@@ -846,8 +879,8 @@ async def get_health_by_invite_token(invite_token: str):
         # them agreed Diadi may remember.
         return _health_model(not_remembered())
     groups = await _partner_groups(talk.owner_session_id)
-    talks = groups.get(partner_key(talk.partner_name), [talk])
-    partner = await _partner(partner_key(talk.partner_name), talks, with_talks=False)
+    talks = groups.get(_partner_id_of(talk), [talk])
+    partner = await _partner(_partner_id_of(talk), talks, with_talks=False)
     return partner.health
 
 
@@ -888,15 +921,12 @@ async def _carry_over_creator_memory(talk: Talk) -> None:
     """The creator chose 'Remember our talks' for this partner before, so keep
     it on for the new talk. The partner still agrees per talk, because their
     invite link is new each time."""
-    from core.relationship_health import partner_key
     from core.talk_store import update_talk
 
     if not talk.owner_session_id:
         return
     groups = await _partner_groups(talk.owner_session_id)
-    earlier = [
-        t for t in groups.get(partner_key(talk.partner_name), []) if t.id != talk.id
-    ]
+    earlier = [t for t in groups.get(_partner_id_of(talk), []) if t.id != talk.id]
     if earlier and "creator" in earlier[-1].remembered_by:
         talk.remembered_by = ["creator"]
         update_talk(talk.id, talk)

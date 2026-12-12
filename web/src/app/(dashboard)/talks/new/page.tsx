@@ -111,6 +111,8 @@ function ErrorAlert({ message }: { message: string }) {
 
 // Form data type for talk creation
 interface TalkFormData {
+  creatorName?: string;
+  partnerChoice?: string;
   partnerName: string;
   relationshipContext: string;
   goal: string;
@@ -200,6 +202,12 @@ export default function NewTalkPage() {
         goal: formData.goal,
         relationship_context: formData.relationshipContext,
         partner_name: formData.partnerName,
+        creator_name: formData.creatorName?.trim() || undefined,
+        partner_id:
+          formData.partnerChoice && formData.partnerChoice !== "new"
+            ? formData.partnerChoice
+            : undefined,
+        new_partner: formData.partnerChoice === "new" || undefined,
         facilitator: {
           persona: formData.facilitator.persona,
           interrupt_authority: formData.facilitator.interruptAuthority,

@@ -73,6 +73,12 @@ export interface CreateTalkRequest {
   goal: string;
   relationship_context: string;
   partner_name: string;
+  /** Someone you've talked with before (an id from GET /partners). */
+  partner_id?: string;
+  /** Someone new, even if you've used this name before. */
+  new_partner?: boolean;
+  /** Your name, as your partner will see it on the invite. */
+  creator_name?: string;
   facilitator?: FacilitatorConfig;
   duration_minutes?: number;
   scheduled_at?: string;

@@ -146,6 +146,14 @@ class Talk(BaseModel):
         ..., description="Description of the relationship dynamic"
     )
     partner_name: str = Field(..., description="Name of the invited partner")
+    partner_id: Optional[str] = Field(
+        None,
+        description=(
+            "The creator's partner this talk is with. Talks with the same "
+            "partner_id are the same pair, whatever name was typed. Older "
+            "talks have none and are grouped by name."
+        ),
+    )
     platform: Platform = Field(
         default=Platform.MEET, description="Meeting platform to use"
     )
@@ -268,7 +276,23 @@ class CreateTalkRequest(BaseModel):
     relationship_context: str = Field(
         ..., description="Description of the relationship dynamic"
     )
-    partner_name: str = Field(..., description="Name of the invited partner")
+    partner_name: str = Field(..., max_length=100, description="Name of the invited partner")
+    partner_id: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="Talk with someone you've talked with before (an id from GET /partners)",
+    )
+    new_partner: bool = Field(
+        False,
+        description=(
+            "This is someone new, even if you've talked with someone of the "
+            "same name before. Without it and without partner_id, a talk with "
+            "a name you've used before joins that partner."
+        ),
+    )
+    creator_name: Optional[str] = Field(
+        None, max_length=100, description="Your name, as your partner will see it"
+    )
     facilitator: FacilitatorConfig = Field(
         default_factory=FacilitatorConfig, description="Facilitator configuration"
     )

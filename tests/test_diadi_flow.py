@@ -535,3 +535,46 @@ def test_only_the_two_people_can_see_or_run_a_talk(
     assert stranger.get(
         f"/talks/{talk_id}/summary?invite_token={token}"
     ).status_code == 200
+
+
+def test_partners_are_people_not_just_names(client):
+    first = _create_talk(client, creator_name="Ana")
+    # The invite shows the creator's own name, not a placeholder.
+    shown = client.get(f"/talks/{first}").json()
+    creator = next(p for p in shown["participants"] if p["role"] == "creator")
+    assert creator["name"] == "Ana"
+
+    # The same name joins the same partner unless the creator says otherwise.
+    _create_talk(client)
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1 and partners[0]["talk_count"] == 2
+    bob = partners[0]["id"]
+
+    # A second Bob is someone new.
+    _create_talk(client, new_partner=True)
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 2
+    other_bob = next(p["id"] for p in partners if p["id"] != bob)
+
+    # Picking a partner keeps talks together even if the name is typed differently.
+    _create_talk(client, partner_name="Robert", partner_id=bob)
+    partners = {p["id"]: p for p in client.get("/partners").json()["partners"]}
+    assert partners[bob]["talk_count"] == 3
+    assert partners[bob]["name"] == "Robert"
+    assert partners[other_bob]["talk_count"] == 1
+
+    # Nobody can file a talk under someone else's partner.
+    stranger = TestClient(client.app)
+    refused = stranger.post(
+        "/talks",
+        json={
+            "goal": "Agree on the launch date",
+            "relationship_context": "Co-founders",
+            "partner_name": "Bob",
+            "partner_id": bob,
+            "platform": "meet",
+            "meeting_url": MEETING_URL,
+            "skip_consent": True,
+        },
+    )
+    assert refused.status_code == 404

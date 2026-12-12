@@ -16,6 +16,9 @@ import type { FacilitatorConfig } from "@/types/talk";
 // =============================================================================
 
 export const stepIdentitySchema = z.object({
+  creatorName: z.string().max(100, "Name is too long").optional(),
+  /** A past partner's id, "new" for someone new, or unset (match by name). */
+  partnerChoice: z.string().optional(),
   partnerName: z
     .string()
     .min(1, "Partner's name is required")
@@ -170,6 +173,8 @@ const DEFAULT_FACILITATOR_CONFIG: FacilitatorConfig = {
 
 const DEFAULT_FORM_DATA: TalkWizardFormData = {
   // Step 0: Identity & Bond
+  creatorName: "",
+  partnerChoice: undefined,
   partnerName: "",
   relationshipContext: "",
   // Step 1: Talk Goal
@@ -328,6 +333,8 @@ function extractStepData(
   switch (step) {
     case 0:
       return {
+        creatorName: formData.creatorName,
+        partnerChoice: formData.partnerChoice,
         partnerName: formData.partnerName,
         relationshipContext: formData.relationshipContext,
       };
@@ -344,6 +351,8 @@ function extractStepData(
     case 3:
       // Review validates steps 0-2
       return {
+        creatorName: formData.creatorName,
+        partnerChoice: formData.partnerChoice,
         partnerName: formData.partnerName,
         relationshipContext: formData.relationshipContext,
         goal: formData.goal,
