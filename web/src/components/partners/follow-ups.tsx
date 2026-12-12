@@ -207,7 +207,12 @@ function NoteEmails({
   }
   if (!open) {
     return (
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-auto min-h-9 max-w-full whitespace-normal py-2 text-left"
+        onClick={() => setOpen(true)}
+      >
         <Bell className="mr-1 h-4 w-4" aria-hidden="true" />
         Email me when {partnerName} adds a note
       </Button>

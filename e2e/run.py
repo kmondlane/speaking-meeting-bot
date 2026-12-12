@@ -658,7 +658,25 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
         await end_and_recap(alice, walk, state, bot)
+
+        async def alice_wants_note_emails():
+            await alice.get_by_role("button", name="Email me when Bob adds a note").click()
+            await alice.get_by_label("Your email").fill(alice_email)
+            await alice.get_by_role("button", name="Turn on").click()
+            await expect(alice.get_by_text("We'll email you when Bob adds a note.")).to_be_visible(timeout=WAIT)
+
+        if MODE == "production":
+            await walk.step("Alice asks to be emailed when Bob adds a note", alice_wants_note_emails)
         await bob_after(bob, walk, state)
+
+        async def alice_gets_note_email():
+            link = mailed_link(alice_email, "A new note on what you agreed in Diadi")
+            # Opening it here would mark the note read before the next step
+            # checks the new-note mark; the link itself is what matters.
+            assert link == f"{WEB}/talks/{state['talk_id']}", link
+
+        if MODE == "production":
+            await walk.step("Bob's note reaches Alice by email, linking to the talk", alice_gets_note_email)
 
         async def bob_keeps():
             await bob.get_by_role("heading", name="Keep this talk").scroll_into_view_if_needed()
