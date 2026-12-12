@@ -43,6 +43,7 @@ def is_diadi_path(path: str) -> bool:
         path.startswith("/talks")
         or path == "/partners"
         or path.startswith("/partners/")
+        or path.startswith("/auth/")
     )
 
 
@@ -95,6 +96,7 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
 
         session_id = request.cookies.get(COOKIE_NAME)
         needs_cookie = False
+        account_id = None
 
         if session_id:
             # Validate the session exists in DB
@@ -102,6 +104,7 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
             if existing:
                 # Valid session — update last_seen
                 await touch_user_session(session_id)
+                account_id = existing.get("account_id")
             else:
                 # Cookie references a deleted/invalid session — create new
                 session_id = str(uuid.uuid4())
@@ -115,12 +118,19 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
             needs_cookie = True
             logger.debug(f"Created new anonymous session {session_id}")
 
-        # Attach to request state so routes can access it
+        # Attach to request state so routes can access it. account_id is set
+        # once this browser has signed in with an email link.
         request.state.user_session_id = session_id
+        request.state.account_id = account_id
 
         response = await call_next(request)
 
-        if needs_cookie:
+        # A route that set its own session (signing in or out) wins.
+        route_set_session = any(
+            value.startswith(f"{COOKIE_NAME}=")
+            for value in response.headers.getlist("set-cookie")
+        )
+        if needs_cookie and not route_set_session:
             response.set_cookie(
                 key=COOKIE_NAME,
                 value=session_id,

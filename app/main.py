@@ -13,6 +13,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
 from app.customer_webhooks import webhooks as customer_webhooks
+from app.diadi_auth import router as diadi_auth_router
 from app.diadi_routes import router as diadi_router
 from app.diadi_websockets import diadi_websocket_router
 from app.middleware import (
@@ -52,7 +53,7 @@ async def api_key_middleware(request: Request, call_next):
     if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook", "/health/detailed"]:
         return await call_next(request)
 
-    # Diadi: /talks and /partners routes are authenticated by the anonymous
+    # Diadi: /talks, /partners and /auth routes are authenticated by the anonymous
     # session cookie (app/middleware.py). A header key is still passed through
     # when present, and starting a talk falls back to the server's
     # MEETING_BAAS_API_KEY.
@@ -288,6 +289,7 @@ def create_app() -> FastAPI:
     app.include_router(app_router)
     app.include_router(websocket_router)
     app.include_router(diadi_router)
+    app.include_router(diadi_auth_router)
     app.include_router(diadi_websocket_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)

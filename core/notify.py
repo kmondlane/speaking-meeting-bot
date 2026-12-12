@@ -1,7 +1,8 @@
-"""Telling one of a talk's two people that the other added a follow-up note.
+"""Emails Diadi sends: sign-in links, and telling one of a talk's two people
+that the other added a follow-up note.
 
-Diadi has no accounts, so a person who wants to hear about new notes leaves
-an email address on that talk (opt-in, either person, removable). The email
+A person who wants to hear about new notes leaves an email address on that
+talk (opt-in, either person, removable), whether or not they have an account. The email
 says only that there is a new note and links back to the talk: the note
 itself, and anything else from the talk, never goes in the email.
 
@@ -73,11 +74,11 @@ async def _send(to_email: str, subject: str, text: str) -> bool:
                 RESEND_URL, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=10)
             ) as response:
                 if response.status >= 300:
-                    logger.warning(f"[DIADI] Follow-up email not sent: HTTP {response.status}")
+                    logger.warning(f"[DIADI] Email not sent: HTTP {response.status}")
                     return False
                 return True
     except Exception as exc:
-        logger.warning(f"[DIADI] Follow-up email not sent: {exc}")
+        logger.warning(f"[DIADI] Email not sent: {exc}")
         return False
 
 
@@ -87,4 +88,24 @@ async def send_follow_up_notice(to_email: str, from_name: str, link: str) -> boo
     if not email_configured():
         logger.info("[DIADI] Follow-up email skipped: no email provider configured")
         return False
+    return await _send(to_email, message["subject"], message["text"])
+
+
+def sign_in_message(link: str) -> dict:
+    return {
+        "subject": "Your Diadi sign-in link",
+        "text": (
+            f"Use this link to sign in to Diadi: {link}\n\n"
+            "It works once and stops working after 15 minutes. "
+            "If you didn't ask to sign in, you can ignore this email."
+        ),
+    }
+
+
+async def send_sign_in_link(to_email: str, link: str) -> bool:
+    """Email a sign-in link. Returns whether it was sent."""
+    if not email_configured():
+        logger.info("[DIADI] Sign-in email skipped: no email provider configured")
+        return False
+    message = sign_in_message(link)
     return await _send(to_email, message["subject"], message["text"])

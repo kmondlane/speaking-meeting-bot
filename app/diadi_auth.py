@@ -1,0 +1,246 @@
+"""Diadi accounts: sign in with an emailed link, no password.
+
+Without an account a person is their browser (the anonymous session cookie in
+app/middleware.py). Signing in ties that browser to an account, so the talks,
+partners, check-ins and health they have there follow them to any device where
+they sign in with the same email. Losing a device loses nothing: asking for a
+new link is the recovery.
+
+The link is sent with the same Resend setup as follow-up notices
+(core/notify.py). With no email provider, local development gets the link back
+in the response (``dev_link``) and production refuses with 503, because a
+sign-in link must reach only the owner of the email address.
+"""
+
+import hashlib
+import os
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+
+from app.diadi_models import (
+    AccountResponse,
+    RenameRequest,
+    SignInRequest,
+    SignInResponse,
+    TalkStatus,
+    VerifyRequest,
+)
+from app.diadi_routes import _app_url, _me, _role_of
+from meetingbaas_pipecat.utils.logger import logger
+
+router = APIRouter(prefix="/auth", include_in_schema=False)
+
+LINK_LIFETIME = timedelta(minutes=15)
+# One link a minute and five an hour per address, so the form can't be used
+# to flood someone's inbox.
+PER_MINUTE = 1
+PER_HOUR = 5
+
+
+def _is_dev() -> bool:
+    return os.getenv("DIADI_ENV", "development") == "development"
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _safe_next(path: Optional[str]) -> Optional[str]:
+    """Only a path inside the app, so a link can't send anyone elsewhere."""
+    if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return None
+    return path
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _new_session_cookie(response: Response, session_id: str) -> None:
+    from app.middleware import (
+        COOKIE_HTTPONLY,
+        COOKIE_MAX_AGE,
+        COOKIE_NAME,
+        COOKIE_PATH,
+        COOKIE_SAMESITE,
+        COOKIE_SECURE,
+    )
+
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=session_id,
+        max_age=COOKIE_MAX_AGE,
+        path=COOKIE_PATH,
+        httponly=COOKIE_HTTPONLY,
+        samesite=COOKIE_SAMESITE,
+        secure=COOKIE_SECURE,
+    )
+
+
+async def _fresh_session(response: Response, account_id: Optional[str]) -> str:
+    """Give this browser a new session id. Done at sign-in and sign-out, so a
+    session id seen before signing in never carries the account, and a
+    signed-out browser no longer opens the talks it made."""
+    from core.database import create_user_session, set_session_account
+
+    session_id = str(uuid.uuid4())
+    await create_user_session(session_id)
+    if account_id:
+        await set_session_account(session_id, account_id)
+    _new_session_cookie(response, session_id)
+    return session_id
+
+
+async def _account_view(account_id: Optional[str], next_path: Optional[str] = None):
+    from core.database import get_account
+    from core.notify import email_configured
+
+    available = email_configured() or _is_dev()
+    account = await get_account(account_id) if account_id else None
+    if not account:
+        return AccountResponse(signed_in=False, sign_in_available=available)
+    return AccountResponse(
+        signed_in=True,
+        email=account["email"],
+        name=account["name"],
+        sign_in_available=available,
+        next=next_path,
+    )
+
+
+@router.post("/sign-in", response_model=SignInResponse, status_code=status.HTTP_202_ACCEPTED)
+async def request_sign_in(body: SignInRequest, client_request: Request):
+    """Email a one-time sign-in link. The answer is the same whether or not
+    the address has an account, so the form doesn't tell anyone who uses Diadi."""
+    from core.database import recent_sign_in_tokens, save_sign_in_token
+    from core.notify import email_configured, send_sign_in_link
+
+    email = body.email.strip().lower()
+    now = _now()
+    if not email_configured() and not _is_dev():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Sign-in emails aren't set up on this server yet",
+        )
+    if await recent_sign_in_tokens(email, (now - timedelta(minutes=1)).isoformat()) >= PER_MINUTE:
+        raise HTTPException(status_code=429, detail="A link was just sent. Check your email.")
+    if await recent_sign_in_tokens(email, (now - timedelta(hours=1)).isoformat()) >= PER_HOUR:
+        raise HTTPException(status_code=429, detail="Too many links asked for. Try again later.")
+
+    token = secrets.token_urlsafe(32)
+    name = (body.name or "").strip() or None
+    await save_sign_in_token(
+        _hash(token), email, name, _safe_next(body.next), (now + LINK_LIFETIME).isoformat()
+    )
+    link = f"{_app_url(client_request).rstrip('/')}/sign-in?token={token}"
+    if email_configured():
+        sent = await send_sign_in_link(email, link)
+        if not sent:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="The sign-in email couldn't be sent. Try again in a minute.",
+            )
+        return SignInResponse(sent=True)
+    logger.info("[DIADI] No email provider: returning the sign-in link (development only)")
+    return SignInResponse(sent=False, dev_link=link)
+
+
+@router.post("/verify", response_model=AccountResponse)
+async def verify_sign_in(body: VerifyRequest, client_request: Request, response: Response):
+    """Use a sign-in link: once, within 15 minutes. Makes the account on first
+    use, signs this browser in, and keeps the talks this browser made."""
+    from core.database import create_account, get_account_by_email, use_sign_in_token
+    from core.talk_store import talks_for_person, update_talk
+
+    used = await use_sign_in_token(_hash(body.token), _now().isoformat())
+    if not used:
+        raise HTTPException(
+            status_code=400,
+            detail="This sign-in link has expired or was already used. Ask for a new one.",
+        )
+    account = await get_account_by_email(used["email"])
+    if not account:
+        account = await create_account("a_" + uuid.uuid4().hex, used["email"], used["name"])
+    account_id = account["id"]
+
+    old_session, old_account = _me(client_request)
+    # Talks this browser started before signing in now belong to the account.
+    if old_session and old_account in (None, account_id):
+        for talk in await talks_for_person(old_session, None):
+            if talk.owner_session_id == old_session and not talk.owner_account_id:
+                talk.owner_account_id = account_id
+                update_talk(talk.id, talk)
+    await _fresh_session(response, account_id)
+    return await _account_view(account_id, used["next"])
+
+
+@router.get("/me", response_model=AccountResponse)
+async def who_am_i(client_request: Request):
+    _session_id, account_id = _me(client_request)
+    return await _account_view(account_id)
+
+
+@router.patch("/me", response_model=AccountResponse)
+async def rename(body: RenameRequest, client_request: Request):
+    from core.database import rename_account
+
+    _session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+    await rename_account(account_id, body.name.strip())
+    return await _account_view(account_id)
+
+
+@router.post("/sign-out", response_model=AccountResponse)
+async def sign_out(response: Response):
+    """Sign this browser out. Talks stay on the account for next time."""
+    await _fresh_session(response, None)
+    return await _account_view(None)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_account(client_request: Request, response: Response):
+    """Delete the account and what's yours in Diadi: every talk you started
+    (with its summary, notes and check-ins) and, on talks you were invited
+    to, your check-ins, your email address and your 'Remember our talks'.
+    Your partner keeps their side of those talks and the notes you both
+    wrote. It can't be undone."""
+    from core.database import delete_account, sessions_for_account
+    from core.talk_store import forget_talk, talks_for_person, update_talk
+
+    session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+
+    sessions = set(await sessions_for_account(account_id)) | {session_id}
+    talks = await talks_for_person(None, account_id)
+    for s in sessions:
+        talks += await talks_for_person(s, None)
+    talks = list({t.id: t for t in talks}.values())
+
+    def started(t) -> bool:
+        return t.owner_account_id == account_id or t.owner_session_id in sessions
+
+    if any(
+        started(t) and t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
+        for t in talks
+    ):
+        raise HTTPException(status_code=409, detail="End your talk in progress first")
+
+    for talk in talks:
+        if started(talk):
+            await forget_talk(talk.id)
+        elif _role_of(talk, None, account_id) == "invitee":
+            talk.invitee_account_id = None
+            talk.check_ins = [c for c in talk.check_ins if c.role != "invitee"]
+            talk.notify_emails.pop("invitee", None)
+            talk.notified_at.pop("invitee", None)
+            talk.remembered_by = [r for r in talk.remembered_by if r != "invitee"]
+            update_talk(talk.id, talk)
+    await delete_account(account_id)
+    await _fresh_session(response, None)
+    response.status_code = status.HTTP_204_NO_CONTENT

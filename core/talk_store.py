@@ -212,6 +212,36 @@ async def list_talks_async(
     return talks
 
 
+async def talks_for_person(
+    session_id: Optional[str], account_id: Optional[str]
+) -> List[Talk]:
+    """Every talk this person is part of: ones this browser started, and with
+    an account, ones they started or were invited to on any device. Saving
+    runs in the background, so the in-memory copy of a talk wins."""
+    from core.database import load_talks_for_account, load_talks_for_owner
+
+    rows: List[str] = []
+    try:
+        if session_id:
+            rows += await load_talks_for_owner(session_id)
+        if account_id:
+            rows += await load_talks_for_account(account_id)
+    except Exception:
+        rows = []
+    by_id = {}
+    for row in rows:
+        talk = Talk.model_validate_json(row)
+        by_id[talk.id] = talk
+    by_id.update(TALK_STORE)
+
+    def mine(t: Talk) -> bool:
+        if session_id and t.owner_session_id == session_id:
+            return True
+        return bool(account_id) and account_id in (t.owner_account_id, t.invitee_account_id)
+
+    return sorted((t for t in by_id.values() if mine(t)), key=lambda t: t.created_at)
+
+
 def list_talks(status: Optional[str] = None) -> List[Talk]:
     """Synchronous list of in-memory talks (legacy compatibility)."""
     talks = list(TALK_STORE.values())

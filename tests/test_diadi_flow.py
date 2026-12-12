@@ -631,3 +631,170 @@ def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
     assert client.get(f"/talks/invite/{token}").status_code == 404
     assert client.get("/partners").json()["partners"] == []
     assert client.delete(f"/talks/{talk_id}").status_code == 404
+
+
+# =============================================================================
+# Accounts: email sign-in links
+# =============================================================================
+
+
+def _sign_in(client, email, **extra):
+    from urllib.parse import parse_qs, urlparse
+
+    asked = client.post("/auth/sign-in", json={"email": email, **extra})
+    assert asked.status_code == 202, asked.text
+    assert asked.json()["sent"] is False  # no email provider in tests
+    token = parse_qs(urlparse(asked.json()["dev_link"]).query)["token"][0]
+    verified = client.post("/auth/verify", json={"token": token})
+    assert verified.status_code == 200, verified.text
+    return token, verified.json()
+
+
+@pytest.fixture
+def many_links(monkeypatch):
+    from app import diadi_auth
+
+    monkeypatch.setattr(diadi_auth, "PER_MINUTE", 100)
+    monkeypatch.setattr(diadi_auth, "PER_HOUR", 100)
+
+
+def test_signing_in_keeps_your_talks_on_any_device(client, many_links):
+    laptop = client
+    first = _create_talk(laptop, creator_name="Ana")
+    assert laptop.get("/auth/me").json()["signed_in"] is False
+
+    token, me = _sign_in(laptop, "Ana@Example.com", name="Ana", next="/hub")
+    assert me["signed_in"] and me["email"] == "ana@example.com"
+    assert me["name"] == "Ana" and me["next"] == "/hub"
+    # A link works once.
+    assert laptop.post("/auth/verify", json={"token": token}).status_code == 400
+    # The talk made before signing in came along.
+    assert [t["id"] for t in laptop.get("/talks").json()["talks"]] == [first]
+
+    phone = TestClient(client.app)
+    assert phone.get("/talks").json()["talks"] == []
+    assert phone.get(f"/talks/{first}").status_code == 403
+    _sign_in(phone, "ana@example.com", next="//elsewhere.example")
+    assert phone.get(f"/talks/{first}").status_code == 200
+    partners = phone.get("/partners").json()["partners"]
+    assert len(partners) == 1 and partners[0]["role"] == "creator"
+
+    # A talk started on the phone shows on the laptop, with the same partner.
+    second = _create_talk(phone)
+    assert {t["id"] for t in laptop.get("/talks").json()["talks"]} == {first, second}
+    assert laptop.get("/partners").json()["partners"][0]["talk_count"] == 2
+    # No account details leak through a talk.
+    shown = laptop.get(f"/talks/{second}").json()
+    assert shown["owner_account_id"] is None and shown["owner_session_id"] is None
+
+    renamed = phone.patch("/auth/me", json={"name": "Ana M"})
+    assert renamed.json()["name"] == "Ana M"
+
+    # Signing out leaves the talks on the account, not on the browser.
+    assert laptop.post("/auth/sign-out").json()["signed_in"] is False
+    assert laptop.get("/talks").json()["talks"] == []
+    assert laptop.get(f"/talks/{first}").status_code == 403
+    assert len(phone.get("/talks").json()["talks"]) == 2
+
+
+def test_sign_in_links_are_limited_and_need_an_email_provider_in_production(
+    client, monkeypatch
+):
+    assert client.post("/auth/sign-in", json={"email": "not-an-email"}).status_code == 422
+    assert client.post("/auth/sign-in", json={"email": "a@example.com"}).status_code == 202
+    # One link a minute per address.
+    assert client.post("/auth/sign-in", json={"email": "a@example.com"}).status_code == 429
+    assert client.post("/auth/verify", json={"token": "x" * 40}).status_code == 400
+    assert client.patch("/auth/me", json={"name": "A"}).status_code == 401
+    assert client.delete("/auth/me").status_code == 401
+
+    monkeypatch.setenv("DIADI_ENV", "production")
+    refused = client.post("/auth/sign-in", json={"email": "b@example.com"})
+    assert refused.status_code == 503
+
+
+def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
+    talk_id = _create_talk(client, creator_name="Ana", skip_consent=False)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+
+    bob = TestClient(client.app)
+    claim = {"invite_token": token}
+    assert bob.post(f"/talks/{talk_id}/claim", json=claim).status_code == 401
+    _sign_in(bob, "bob@example.com")
+    assert bob.post(f"/talks/{talk_id}/claim", json={"invite_token": "wrong"}).status_code == 403
+    consent = bob.post(
+        f"/talks/{talk_id}/consent",
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True},
+    )
+    assert consent.status_code == 200, consent.text
+
+    # On another device Bob finds the talk without the invite link.
+    bob_phone = TestClient(client.app)
+    _sign_in(bob_phone, "bob@example.com")
+    partners = bob_phone.get("/partners").json()["partners"]
+    assert len(partners) == 1
+    ana = partners[0]
+    assert ana["name"] == "Ana" and ana["role"] == "invitee"
+    assert ana["relationship_context"] == ""  # Ana's own framing stays hers
+    detail = bob_phone.get(f"/partners/{ana['id']}").json()
+    assert detail["talks"][0]["open_path"] == f"/invite/{token}"
+    assert bob_phone.get(f"/talks/{talk_id}").status_code == 200
+    # Talks you were invited to aren't in your own talk list.
+    assert bob_phone.get("/talks").json()["talks"] == []
+
+    # Bob's "Remember our talks" is his side only.
+    remembered = bob_phone.post(f"/partners/{ana['id']}/remember", json={"remember": True})
+    assert remembered.status_code == 200
+    assert client.get(f"/talks/{talk_id}").json()["remembered_by"] == ["invitee"]
+
+    # Nobody else can take the talk, and the creator can't claim her own.
+    carol = TestClient(client.app)
+    _sign_in(carol, "carol@example.com")
+    assert carol.post(f"/talks/{talk_id}/claim", json=claim).status_code == 409
+    _sign_in(client, "ana@example.com")
+    assert client.post(f"/talks/{talk_id}/claim", json=claim).status_code == 400
+
+    # Bob invites Ana back: one partner on each side, not two.
+    back = _create_talk(bob_phone, partner_name="Ana", partner_id=ana["id"])
+    assert len(bob_phone.get("/partners").json()["partners"]) == 1
+    back_token = bob_phone.get(f"/talks/{back}").json()["invite_token"]
+    assert client.post(f"/talks/{back}/claim", json={"invite_token": back_token}).json()[
+        "claimed"
+    ]
+    ana_partners = client.get("/partners").json()["partners"]
+    assert len(ana_partners) == 1 and ana_partners[0]["talk_count"] == 2
+
+
+def test_deleting_an_account_removes_what_is_yours(client, many_links):
+    _sign_in(client, "ana@example.com")
+    mine = _create_talk(client, creator_name="Ana")
+    mine_token = client.get(f"/talks/{mine}").json()["invite_token"]
+
+    carol = TestClient(client.app)
+    invited = _create_talk(carol, creator_name="Carol", partner_name="Ana")
+    invited_token = carol.get(f"/talks/{invited}").json()["invite_token"]
+    claim = {"invite_token": invited_token}
+    assert client.post(f"/talks/{invited}/claim", json=claim).status_code == 200
+    noted = client.post(
+        f"/talks/{invited}/notify",
+        json={"invite_token": invited_token, "email": "ana@example.com"},
+    )
+    assert noted.status_code == 200, noted.text
+    client.post(f"/talks/{invited}/remember", json={"remember": True, **claim})
+
+    assert client.delete("/auth/me").status_code == 204
+    assert client.get("/auth/me").json()["signed_in"] is False
+    # Talks she started are gone, invite links included.
+    assert client.get(f"/talks/invite/{mine_token}").status_code == 404
+    # Carol keeps her talk, without Ana's account, email or memory choice on it.
+    kept = carol.get(f"/talks/{invited}")
+    assert kept.status_code == 200
+    assert kept.json()["remembered_by"] == []
+    from core.talk_store import TALK_STORE
+
+    assert "invitee" not in TALK_STORE[invited].notify_emails
+
+    # Signing in again starts a new, empty account.
+    _sign_in(client, "ana@example.com")
+    assert client.get("/talks").json()["talks"] == []
+    assert client.get("/partners").json()["partners"] == []

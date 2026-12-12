@@ -186,6 +186,14 @@ class Talk(BaseModel):
     owner_session_id: Optional[str] = Field(
         None, description="Anonymous user session that owns this talk"
     )
+    owner_account_id: Optional[str] = Field(
+        None, description="The creator's account, once they sign in (never shown by the API)"
+    )
+    invitee_account_id: Optional[str] = Field(
+        None,
+        description="The partner's account, if they signed in to keep this talk "
+        "(never shown by the API)",
+    )
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
     )
@@ -490,6 +498,10 @@ class PartnerTalk(BaseModel):
     unread_follow_ups: int = Field(
         0, description="Notes from your partner you haven't read yet"
     )
+    role: str = Field("creator", description="Whether you started this talk or were invited")
+    open_path: str = Field(
+        "", description="Where in the app you open this talk: /talks/{id} or /invite/{token}"
+    )
 
 
 class PartnerSummary(BaseModel):
@@ -507,6 +519,9 @@ class PartnerSummary(BaseModel):
     )
     unread_follow_ups: int = Field(
         0, description="Notes from this partner you haven't read yet, across talks"
+    )
+    role: str = Field(
+        "creator", description="Whether you started your latest talk with them or were invited"
     )
 
 
@@ -567,6 +582,55 @@ class TalkAccessRequest(BaseModel):
     """Identifies the caller: the creator by their session, the partner by token."""
 
     invite_token: Optional[str] = None
+
+
+class SignInRequest(BaseModel):
+    """Ask for a sign-in link by email. Works the same for a new or existing account."""
+
+    email: str = Field(
+        ..., max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+    name: Optional[str] = Field(None, max_length=100)
+    next: Optional[str] = Field(
+        None, max_length=300, description="App path to return to after signing in"
+    )
+
+
+class SignInResponse(BaseModel):
+    sent: bool = Field(..., description="Whether an email went out")
+    dev_link: Optional[str] = Field(
+        None,
+        description="Local development only, when no email provider is set: the link itself",
+    )
+
+
+class VerifyRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=200)
+
+
+class AccountResponse(BaseModel):
+    signed_in: bool
+    email: Optional[str] = None
+    name: Optional[str] = None
+    sign_in_available: bool = Field(
+        True, description="Whether this server can send sign-in emails"
+    )
+    next: Optional[str] = Field(None, description="Where to go after signing in")
+
+
+class RenameRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+
+
+class ClaimRequest(BaseModel):
+    """The invited partner, signed in, keeps this talk on their account."""
+
+    invite_token: str
+
+
+class ClaimResponse(BaseModel):
+    talk_id: str
+    claimed: bool
 
 
 class NotifyRequest(BaseModel):

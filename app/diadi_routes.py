@@ -11,6 +11,8 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from app.diadi_models import (
     CheckIn,
+    ClaimRequest,
+    ClaimResponse,
     CheckInRequest,
     CheckInResponse,
     ConsentRequest,
@@ -60,6 +62,8 @@ def _public_talk(talk: Talk) -> Talk:
     return talk.model_copy(
         update={
             "owner_session_id": None,
+            "owner_account_id": None,
+            "invitee_account_id": None,
             "check_ins": [],
             "notify_emails": {},
             "notified_at": {},
@@ -78,16 +82,39 @@ def _unread_for(talk: Talk, role: str) -> int:
     )
 
 
+def _me(client_request: Request):
+    """This browser's session and, once signed in, its account."""
+    return (
+        getattr(client_request.state, "user_session_id", None),
+        getattr(client_request.state, "account_id", None),
+    )
+
+
+def _role_of(talk: Talk, session_id: Optional[str], account_id: Optional[str]):
+    """'creator', 'invitee' or None for a person known by session and account.
+
+    The creator is the browser that made the talk or, once they sign in, their
+    account on any device. The partner is known here only by an account they
+    signed in to keep the talk; without one, their invite link is their way in."""
+    if session_id and session_id == talk.owner_session_id:
+        return "creator"
+    if account_id and account_id == talk.owner_account_id:
+        return "creator"
+    if account_id and account_id == talk.invitee_account_id:
+        return "invitee"
+    return None
+
+
 def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) -> str:
-    """'invitee' if the invite token matches, 'creator' if this is the owner's
-    session; otherwise 403."""
-    session_id = getattr(client_request.state, "user_session_id", None)
+    """'invitee' if the invite token matches; otherwise the caller's role by
+    session or account; otherwise 403."""
     if invite_token:
         if invite_token != talk.invite_token:
             raise HTTPException(status_code=403, detail="Invalid invite token")
         return "invitee"
-    if session_id and session_id == talk.owner_session_id:
-        return "creator"
+    role = _role_of(talk, *_me(client_request))
+    if role:
+        return role
     raise HTTPException(status_code=403, detail="Not part of this talk")
 
 
@@ -152,9 +179,9 @@ async def create_talk(
         # The partner sees this name on their invite.
         creator_name = (request.creator_name or "").strip() or "Your partner"
 
-        # Link talk to anonymous user session
-        owner_session_id = getattr(client_request.state, "user_session_id", None)
-        partner_id = await _choose_partner_id(request, owner_session_id)
+        # Link talk to anonymous user session, and the account if signed in
+        owner_session_id, account_id = _me(client_request)
+        partner_id = await _choose_partner_id(request, owner_session_id, account_id)
 
         talk = await talk_service.create_talk(
             creator_name=creator_name,
@@ -172,6 +199,7 @@ async def create_talk(
         from core.talk_store import update_talk
 
         talk.partner_id = partner_id
+        talk.owner_account_id = account_id
         update_talk(talk.id, talk)
         await _carry_over_creator_memory(talk)
 
@@ -231,14 +259,18 @@ async def list_talks(
     Returns:
         Object with talks array, total count, and hasMore flag.
     """
-    from core.talk_store import list_talks_async
+    from core.talk_store import talks_for_person
 
-    owner_session_id = getattr(client_request.state, "user_session_id", None)
-    talks = (
-        await list_talks_async(owner_session_id=owner_session_id, status=status_filter)
-        if owner_session_id
-        else []
-    )
+    session_id, account_id = _me(client_request)
+    # The talks you started. Talks you were invited to are on your partners'
+    # pages, where they open through their invite link.
+    talks = [
+        t
+        for t in await talks_for_person(session_id, account_id)
+        if _role_of(t, session_id, account_id) == "creator"
+        and (not status_filter or t.status.value == status_filter)
+    ]
+    talks.reverse()
 
     # Apply pagination
     total = len(talks)
@@ -334,7 +366,9 @@ async def get_talk(talk_id: str, client_request: Request):
         404: {"description": "Talk not found"},
     },
 )
-async def record_consent(talk_id: str, request: ConsentRequest):
+async def record_consent(
+    talk_id: str, request: ConsentRequest, client_request: Request
+):
     """
     Record partner consent for a talk.
 
@@ -363,6 +397,13 @@ async def record_consent(talk_id: str, request: ConsentRequest):
             invitee_name=request.invitee_name,
             consented=request.consented,
         )
+        # A signed-in partner keeps the talk on their account from the start.
+        _session_id, account_id = _me(client_request)
+        if request.consented and account_id:
+            try:
+                await _claim(talk, account_id)
+            except HTTPException:
+                pass  # their own talk, or kept by another account: consent stands
 
         return ConsentResponse(
             status=talk.status,
@@ -757,43 +798,101 @@ def _partner_id_of(talk) -> str:
     return talk.partner_id or partner_key(talk.partner_name)
 
 
-async def _choose_partner_id(request, owner_session_id: Optional[str]) -> str:
+def _creator_name(talk: Talk) -> str:
+    creator = next((p for p in talk.participants if p.role == "creator"), None)
+    return creator.name if creator else "Your partner"
+
+
+def _other_name(talk: Talk, role: str) -> str:
+    """The other person's name, as this person knows them."""
+    return talk.partner_name if role == "creator" else _creator_name(talk)
+
+
+def _inviter_id(first_talk: Talk) -> str:
+    """The partner id, from the invited person's side, for whoever invited
+    them: taken from the first talk they were invited to, so it stays the same
+    when the inviter later signs in or uses another device."""
+    import hashlib
+
+    seed = first_talk.owner_session_id or first_talk.id
+    return "i_" + hashlib.sha256(seed.encode()).hexdigest()[:16]
+
+
+async def _choose_partner_id(
+    request, owner_session_id: Optional[str], account_id: Optional[str] = None
+) -> str:
     """The partner a new talk is with: the one the creator picked, a new one,
     or (when they did neither) the partner they last used that name for."""
     import uuid
 
     from core.relationship_health import partner_key
 
-    groups = await _partner_groups(owner_session_id)
+    people = await _people(owner_session_id, account_id)
     if request.partner_id:
-        if request.partner_id not in groups:
+        if request.partner_id not in people:
             raise HTTPException(status_code=404, detail="Partner not found")
         return request.partner_id
     if not request.new_partner:
         key = partner_key(request.partner_name)
-        for pid, talks in reversed(list(groups.items())):
-            if partner_key(talks[-1].partner_name) == key:
+        for pid, (talks, roles) in reversed(list(people.items())):
+            if partner_key(_other_name(talks[-1], roles[talks[-1].id])) == key:
                 return pid
     return "p_" + uuid.uuid4().hex[:16]
 
 
-async def _partner_groups(owner_session_id: Optional[str]):
-    """The owner's talks grouped by partner, oldest talk first in each group."""
-    from core.talk_store import list_talks_async
+async def _partner_groups(
+    owner_session_id: Optional[str], account_id: Optional[str] = None
+):
+    """The talks this person started, grouped by partner, oldest first."""
+    from core.talk_store import talks_for_person
 
-    from core.talk_store import TALK_STORE
-
-    if not owner_session_id:
+    if not owner_session_id and not account_id:
         return {}
-    # Saving to the database runs in the background, so the in-memory copy of a
-    # talk is the newest one (for example a check-in made a moment ago).
-    by_id = {t.id: t for t in await list_talks_async(owner_session_id=owner_session_id)}
-    by_id.update(TALK_STORE)
-    talks = [t for t in by_id.values() if t.owner_session_id == owner_session_id]
     groups = {}
-    for talk in sorted(talks, key=lambda t: t.created_at):
-        groups.setdefault(_partner_id_of(talk), []).append(talk)
+    for talk in await talks_for_person(owner_session_id, account_id):
+        if _role_of(talk, owner_session_id, account_id) == "creator":
+            groups.setdefault(_partner_id_of(talk), []).append(talk)
     return groups
+
+
+async def _people(session_id: Optional[str], account_id: Optional[str]):
+    """Everyone this person has talked with: partner id -> (talks oldest first,
+    their role in each talk). Talks they were invited to (kept on their
+    account) join the talks they started with the same person."""
+    from core.talk_store import talks_for_person
+
+    if not session_id and not account_id:
+        return {}
+    started, invited = {}, {}
+    roles = {}
+    for talk in await talks_for_person(session_id, account_id):
+        role = _role_of(talk, session_id, account_id)
+        roles[talk.id] = role
+        if role == "creator":
+            started.setdefault(_partner_id_of(talk), []).append(talk)
+        elif role == "invitee":
+            who = talk.owner_account_id or talk.owner_session_id or talk.id
+            invited.setdefault(who, []).append(talk)
+    # The same person can be on both sides: they invited me, and I invited
+    # them (to their account). Put those talks together.
+    for talks in invited.values():
+        inviter = _inviter_id(talks[0])
+        owner_account = talks[-1].owner_account_id
+        home = inviter if inviter in started else None
+        if home is None and owner_account:
+            home = next(
+                (
+                    pid
+                    for pid, mine in started.items()
+                    if any(t.invitee_account_id == owner_account for t in mine)
+                ),
+                None,
+            )
+        started.setdefault(home or inviter, []).extend(talks)
+    return {
+        pid: (sorted(talks, key=lambda t: t.created_at), roles)
+        for pid, talks in started.items()
+    }
 
 
 async def _talk_record(talk):
@@ -832,8 +931,19 @@ def _health_model(result) -> RelationshipHealth:
     )
 
 
-async def _partner(partner_id: str, talks, with_talks: bool):
+def _open_path(talk: Talk, role: str) -> str:
+    if role == "invitee":
+        return f"/invite/{talk.invite_token}"
+    return f"/talks/{talk.id}"
+
+
+async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
     from core.relationship_health import assess, not_remembered
+
+    roles = roles or {}
+
+    def role(t):
+        return roles.get(t.id, "creator")
 
     records = {t.id: await _talk_record(t) for t in talks}
     # Only talks both people agreed Diadi may link count towards the pair's
@@ -844,16 +954,20 @@ async def _partner(partner_id: str, talks, with_talks: bool):
         if t.status == TalkStatus.ENDED and _is_remembered(t)
     ]
     latest = talks[-1]
+    # The relationship context is the creator's own framing, so only talks you
+    # started supply it.
+    started = [t for t in talks if role(t) == "creator"]
     fields = dict(
         id=partner_id,
-        name=latest.partner_name,
-        relationship_context=latest.relationship_context,
+        name=_other_name(latest, role(latest)),
+        relationship_context=started[-1].relationship_context if started else "",
         talk_count=len(talks),
         last_talk_at=latest.created_at,
         health=_health_model(assess(remembered) if remembered else not_remembered()),
-        you_remember="creator" in latest.remembered_by,
+        you_remember=role(latest) in latest.remembered_by,
         remembered_talks=len(remembered),
-        unread_follow_ups=sum(_unread_for(t, "creator") for t in talks),
+        unread_follow_ups=sum(_unread_for(t, role(t)) for t in talks),
+        role=role(latest),
     )
     if not with_talks:
         return PartnerSummary(**fields)
@@ -872,7 +986,9 @@ async def _partner(partner_id: str, talks, with_talks: bool):
                 agreements=records[t.id].agreements,
                 remembered=_is_remembered(t),
                 open_follow_ups=sum(1 for f in t.follow_ups if f.status != "done"),
-                unread_follow_ups=_unread_for(t, "creator"),
+                unread_follow_ups=_unread_for(t, role(t)),
+                role=role(t),
+                open_path=_open_path(t, role(t)),
             )
             for t in reversed(talks)
         ],
@@ -901,7 +1017,7 @@ async def get_health_by_invite_token(invite_token: str):
         # The partner sees the pair's history only through a talk both of
         # them agreed Diadi may remember.
         return _health_model(not_remembered())
-    groups = await _partner_groups(talk.owner_session_id)
+    groups = await _partner_groups(talk.owner_session_id, talk.owner_account_id)
     talks = groups.get(_partner_id_of(talk), [talk])
     partner = await _partner(_partner_id_of(talk), talks, with_talks=False)
     return partner.health
@@ -910,10 +1026,10 @@ async def get_health_by_invite_token(invite_token: str):
 @router.get("/partners", tags=["partners"], response_model=PartnerListResponse)
 async def list_partners(client_request: Request):
     """Everyone you've had a talk with, each with the pair's health status."""
-    owner_session_id = getattr(client_request.state, "user_session_id", None)
-    groups = await _partner_groups(owner_session_id)
+    people = await _people(*_me(client_request))
     partners = [
-        await _partner(pid, talks, with_talks=False) for pid, talks in groups.items()
+        await _partner(pid, talks, with_talks=False, roles=roles)
+        for pid, (talks, roles) in people.items()
     ]
     partners.sort(key=lambda p: p.last_talk_at or "", reverse=True)
     return PartnerListResponse(partners=partners)
@@ -927,12 +1043,11 @@ async def list_partners(client_request: Request):
 )
 async def get_partner(partner_id: str, client_request: Request):
     """One partner: the pair's health status, why, and your talks together."""
-    owner_session_id = getattr(client_request.state, "user_session_id", None)
-    groups = await _partner_groups(owner_session_id)
-    talks = groups.get(partner_id)
-    if not talks:
+    people = await _people(*_me(client_request))
+    if partner_id not in people:
         raise HTTPException(status_code=404, detail="Partner not found")
-    return await _partner(partner_id, talks, with_talks=True)
+    talks, roles = people[partner_id]
+    return await _partner(partner_id, talks, with_talks=True, roles=roles)
 
 
 @router.delete(
@@ -961,6 +1076,53 @@ async def delete_talk(talk_id: str, client_request: Request):
     await forget_talk(talk_id)
 
 
+async def _claim(talk: Talk, account_id: str) -> None:
+    """Keep a talk on the invited partner's account, so they find it again on
+    any device. One account per talk, and never the creator's own."""
+    from core.talk_store import update_talk
+
+    if account_id == talk.owner_account_id:
+        raise HTTPException(status_code=400, detail="You started this talk")
+    if talk.invitee_account_id and talk.invitee_account_id != account_id:
+        raise HTTPException(
+            status_code=409, detail="Someone else already keeps this talk on their account"
+        )
+    if talk.invitee_account_id != account_id:
+        talk.invitee_account_id = account_id
+        update_talk(talk.id, talk)
+
+
+@router.post(
+    "/talks/{talk_id}/claim",
+    tags=["talks"],
+    response_model=ClaimResponse,
+    responses={
+        400: {"description": "You started this talk"},
+        401: {"description": "Sign in first"},
+        403: {"description": "Invalid invite token"},
+        404: {"description": "Talk not found"},
+        409: {"description": "Another account already keeps this talk"},
+    },
+)
+async def claim_talk(talk_id: str, body: ClaimRequest, client_request: Request):
+    """The invited partner, signed in, keeps this talk on their account. Their
+    invite link keeps working either way."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    if body.invite_token != talk.invite_token:
+        raise HTTPException(status_code=403, detail="Invalid invite token")
+    _session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+    if _role_of(talk, *_me(client_request)) == "creator":
+        raise HTTPException(status_code=400, detail="You started this talk")
+    await _claim(talk, account_id)
+    return ClaimResponse(talk_id=talk.id, claimed=True)
+
+
 # =============================================================================
 # "Remember our talks": cross-session memory, opt-in for both people
 # =============================================================================
@@ -972,9 +1134,9 @@ async def _carry_over_creator_memory(talk: Talk) -> None:
     invite link is new each time."""
     from core.talk_store import update_talk
 
-    if not talk.owner_session_id:
+    if not talk.owner_session_id and not talk.owner_account_id:
         return
-    groups = await _partner_groups(talk.owner_session_id)
+    groups = await _partner_groups(talk.owner_session_id, talk.owner_account_id)
     earlier = [t for t in groups.get(_partner_id_of(talk), []) if t.id != talk.id]
     if not earlier:
         return
@@ -1028,20 +1190,20 @@ async def set_talk_memory(talk_id: str, body: RememberRequest, client_request: R
 async def set_partner_memory(
     partner_id: str, body: RememberRequest, client_request: Request
 ):
-    """The creator turns 'Remember our talks' on or off for every talk with
-    this partner, past and future. Turning it off unlinks them at once."""
+    """You turn 'Remember our talks' on or off for every talk with this
+    partner. Turning it off unlinks them at once."""
     from core.talk_store import update_talk
 
-    owner_session_id = getattr(client_request.state, "user_session_id", None)
-    talks = (await _partner_groups(owner_session_id)).get(partner_id)
-    if not talks:
+    people = await _people(*_me(client_request))
+    if partner_id not in people:
         raise HTTPException(status_code=404, detail="Partner not found")
+    talks, my_roles = people[partner_id]
     for talk in talks:
         roles = set(talk.remembered_by)
         if body.remember:
-            roles.add("creator")
+            roles.add(my_roles[talk.id])
         else:
-            roles.discard("creator")
+            roles.discard(my_roles[talk.id])
         talk.remembered_by = sorted(roles)
         update_talk(talk.id, talk)
     return PartnerRememberResponse(

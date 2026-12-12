@@ -107,6 +107,30 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
     return True
 
 
+async def _may_follow(websocket: WebSocket, talk) -> bool:
+    """The talk's creator (this browser, or their account on any device) or its
+    partner (invite link, or the account they keep the talk on)."""
+    from app.middleware import COOKIE_NAME
+
+    if websocket.query_params.get("invite_token") == talk.invite_token:
+        return True
+    session_id = websocket.cookies.get(COOKIE_NAME)
+    if not session_id:
+        return False
+    if session_id == talk.owner_session_id:
+        return True
+    try:
+        from core.database import get_user_session
+
+        session = await get_user_session(session_id)
+    except Exception:
+        return False
+    account_id = session.get("account_id") if session else None
+    return bool(account_id) and account_id in (
+        talk.owner_account_id,
+        talk.invitee_account_id,
+    )
+
 
 @diadi_websocket_router.websocket("/talks/{talk_id}/events")
 async def talk_events_websocket(websocket: WebSocket, talk_id: str):
@@ -138,14 +162,9 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         await websocket.close(code=4004, reason="Talk not found")
         return
 
-    # Only the talk's creator (session cookie) or its partner (invite token)
-    # may follow a talk. Talks made without a session have no owner to check.
-    from app.middleware import COOKIE_NAME
-
-    if talk.owner_session_id is not None and not (
-        websocket.cookies.get(COOKIE_NAME) == talk.owner_session_id
-        or websocket.query_params.get("invite_token") == talk.invite_token
-    ):
+    # Only the talk's creator or its partner may follow a talk. Talks made
+    # without a session have no owner to check.
+    if talk.owner_session_id is not None and not await _may_follow(websocket, talk):
         await websocket.close(code=4003, reason="Not part of this talk")
         return
 
