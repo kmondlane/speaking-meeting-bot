@@ -391,7 +391,7 @@ function PartnerControls({
 
   return (
     <div className="space-y-2">
-      <div className="flex justify-center gap-2">
+      <div className="flex flex-wrap justify-center gap-2">
         <Button
           variant="outline"
           disabled={action.isPending}
