@@ -53,6 +53,9 @@ function getStatusLabel(status: AIStatus): string {
       return 'Speaking';
     case 'paused':
       return 'Paused';
+    default:
+      // A status this screen doesn't know shows as ready instead of breaking the page.
+      return 'Ready';
   }
 }
 
@@ -107,6 +110,8 @@ function getStatusStyles(status: AIStatus): {
         dot: 'bg-muted-foreground/50',
         animation: '',
       };
+    default:
+      return getStatusStyles('idle');
   }
 }
 

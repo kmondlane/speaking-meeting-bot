@@ -190,6 +190,7 @@ class Walk:
         self.report = report
         self.pages: dict = {}
         self.errors: dict = {}
+        self.console: dict = {}
         self.n = 0
         (OUT / name).mkdir(parents=True, exist_ok=True)
 
@@ -197,6 +198,11 @@ class Walk:
         self.pages[who] = page
         self.errors[who] = []
         page.on("pageerror", lambda e: self.errors[who].append(str(e)))
+        self.console[who] = []
+        page.on(
+            "console",
+            lambda m: self.console[who].append(m.text[:400]) if m.type == "error" else None,
+        )
 
     async def _shoot(self, label: str) -> None:
         for who, page in self.pages.items():
@@ -243,6 +249,8 @@ class Walk:
                         f"{page.url}\n{tree}"
                     )
                     detail += f"\n    {who} at {page.url}"
+                    for line in self.console.get(who, [])[-4:]:
+                        detail += f"\n      console: {line}"
                     print(f"----- {who} page at {page.url} -----\n{tree[:6000]}\n-----", flush=True)
                 except Exception:
                     pass
@@ -345,22 +353,31 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bot.connect(state["client_id"])
         talk_id = state["talk_id"]
         await bot.send(
-            {"type": "ai_status", "data": {"status": "speaking"}, "session_id": talk_id},
+            {"type": "ai_status", "data": {"status": "intervening"}, "session_id": talk_id},
             {"type": "speaker_durations", "data": {"durations_ms": {"0": 42000, "1": 18000}}, "session_id": talk_id},
         )
         await expect(
-            alice.get_by_role("status", name=re.compile(r"AI facilitator (speaking|listening)", re.I))
+            alice.get_by_role("status", name=re.compile(r"AI facilitator speaking", re.I))
         ).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_role("progressbar", name="Talk balance")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("70%")).to_be_visible()
+        await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("70%").first).to_be_visible()
+        # A status the screen doesn't know (this broke the whole page before).
+        await bot.send({"type": "ai_status", "data": {"status": "thinking"}, "session_id": talk_id})
+        await expect(
+            alice.get_by_role("status", name=re.compile(r"AI facilitator ready", re.I))
+        ).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible()
         await bot.send({"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id})
+        await expect(
+            alice.get_by_role("status", name=re.compile(r"AI facilitator listening", re.I))
+        ).to_be_visible(timeout=WAIT)
 
     async def nudge_on_silence():
         # Nobody has spoken since the talk time arrived; after 15 seconds the
         # facilitator offers a quiet prompt on screen.
         dialog = alice.get_by_role("dialog")
         await expect(dialog).to_contain_text("Taking a moment", timeout=40_000)
-        await dialog.get_by_role("button", name="Dismiss").first.click()
+        await dialog.get_by_role("button", name="Continue").first.click()
         await expect(dialog).to_have_count(0, timeout=WAIT)
 
     async def pause_reaches_bot():
@@ -387,12 +404,23 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
         deadline = time.time() + 70
         got = False
         while time.time() < deadline and not got:
-            await bot.send({"type": "tension", "data": {"level": 0.9}, "session_id": state["talk_id"]})
+            # Both people keep talking (so no quiet-moment nudge) while tension stays high.
+            await bot.send(
+                {"type": "speech_activity", "data": {"is_speaking": True}, "session_id": state["talk_id"]},
+                {"type": "tension", "data": {"level": 0.9}, "session_id": state["talk_id"]},
+            )
             got = await bot.wait_for(b"speak", since, 2)
         assert got, "the bot was never asked to speak while tension stayed high"
         dialog = alice.get_by_role("dialog")
+        # Clear any earlier nudge still on screen; the tension one is next in line.
+        for _ in range(3):
+            await expect(dialog).to_be_visible(timeout=WAIT)
+            if "tension" in (await dialog.inner_text()).lower():
+                break
+            await dialog.get_by_role("button", name="Continue").first.click()
+            await alice.wait_for_timeout(500)
         await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        await dialog.get_by_role("button", name="Dismiss").first.click()
+        await dialog.get_by_role("button", name="Continue").first.click()
 
     await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
 
