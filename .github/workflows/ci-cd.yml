@@ -87,8 +87,10 @@ jobs:
         working-directory: web
     env:
       NEXT_TELEMETRY_DISABLED: "1"
-      NEXT_PUBLIC_API_URL: http://localhost:7014
-      NEXT_PUBLIC_WS_URL: ws://localhost:7014
+      # Same set-up as production: the browser calls /api on the web app,
+      # which forwards to the backend (next.config.mjs), WebSockets included.
+      NEXT_PUBLIC_API_URL: /api
+      DIADI_BACKEND_URL: http://localhost:7014
 
     steps:
       - name: Checkout repository
@@ -112,8 +114,10 @@ jobs:
     timeout-minutes: 30
     env:
       NEXT_TELEMETRY_DISABLED: "1"
-      NEXT_PUBLIC_API_URL: http://localhost:7014
-      NEXT_PUBLIC_WS_URL: ws://localhost:7014
+      # Same set-up as production: the browser calls /api on the web app,
+      # which forwards to the backend (next.config.mjs), WebSockets included.
+      NEXT_PUBLIC_API_URL: /api
+      DIADI_BACKEND_URL: http://localhost:7014
 
     steps:
       - name: Checkout repository

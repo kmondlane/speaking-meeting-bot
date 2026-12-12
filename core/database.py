@@ -70,7 +70,8 @@ async def init_db() -> None:
                 account_id TEXT,
                 created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL,
-                used_at TEXT
+                used_at TEXT,
+                requested_by_session TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_talks_owner
@@ -84,6 +85,11 @@ async def init_db() -> None:
         columns = {row[1] for row in await cursor.fetchall()}
         if "account_id" not in columns:
             await _db.execute("ALTER TABLE user_sessions ADD COLUMN account_id TEXT")
+        # Links made before they were tied to the browser that asked for them.
+        cursor = await _db.execute("PRAGMA table_info(sign_in_tokens)")
+        columns = {row[1] for row in await cursor.fetchall()}
+        if "requested_by_session" not in columns:
+            await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
         await _db.commit()
         logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
     except Exception as e:
@@ -181,16 +187,20 @@ async def save_sign_in_token(
     next_path: Optional[str],
     expires_at: str,
     account_id: Optional[str] = None,
+    requested_by_session: Optional[str] = None,
 ) -> None:
     """Only the token's hash is kept, so a copy of the database can't sign anyone in.
-    With account_id the token confirms that account's new email address."""
+    With account_id the token confirms that account's new email address.
+    requested_by_session is the browser that asked for the link: only that
+    browser's own talks move to the account when the link is used."""
     db = get_db()
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
         "INSERT INTO sign_in_tokens "
-        "(token_hash, email, name, next_path, account_id, created_at, expires_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (token_hash, email, name, next_path, account_id, now, expires_at),
+        "(token_hash, email, name, next_path, account_id, created_at, expires_at, "
+        "requested_by_session) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (token_hash, email, name, next_path, account_id, now, expires_at, requested_by_session),
     )
     await db.commit()
 
@@ -217,14 +227,36 @@ async def use_sign_in_token(token_hash: str, now: str) -> Optional[dict]:
     await db.commit()
     if cursor.rowcount != 1:
         return None
+    return await _sign_in_token_row(token_hash)
+
+
+async def _sign_in_token_row(token_hash: str) -> Optional[dict]:
+    db = get_db()
     cursor = await db.execute(
-        "SELECT email, name, next_path, account_id FROM sign_in_tokens WHERE token_hash = ?",
+        "SELECT email, name, next_path, account_id, requested_by_session, used_at, expires_at "
+        "FROM sign_in_tokens WHERE token_hash = ?",
         (token_hash,),
     )
     row = await cursor.fetchone()
     if not row:
         return None
-    return {"email": row[0], "name": row[1], "next": row[2], "account_id": row[3]}
+    return {
+        "email": row[0],
+        "name": row[1],
+        "next": row[2],
+        "account_id": row[3],
+        "requested_by_session": row[4],
+        "used_at": row[5],
+        "expires_at": row[6],
+    }
+
+
+async def peek_sign_in_token(token_hash: str, now: str) -> Optional[dict]:
+    """A usable sign-in token, without using it (for the confirm screen)."""
+    row = await _sign_in_token_row(token_hash)
+    if not row or row["used_at"] or row["expires_at"] <= now:
+        return None
+    return row
 
 
 async def get_account(account_id: str) -> Optional[dict]:

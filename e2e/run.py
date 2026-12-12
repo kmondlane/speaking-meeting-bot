@@ -44,6 +44,7 @@ RUN = str(int(time.time()))
 MEETING = "https://meet.google.com/abc-defg-hij"
 GOAL = "Agree on the launch date and who does what"
 WAIT = 15_000
+PIPECAT_TOKEN = "standin-pipecat-token"
 
 
 class Abort(Exception):
@@ -75,6 +76,7 @@ class Server:
             DIADI_DB_BACKUP_INTERVAL="5",
             CORS_ALLOW_ORIGINS=WEB,
             DIADI_APP_URL=WEB,
+            PIPECAT_INTERNAL_TOKEN=PIPECAT_TOKEN,
             PORT=API.rsplit(":", 1)[-1],
         )
         log = open(OUT / "server" / f"server-{self.count}.log", "w")
@@ -121,7 +123,9 @@ class StandinBot:
     async def connect(self, client_id: str) -> None:
         import websockets
 
-        self.ws = await websockets.connect(f"{WS}/pipecat/{client_id}", max_size=None)
+        self.ws = await websockets.connect(
+            f"{WS}/pipecat/{client_id}?token={PIPECAT_TOKEN}", max_size=None
+        )
         self._reader = asyncio.create_task(self._read())
 
     async def _read(self) -> None:
@@ -336,7 +340,12 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             await shown(alice.get_by_role("button", name="Start Talk")).click()
         body = await (await started.value).json()
         assert (await started.value).status == 200, body
-        state["client_id"] = body["client_id"]
+        assert "client_id" not in body and "bot_id" not in body, body
+        import json as _json
+
+        with urllib.request.urlopen(f"{API}/_standin/talks/{state['talk_id']}/bot") as r:
+            state["client_id"] = _json.loads(r.read())["client_id"]
+        assert state["client_id"], "the stand-in server has no bot for this talk"
         await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Talk Not Active")).to_have_count(0)
@@ -390,12 +399,25 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
 
+    async def bob_pauses_from_invite():
+        # The invited partner can stop the facilitator too, from the invite page.
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        since = len(bot.received)
+        await bob.get_by_role("button", name="Pause the facilitator").click()
+        assert await bot.wait_for(b"pause", since, 10), "the bot never got Bob's pause"
+        await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
+        since = len(bot.received)
+        await bob.get_by_role("button", name="Resume the facilitator").click()
+        assert await bot.wait_for(b"resume", since, 10), "the bot never got Bob's resume"
+        await expect(bob.get_by_role("button", name="Pause the facilitator")).to_be_visible(timeout=WAIT)
+
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
     await walk.step("A quiet moment brings an on-screen nudge", nudge_on_silence)
     await walk.step("Pause and resume reach the bot", pause_reaches_bot)
+    await walk.step("Bob can pause and resume the facilitator from his invite page", bob_pauses_from_invite)
 
 
 async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:

@@ -115,8 +115,6 @@ export interface StartTalkRequest {
 
 export interface StartTalkResponse {
   status: TalkStatus;
-  bot_id: string;
-  client_id: string;
   event_url: string;
 }
 
@@ -320,6 +318,13 @@ export interface AccountResponse {
   next?: string | null;
   /** This link confirmed a new email address for the account. */
   email_changed?: boolean;
+}
+
+export interface LinkPreviewResponse {
+  email: string;
+  kind: "sign_in" | "email_change";
+  /** This browser is the one that asked for the link. */
+  same_browser: boolean;
 }
 
 export interface ClaimResponse {

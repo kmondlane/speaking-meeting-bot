@@ -15,7 +15,7 @@ from meetingbaas_pipecat.utils.logger import logger
 from utils.floor import floor_key, write_floor
 from utils.ngrok import LOCAL_DEV_MODE, log_ngrok_status, release_ngrok_url
 from utils.speakers import write_speakers
-from utils.runtime import get_internal_pipecat_ws_url, get_state_dir
+from utils.runtime import get_internal_pipecat_ws_url, get_state_dir, pipecat_token_ok
 
 websocket_router = APIRouter()
 
@@ -306,6 +306,11 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
 @websocket_router.websocket("/pipecat/{client_id}")
 async def pipecat_websocket(websocket: WebSocket, client_id: str):
     """Handle WebSocket connections from Pipecat."""
+    # Only our own bot child process, which got the token in its URL.
+    if not pipecat_token_ok(websocket.query_params.get("token")):
+        logger.warning(f"Pipecat WebSocket refused for client {client_id}: bad token")
+        await websocket.close(code=1008, reason="Not allowed")
+        return
     await registry.connect(websocket, client_id, is_pipecat=True)
     # Un-blacklist a reconnecting child and replay audio buffered while it was
     # starting, so speech from the warmup window still reaches STT.

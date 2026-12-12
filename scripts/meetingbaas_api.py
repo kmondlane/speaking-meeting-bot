@@ -7,6 +7,8 @@ from typing import Any, Dict, Optional
 import requests
 from pydantic import BaseModel
 
+from core.diadi_env import loggable_url
+
 # Base URL for the MeetingBaas API. Override to target a self-hosted
 # deployment (e.g. https://api.gmeetrecorder.com).
 MEETING_BAAS_API_URL = os.getenv("MEETING_BAAS_API_URL", "https://api.meetingbaas.com")
@@ -285,7 +287,7 @@ def create_meeting_bot(
     }
 
     try:
-        logger.info(f"Creating MeetingBaas bot for {meeting_url}")
+        logger.info(f"Creating MeetingBaas bot for {loggable_url(meeting_url)}")
         logger.debug("Request payload: {}", _redact_secrets(config))
 
         # Try to serialize the payload to catch any JSON serialization issues

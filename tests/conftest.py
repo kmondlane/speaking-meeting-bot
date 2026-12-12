@@ -1,6 +1,19 @@
+import os
 from unittest import mock
 
 import pytest
+
+# Production is the app's default; the tests run as local development (plain
+# http cookies, the sign-in link handed back, the consent shortcut).
+os.environ.setdefault("DIADI_ENV", "development")
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits():
+    from core import rate_limit
+
+    rate_limit.reset()
+    yield
 
 
 @pytest.fixture(autouse=True)

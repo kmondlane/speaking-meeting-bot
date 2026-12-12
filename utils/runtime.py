@@ -1,6 +1,8 @@
 """Runtime helpers for ports, public URLs, and CORS configuration."""
 
+import hmac
 import os
+import secrets
 from typing import TYPE_CHECKING, List
 
 from utils.url import convert_http_to_ws_url, convert_ws_to_http_url
@@ -34,9 +36,26 @@ def get_server_port(default: int = DEFAULT_PORT) -> int:
         return default
 
 
+# The bot child process proves it is ours with this token on /pipecat, so a
+# caller who learns a client id can't attach to a meeting's audio. One per
+# server process unless PIPECAT_INTERNAL_TOKEN pins it.
+_PIPECAT_TOKEN = os.getenv("PIPECAT_INTERNAL_TOKEN") or secrets.token_urlsafe(32)
+
+
+def pipecat_internal_token() -> str:
+    return _PIPECAT_TOKEN
+
+
+def pipecat_token_ok(token: str | None) -> bool:
+    return bool(token) and hmac.compare_digest(str(token).encode(), _PIPECAT_TOKEN.encode())
+
+
 def get_internal_pipecat_ws_url(client_id: str, default_port: int = DEFAULT_PORT) -> str:
     """Return the internal Pipecat websocket URL for a client."""
-    return f"ws://localhost:{get_server_port(default_port)}/pipecat/{client_id}"
+    return (
+        f"ws://localhost:{get_server_port(default_port)}/pipecat/{client_id}"
+        f"?token={_PIPECAT_TOKEN}"
+    )
 
 
 def build_public_base_url(

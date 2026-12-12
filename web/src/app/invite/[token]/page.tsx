@@ -4,7 +4,14 @@ import * as React from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
-import { getTalkByInviteToken, recordConsent } from "@/lib/api/talks";
+import {
+  endTalk,
+  getTalkByInviteToken,
+  pauseTalk,
+  recordConsent,
+  resumeTalk,
+} from "@/lib/api/talks";
+import { parseError } from "@/lib/api";
 import { ConsentForm } from "@/components/talk/consent-form";
 import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
@@ -38,6 +45,11 @@ export default function InvitePage() {
     queryFn: () => getTalkByInviteToken(token),
     enabled: !!token,
     retry: false,
+    // While the talk runs, keep its status current for the partner's controls.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "in_progress" || status === "paused" ? 10_000 : false;
+    },
   });
 
   // Consent mutation
@@ -216,6 +228,14 @@ export default function InvitePage() {
                 ? "Your talk is under way. Join with the meeting link."
                 : "Come back to this link after the talk for the summary and what you agreed."}
             </p>
+            {(talk.status === "in_progress" || talk.status === "paused") && (
+              <PartnerControls
+                talkId={talk.id}
+                inviteToken={token}
+                paused={talk.status === "paused"}
+                onChange={() => refetch()}
+              />
+            )}
           </div>
           <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
@@ -335,6 +355,63 @@ function SharedHealth({ inviteToken }: { inviteToken: string }) {
       <p className="text-xs text-muted-foreground">
         You both see this same status. Neither of you sees the other&apos;s answers.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Either person can pause the AI facilitator or end the talk, not only the
+ * person who started it.
+ */
+function PartnerControls({
+  talkId,
+  inviteToken,
+  paused,
+  onChange,
+}: {
+  talkId: string;
+  inviteToken: string;
+  paused: boolean;
+  onChange: () => void;
+}) {
+  const [error, setError] = React.useState<string | null>(null);
+  const action = useMutation({
+    mutationFn: (kind: "pause" | "resume" | "end") =>
+      kind === "pause"
+        ? pauseTalk(talkId, inviteToken)
+        : kind === "resume"
+          ? resumeTalk(talkId, inviteToken)
+          : endTalk(talkId, inviteToken),
+    onSuccess: () => {
+      setError(null);
+      onChange();
+    },
+    onError: (err) => setError(parseError(err).message),
+  });
+
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-center gap-2">
+        <Button
+          variant="outline"
+          disabled={action.isPending}
+          onClick={() => action.mutate(paused ? "resume" : "pause")}
+        >
+          {paused ? "Resume the facilitator" : "Pause the facilitator"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={action.isPending}
+          onClick={() => action.mutate("end")}
+        >
+          End the talk
+        </Button>
+      </div>
+      {error && (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

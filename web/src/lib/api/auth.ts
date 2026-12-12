@@ -3,10 +3,21 @@
  * keeps your talks, partners and check-ins on any device.
  */
 import { apiRequest } from "./client";
-import type { AccountResponse, ClaimResponse, SignInRequest, SignInResponse } from "./types";
+import type {
+  AccountResponse,
+  ClaimResponse,
+  LinkPreviewResponse,
+  SignInRequest,
+  SignInResponse,
+} from "./types";
 
 export function requestSignIn(data: SignInRequest): Promise<SignInResponse> {
   return apiRequest<SignInResponse>("/auth/sign-in", { method: "POST", body: data });
+}
+
+/** Whose link this is, without using it, so the page can ask first. */
+export function previewSignInLink(token: string): Promise<LinkPreviewResponse> {
+  return apiRequest<LinkPreviewResponse>("/auth/link", { query: { token } });
 }
 
 export function verifySignIn(token: string): Promise<AccountResponse> {

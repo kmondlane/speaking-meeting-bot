@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import hmac
 import json
 import os
 import uuid
@@ -13,6 +14,8 @@ import openai
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
+
+from core.diadi_env import loggable_url
 
 from app.models import (
     AcceptedResponse,
@@ -171,7 +174,7 @@ async def launch_bot(
     if not request.websocket_url:
         websocket_url = with_pod_prefix(websocket_url)
 
-    logger.info(f"Starting bot for meeting {request.meeting_url}")
+    logger.info(f"Starting bot for meeting {loggable_url(request.meeting_url)}")
     logger.info(f"WebSocket URL: {websocket_url}")
     logger.info(f"Bot name: {request.bot_name}")
 
@@ -1039,7 +1042,9 @@ async def meetingbaas_webhook(request: Request):
     # Left unset it stays open — but the bot_id must still be one WE launched
     # (checked below), so an unauthenticated caller can't drive arbitrary work.
     expected_secret = os.getenv("WEBHOOK_SECRET")
-    if expected_secret and request.headers.get("x-mb-secret") != expected_secret:
+    if expected_secret and not hmac.compare_digest(
+        request.headers.get("x-mb-secret", "").encode(), expected_secret.encode()
+    ):
         logger.warning("Webhook rejected: missing/invalid x-mb-secret")
         return JSONResponse(status_code=401, content={"status": "unauthorized"})
 

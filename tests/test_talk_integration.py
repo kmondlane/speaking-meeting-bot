@@ -443,8 +443,9 @@ class TestTalkLifecycle:
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "in_progress"
-        assert "bot_id" in data
-        assert "client_id" in data
+        # The bot's ids would let a caller join its audio socket.
+        assert "bot_id" not in data
+        assert "client_id" not in data
         assert "event_url" in data
 
     @pytest.mark.asyncio

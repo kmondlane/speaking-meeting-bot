@@ -298,7 +298,7 @@ class CreateTalkRequest(BaseModel):
 
     goal: str = Field(..., max_length=200, description="Talk goal (max 200 chars)")
     relationship_context: str = Field(
-        ..., description="Description of the relationship dynamic"
+        ..., max_length=1000, description="Description of the relationship dynamic"
     )
     partner_name: str = Field(..., max_length=100, description="Name of the invited partner")
     partner_id: Optional[str] = Field(
@@ -323,6 +323,7 @@ class CreateTalkRequest(BaseModel):
     duration_minutes: int = Field(default=30, description="Talk duration in minutes")
     scheduled_at: Optional[str] = Field(
         None,
+        max_length=64,
         description="ISO8601 timestamp for scheduled talks, or null for immediate",
     )
     platform: Platform = Field(default=Platform.MEET, description="Meeting platform")
@@ -373,7 +374,7 @@ class ConsentRequest(BaseModel):
     """Request to record consent for a session."""
 
     invite_token: str = Field(..., description="Invitation token from the invite link")
-    invitee_name: str = Field(..., description="Name of the invitee")
+    invitee_name: str = Field(..., max_length=100, description="Name of the invitee")
     consented: bool = Field(..., description="Whether the invitee consents")
 
 
@@ -390,7 +391,9 @@ class StartTalkRequest(BaseModel):
     """Request to start a talk."""
 
     meeting_url: Optional[str] = Field(
-        None, description="URL of the meeting to join (required for external platforms)"
+        None,
+        max_length=2000,
+        description="URL of the meeting to join (required for external platforms)",
     )
 
 
@@ -398,8 +401,6 @@ class StartTalkResponse(BaseModel):
     """Response after starting a talk."""
 
     status: TalkStatus = Field(..., description="Talk status (in_progress)")
-    bot_id: str = Field(..., description="MeetingBaas bot ID")
-    client_id: str = Field(..., description="Internal client ID")
     event_url: str = Field(..., description="WebSocket URL for talk events")
 
 
@@ -618,6 +619,16 @@ class SignInResponse(BaseModel):
 class ChangeEmailRequest(BaseModel):
     email: str = Field(
         ..., max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+
+
+class LinkPreviewResponse(BaseModel):
+    """What an emailed link will do, shown before it is used."""
+
+    email: str
+    kind: str = Field(..., description="sign_in or email_change")
+    same_browser: bool = Field(
+        ..., description="Whether this browser is the one that asked for the link"
     )
 
 

@@ -4,7 +4,6 @@ Sets a browser cookie to identify returning visitors without requiring login.
 Each visitor gets a unique session token stored in SQLite.
 """
 
-import os
 import time
 import uuid
 
@@ -12,6 +11,7 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from core.database import create_user_session, get_user_session, touch_user_session
+from core.diadi_env import cookie_samesite, is_development
 from meetingbaas_pipecat.utils.logger import logger
 
 COOKIE_NAME = "diadi_session"
@@ -19,13 +19,16 @@ COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 year
 COOKIE_PATH = "/"
 COOKIE_HTTPONLY = True
 
-# Secure cookies in production (HTTPS), insecure for localhost dev
-_is_dev = os.getenv("DIADI_ENV", "development") == "development"
+# Secure cookies unless DIADI_ENV=development (localhost over plain http).
+# Production is the default, so a deploy that forgets DIADI_ENV stays safe.
+_is_dev = is_development()
 COOKIE_SECURE = not _is_dev
-# In production the frontend and API are separate Cloud Run services on
-# different run.app hosts, which browsers treat as different sites, so the
-# session cookie must be SameSite=None (which requires Secure) to be sent.
-COOKIE_SAMESITE = "lax" if _is_dev else "none"
+# Lax when the web app reaches the API through its own /api proxy (same site,
+# which Safari requires); None only for a backend called directly from
+# another site. See core/diadi_env.cookie_samesite.
+COOKIE_SAMESITE = cookie_samesite()
+if COOKIE_SAMESITE == "none" and not COOKIE_SECURE:
+    COOKIE_SAMESITE = "lax"
 
 # Paths that skip session handling
 SKIP_PATHS = frozenset({

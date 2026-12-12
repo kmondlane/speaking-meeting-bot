@@ -790,11 +790,36 @@ async def get_summary_async(talk_id: str) -> Optional[TalkSummary]:
     return None
 
 
+def _delete_bot_files(*ids) -> None:
+    """The bot's transcript and ready signal on disk, for a deleted talk."""
+    import os
+    import re
+
+    from utils.runtime import get_state_dir
+
+    state_dir = get_state_dir()
+    for bot_file_id in ids:
+        # Our own uuids; anything else is not a file name we made.
+        if not bot_file_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(bot_file_id)):
+            continue
+        for folder, suffix in (("transcripts", ".json"), ("ready_signals", ".ready")):
+            path = os.path.join(state_dir, folder, f"{bot_file_id}{suffix}")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as e:
+                logger.warning(f"Could not delete {folder} file for a deleted talk: {e}")
+
+
 async def forget_talk(talk_id: str) -> None:
     """Delete a talk and everything kept with it (summary, follow-ups,
     check-ins, notes, emails), from memory and from the database."""
     from core.database import delete_talk_from_db
 
+    talk = await get_talk_async(talk_id)
+    if talk is not None:
+        _delete_bot_files(talk.client_id, talk.bot_id)
     for store in (TALK_STORE, TALK_SUMMARIES, TALK_BALANCE_METRICS, TALK_TENSION):
         store.pop(talk_id, None)
     stop_talk_timer(talk_id)

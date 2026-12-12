@@ -1097,7 +1097,8 @@ async def main(
     log_and_flush(logging.INFO, f"[CONFIG] Using WebSocket URL: {websocket_url}")
     # Extract bot_id from the websocket_url if possible
     # Format is usually: ws://localhost:{PORT}/pipecat/{client_id} or the ngrok URL
-    parts = websocket_url.split("/")
+    # The internal URL carries ?token=...; the id is the last path segment.
+    parts = websocket_url.split("?", 1)[0].split("/")
     # Dynamically determine the expected port for localhost URLs
     expected_local_port = os.getenv("PORT", "7014")
     if "localhost" in websocket_url and f":{expected_local_port}/pipecat/" in websocket_url:

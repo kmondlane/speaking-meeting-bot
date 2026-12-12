@@ -10,12 +10,17 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build-time env vars (NEXT_PUBLIC_* must be set at build time)
+# Build-time env vars (NEXT_PUBLIC_* and the /api forwarding target are fixed
+# at build time). Production: NEXT_PUBLIC_API_URL=/api and DIADI_BACKEND_URL
+# set to the backend's https URL, so the browser only talks to this site.
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_WS_URL
+ARG DIADI_BACKEND_URL
 
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
+ENV DIADI_BACKEND_URL=$DIADI_BACKEND_URL
+ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN mkdir -p public && npm run build
 

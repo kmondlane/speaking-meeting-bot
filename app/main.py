@@ -42,8 +42,48 @@ pipecat_ws_logger = logging.getLogger("pipecat.transports.websocket.client")
 pipecat_ws_logger.setLevel(logging.WARNING)
 
 
+def bot_api_enabled() -> bool:
+    """Upstream's public bot API (/bots, /personas, the docs).
+
+    A Diadi deploy doesn't use it, and it can spend the server's voice, speech
+    and image keys for anyone who sends any MeetingBaas key. Off in production
+    unless BOT_API_ENABLED=true; on in local development unless set to false.
+    """
+    from core.diadi_env import is_development
+
+    configured = os.getenv("BOT_API_ENABLED", "").strip().lower()
+    if configured in {"1", "true", "yes"}:
+        return True
+    if configured in {"0", "false", "no"}:
+        return False
+    return is_development()
+
+
+_DOC_PATHS = {"/docs", "/openapi.json", "/redoc", "/docs/oauth2-redirect"}
+
+
+MAX_DIADI_BODY_BYTES = 256 * 1024
+
+
 async def api_key_middleware(request: Request, call_next):
     """Middleware to check for MeetingBaas API key in headers."""
+    path = request.url.path
+    # Diadi's requests are small forms; refuse oversized bodies up front.
+    if is_diadi_path(path):
+        try:
+            length = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            length = 0
+        if length > MAX_DIADI_BODY_BYTES:
+            return JSONResponse(status_code=413, content={"detail": "Request too large"})
+    if not bot_api_enabled() and not is_diadi_path(path) and (
+        path in _DOC_PATHS
+        or path.startswith("/bots")
+        or path.startswith("/personas")
+        or path == "/health/detailed"
+    ):
+        if path != "/health/detailed" or not _admin_ok(request):
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
     # Skip API key check for docs and openapi endpoints.
     # /webhook is exempt too: MeetingBaas status callbacks (in_call_recording,
     # call_ended, …) don't carry our API key, and the handler only matches the
@@ -75,6 +115,31 @@ async def api_key_middleware(request: Request, call_next):
     return await call_next(request)
 
 
+class _RedactTokensInAccessLog(logging.Filter):
+    """Invite and sign-in tokens ride in query strings (?invite_token=...,
+    ?token=...); keep them out of the access log, which anyone with log access
+    could otherwise use to open a talk."""
+
+    _pattern = __import__("re").compile(r"((?:invite_)?token=)[^&\s]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) >= 3:
+            args = list(record.args)
+            if isinstance(args[2], str):
+                args[2] = self._pattern.sub(r"\1[redacted]", args[2])
+                record.args = tuple(args)
+        return True
+
+
+def _admin_ok(request: Request) -> bool:
+    """DIADI_ADMIN_TOKEN in the x-admin-token header opens /health/detailed."""
+    import hmac
+
+    expected = os.getenv("DIADI_ADMIN_TOKEN", "")
+    given = request.headers.get("x-admin-token", "")
+    return bool(expected) and hmac.compare_digest(given.encode(), expected.encode())
+
+
 def create_app() -> FastAPI:
     """
     Create and configure the FastAPI application.
@@ -94,6 +159,27 @@ def create_app() -> FastAPI:
         docs_url="/docs",  # Swagger UI path
         # redoc_url="/redoc",  # Explicitly set the ReDoc URL
     )
+
+    # MeetingBaas signs its callbacks with the secret each bot was created
+    # with. In production, make one if none is configured, so a forged
+    # "call ended" can't end someone's talk. Bots are tied to this process
+    # anyway, so a secret that changes on restart loses nothing.
+    from core.diadi_env import is_development
+
+    if not is_development() and not os.getenv("WEBHOOK_SECRET"):
+        import secrets as _secrets
+
+        os.environ["WEBHOOK_SECRET"] = _secrets.token_urlsafe(32)
+        logger.info("WEBHOOK_SECRET not set: generated one for this process")
+
+    from core.diadi_env import production_problems
+
+    for problem in production_problems():
+        logger.warning(f"[DIADI] Production setting missing: {problem}")
+
+    access_log = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _RedactTokensInAccessLog) for f in access_log.filters):
+        access_log.addFilter(_RedactTokensInAccessLog())
 
     # Add API key middleware
     app.middleware("http")(api_key_middleware)
@@ -140,6 +226,16 @@ def create_app() -> FastAPI:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             content={"detail": errors},
+        )
+
+    @app.exception_handler(Exception)
+    async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        # Log the whole error for us; tell the person something they can act on
+        # instead of a bare "Internal Server Error".
+        logger.exception(f"Unhandled error on {request.method} {request.url.path}: {exc}")
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Something went wrong on our side. Try again in a moment."},
         )
 
     @app.on_event("startup")

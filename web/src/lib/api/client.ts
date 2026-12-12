@@ -1,10 +1,11 @@
 /**
  * HTTP and WebSocket plumbing for the Diadi backend.
  *
- * The backend identifies each browser by an anonymous session cookie, and the
- * frontend and backend run on different hosts, so every request is sent with
- * credentials. The MeetingBaas key lives on the server; the browser never
- * sends one.
+ * The backend identifies each browser by an anonymous session cookie, so every
+ * request is sent with credentials. In production NEXT_PUBLIC_API_URL is the
+ * relative path "/api", which the web app forwards to the backend (see
+ * next.config.mjs), so the cookie is first-party even on iPhone Safari. The
+ * MeetingBaas key lives on the server; the browser never sends one.
  */
 
 const DEFAULT_API_URL = "http://localhost:7014";
@@ -14,11 +15,21 @@ export function getApiBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/+$/, "");
 }
 
+function currentOrigin(): string {
+  return typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
+}
+
+/** Absolute backend URL for a path, resolving a relative base like "/api". */
+function absoluteApiUrl(path: string): URL {
+  return new URL(`${getApiBaseUrl()}${path}`, currentOrigin());
+}
+
 /** Full WebSocket URL for a backend path such as `/talks/{id}/events`. */
 export function getWebSocketUrl(path: string): string {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
   const configured = process.env.NEXT_PUBLIC_WS_URL;
-  const base = (configured || getApiBaseUrl().replace(/^http/, "ws")).replace(/\/+$/, "");
-  return `${base}${path.startsWith("/") ? path : `/${path}`}`;
+  if (configured) return `${configured.replace(/\/+$/, "")}${suffix}`;
+  return absoluteApiUrl(suffix).toString().replace(/^http/, "ws");
 }
 
 /** An error response from the backend, or a request that never reached it. */
@@ -64,7 +75,7 @@ export interface RequestOptions {
 
 /** Call the backend and return its JSON, or throw an ApiError. */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const url = new URL(`${getApiBaseUrl()}${path}`);
+  const url = absoluteApiUrl(path);
   for (const [key, value] of Object.entries(options.query ?? {})) {
     if (value !== undefined) url.searchParams.set(key, String(value));
   }

@@ -6,6 +6,7 @@ from utils.runtime import (
     build_public_base_url,
     get_internal_pipecat_ws_url,
     parse_cors_origins,
+    pipecat_token_ok,
 )
 from utils.url import convert_http_to_ws_url, convert_ws_to_http_url
 
@@ -48,10 +49,11 @@ class RuntimeHelpersTest(unittest.TestCase):
 
     def test_internal_pipecat_url_uses_configured_port(self) -> None:
         os.environ["PORT"] = "8123"
-        self.assertEqual(
-            get_internal_pipecat_ws_url("client-123"),
-            "ws://localhost:8123/pipecat/client-123",
-        )
+        url = get_internal_pipecat_ws_url("client-123")
+        self.assertTrue(url.startswith("ws://localhost:8123/pipecat/client-123?token="))
+        self.assertTrue(pipecat_token_ok(url.split("token=", 1)[1]))
+        self.assertFalse(pipecat_token_ok("guess"))
+        self.assertFalse(pipecat_token_ok(None))
 
     def test_parse_cors_origins(self) -> None:
         self.assertEqual(parse_cors_origins(None), ["*"])

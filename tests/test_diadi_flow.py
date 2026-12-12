@@ -107,8 +107,23 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
 
     started = client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
     assert started.status_code == 200, started.text
-    client_id = started.json()["client_id"]
     assert started.json()["status"] == "in_progress"
+    # The bot's ids stay on the server: not in the answer, not on the talk.
+    assert "client_id" not in started.json() and "bot_id" not in started.json()
+    shown = client.get(f"/talks/{talk_id}").json()
+    assert shown.get("client_id") is None and shown.get("bot_id") is None
+    from core.talk_store import TALK_STORE
+    from utils.runtime import pipecat_internal_token
+
+    client_id = TALK_STORE[talk_id].client_id
+    token = pipecat_internal_token()
+
+    # Without the server's token, nobody can attach to the bot's socket.
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/pipecat/{client_id}") as stranger:
+            stranger.receive_bytes()
 
     # The bot was launched through upstream's /bots path, marked as a Diadi bot.
     assert create_bot.called and start_process.called
@@ -119,7 +134,7 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
         assert state["type"] == "session_state"
         assert state["data"]["status"] == "in_progress"
 
-        with client.websocket_connect(f"/pipecat/{client_id}") as bot:
+        with client.websocket_connect(f"/pipecat/{client_id}?token={token}") as bot:
             # Bot -> server: a generic event is relayed to the frontend feed.
             bot.send_bytes(speaking)
             relayed = _receive_until(feed, "ai_status")

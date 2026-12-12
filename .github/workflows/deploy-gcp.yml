@@ -42,6 +42,11 @@ jobs:
           # database copy (core/db_backup.py). Without it, talks are lost on
           # every deploy, because the container disk starts empty.
           DIADI_BACKUP_BUCKET: ${{ vars.DIADI_BACKUP_BUCKET }}
+          # Optional repository variables: the sender address for sign-in
+          # links (needs the RESEND_API_KEY secret below) and a cap on talks
+          # running at once.
+          DIADI_EMAIL_FROM: ${{ vars.DIADI_EMAIL_FROM }}
+          DIADI_MAX_ACTIVE_TALKS: ${{ vars.DIADI_MAX_ACTIVE_TALKS }}
         run: |
           BACKUP_FLAGS=()
           if [ -n "$DIADI_BACKUP_BUCKET" ]; then
@@ -49,9 +54,35 @@ jobs:
               --execution-environment=gen2
               --add-volume="name=diadi-data,type=cloud-storage,bucket=$DIADI_BACKUP_BUCKET"
               --add-volume-mount="volume=diadi-data,mount-path=/mnt/diadi"
-              --update-env-vars="DIADI_DB_BACKUP_PATH=/mnt/diadi/diadi.db"
             )
           fi
+
+          # Production settings (docs/diadi-deploy.md). The web app forwards
+          # /api to this service, so the cookie is first-party (lax) and two
+          # Google front ends sit in front of each request.
+          ENV_VARS="DIADI_ENV=production,BOT_API_ENABLED=false,DIADI_COOKIE_SAMESITE=lax,DIADI_TRUSTED_PROXY_HOPS=2"
+          ENV_VARS="$ENV_VARS,DIADI_MAX_ACTIVE_TALKS=${DIADI_MAX_ACTIVE_TALKS:-10}"
+          if [ -n "$DIADI_BACKUP_BUCKET" ]; then
+            ENV_VARS="$ENV_VARS,DIADI_DB_BACKUP_PATH=/mnt/diadi/diadi.db"
+          else
+            echo "::warning::No DIADI_BACKUP_BUCKET: talks are lost on every deploy; see docs/diadi-deploy.md"
+          fi
+          if [ -n "$DIADI_EMAIL_FROM" ]; then
+            ENV_VARS="$ENV_VARS,DIADI_EMAIL_FROM=$DIADI_EMAIL_FROM"
+          fi
+
+          # Optional Secret Manager secrets, used when they exist: Resend for
+          # sign-in emails, and a fixed MeetingBaas webhook secret (without
+          # one the server makes a new secret on every start).
+          SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
+          for NAME in RESEND_API_KEY WEBHOOK_SECRET; do
+            if gcloud secrets describe "$NAME" --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
+              SECRETS="$SECRETS,$NAME=$NAME:latest"
+            else
+              echo "::warning::Secret $NAME not found; see docs/diadi-deploy.md"
+            fi
+          done
+
           gcloud run deploy ${{ env.BACKEND_SERVICE }} "${BACKUP_FLAGS[@]}" \
             --image "${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.BACKEND_SERVICE }}" \
             --region ${{ env.REGION }} \
@@ -65,7 +96,8 @@ jobs:
             --timeout=3600 \
             --concurrency=100 \
             --session-affinity \
-            --set-secrets="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
+            --update-env-vars="$ENV_VARS" \
+            --set-secrets="$SECRETS"
 
       - name: Get backend URL and set BASE_URL
         id: get-url
@@ -97,11 +129,13 @@ jobs:
       - name: Build frontend image
         working-directory: web
         run: |
+          # The browser calls /api on the web app, which forwards to the
+          # backend (web/next.config.mjs). One site, so iPhone Safari keeps
+          # the session cookie.
           BACKEND_URL="${{ needs.deploy-backend.outputs.backend_url }}"
-          WS_URL="${BACKEND_URL/https:/wss:}"
           gcloud builds submit \
             --config=cloudbuild.yaml \
-            --substitutions="_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.FRONTEND_SERVICE }},_NEXT_PUBLIC_API_URL=${BACKEND_URL},_NEXT_PUBLIC_WS_URL=${WS_URL}" \
+            --substitutions="_IMAGE=${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.FRONTEND_SERVICE }},_NEXT_PUBLIC_API_URL=/api,_NEXT_PUBLIC_WS_URL=,_DIADI_BACKEND_URL=${BACKEND_URL}" \
             --project=${{ env.PROJECT_ID }} \
             --timeout=1200
 
@@ -117,9 +151,13 @@ jobs:
             --max-instances=3 \
             --memory=512Mi \
             --cpu=1 \
-            --timeout=300
+            --timeout=3600
 
-      - name: Let the frontend call the backend with its session cookie
+      - name: Tell the backend where the web app is (links, origin checks)
+        env:
+          # Optional repository variable: the public address people use, such
+          # as a custom domain. Defaults to the frontend's run.app address.
+          DIADI_APP_URL: ${{ vars.DIADI_APP_URL }}
         run: |
           FRONTEND_URL=$(gcloud run services describe ${{ env.FRONTEND_SERVICE }} \
             --region ${{ env.REGION }} \
@@ -128,6 +166,6 @@ jobs:
           gcloud run services update ${{ env.BACKEND_SERVICE }} \
             --region ${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} \
-            --update-env-vars="CORS_ALLOW_ORIGINS=$FRONTEND_URL"
+            --update-env-vars="CORS_ALLOW_ORIGINS=$FRONTEND_URL,DIADI_APP_URL=${DIADI_APP_URL:-$FRONTEND_URL}"
           echo "Backend:  ${{ needs.deploy-backend.outputs.backend_url }}"
           echo "Frontend: $FRONTEND_URL"

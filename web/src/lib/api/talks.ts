@@ -48,16 +48,26 @@ export function startTalk(
   return apiRequest<StartTalkResponse>(talkPath(talkId, "/start"), { method: "POST", body: request });
 }
 
-export function pauseTalk(talkId: string): Promise<PauseResumeResponse> {
-  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/pause"), { method: "POST" });
+/** The invited partner passes their invite token; the creator passes none. */
+export function pauseTalk(talkId: string, inviteToken?: string): Promise<PauseResumeResponse> {
+  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/pause"), {
+    method: "POST",
+    query: { invite_token: inviteToken },
+  });
 }
 
-export function resumeTalk(talkId: string): Promise<PauseResumeResponse> {
-  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/resume"), { method: "POST" });
+export function resumeTalk(talkId: string, inviteToken?: string): Promise<PauseResumeResponse> {
+  return apiRequest<PauseResumeResponse>(talkPath(talkId, "/resume"), {
+    method: "POST",
+    query: { invite_token: inviteToken },
+  });
 }
 
-export function endTalk(talkId: string): Promise<EndTalkResponse> {
-  return apiRequest<EndTalkResponse>(talkPath(talkId, "/end"), { method: "POST" });
+export function endTalk(talkId: string, inviteToken?: string): Promise<EndTalkResponse> {
+  return apiRequest<EndTalkResponse>(talkPath(talkId, "/end"), {
+    method: "POST",
+    query: { invite_token: inviteToken },
+  });
 }
 
 export function getTalkSummary(talkId: string): Promise<TalkSummary> {

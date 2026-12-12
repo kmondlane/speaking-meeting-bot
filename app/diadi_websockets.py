@@ -9,6 +9,7 @@ Two pieces:
   Anything else returns False and upstream handles it as before.
 """
 
+import hmac
 import json
 from datetime import datetime
 
@@ -112,7 +113,10 @@ async def _may_follow(websocket: WebSocket, talk) -> bool:
     partner (invite link, or the account they keep the talk on)."""
     from app.middleware import COOKIE_NAME
 
-    if websocket.query_params.get("invite_token") == talk.invite_token:
+    invite_token = websocket.query_params.get("invite_token")
+    if invite_token and talk.invite_token and hmac.compare_digest(
+        invite_token.encode(), talk.invite_token.encode()
+    ):
         return True
     session_id = websocket.cookies.get(COOKIE_NAME)
     if not session_id:
@@ -130,6 +134,28 @@ async def _may_follow(websocket: WebSocket, talk) -> bool:
         talk.owner_account_id,
         talk.invitee_account_id,
     )
+
+
+def _origin_allowed(origin) -> bool:
+    """Browsers send Origin on a websocket; it must be the web app's own (the
+    CORS list or DIADI_APP_URL). With neither set, any origin is let through."""
+    import os
+
+    from core.diadi_env import app_url
+    from utils.runtime import parse_cors_origins
+
+    if not origin:
+        return True
+    allowed = set(
+        parse_cors_origins(os.getenv("CORS_ALLOW_ORIGINS") or os.getenv("ALLOWED_ORIGINS"))
+    )
+    configured = app_url()
+    if configured:
+        allowed.discard("*")
+        allowed.add(configured)
+    if "*" in allowed:
+        return True
+    return origin.rstrip("/") in {o.rstrip("/") for o in allowed}
 
 
 @diadi_websocket_router.websocket("/talks/{talk_id}/events")
@@ -154,6 +180,12 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         - intervention_ack: Acknowledge intervention was seen/dismissed
     """
     await websocket.accept()
+
+    # A page on another site can't follow a talk with this browser's cookie.
+    if not _origin_allowed(websocket.headers.get("origin")):
+        logger.warning(f"Talk events WebSocket: origin not allowed for talk {talk_id}")
+        await websocket.close(code=4003, reason="Origin not allowed")
+        return
 
     # Validate talk exists (a talk from before a restart is in the database)
     talk = await get_talk_async(talk_id)

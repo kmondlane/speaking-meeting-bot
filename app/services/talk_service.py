@@ -3,6 +3,7 @@
 Handles talk lifecycle, state transitions, and business logic.
 """
 
+import hmac
 import json
 from collections import Counter
 import secrets
@@ -43,6 +44,15 @@ from core.talk_store import (
 
 ALLOWED_DURATIONS = {15, 30, 45, 60}
 MEET_URL_PATTERN = re.compile(r"^https://meet\.google\.com/[a-z0-9-]+(?:\?.*)?$", re.IGNORECASE)
+# The bot only goes where the platform says: a link to any other site would
+# send a paid bot (and the pair's voices) somewhere else.
+ZOOM_URL_PATTERN = re.compile(
+    r"^https://(?:[a-z0-9-]+\.)*zoom\.(?:us|com)/\S+$", re.IGNORECASE
+)
+TEAMS_URL_PATTERN = re.compile(
+    r"^https://(?:teams\.microsoft\.com|teams\.live\.com)/\S+$", re.IGNORECASE
+)
+MAX_MEETING_URL_LENGTH = 2000
 
 
 class TalkService:
@@ -64,13 +74,21 @@ class TalkService:
         normalized = self._normalize_meeting_url(meeting_url)
 
         if platform == Platform.DIADI:
-            return normalized
+            # Diadi-hosted calls have no outside link; never keep one, since
+            # the partner's invite page would show it as "Open the meeting".
+            return None
 
         if not normalized:
             raise ValueError("Meeting URL is required for external platforms")
 
+        if len(normalized) > MAX_MEETING_URL_LENGTH:
+            raise ValueError("Meeting URL is too long")
         if platform == Platform.MEET and not MEET_URL_PATTERN.match(normalized):
             raise ValueError("Meeting URL must be a valid Google Meet link")
+        if platform == Platform.ZOOM and not ZOOM_URL_PATTERN.match(normalized):
+            raise ValueError("Meeting URL must be a Zoom link")
+        if platform == Platform.TEAMS and not TEAMS_URL_PATTERN.match(normalized):
+            raise ValueError("Meeting URL must be a Microsoft Teams link")
 
         return normalized
 
@@ -114,8 +132,6 @@ class TalkService:
                 "directInquiry": talk.facilitator.direct_inquiry,
                 "silenceDetection": talk.facilitator.silence_detection,
             },
-            "botId": talk.bot_id,
-            "clientId": talk.client_id,
             "facilitatorPaused": paused,
             "aiStatus": ai_status,
         }
@@ -206,7 +222,7 @@ class TalkService:
         )
 
         store_create_talk(talk)
-        logger.info(f"Created talk {talk_id} for {creator_name}")
+        logger.info(f"Created talk {talk_id}")
 
         return talk
 
@@ -267,7 +283,9 @@ class TalkService:
         talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
-        if talk.invite_token != invite_token:
+        if not talk.invite_token or not hmac.compare_digest(
+            str(invite_token or "").encode(), talk.invite_token.encode()
+        ):
             raise ValueError("Invalid invite token")
 
         if consented:
@@ -308,7 +326,7 @@ class TalkService:
             client_request: The incoming FastAPI request (used for public URLs).
 
         Returns:
-            Dict with status, bot_id, client_id, and event_url.
+            Dict with status and event_url (the bot's ids stay on the server).
 
         Raises:
             ValueError: If talk not found or not ready.
@@ -411,8 +429,6 @@ class TalkService:
 
         return {
             "status": talk.status,
-            "bot_id": meetingbaas_bot_id,
-            "client_id": client_id,
             "event_url": f"/talks/{talk_id}/events",
         }
 

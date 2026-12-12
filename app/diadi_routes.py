@@ -4,6 +4,7 @@ Kept apart from app/routes.py so upstream changes to the bot API rarely
 conflict with Diadi. Mounted in app/main.py.
 """
 
+import hmac
 import os
 from typing import Optional
 
@@ -45,6 +46,8 @@ from app.diadi_models import (
     TalkSummary,
 )
 from app.services.talk_service import talk_service
+from core.diadi_env import app_url, client_ip, is_development
+from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
 
 # Diadi product API for its own frontend; kept out of the public bot API schema.
@@ -67,6 +70,9 @@ def _public_talk(talk: Talk) -> Talk:
             "check_ins": [],
             "notify_emails": {},
             "notified_at": {},
+            # The bot's ids let whoever holds them join its audio socket.
+            "bot_id": None,
+            "client_id": None,
         }
     )
 
@@ -109,7 +115,9 @@ def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) 
     """'invitee' if the invite token matches; otherwise the caller's role by
     session or account; otherwise 403."""
     if invite_token:
-        if invite_token != talk.invite_token:
+        if not talk.invite_token or not hmac.compare_digest(
+            invite_token.encode(), talk.invite_token.encode()
+        ):
             raise HTTPException(status_code=403, detail="Invalid invite token")
         return "invitee"
     role = _role_of(talk, *_me(client_request))
@@ -155,6 +163,45 @@ def _meetingbaas_api_key(client_request: Request) -> str:
         )
     return api_key
 
+def _limit(client_request: Request, bucket: str, per_hour: int, message: str) -> None:
+    """Per browser, and per address (three times as much, for shared networks)."""
+    session_id, _account_id = _me(client_request)
+    enforce(
+        bucket,
+        [
+            ("session", session_id),
+            ("ip", client_ip(client_request.headers, client_request.client)),
+        ],
+        default_per_hour=per_hour,
+        message=message,
+    )
+
+
+def _check_capacity() -> None:
+    """Cap the bots running at once (DIADI_MAX_ACTIVE_TALKS), so a burst of
+    talks can't run up the meeting, voice and AI bills without limit."""
+    from core.talk_store import TALK_STORE
+
+    try:
+        cap = int(os.getenv("DIADI_MAX_ACTIVE_TALKS", "10"))
+    except ValueError:
+        cap = 10
+    if cap <= 0:
+        return
+    running = sum(
+        1
+        for talk in TALK_STORE.values()
+        if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
+    )
+    if running >= cap:
+        logger.warning(f"[DIADI] At capacity: {running} talks running (cap {cap})")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Diadi is very busy right now. Try starting your talk again in a few minutes.",
+            headers={"Retry-After": "120"},
+        )
+
+
 @router.post(
     "/talks",
     tags=["talks"],
@@ -175,6 +222,14 @@ async def create_talk(
     Creates a talk in pending_consent status and generates an invite token
     for the partner. The creator is implicitly consented.
     """
+    if request.skip_consent and not is_development():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Your partner has to accept the invite before the talk can start",
+        )
+    _limit(client_request, "create_talk", 20, "You've made a lot of talks in the last hour. Try again later.")
+    # Before anything is saved: without a web address there's no invite link.
+    link_base = _app_url(client_request).rstrip("/")
     try:
         # The partner sees this name on their invite.
         creator_name = (request.creator_name or "").strip() or "Your partner"
@@ -203,14 +258,7 @@ async def create_talk(
         update_talk(talk.id, talk)
         await _carry_over_creator_memory(talk)
 
-        # Build the invite link
-        # In production, this would use BASE_URL or request headers
-        base_url = (
-            client_request.headers.get("x-forwarded-proto", "http")
-            + "://"
-            + client_request.headers.get("host", "localhost:7014")
-        )
-        invite_link = f"{base_url}/invite/{talk.invite_token}"
+        invite_link = f"{link_base}/invite/{talk.invite_token}"
 
         return CreateTalkResponse(
             id=talk.id,
@@ -479,6 +527,9 @@ async def start_talk(
     """
     await _require_part_of_talk(talk_id, client_request)
     api_key = _meetingbaas_api_key(client_request)
+    # Each start sends a paid bot into a meeting.
+    _limit(client_request, "start_talk", 6, "You've started a lot of talks in the last hour. Try again later.")
+    _check_capacity()
 
     try:
         result = await talk_service.start_talk(
@@ -490,8 +541,6 @@ async def start_talk(
 
         return StartTalkResponse(
             status=result["status"],
-            bot_id=result["bot_id"],
-            client_id=result["client_id"],
             event_url=result["event_url"],
         )
 
@@ -531,7 +580,9 @@ async def start_talk(
         404: {"description": "Talk not found"},
     },
 )
-async def pause_talk(talk_id: str, client_request: Request):
+async def pause_talk(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
     """
     Pause AI facilitation for a talk (kill switch).
 
@@ -548,7 +599,8 @@ async def pause_talk(talk_id: str, client_request: Request):
     Raises:
         HTTPException: 404 if talk not found, 400 if not in progress.
     """
-    await _require_part_of_talk(talk_id, client_request)
+    # Either person can stop the facilitator: the partner with their invite link.
+    await _require_part_of_talk(talk_id, client_request, invite_token)
     try:
         talk = await talk_service.pause_facilitation(talk_id)
         return PauseResumeResponse(status=talk.status)
@@ -583,7 +635,9 @@ async def pause_talk(talk_id: str, client_request: Request):
         404: {"description": "Talk not found"},
     },
 )
-async def resume_talk(talk_id: str, client_request: Request):
+async def resume_talk(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
     """
     Resume AI facilitation for a paused talk.
 
@@ -599,7 +653,7 @@ async def resume_talk(talk_id: str, client_request: Request):
     Raises:
         HTTPException: 404 if talk not found, 400 if not paused.
     """
-    await _require_part_of_talk(talk_id, client_request)
+    await _require_part_of_talk(talk_id, client_request, invite_token)
     try:
         talk = await talk_service.resume_facilitation(talk_id)
         return PauseResumeResponse(status=talk.status)
@@ -634,7 +688,9 @@ async def resume_talk(talk_id: str, client_request: Request):
         404: {"description": "Talk not found"},
     },
 )
-async def end_talk(talk_id: str, client_request: Request):
+async def end_talk(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
     """
     End a Diadi facilitation talk.
 
@@ -657,7 +713,7 @@ async def end_talk(talk_id: str, client_request: Request):
     Raises:
         HTTPException: 404 if talk not found, 400 if talk cannot be ended.
     """
-    await _require_part_of_talk(talk_id, client_request)
+    await _require_part_of_talk(talk_id, client_request, invite_token)
     api_key = _meetingbaas_api_key(client_request)
 
     try:
@@ -1148,8 +1204,7 @@ async def claim_talk(talk_id: str, body: ClaimRequest, client_request: Request):
     talk = await get_talk_async(talk_id)
     if not talk:
         raise HTTPException(status_code=404, detail="Talk not found")
-    if body.invite_token != talk.invite_token:
-        raise HTTPException(status_code=403, detail="Invalid invite token")
+    _role_for(talk, body.invite_token or "", client_request)
     _session_id, account_id = _me(client_request)
     if not account_id:
         raise HTTPException(status_code=401, detail="Sign in first")
@@ -1366,6 +1421,7 @@ async def set_note_emails(talk_id: str, body: NotifyRequest, client_request: Req
         raise HTTPException(status_code=404, detail="Talk not found")
     role = _role_for(talk, body.invite_token, client_request)
     email = (body.email or "").strip()
+    _limit(client_request, "note_emails", 10, "Too many changes to email notices. Try again later.")
     if email:
         talk.notify_emails[role] = email
     else:
@@ -1375,15 +1431,23 @@ async def set_note_emails(talk_id: str, body: NotifyRequest, client_request: Req
 
 
 def _app_url(client_request: Request) -> str:
-    """The web app's address for links in emails."""
-    configured = os.getenv("DIADI_APP_URL")
+    """The web app's address for links in emails and invites.
+
+    Production uses DIADI_APP_URL only: a link built from the request's Host
+    header could point at any site the caller names."""
+    configured = app_url()
     if configured:
         return configured
-    return (
-        client_request.headers.get("x-forwarded-proto", "http")
-        + "://"
-        + client_request.headers.get("host", "localhost:7014")
+    if not is_development():
+        logger.error("[DIADI] DIADI_APP_URL is not set; refusing to build links")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="This server's web address isn't set up yet (DIADI_APP_URL)",
+        )
+    host = client_request.headers.get("x-forwarded-host") or client_request.headers.get(
+        "host", "localhost:3000"
     )
+    return client_request.headers.get("x-forwarded-proto", "http") + "://" + host
 
 
 async def _tell_the_other_person(talk: Talk, from_role: str, app_url: str) -> None:

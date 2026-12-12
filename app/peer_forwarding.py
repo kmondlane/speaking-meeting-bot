@@ -8,6 +8,7 @@ import aiohttp
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
+from core.diadi_env import loggable_url
 from meetingbaas_pipecat.utils.logger import logger
 from utils.pod_routing import (
     FORWARDED_HEADER,
@@ -141,7 +142,7 @@ async def forward_bot_request(
                     )
                     return None
                 payload, status = await _payload(resp)
-                logger.info(f"Forwarded bot for {meeting_url} to pod {owner} ({resp.status})")
+                logger.info(f"Forwarded bot for {loggable_url(meeting_url)} to pod {owner} ({resp.status})")
                 return JSONResponse(content=payload, status_code=status)
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         if never_reached_peer(e):

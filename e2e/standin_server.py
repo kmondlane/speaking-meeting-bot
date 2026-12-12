@@ -29,6 +29,8 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("DIADI_ENV", "development")
 os.environ.setdefault("OPENAI_API_KEY", "standin-openai-key")
 os.environ.setdefault("MEETING_BAAS_API_KEY", "standin-meetingbaas-key")
+# The token the bot process shows on /pipecat; the test plays the bot.
+os.environ.setdefault("PIPECAT_INTERNAL_TOKEN", "standin-pipecat-token")
 
 SUMMARY = {
     "consensus_summary": (
@@ -80,8 +82,19 @@ def main() -> None:
 
     from app.main import create_app
 
+    app = create_app()
+
+    # Stand-in only: the API never shows a talk's bot ids, so the test asks
+    # here which bot socket to play.
+    @app.get("/_standin/talks/{talk_id}/bot", include_in_schema=False)
+    async def standin_bot_for(talk_id: str):
+        from core.talk_store import get_talk_async
+
+        talk = await get_talk_async(talk_id)
+        return {"client_id": talk.client_id if talk else None}
+
     port = int(os.environ.get("PORT", "7014"))
-    uvicorn.run(create_app(), host="127.0.0.1", port=port, log_level="info")
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="info")
 
 
 if __name__ == "__main__":

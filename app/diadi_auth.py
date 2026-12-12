@@ -13,7 +13,6 @@ sign-in link must reach only the owner of the email address.
 """
 
 import hashlib
-import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -24,6 +23,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from app.diadi_models import (
     AccountResponse,
     ChangeEmailRequest,
+    LinkPreviewResponse,
     RenameRequest,
     SignInRequest,
     SignInResponse,
@@ -31,6 +31,8 @@ from app.diadi_models import (
     VerifyRequest,
 )
 from app.diadi_routes import _app_url, _me, _role_of
+from core.diadi_env import client_ip, is_development
+from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(prefix="/auth", include_in_schema=False)
@@ -43,7 +45,22 @@ PER_HOUR = 5
 
 
 def _is_dev() -> bool:
-    return os.getenv("DIADI_ENV", "development") == "development"
+    return is_development()
+
+
+def _limit_links(client_request: Request) -> None:
+    """Per browser and per address, on top of the per-email limits below, so one
+    caller can't send links to a long list of addresses."""
+    session_id, _account_id = _me(client_request)
+    enforce(
+        "sign_in_links",
+        [
+            ("session", session_id),
+            ("ip", client_ip(client_request.headers, client_request.client)),
+        ],
+        default_per_hour=10,
+        message="Too many links asked for from this browser. Try again later.",
+    )
 
 
 def _hash(token: str) -> str:
@@ -153,14 +170,22 @@ async def _send_link(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Sign-in emails aren't set up on this server yet",
         )
+    _limit_links(client_request)
     if await recent_sign_in_tokens(email, (now - timedelta(minutes=1)).isoformat()) >= PER_MINUTE:
         raise HTTPException(status_code=429, detail="A link was just sent. Check your email.")
     if await recent_sign_in_tokens(email, (now - timedelta(hours=1)).isoformat()) >= PER_HOUR:
         raise HTTPException(status_code=429, detail="Too many links asked for. Try again later.")
 
     token = secrets.token_urlsafe(32)
+    session_id, _current = _me(client_request)
     await save_sign_in_token(
-        _hash(token), email, name, next_path, (now + LINK_LIFETIME).isoformat(), account_id
+        _hash(token),
+        email,
+        name,
+        next_path,
+        (now + LINK_LIFETIME).isoformat(),
+        account_id,
+        requested_by_session=session_id,
     )
     link = f"{_app_url(client_request).rstrip('/')}/sign-in?token={token}"
     if email_configured():
@@ -172,6 +197,28 @@ async def _send_link(
         return SignInResponse(sent=True)
     logger.info("[DIADI] No email provider: returning the link (development only)")
     return SignInResponse(sent=False, dev_link=link)
+
+
+@router.get("/link", response_model=LinkPreviewResponse)
+async def preview_link(token: str, client_request: Request):
+    """What a sign-in link would do, without using it, so the page can ask
+    "Sign in as ...?" before anything happens."""
+    from core.database import peek_sign_in_token
+
+    if not (10 <= len(token) <= 200):
+        raise HTTPException(status_code=400, detail="This link isn't valid")
+    used = await peek_sign_in_token(_hash(token), _now().isoformat())
+    if not used:
+        raise HTTPException(
+            status_code=400,
+            detail="This link has expired or was already used. Ask for a new one.",
+        )
+    session_id, _account_id = _me(client_request)
+    return LinkPreviewResponse(
+        email=used["email"],
+        kind="email_change" if used["account_id"] else "sign_in",
+        same_browser=bool(session_id) and used.get("requested_by_session") == session_id,
+    )
 
 
 @router.post("/verify", response_model=AccountResponse)
@@ -196,8 +243,11 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
     account_id = account["id"]
 
     old_session, old_account = _me(client_request)
-    # Talks this browser started before signing in now belong to the account.
-    if old_session and old_account in (None, account_id):
+    # Talks this browser started before signing in now belong to the account,
+    # but only when this is the browser that asked for the link. Someone who
+    # sends you a link to their own account must not get your talks with it.
+    same_browser = bool(old_session) and used.get("requested_by_session") == old_session
+    if same_browser and old_account in (None, account_id):
         for talk in await talks_for_person(old_session, None):
             if talk.owner_session_id == old_session and not talk.owner_account_id:
                 talk.owner_account_id = account_id
