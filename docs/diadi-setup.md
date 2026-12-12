@@ -56,6 +56,16 @@ the web app is built with the backend's URL. API keys come from Secret
 Manager. `.github/workflows/deploy-gcp.yml` does the same on every push to the
 `gcp-deployment` branch.
 
+### Sign-in (accounts)
+
+People can sign in with an emailed one-time link so their talks follow them
+to any device. In production that needs three settings on the backend:
+`RESEND_API_KEY`, `DIADI_EMAIL_FROM` (an address on a domain verified in
+Resend) and `DIADI_APP_URL` (the web app's address, which the link points
+to). Without them the app still works without accounts, and the sign-in
+form answers that sign-in isn't set up. Locally (`DIADI_ENV=development`)
+the link is shown on screen instead of emailed.
+
 ## What a talk does
 
 - **Start:** the bot joins the call and facilitates toward the talk's goal.

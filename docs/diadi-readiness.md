@@ -28,12 +28,14 @@ original author's machine or help.
 | 16 | Partners are people, not typed names | Done | Talks carry a partner id; the new-talk screen offers past partners and "Someone new" (`test_partners_are_people_not_just_names`). The creator's own name now shows on the invite |
 | 17 | People hear about new follow-up notes | Done in the app; email needs a provider | Unread counts and badges (`test_both_people_follow_up_on_what_they_agreed`). Opt-in email needs a Resend account, key and sending domain |
 | 18 | The cool-down offer can fire | Done offline | Bot-side tension scoring (`tests/test_tension.py`, `test_tension_sends_only_a_level_never_the_words`); untested on real speech |
-| 19 | People can delete what Diadi kept | Done | The creator deletes a talk with its summary, follow-ups, notes, check-ins and email address (`test_the_creator_can_delete_a_talk_and_everything_kept_with_it`) |
+| 19 | People can delete what Diadi kept | Done | The creator deletes a talk with its summary, follow-ups, notes, check-ins and email address (`test_the_creator_can_delete_a_talk_and_everything_kept_with_it`) . Deleting an account removes everything the person started and their side of talks they were invited to (`test_deleting_an_account_removes_what_is_yours`) |
+| 20 | People stay themselves across devices | Done in the app; email needs a provider in production | Accounts with emailed one-time sign-in links, no passwords (`app/diadi_auth.py`). Signing in keeps the browser's talks; the invited partner can keep a talk on their account and find it under Partners on any device; losing a device is fixed by asking for a new link; sign out, rename and delete on the Account page (`test_signing_in_keeps_your_talks_on_any_device`, `test_the_partner_keeps_their_talks_with_an_account`, `test_sign_in_links_are_limited_and_need_an_email_provider_in_production`). In production sign-in needs the same Resend key and sending domain as row 17, plus `DIADI_APP_URL` |
 
 ## Left for a product decision
 
-- **The partner has no account.** They get in with each talk's invite link,
-  so a partner who loses it, or switches device, can't get back in. The
-  creator is in the same place across devices, because their identity is a
-  browser cookie. Accounts, or a lasting pair link, would fix both.
+- **Accounts are optional.** A first talk still works with no sign-in: the
+  creator is their browser until they sign in, and the partner is their
+  invite link until they keep the talk on an account. Talks you were invited
+  to show on Partners, not in your own talk list. Changing an account's
+  email address isn't built yet.
 - **Tension from tone of voice.** Today's scoring reads words only.

@@ -114,7 +114,7 @@ export default function PartnerPage() {
               {data.talks.map((talk) => (
                 <li key={talk.id}>
                   <Link
-                    href={`/talks/${talk.id}`}
+                    href={talk.open_path || `/talks/${talk.id}`}
                     className="block rounded-card border p-4 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-baseline justify-between gap-3">

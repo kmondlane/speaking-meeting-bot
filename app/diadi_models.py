@@ -323,6 +323,9 @@ class CreateTalkRequest(BaseModel):
     platform: Platform = Field(default=Platform.MEET, description="Meeting platform")
     meeting_url: Optional[str] = Field(
         None,
+        max_length=2000,
+        # Shown to the partner as a link, so only a web address.
+        pattern=r"^https?://\S+$",
         description="URL for external meeting platforms (Zoom/Meet/Teams). Not required for diadi platform.",
     )
     skip_consent: bool = Field(

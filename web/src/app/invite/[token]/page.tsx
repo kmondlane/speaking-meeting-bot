@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
 import { getTalkByInviteToken, recordConsent } from "@/lib/api/talks";
@@ -9,6 +9,7 @@ import { ConsentForm } from "@/components/talk/consent-form";
 import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
+import { KeepOnAccount } from "@/components/account";
 import Link from "next/link";
 import type { Talk, ConsentRequest } from "@/lib/api/types";
 
@@ -20,7 +21,6 @@ import type { Talk, ConsentRequest } from "@/lib/api/types";
  */
 export default function InvitePage() {
   const params = useParams();
-  const router = useRouter();
   const token = params.token as string;
 
   const [consentResult, setConsentResult] = React.useState<
@@ -32,6 +32,7 @@ export default function InvitePage() {
     data: talk,
     isLoading,
     error,
+    refetch,
   } = useQuery<Talk, Error>({
     queryKey: ["talk", "invite", token],
     queryFn: () => getTalkByInviteToken(token),
@@ -50,11 +51,10 @@ export default function InvitePage() {
     }) => recordConsent(talkId, data),
     onSuccess: (_response, variables) => {
       if (variables.data.consented) {
+        // The partner stays on their invite link: it's their way back in,
+        // unless they keep the talk on an account.
         setConsentResult("accepted");
-        // Redirect to talk detail page after a brief delay
-        setTimeout(() => {
-          router.push(`/talks/${variables.talkId}`);
-        }, 2000);
+        refetch();
       } else {
         setConsentResult("declined");
       }
@@ -145,6 +145,7 @@ export default function InvitePage() {
             inviteToken={token}
           />
           <SharedHealth inviteToken={token} />
+          <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>
     );
@@ -177,22 +178,42 @@ export default function InvitePage() {
     );
   }
 
-  // Consent accepted success state
-  if (consentResult === "accepted") {
+  // Accepted, now or on an earlier visit: what's next, and keeping the talk
+  const invitee = talk.participants.find((p) => p.role === "invitee");
+  if (consentResult === "accepted" || invitee?.consented) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="text-center space-y-4 max-w-md">
-          <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
-            <CheckCircle2 className="h-6 w-6 text-status-active" />
+        <div className="w-full max-w-md space-y-4">
+          <div className="text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
+              <CheckCircle2 className="h-6 w-6 text-status-active" />
+            </div>
+            <h1 className="font-serif text-2xl font-semibold">
+              You&apos;re All Set!
+            </h1>
+            <p className="text-muted-foreground">
+              You&apos;ve accepted {getCreatorName()}&apos;s invitation to talk about: {talk.goal}
+            </p>
+            {talk.scheduled_at && (
+              <p className="text-sm">
+                {new Date(talk.scheduled_at).toLocaleString(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </p>
+            )}
+            {talk.meeting_url && /^https?:\/\//i.test(talk.meeting_url) && (
+              <Button asChild>
+                <a href={talk.meeting_url} target="_blank" rel="noopener noreferrer">
+                  Open the meeting
+                </a>
+              </Button>
+            )}
+            <p className="text-sm text-muted-foreground">
+              Come back to this link after the talk for the summary and what you agreed.
+            </p>
           </div>
-          <h1 className="font-serif text-2xl font-semibold">
-            You&apos;re All Set!
-          </h1>
-          <p className="text-muted-foreground">
-            You&apos;ve accepted the invitation. Redirecting you to the talk
-            details...
-          </p>
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto" />
+          <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>
     );

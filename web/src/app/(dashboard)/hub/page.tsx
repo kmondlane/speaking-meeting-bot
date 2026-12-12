@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { AccountChip } from "@/components/account";
 import { ActiveTalkCard, RecentTalksList, SearchBar } from "@/components/hub";
 import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
@@ -240,6 +241,9 @@ function HubHeader() {
       <p className="text-muted-foreground mt-1">
         Your space for meaningful conversations.
       </p>
+      <div className="mt-2">
+        <AccountChip />
+      </div>
     </div>
   );
 }

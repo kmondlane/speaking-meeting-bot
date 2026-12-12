@@ -190,6 +190,10 @@ export interface PartnerTalk {
   open_follow_ups: number;
   /** Notes from your partner you haven't read yet. */
   unread_follow_ups: number;
+  /** Whether you started this talk or were invited. */
+  role?: ParticipantRole;
+  /** Where to open it: /talks/{id}, or /invite/{token} for a talk you were invited to. */
+  open_path?: string;
 }
 
 export interface PartnerSummary {
@@ -205,6 +209,8 @@ export interface PartnerSummary {
   remembered_talks: number;
   /** Notes from this partner you haven't read yet, across talks. */
   unread_follow_ups: number;
+  /** Whether you started your latest talk with them or were invited. */
+  role?: ParticipantRole;
 }
 
 export interface PartnerDetail extends PartnerSummary {
@@ -285,4 +291,32 @@ export interface FollowUpPostRequest {
   invite_token?: string;
   text?: string;
   status?: FollowUpStatus;
+}
+
+// Accounts: sign in with an emailed link
+
+export interface SignInRequest {
+  email: string;
+  name?: string;
+  /** App path to come back to after signing in. */
+  next?: string;
+}
+
+export interface SignInResponse {
+  sent: boolean;
+  /** Local development only, when the server has no email provider. */
+  dev_link?: string | null;
+}
+
+export interface AccountResponse {
+  signed_in: boolean;
+  email?: string | null;
+  name?: string | null;
+  sign_in_available: boolean;
+  next?: string | null;
+}
+
+export interface ClaimResponse {
+  talk_id: string;
+  claimed: boolean;
 }

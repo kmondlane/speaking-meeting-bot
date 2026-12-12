@@ -6,7 +6,7 @@ import {
   Home,
   Users,
   Folder,
-  Settings,
+  UserRound,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -25,7 +25,7 @@ const NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Dashboard" },
   { href: "/partners", icon: Users, label: "Partners" },
   { href: "/artifacts", icon: Folder, label: "Artifacts" },
-  { href: "/settings", icon: Settings, label: "Settings" },
+  { href: "/account", icon: UserRound, label: "Account" },
 ] as const;
 
 export function SideRail({

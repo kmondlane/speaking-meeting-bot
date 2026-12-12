@@ -143,7 +143,7 @@ export function ConsentForm({
           </div>
 
           {/* Meeting Link (if external) */}
-          {meetingUrl && (
+          {meetingUrl && /^https?:\/\//i.test(meetingUrl) && (
             <div className="text-sm">
               <a
                 href={meetingUrl}
