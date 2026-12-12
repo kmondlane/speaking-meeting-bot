@@ -23,6 +23,7 @@ from core.talk_store import (
     record_speaker_activity,
     record_speaker_durations,
     record_speech_activity,
+    record_tension,
     register_event_connection,
     unregister_event_connection,
 )
@@ -85,6 +86,14 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
         )
         if isinstance(durations, dict):
             record_speaker_durations(talk_id, durations)
+        return True
+
+    if event_type == "tension":
+        # Only a number comes from the bot; it stays on the server and feeds
+        # the cool-down offer in the talk timer.
+        level = event_data.get("level")
+        if isinstance(level, (int, float)) and not isinstance(level, bool):
+            record_tension(talk_id, level)
         return True
 
     if event_type == "speaker_activity":

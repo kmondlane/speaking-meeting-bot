@@ -272,6 +272,25 @@ class EventProcessorsTest(unittest.IsolatedAsyncioTestCase):
         self.output.send_message.assert_not_awaited()
         processor.push_frame.assert_awaited_once()
 
+    async def test_tension_sends_only_a_level_never_the_words(self):
+        from pipecat.frames.frames import TranscriptionFrame
+        from pipecat.processors.frame_processor import FrameDirection
+        from scripts.diadi_pipeline import TensionProcessor
+
+        processor = TensionProcessor(self.emitter)
+        processor.push_frame = AsyncMock()
+        calm = TranscriptionFrame("Let's plan the weekend", "participant", "2026-12-12T12:00:00Z")
+        sharp = TranscriptionFrame("You never listen, it's pathetic", "participant", "2026-12-12T12:00:05Z")
+        await processor.process_frame(calm, FrameDirection.DOWNSTREAM)
+        await processor.process_frame(sharp, FrameDirection.DOWNSTREAM)
+
+        sent = self._sent()
+        self.assertEqual([m["type"] for m in sent], ["tension", "tension"])
+        self.assertEqual(sent[0]["data"], {"level": 0.0})
+        self.assertGreater(sent[1]["data"]["level"], 0.0)
+        self.assertEqual(set(sent[1]["data"]), {"level"})
+        self.assertEqual(processor.push_frame.await_count, 2)
+
 
 class BuildProcessorsTest(unittest.TestCase):
     def test_pause_state_is_shared_between_control_and_gate(self):
@@ -288,4 +307,4 @@ class BuildProcessorsTest(unittest.TestCase):
         gate = before_tts[0]
         self.assertIsInstance(gate, FacilitationGate)
         self.assertIs(control._state, gate._state)
-        self.assertEqual(len(after_stt), 1)
+        self.assertEqual(len(after_stt), 2)

@@ -29,6 +29,7 @@ from pipecat.frames.frames import (
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
+from core.tension import TensionMeter
 from meetingbaas_pipecat.utils.logger import logger
 
 
@@ -189,6 +190,31 @@ class DiarizationProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+class TensionProcessor(FrameProcessor):
+    """Sends how tense the talk sounds, so the facilitator can offer a break.
+
+    Scores each final transcript with core.tension on the bot's side and sends
+    only the running level (0 to 1), never the words. The server keeps the
+    latest level and offers a cool-down when it stays high (escalation).
+    """
+
+    def __init__(self, emitter: EventEmitter, meter: Optional[TensionMeter] = None):
+        super().__init__()
+        self._emitter = emitter
+        self._meter = meter or TensionMeter()
+
+    async def process_frame(self, frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+
+        if direction == FrameDirection.DOWNSTREAM and isinstance(frame, TranscriptionFrame):
+            text = (frame.text or "").strip()
+            if text:
+                level = self._meter.add(text)
+                await self._emitter.emit("tension", {"level": round(level, 3)})
+
+        await self.push_frame(frame, direction)
+
+
 class FacilitationGate(FrameProcessor):
     """Keeps the facilitator quiet while the talk is paused.
 
@@ -232,6 +258,6 @@ def build_diadi_processors(output_transport, talk_id: str):
     state = FacilitationState()
     gate = FacilitationGate(state)
     before_stt = [ControlMessageProcessor(state, speaker=gate), SpeechActivityProcessor(emitter)]
-    after_stt = [DiarizationProcessor(emitter)]
+    after_stt = [DiarizationProcessor(emitter), TensionProcessor(emitter)]
     before_tts = [gate]
     return before_stt, after_stt, before_tts

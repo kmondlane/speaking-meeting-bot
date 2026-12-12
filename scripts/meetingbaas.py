@@ -1569,7 +1569,7 @@ async def main(
         audio_input,         # transport input, guarded against early audio
         *diadi_before_stt,   # Diadi: server control messages, speech activity
         stt,
-        *diadi_after_stt,    # Diadi: per-speaker talk time
+        *diadi_after_stt,    # Diadi: per-speaker talk time and tension
         speaker_labeler,     # "Name: text" so the LLM knows who is talking
         conversation_memory, # keeps the whole meeting; briefs the LLM when addressed
         speech_activity,     # only received speech replenishes the idle budget

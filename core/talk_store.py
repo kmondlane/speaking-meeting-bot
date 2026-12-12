@@ -5,9 +5,10 @@ WebSocket connections) and SQLite for persistent talk/summary data.
 """
 
 import asyncio
+import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import WebSocket
 from loguru import logger
@@ -20,6 +21,7 @@ from core.intervention_engine import (
     InterventionModality,
     InterventionType,
 )
+from core.tension import TensionMeter
 
 # In-memory talk storage (Alpha)
 # Maps talk_id -> Talk object
@@ -62,6 +64,8 @@ TALK_BALANCE_TRACKERS: Dict[str, BalanceTracker] = {}
 TALK_SPEAKER_MAPS: Dict[str, Dict[str, str]] = {}
 TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
 TALK_IS_SPEAKING: Dict[str, bool] = {}
+# Latest tension level the bot sent for each talk, and when (see core/tension.py).
+TALK_TENSION: Dict[str, Tuple[float, datetime]] = {}
 TALK_BALANCE_METRICS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -307,7 +311,7 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     balance_status=balance_status,
                     balance_result=balance_result,
                     silence_duration=silence_duration,
-                    tension_score=0.0,
+                    tension_score=get_tension(talk_id),
                     is_on_goal=True,
                     session_goal=talk_goal,
                 )
@@ -470,6 +474,7 @@ def stop_balance_tracker(talk_id: str) -> None:
     TALK_SPEAKER_MAPS.pop(talk_id, None)
     TALK_LAST_SPEECH_AT.pop(talk_id, None)
     TALK_IS_SPEAKING.pop(talk_id, None)
+    TALK_TENSION.pop(talk_id, None)
 
 
 def get_balance_tracker(talk_id: str) -> Optional[BalanceTracker]:
@@ -532,6 +537,25 @@ def record_speech_activity(talk_id: str, is_speaking: bool) -> None:
     TALK_IS_SPEAKING[talk_id] = is_speaking
     if is_speaking:
         TALK_LAST_SPEECH_AT[talk_id] = datetime.utcnow()
+
+
+def record_tension(talk_id: str, level: float) -> None:
+    """Keep the tension level the bot measured, clamped to 0..1."""
+    TALK_TENSION[talk_id] = (min(max(float(level), 0.0), 1.0), datetime.utcnow())
+
+
+def get_tension(talk_id: str, now: Optional[datetime] = None) -> float:
+    """Current tension for a talk, fading while no new level arrives.
+
+    Fades at the bot meter's own half-life, so a talk that has gone quiet
+    after a heated stretch does not keep counting as tense.
+    """
+    entry = TALK_TENSION.get(talk_id)
+    if not entry:
+        return 0.0
+    level, at = entry
+    elapsed = max(((now or datetime.utcnow()) - at).total_seconds(), 0.0)
+    return level * math.pow(0.5, elapsed / TensionMeter.HALF_LIFE)
 
 
 def record_speaker_durations(
