@@ -29,7 +29,7 @@ const DURATION_OPTIONS = [
  * Reference: requirements.md Section 6.4 / 7.2
  */
 export function StepGoal() {
-  const { formData, setFieldValue, getFieldError, stepErrors } =
+  const { formData, setFieldValue, getFieldError } =
     useWizardFormData();
   const { nextStep, prevStep, canGoBack } = useWizardNavigation();
 

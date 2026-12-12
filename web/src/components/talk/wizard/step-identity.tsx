@@ -20,7 +20,7 @@ import { ArrowRight } from "lucide-react";
  * Reference: requirements.md Section 6.4 Step 0
  */
 export function StepIdentity() {
-  const { formData, setFieldValue, getFieldError, stepErrors } =
+  const { formData, setFieldValue, getFieldError } =
     useWizardFormData();
   const { nextStep } = useWizardNavigation();
 

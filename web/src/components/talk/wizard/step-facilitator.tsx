@@ -17,7 +17,7 @@ import type { FacilitatorPersona, FacilitatorConfig } from "@/types/talk";
  * Reference: requirements.md Section 6.4 Step 2
  */
 export function StepFacilitator() {
-  const { formData, setFieldValue, stepErrors } = useWizardFormData();
+  const { formData, setFieldValue } = useWizardFormData();
   const { nextStep, prevStep, canGoBack } = useWizardNavigation();
 
   const handlePersonaChange = (persona: FacilitatorPersona) => {
