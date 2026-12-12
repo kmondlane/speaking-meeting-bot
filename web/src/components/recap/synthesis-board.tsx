@@ -137,15 +137,13 @@ function SynthesisBoardHeader({
         {onShare && (
           <Button variant="outline" size="sm" onClick={onShare} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Share2 className="mr-1 sm:mr-2 h-4 w-4" />
-            <span className="hidden xs:inline">SHARE</span>
-            <span className="xs:hidden">Share</span>
+            <span>Share</span>
           </Button>
         )}
         {onDownload && (
           <Button variant="secondary" size="sm" onClick={onDownload} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Download className="mr-1 sm:mr-2 h-4 w-4" />
-            <span className="hidden xs:inline">DOWNLOAD</span>
-            <span className="xs:hidden">PDF</span>
+            <span>Print or save as PDF</span>
           </Button>
         )}
       </div>

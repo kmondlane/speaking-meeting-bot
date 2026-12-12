@@ -1,0 +1,660 @@
+"""Walk two people through Diadi in real browsers, end to end.
+
+Starts the real backend (e2e/standin_server.py) and expects the built web app
+on WEB_URL. Alice starts talks and Bob is invited. Two passes:
+
+- desktop (Chromium, 1280x800): both sign in, the whole talk, check-ins,
+  health, follow-ups and notes, the "new note" marks, a redeploy that
+  restores the database from its backup, changing an email, and deleting
+  both accounts.
+- phone (WebKit as an iPhone 13): no accounts, the whole talk on a small
+  screen, and deleting a talk.
+
+The meeting and the bot are stand-ins: this script plays the bot over the
+real /pipecat websocket, sending the same bytes the bot's serializer sends.
+
+Every step is recorded as passed or failed, with a screenshot of each
+browser, and the run goes on after a failure where it can. Results go to
+E2E_OUT (default e2e-out): report.md, screenshots, and the server logs.
+Exit status is 1 if any step failed.
+"""
+
+import asyncio
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+from playwright.async_api import Page, async_playwright, expect
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+WEB = os.environ.get("WEB_URL", "http://localhost:3000").rstrip("/")
+API = os.environ.get("API_URL", "http://localhost:7014").rstrip("/")
+WS = API.replace("http", "ws", 1)
+OUT = Path(os.environ.get("E2E_OUT", "e2e-out")).resolve()
+RUN = str(int(time.time()))
+MEETING = "https://meet.google.com/abc-defg-hij"
+GOAL = "Agree on the launch date and who does what"
+WAIT = 15_000
+
+
+class Abort(Exception):
+    """A step the rest of the pass depends on failed."""
+
+
+# ---------------------------------------------------------------------------
+# The backend
+# ---------------------------------------------------------------------------
+
+
+class Server:
+    """The real backend, started fresh, stopped the way a redeploy stops it."""
+
+    def __init__(self, backup_path: Path):
+        self.backup_path = backup_path
+        self.proc = None
+        self.count = 0
+
+    def start(self) -> None:
+        self.count += 1
+        data = OUT / "server" / f"disk-{self.count}"
+        data.mkdir(parents=True, exist_ok=True)
+        env = dict(
+            os.environ,
+            DIADI_ENV="development",
+            DIADI_DB_PATH=str(data / "diadi.db"),
+            DIADI_DB_BACKUP_PATH=str(self.backup_path),
+            DIADI_DB_BACKUP_INTERVAL="5",
+            CORS_ALLOW_ORIGINS=WEB,
+            DIADI_APP_URL=WEB,
+            PORT=API.rsplit(":", 1)[-1],
+        )
+        log = open(OUT / "server" / f"server-{self.count}.log", "w")
+        self.proc = subprocess.Popen(
+            [sys.executable, str(ROOT / "e2e" / "standin_server.py")],
+            cwd=ROOT,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"backend exited with {self.proc.returncode}")
+            try:
+                with urllib.request.urlopen(f"{API}/health", timeout=2) as r:
+                    if r.status == 200:
+                        return
+            except Exception:
+                time.sleep(0.5)
+        raise RuntimeError("backend never answered /health")
+
+    def stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                self.proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+
+
+# ---------------------------------------------------------------------------
+# The bot, played over the real websocket
+# ---------------------------------------------------------------------------
+
+
+class StandinBot:
+    def __init__(self):
+        self.ws = None
+        self.received: list = []
+        self._reader = None
+
+    async def connect(self, client_id: str) -> None:
+        import websockets
+
+        self.ws = await websockets.connect(f"{WS}/pipecat/{client_id}", max_size=None)
+        self._reader = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        try:
+            async for message in self.ws:
+                self.received.append(message if isinstance(message, bytes) else message.encode())
+        except Exception:
+            pass
+
+    async def send(self, *events: dict) -> None:
+        from tests.diadi_bot_side import bot_serializes_events
+
+        frames = await asyncio.to_thread(bot_serializes_events, list(events))
+        for frame in frames:
+            await self.ws.send(frame)
+
+    async def wait_for(self, needle: bytes, since: int, timeout: float) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if any(needle in m for m in self.received[since:]):
+                return True
+            await asyncio.sleep(0.25)
+        return False
+
+    async def close(self) -> None:
+        if self.ws:
+            await self.ws.close()
+        if self._reader:
+            self._reader.cancel()
+
+
+# ---------------------------------------------------------------------------
+# Recording
+# ---------------------------------------------------------------------------
+
+
+class Report:
+    def __init__(self):
+        self.rows: list = []
+
+    def add(self, walk: str, step: str, ok: bool, detail: str = "") -> None:
+        self.rows.append((walk, step, ok, detail))
+        mark = "PASS" if ok else "FAIL"
+        print(f"[{mark}] {walk}: {step}" + (f"\n    {detail}" if detail else ""), flush=True)
+
+    def write(self) -> None:
+        lines = ["# Diadi end-to-end run", "", "| Pass | Step | Result |", "|---|---|---|"]
+        for walk, step, ok, detail in self.rows:
+            result = "pass" if ok else "FAIL: " + detail.replace("|", "/").replace("\n", " ")[:300]
+            lines.append(f"| {walk} | {step} | {result} |")
+        (OUT / "report.md").write_text("\n".join(lines) + "\n")
+
+    @property
+    def failed(self) -> bool:
+        return any(not ok for _, _, ok, _ in self.rows)
+
+
+def shown(locator):
+    """The first visible match: pages render separate phone and desktop layouts."""
+    return locator.locator("visible=true").first
+
+
+class Walk:
+    def __init__(self, name: str, report: Report):
+        self.name = name
+        self.report = report
+        self.pages: dict = {}
+        self.errors: dict = {}
+        self.n = 0
+        (OUT / name).mkdir(parents=True, exist_ok=True)
+
+    def watch(self, who: str, page: Page) -> None:
+        self.pages[who] = page
+        self.errors[who] = []
+        page.on("pageerror", lambda e: self.errors[who].append(str(e)))
+
+    async def _shoot(self, label: str) -> None:
+        for who, page in self.pages.items():
+            try:
+                await page.screenshot(path=str(OUT / self.name / f"{self.n:02d}-{label}-{who}.png"))
+            except Exception:
+                pass
+
+    async def step(self, label: str, fn, critical: bool = False) -> bool:
+        self.n += 1
+        slug = re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:50]
+        before = {who: len(errs) for who, errs in self.errors.items()}
+        try:
+            await fn()
+            # Content wider than the screen means sideways scrolling.
+            for who, page in self.pages.items():
+                wide = await page.evaluate(
+                    "document.documentElement.scrollWidth - window.innerWidth"
+                )
+                if wide > 1:
+                    raise AssertionError(
+                        f"{who}'s page {page.url} is {wide}px wider than the window"
+                    )
+            new_errors = [
+                f"{who}: {e}" for who, errs in self.errors.items() for e in errs[before.get(who, 0):]
+            ]
+            if new_errors:
+                raise AssertionError("page errors: " + "; ".join(new_errors)[:600])
+            await self._shoot(slug)
+            self.report.add(self.name, label, True)
+            return True
+        except Exception as exc:
+            await self._shoot(slug + "-FAILED")
+            detail = f"{type(exc).__name__}: {exc}".strip()
+            for who, page in self.pages.items():
+                try:
+                    tree = await page.locator("body").aria_snapshot()
+                    (OUT / self.name / f"{self.n:02d}-{slug}-{who}.aria.txt").write_text(
+                        f"{page.url}\n{tree}"
+                    )
+                    detail += f"\n    {who} at {page.url}"
+                except Exception:
+                    pass
+            self.report.add(self.name, label, False, detail[:1500])
+            traceback.print_exc()
+            if critical:
+                raise Abort(label)
+            return False
+
+
+# ---------------------------------------------------------------------------
+# Shared pieces of both passes
+# ---------------------------------------------------------------------------
+
+
+async def sign_in_from(page: Page, email: str, name: str = "") -> None:
+    if name:
+        await page.locator("#sign-in-name").fill(name)
+    await page.get_by_label("Email", exact=True).fill(email)
+    await page.get_by_role("button", name="Email me a sign-in link").click()
+    await expect(page.get_by_text("Check your email")).to_be_visible(timeout=WAIT)
+    await page.get_by_role("link", name="Open the sign-in link (local development only)").click()
+
+
+async def make_talk(page: Page, walk: Walk, state: dict) -> None:
+    async def wizard_identity():
+        await page.goto(f"{WEB}/talks/new")
+        await expect(page.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
+            timeout=WAIT
+        )
+        # Continue with a field missing, then fix it: the button must not stay stuck.
+        await page.locator("#creatorName").fill("Alice")
+        await page.get_by_role("button", name="Continue to Setup").click()
+        await expect(page.get_by_text("Partner's name is required")).to_be_visible()
+        await page.locator("#partnerName").fill("Bob")
+        await page.locator("#relationshipContext").fill("Co-founders, three years in")
+        await page.get_by_role("button", name="Continue to Setup").click()
+        await expect(page.get_by_role("heading", name="What do you want to accomplish?")).to_be_visible()
+
+    async def wizard_rest():
+        await page.locator("#goal").fill(GOAL)
+        await page.get_by_role("button", name="15 min").click()
+        await page.get_by_role("button", name="Continue to Facilitator").click()
+        await expect(page.get_by_role("heading", name="Facilitator.")).to_be_visible()
+        await page.get_by_role("button", name="Review & Connect").click()
+        await expect(page.get_by_role("heading", name="Finalize Setup")).to_be_visible()
+        await page.get_by_role("button", name="Accept & Initialize").click()
+        await expect(page.get_by_role("heading", name="Invite Your Partner")).to_be_visible()
+        await page.locator("#meeting-url").fill(MEETING)
+        async with page.expect_response(
+            lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
+        ) as created:
+            await page.get_by_role("button", name="Create Talk").click()
+        body = await (await created.value).json()
+        assert (await created.value).status == 201, body
+        state["talk_id"] = body["id"]
+        state["token"] = body["invite_token"]
+        await page.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
+        await expect(shown(page.get_by_text("Waiting for Bob..."))).to_be_visible(timeout=WAIT)
+
+    await walk.step("Alice fills in the new talk wizard (and fixes a missing name)", wizard_identity, True)
+    await walk.step("Alice creates the talk and waits for Bob", wizard_rest, True)
+
+
+async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
+    async def bob_accepts():
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
+        await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
+        await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
+        await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
+        await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
+
+    async def alice_starts():
+        await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
+        async with alice.expect_response(
+            lambda r: r.url.endswith(f"/talks/{state['talk_id']}/start")
+        ) as started:
+            await shown(alice.get_by_role("button", name="Start Talk")).click()
+        body = await (await started.value).json()
+        assert (await started.value).status == 200, body
+        state["client_id"] = body["client_id"]
+        await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Talk Not Active")).to_have_count(0)
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
+
+    async def bob_during():
+        await bob.reload()
+        await expect(bob.get_by_text("Your talk is under way. Join with the meeting link.")).to_be_visible(
+            timeout=WAIT
+        )
+        await expect(bob.get_by_role("link", name="Open the meeting")).to_be_visible()
+
+    async def bot_talks():
+        await bot.connect(state["client_id"])
+        talk_id = state["talk_id"]
+        await bot.send(
+            {"type": "ai_status", "data": {"status": "speaking"}, "session_id": talk_id},
+            {"type": "speaker_durations", "data": {"durations_ms": {"0": 42000, "1": 18000}}, "session_id": talk_id},
+        )
+        await expect(
+            alice.get_by_role("status", name=re.compile(r"AI facilitator (speaking|listening)", re.I))
+        ).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("progressbar", name="Talk balance")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("70%")).to_be_visible()
+        await bot.send({"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id})
+
+    async def nudge_on_silence():
+        # Nobody has spoken since the talk time arrived; after 15 seconds the
+        # facilitator offers a quiet prompt on screen.
+        dialog = alice.get_by_role("dialog")
+        await expect(dialog).to_contain_text("Taking a moment", timeout=40_000)
+        await dialog.get_by_role("button", name="Dismiss").first.click()
+        await expect(dialog).to_have_count(0, timeout=WAIT)
+
+    async def pause_reaches_bot():
+        since = len(bot.received)
+        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
+        assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
+        since = len(bot.received)
+        await alice.get_by_role("button", name="Resume Facilitation").click()
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible(timeout=WAIT)
+        assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
+
+    await walk.step("Bob opens the invite and accepts", bob_accepts, True)
+    await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
+    await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
+    await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
+    await walk.step("A quiet moment brings an on-screen nudge", nudge_on_silence)
+    await walk.step("Pause and resume reach the bot", pause_reaches_bot)
+
+
+async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
+    async def run():
+        since = len(bot.received)
+        deadline = time.time() + 70
+        got = False
+        while time.time() < deadline and not got:
+            await bot.send({"type": "tension", "data": {"level": 0.9}, "session_id": state["talk_id"]})
+            got = await bot.wait_for(b"speak", since, 2)
+        assert got, "the bot was never asked to speak while tension stayed high"
+        dialog = alice.get_by_role("dialog")
+        await expect(dialog).to_contain_text("tension", timeout=WAIT)
+        await dialog.get_by_role("button", name="Dismiss").first.click()
+
+    await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
+
+
+async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
+    async def end():
+        await alice.get_by_role("button", name="End Talk").click()
+        await alice.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
+        await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
+        await expect(alice.get_by_text("launch on March 3", exact=False).first).to_be_visible()
+        await expect(alice.get_by_text("KEY AGREEMENTS")).to_be_visible()
+        await expect(alice.get_by_role("heading", name="Launch on March 3").first).to_be_visible()
+        await alice.wait_for_timeout(1500)
+        assert alice.url.endswith(f"/talks/{state['talk_id']}"), f"moved on to {alice.url}"
+        await bot.close()
+
+    async def follow_ups():
+        card = alice
+        await expect(card.get_by_role("button", name="Mark done").first).to_be_visible(timeout=WAIT)
+        await card.get_by_role("button", name="Mark done").first.click()
+        await expect(card.get_by_role("button", name="Reopen").first).to_be_visible(timeout=WAIT)
+        await card.get_by_role("button", name="Add a note").first.click()
+        await card.get_by_placeholder("A quick update for both of you").fill("Booked the venue")
+        await card.get_by_role("button", name="Send").click()
+        await expect(alice.get_by_text("Booked the venue")).to_be_visible(timeout=WAIT)
+
+    async def check_in():
+        for question, answer in (
+            ("I felt heard", "Mostly"),
+            ("Bob understood what matters to me", "Mostly"),
+            ("We moved forward", "Somewhat"),
+        ):
+            await alice.get_by_role("radiogroup", name=question).get_by_role("radio", name=answer).click()
+        await alice.get_by_role("button", name="Check in").click()
+        await expect(alice.get_by_text("Thanks for checking in")).to_be_visible(timeout=WAIT)
+
+    async def remember():
+        await alice.get_by_role("switch", name="Remember our talks").click()
+        await expect(alice.get_by_text("On for you. Bob hasn't turned it on yet.")).to_be_visible(
+            timeout=WAIT
+        )
+
+    await walk.step("Alice ends the talk and gets the summary and agreements", end, True)
+    await walk.step("Alice marks an agreement done and adds a note", follow_ups)
+    await walk.step("Alice checks in on how the talk felt", check_in)
+    await walk.step("Alice turns on Remember our talks", remember)
+
+
+async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
+    async def recap():
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await expect(bob.get_by_text(re.compile(r"\d+ new notes?")).first).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("Booked the venue")).to_be_visible()
+        await expect(bob.get_by_text("Launch on March 3").first).to_be_visible()
+
+    async def reply():
+        await bob.get_by_role("button", name="Running late").first.click()
+        await expect(bob.get_by_text("Running late on this").first).to_be_visible(timeout=WAIT)
+
+    async def check_in():
+        for question, answer in (
+            ("I felt heard", "Somewhat"),
+            ("Alice understood what matters to me", "Mostly"),
+            ("We moved forward", "Mostly"),
+        ):
+            await bob.get_by_role("radiogroup", name=question).get_by_role("radio", name=answer).click()
+        await bob.get_by_role("button", name="Check in").click()
+        await expect(bob.get_by_text("You've both checked in on this talk.")).to_be_visible(timeout=WAIT)
+
+    async def remember_and_health():
+        await bob.get_by_role("switch", name="Remember our talks").click()
+        await expect(bob.get_by_text("You've both turned it on for this talk.")).to_be_visible(timeout=WAIT)
+        await bob.reload()
+        await expect(bob.get_by_role("heading", name="How you two are doing")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text(re.compile(r"\d+ new notes?"))).to_have_count(0)
+
+    await walk.step("Bob opens his invite link after the talk and sees a new-note mark", recap)
+    await walk.step("Bob answers on a follow-up", reply)
+    await walk.step("Bob checks in too", check_in)
+    await walk.step("Bob turns on Remember and both see the shared health status", remember_and_health)
+
+
+# ---------------------------------------------------------------------------
+# The two passes
+# ---------------------------------------------------------------------------
+
+
+async def desktop(pw, server: Server, report: Report) -> None:
+    walk = Walk("desktop", report)
+    browser = await pw.chromium.launch()
+    size = {"viewport": {"width": 1280, "height": 800}}
+    alice = await (await browser.new_context(**size)).new_page()
+    bob = await (await browser.new_context(**size)).new_page()
+    walk.watch("alice", alice)
+    walk.watch("bob", bob)
+    state: dict = {}
+    bot = StandinBot()
+    alice_email = f"alice-{RUN}@example.com"
+    bob_email = f"bob-{RUN}@example.com"
+
+    async def alice_signs_in():
+        await alice.goto(f"{WEB}/")
+        await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("link", name="Sign in to keep your talks on any device").click()
+        await expect(alice.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
+        await sign_in_from(alice, alice_email, "Alice")
+        await alice.wait_for_url("**/hub", timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Alice")).to_be_visible(timeout=WAIT)
+
+    try:
+        await walk.step("Alice signs in with an emailed link", alice_signs_in, True)
+        await make_talk(alice, walk, state)
+        await invite_and_start(alice, bob, walk, state, bot)
+        await spoken_nudge(alice, walk, state, bot)
+        await end_and_recap(alice, walk, state, bot)
+        await bob_after(bob, walk, state)
+
+        async def bob_keeps():
+            await bob.get_by_role("heading", name="Keep this talk").scroll_into_view_if_needed()
+            await sign_in_from(bob, bob_email)
+            await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)
+            await expect(bob.get_by_text(re.compile(r"Kept on your account"))).to_be_visible(timeout=WAIT)
+
+        async def bob_lists():
+            await bob.goto(f"{WEB}/hub")
+            item = bob.get_by_role("link", name=re.compile("Agree on the launch date"))
+            await expect(item.first).to_be_visible(timeout=WAIT)
+            await item.first.click()
+            await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)
+            await bob.goto(f"{WEB}/partners")
+            await expect(bob.get_by_role("link", name=re.compile("Alice"))).to_be_visible(timeout=WAIT)
+
+        async def alice_marks():
+            await alice.goto(f"{WEB}/partners")
+            bob_row = alice.get_by_role("link", name=re.compile("Bob"))
+            await expect(bob_row).to_contain_text(re.compile(r"\d+ new notes?"), timeout=WAIT)
+            await alice.goto(f"{WEB}/talks/{state['talk_id']}")
+            await expect(alice.get_by_text("Running late on this").first).to_be_visible(timeout=60_000)
+            await alice.wait_for_timeout(1500)
+            await alice.goto(f"{WEB}/partners")
+            await expect(alice.get_by_role("link", name=re.compile("Bob"))).not_to_contain_text(
+                re.compile(r"new note"), timeout=WAIT
+            )
+
+        async def health_page():
+            await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
+            await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("How you two are doing")).to_be_visible()
+            await expect(alice.get_by_role("heading", name="Talks together")).to_be_visible()
+            await expect(alice.get_by_text(re.compile("you both checked in"))).to_be_visible()
+
+        async def redeploy():
+            server.stop()
+            server.start()
+            await alice.goto(f"{WEB}/talks/{state['talk_id']}")
+            await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
+            await expect(alice.get_by_text("Booked the venue")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("You've both checked in on this talk.")).to_be_visible(timeout=WAIT)
+            await alice.goto(f"{WEB}/hub")
+            await expect(alice.get_by_role("link", name="Alice")).to_be_visible(timeout=WAIT)
+            await bob.goto(f"{WEB}/invite/{state['token']}")
+            await expect(bob.get_by_text("Running late on this").first).to_be_visible(timeout=WAIT)
+            await expect(bob.get_by_text(re.compile(r"Kept on your account"))).to_be_visible(timeout=WAIT)
+
+        async def email_change():
+            await alice.goto(f"{WEB}/account")
+            await expect(alice.get_by_text(f"Signed in as {alice_email}")).to_be_visible(timeout=WAIT)
+            await alice.get_by_role("button", name="Change your email").click()
+            new_email = f"alice-new-{RUN}@example.com"
+            await alice.locator("#new-email").fill(new_email)
+            await alice.get_by_role("button", name="Send link").click()
+            await alice.get_by_role("link", name="Open the confirmation link (local development only)").click()
+            await alice.wait_for_url("**/account?email=changed", timeout=WAIT)
+            await expect(alice.get_by_text(f"Your email is now {new_email}")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text(f"Signed in as {new_email}")).to_be_visible()
+
+        async def alice_deletes():
+            await alice.get_by_role("button", name="Delete my account").click()
+            await alice.get_by_role("button", name="Delete everything").click()
+            await alice.wait_for_url("**/hub", timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+            await bob.goto(f"{WEB}/invite/{state['token']}")
+            await expect(bob.get_by_role("heading", name="Invalid Invitation")).to_be_visible(timeout=WAIT)
+
+        async def bob_deletes():
+            await bob.goto(f"{WEB}/account")
+            await expect(bob.get_by_text(f"Signed in as {bob_email}")).to_be_visible(timeout=WAIT)
+            await bob.get_by_role("button", name="Delete my account").click()
+            await bob.get_by_role("button", name="Delete everything").click()
+            await bob.wait_for_url("**/hub", timeout=WAIT)
+            await expect(bob.get_by_role("link", name="Sign in to keep your talks on any device")).to_be_visible(
+                timeout=WAIT
+            )
+
+        await walk.step("Bob keeps the talk on an account from his invite page", bob_keeps)
+        await walk.step("Bob finds the talk in his own list and Alice under Partners", bob_lists)
+        await walk.step("Alice sees Bob's new notes marked, and the mark clears once read", alice_marks)
+        await walk.step("Alice's partner page shows how they are doing", health_page)
+        await walk.step("After a redeploy the database comes back from its backup", redeploy)
+        await walk.step("Alice changes her email from her account page", email_change)
+        await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
+        await walk.step("Bob deletes his account", bob_deletes)
+    except Abort:
+        pass
+    finally:
+        await bot.close()
+        await browser.close()
+
+
+async def phone(pw, report: Report) -> None:
+    walk = Walk("phone", report)
+    browser = await pw.webkit.launch()
+    device = dict(pw.devices["iPhone 13"])
+    device.pop("default_browser_type", None)
+    alice = await (await browser.new_context(**device)).new_page()
+    bob = await (await browser.new_context(**device)).new_page()
+    walk.watch("alice", alice)
+    walk.watch("bob", bob)
+    state: dict = {}
+    bot = StandinBot()
+
+    async def nav():
+        await alice.goto(f"{WEB}/hub")
+        await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Home")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
+        await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
+
+    async def delete_talk():
+        await alice.get_by_role("button", name="Delete this talk").click()
+        await alice.get_by_role("button", name="Delete for good").click()
+        await alice.wait_for_url("**/hub", timeout=WAIT)
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await expect(bob.get_by_role("heading", name="Invalid Invitation")).to_be_visible(timeout=WAIT)
+
+    try:
+        await walk.step("The phone layout shows the bottom navigation", nav, True)
+        await make_talk(alice, walk, state)
+        await invite_and_start(alice, bob, walk, state, bot)
+        await end_and_recap(alice, walk, state, bot)
+        await bob_after(bob, walk, state)
+        await walk.step("Alice deletes the talk and Bob's link stops working", delete_talk)
+    except Abort:
+        pass
+    finally:
+        await bot.close()
+        await browser.close()
+
+
+async def main() -> int:
+    (OUT / "server").mkdir(parents=True, exist_ok=True)
+    report = Report()
+    server = Server(OUT / "server" / "backup" / "diadi.db")
+    (OUT / "server" / "backup").mkdir(parents=True, exist_ok=True)
+    server.start()
+    try:
+        async with async_playwright() as pw:
+            for walk in (desktop, phone):
+                try:
+                    if walk is desktop:
+                        await desktop(pw, server, report)
+                    else:
+                        await phone(pw, report)
+                except Exception as exc:
+                    report.add(walk.__name__, "pass crashed", False, f"{type(exc).__name__}: {exc}")
+                    traceback.print_exc()
+    finally:
+        server.stop()
+        report.write()
+    print((OUT / "report.md").read_text())
+    return 1 if report.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

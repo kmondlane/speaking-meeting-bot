@@ -189,7 +189,6 @@ export function StepGoal() {
         <Button
           onClick={handleContinue}
           className="w-full sm:w-auto sm:ml-auto"
-          disabled={Object.keys(stepErrors).length > 0}
         >
           Continue to Facilitator
           <ArrowRight className="ml-2 h-4 w-4" />

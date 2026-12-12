@@ -12,7 +12,7 @@
 
 import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, startTalk, getTalkSummary } from '@/lib/api/talks';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
 import { Button } from '@/components/ui/button';
@@ -259,25 +259,26 @@ function PostTalkView({
   const endedAt = talk.createdAt;
 
   // Handle share and download actions
+  // Shares the recap's words. This page's address only opens for you, so it
+  // isn't shared; your partner reads the recap through their invite link.
   const handleShare = useCallback(() => {
-    // TODO: Implement share functionality
+    const text = [
+      `Talk with ${partner.name}`,
+      summary?.consensusSummary,
+      ...(summary?.keyAgreements ?? []).map((a) => `Agreed: ${a.title}`),
+    ]
+      .filter(Boolean)
+      .join('\n');
     if (typeof navigator !== 'undefined' && navigator.share) {
-      navigator.share({
-        title: `Talk Recap - ${talk.title || partner.name}`,
-        text: summary?.consensusSummary || 'Talk completed',
-        url: window.location.href,
-      }).catch(() => {
-        // Fallback to clipboard
-        navigator.clipboard.writeText(window.location.href);
-      });
-    } else {
-      navigator.clipboard.writeText(window.location.href);
+      navigator.share({ title: `Talk with ${partner.name}`, text }).catch(() => undefined);
+    } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => undefined);
     }
-  }, [talk.title, partner.name, summary?.consensusSummary]);
+  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements]);
 
+  // The browser's print dialog also saves as PDF.
   const handleDownload = useCallback(() => {
-    // TODO: Implement PDF download functionality
-    console.log('Download PDF clicked');
+    window.print();
   }, []);
 
   // Loading skeleton for lazy-loaded recap components
@@ -485,6 +486,7 @@ export default function TalkDetailPage() {
   const [startError, setStartError] = useState<string | null>(null);
 
   // Fetch talk data
+  const queryClient = useQueryClient();
   const {
     data: apiTalk,
     isLoading,
@@ -494,6 +496,8 @@ export default function TalkDetailPage() {
     queryKey: ['talk', talkId],
     queryFn: () => getTalk(talkId),
     enabled: !!talkId,
+    // Another page (the live view) may have cached an older status.
+    refetchOnMount: 'always',
     // Only poll while talk is in a non-terminal state
     // Stop polling once ended/archived to prevent flickering
     refetchInterval: (query) => {
@@ -517,8 +521,10 @@ export default function TalkDetailPage() {
     queryKey: ['talk-summary', talkId],
     queryFn: () => getTalkSummary(talkId),
     enabled: !!talkId && talk?.status === 'ended',
-    retry: 3,
-    retryDelay: 1000,
+    // The summary is written a few seconds after the talk ends; keep asking
+    // for up to a minute instead of showing an error straight away.
+    retry: 20,
+    retryDelay: 3000,
   });
 
   const summary = apiSummary ? transformSummary(apiSummary) : null;
@@ -546,6 +552,7 @@ export default function TalkDetailPage() {
         { meeting_url: talk.meetingUrl || undefined }
       );
       console.log('[TalkDetail] startTalk result:', result);
+      await queryClient.invalidateQueries({ queryKey: ['talk', talkId] });
       // Redirect to live view
       router.push(`/talks/${talkId}/live`);
     } catch (err) {

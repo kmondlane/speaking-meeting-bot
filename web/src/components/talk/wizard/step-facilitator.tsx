@@ -109,7 +109,6 @@ export function StepFacilitator() {
         <Button
           onClick={handleContinue}
           className="w-full sm:w-auto sm:ml-auto"
-          disabled={Object.keys(stepErrors).length > 0}
         >
           Review & Connect
           <ArrowRight className="ml-2 h-4 w-4" />

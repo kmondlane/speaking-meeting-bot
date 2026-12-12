@@ -115,7 +115,8 @@ export function RecentTalksList({
   limit = 5,
   showViewAll = true,
 }: RecentTalksListProps) {
-  const displayedTalks = talks.slice(0, limit);
+  const [showAll, setShowAll] = React.useState(false);
+  const displayedTalks = showAll ? talks : talks.slice(0, limit);
   const hasMore = talks.length > limit;
 
   if (talks.length === 0) {
@@ -154,12 +155,13 @@ export function RecentTalksList({
       <div className="flex items-center justify-between mb-4">
         <h2 className="section-header">Recent Talks</h2>
         {showViewAll && hasMore && (
-          <Link
-            href="/talks"
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
             className="text-xs font-medium uppercase tracking-wider text-primary hover:underline"
           >
-            View All
-          </Link>
+            {showAll ? "Show Fewer" : "View All"}
+          </button>
         )}
       </div>
 

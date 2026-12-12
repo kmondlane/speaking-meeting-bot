@@ -103,6 +103,60 @@ jobs:
       - name: Type-check
         run: npm run type-check
 
+  # Two people walk through Diadi in real browsers (desktop Chromium and a
+  # WebKit iPhone), against the real backend with stand-ins for MeetingBaas,
+  # the bot process, OpenAI and email. See e2e/run.py.
+  e2e:
+    name: End-to-end (browser)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_URL: http://localhost:7014
+      NEXT_PUBLIC_WS_URL: ws://localhost:7014
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Set up Python
+        uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        with:
+          python-version: "3.11"
+
+      - name: Install Poetry
+        run: pipx install poetry
+
+      - name: Install backend dependencies and the browser driver
+        run: |
+          poetry config virtualenvs.in-project true
+          poetry install --no-interaction --no-ansi --no-root
+          poetry run pip install "playwright>=1.49,<2"
+          poetry run playwright install --with-deps chromium webkit
+
+      - name: Build and start the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          nohup npm run start -- -p 3000 > ../e2e-web.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/hub && break; sleep 1; done
+
+      - name: Walk both people through Diadi
+        env:
+          E2E_OUT: e2e-out
+        run: poetry run python e2e/run.py
+
+      - name: Keep the screenshots, report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diadi-e2e
+          path: |
+            e2e-out
+            e2e-web.log
+          retention-days: 7
+
   prepare:
     name: Validate & prepare
     runs-on: ubuntu-latest

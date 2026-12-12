@@ -101,7 +101,7 @@ export function ActiveTalkCard({
   const invited = talk.viewerRole === "invitee";
   const talkLink = invited
     ? talkHref(talk)
-    : isReady || isInProgress || isPaused
+    : isInProgress || isPaused
       ? `/talks/${talk.id}/live`
       : `/talks/${talk.id}`;
 

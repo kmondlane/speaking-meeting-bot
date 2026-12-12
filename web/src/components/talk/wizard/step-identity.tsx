@@ -213,7 +213,6 @@ export function StepIdentity() {
         <Button
           onClick={handleContinue}
           className="w-full md:w-auto"
-          disabled={Object.keys(stepErrors).length > 0}
         >
           Continue to Setup
           <ArrowRight className="ml-2 h-4 w-4" />

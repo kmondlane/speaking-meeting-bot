@@ -14,11 +14,12 @@
 
 import { useEffect, useCallback, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, endTalk, pauseTalk, resumeTalk, logError } from '@/lib/api';
 import { useTalkEvents } from '@/hooks/use-talk-events';
 import { useTalkStore } from '@/stores/talk-store';
 import { useInterventionStore } from '@/stores/intervention-store';
+import { InterventionOverlay } from '@/components/intervention/intervention-overlay';
 import {
   TalkBalance,
   TalkTimer,
@@ -418,8 +419,11 @@ export default function LiveTalkPage() {
     queryKey: ['talk', talkId],
     queryFn: () => getTalk(talkId),
     enabled: !!talkId,
+    // The detail page may have cached "ready" just before the talk started.
+    refetchOnMount: 'always',
     refetchInterval: false,
   });
+  const queryClient = useQueryClient();
 
   // Transform and initialize talk in store
   useEffect(() => {
@@ -497,7 +501,13 @@ export default function LiveTalkPage() {
 
   const handleIntervention = useCallback(
     (data: Intervention) => {
-      pushIntervention(data);
+      // The server sends snake_case fields.
+      const raw = data as Intervention & { target_participant?: string; created_at?: string };
+      pushIntervention({
+        ...data,
+        targetParticipant: data.targetParticipant ?? raw.target_participant,
+        createdAt: data.createdAt ?? raw.created_at ?? new Date().toISOString(),
+      });
     },
     [pushIntervention]
   );
@@ -559,12 +569,13 @@ export default function LiveTalkPage() {
     setEnding(true);
     try {
       await endTalk(talkId);
+      await queryClient.invalidateQueries({ queryKey: ['talk', talkId] });
       router.push(`/talks/${talkId}`);
     } catch (err) {
       console.error('Failed to end talk:', err);
       setEnding(false);
     }
-  }, [talkId, setEnding, router]);
+  }, [talkId, setEnding, router, queryClient]);
 
   const handlePauseFacilitator = useCallback(async () => {
     if (!talkId) return;
@@ -653,6 +664,9 @@ export default function LiveTalkPage() {
           onTick={incrementElapsed}
         />
       </div>
+
+      {/* Nudges from the facilitator, shown to whoever has this page open */}
+      <InterventionOverlay talkId={talkId} />
 
       {/* Footer Controls */}
       <TalkControls

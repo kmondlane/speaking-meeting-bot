@@ -42,6 +42,9 @@ export function ConsentForm({
   className,
 }: ConsentFormProps) {
   const [inviteeName, setInviteeName] = React.useState("");
+  const fieldId = React.useId();
+  const nameId = `invitee-name-${fieldId}`;
+  const errorId = `name-error-${fieldId}`;
   const [error, setError] = React.useState("");
 
   const handleAccept = async (e: React.FormEvent) => {
@@ -207,17 +210,17 @@ export function ConsentForm({
           {/* Name Input */}
           <form onSubmit={handleAccept} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="invitee-name">Your Name</Label>
+              <Label htmlFor={nameId}>Your Name</Label>
               <Input
-                id="invitee-name"
+                id={nameId}
                 placeholder="Enter your name"
                 value={inviteeName}
                 onChange={(e) => setInviteeName(e.target.value)}
                 disabled={isSubmitting}
-                aria-describedby={error ? "name-error" : undefined}
+                aria-describedby={error ? errorId : undefined}
               />
               {error && (
-                <p id="name-error" className="text-sm text-destructive">
+                <p id={errorId} className="text-sm text-destructive">
                   {error}
                 </p>
               )}

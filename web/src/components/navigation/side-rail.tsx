@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   Home,
   Users,
-  Folder,
   UserRound,
   ChevronLeft,
   ChevronRight,
@@ -24,7 +23,6 @@ interface SideRailProps {
 const NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Dashboard" },
   { href: "/partners", icon: Users, label: "Partners" },
-  { href: "/artifacts", icon: Folder, label: "Artifacts" },
   { href: "/account", icon: UserRound, label: "Account" },
 ] as const;
 
