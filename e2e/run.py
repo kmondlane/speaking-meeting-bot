@@ -546,7 +546,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
         async def bob_lists():
             await bob.goto(f"{WEB}/hub")
-            item = bob.get_by_role("link", name=re.compile("Agree on the launch date"))
+            item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
             await item.first.click()
             await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)

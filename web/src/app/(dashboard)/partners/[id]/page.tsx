@@ -118,7 +118,7 @@ export default function PartnerPage() {
                     className="block rounded-card border p-4 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium truncate">{talk.title || talk.goal}</span>
+                      <span className="font-medium truncate">{talk.goal || talk.title}</span>
                       <span className="text-xs text-muted-foreground shrink-0">
                         {formatDate(talk.created_at)}
                       </span>

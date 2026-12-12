@@ -81,6 +81,17 @@ export function otherPersonName(talk: Pick<Talk, "participants" | "viewerRole">)
   return talk.participants.find((p) => p.role === role)?.name;
 }
 
+/** A talk's name as you see it: the one you were invited to is with its creator. */
+export function talkTitle(
+  talk: Pick<Talk, "title" | "goal" | "participants" | "viewerRole">
+): string {
+  if (talk.viewerRole === "invitee") {
+    const name = otherPersonName(talk);
+    if (name) return `Talk with ${name}`;
+  }
+  return talk.title || talk.goal;
+}
+
 // =============================================================================
 // Metrics & Summary
 // =============================================================================

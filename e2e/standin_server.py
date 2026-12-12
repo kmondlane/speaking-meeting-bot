@@ -50,6 +50,13 @@ class _Completions:
 
 def main() -> None:
     import uvicorn
+    from datetime import timedelta
+
+    from core.intervention_engine import InterventionEngine
+
+    # Time shortcut: the facilitator stays quiet for a talk's first three
+    # minutes; here that is five seconds so the nudges can be checked.
+    InterventionEngine.FIRST_MINUTES_QUIET = timedelta(seconds=5)
 
     stand_ins = [
         patch("config.validation.run_startup_validation"),

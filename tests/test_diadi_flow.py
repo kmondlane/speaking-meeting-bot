@@ -408,6 +408,10 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
 
     TALK_STORE.pop(first)
     assert client.get(f"/talks/invite/{token}").status_code == 200
+    # And so does the creator's own page for it (this was "Talk not found").
+    reopened = client.get(f"/talks/{first}")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["id"] == first
 
     # Either person can stop it at any time; the creator for the whole pair.
     stopped = client.post(f"/partners/{partner['id']}/remember", json={"remember": False})

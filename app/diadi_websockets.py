@@ -18,7 +18,7 @@ from app.diadi_models import TalkStatus
 from core.talk_store import (
     TALK_EVENTS,
     broadcast_talk_event,
-    get_talk,
+    get_talk_async,
     get_talk_by_client_id,
     record_speaker_activity,
     record_speaker_durations,
@@ -155,8 +155,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
     """
     await websocket.accept()
 
-    # Validate talk exists
-    talk = get_talk(talk_id)
+    # Validate talk exists (a talk from before a restart is in the database)
+    talk = await get_talk_async(talk_id)
     if not talk:
         logger.warning(f"Talk events WebSocket: Talk {talk_id} not found")
         await websocket.close(code=4004, reason="Talk not found")

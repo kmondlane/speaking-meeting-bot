@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { Talk } from "@/types/talk";
-import { getStatusLabel, otherPersonName, talkHref } from "@/types/talk";
+import { getStatusLabel, otherPersonName, talkHref, talkTitle } from "@/types/talk";
 
 interface ActiveTalkCardProps {
   talk: Talk;
@@ -113,7 +113,7 @@ export function ActiveTalkCard({
       <CardContent className="space-y-4">
         {/* Talk title or goal as headline */}
         <h3 className="font-serif text-2xl font-semibold leading-tight">
-          {talk.title || talk.goal}
+          {talkTitle(talk)}
         </h3>
 
         {/* Goal preview if we have a separate title */}

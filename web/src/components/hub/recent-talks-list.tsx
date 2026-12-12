@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/common/empty-state";
 import type { Talk, TalkStatus } from "@/types/talk";
-import { getStatusLabel, getTalkStatusGroup, otherPersonName, talkHref } from "@/types/talk";
+import { getStatusLabel, getTalkStatusGroup, otherPersonName, talkHref, talkTitle } from "@/types/talk";
 
 interface RecentTalksListProps {
   talks: Talk[];
@@ -80,7 +80,7 @@ function TalkListItem({ talk }: { talk: Talk }) {
           <TalkStatusIcon status={talk.status} />
           <div className="flex-1 min-w-0">
             <h4 className="font-medium text-sm truncate group-hover:text-primary">
-              {talk.title || talk.goal}
+              {talkTitle(talk)}
             </h4>
             <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
               <span>{partnerName}</span>

@@ -350,7 +350,10 @@ async def get_talk(talk_id: str, client_request: Request):
         HTTPException: 404 if talk not found.
     """
     await _require_part_of_talk(talk_id, client_request)
-    talk = talk_service.get_talk(talk_id)
+    # After a restart only the database has it.
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
 
     if not talk:
         raise HTTPException(

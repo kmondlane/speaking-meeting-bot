@@ -23,6 +23,7 @@ from core.talk_store import (
     close_event_connections,
     create_talk as store_create_talk,
     get_talk as store_get_talk,
+    get_talk_async as store_get_talk_async,
     get_talk_by_invite_token as store_get_talk_by_token,
     get_summary,
     list_talks as store_list_talks,
@@ -263,7 +264,7 @@ class TalkService:
         Raises:
             ValueError: If talk not found or invalid token.
         """
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
         if talk.invite_token != invite_token:
@@ -313,7 +314,7 @@ class TalkService:
             ValueError: If talk not found or not ready.
             RuntimeError: If bot creation fails.
         """
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
         if talk.status != TalkStatus.READY:
@@ -450,7 +451,7 @@ class TalkService:
         """
         import asyncio
 
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
 
@@ -680,7 +681,7 @@ class TalkService:
         Raises:
             ValueError: If talk not found or not in progress.
         """
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
 
@@ -725,7 +726,7 @@ class TalkService:
         Raises:
             ValueError: If talk not found or not paused.
         """
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Talk not found")
 
@@ -772,7 +773,7 @@ class TalkService:
         Returns:
             True if summary was generated and stored, False otherwise.
         """
-        talk = store_get_talk(talk_id)
+        talk = await store_get_talk_async(talk_id)
         if not talk:
             logger.warning(f"Cannot generate summary: talk {talk_id} not found")
             return False
