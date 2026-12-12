@@ -63,3 +63,8 @@ export function endTalk(talkId: string): Promise<EndTalkResponse> {
 export function getTalkSummary(talkId: string): Promise<TalkSummary> {
   return apiRequest<TalkSummary>(talkPath(talkId, "/summary"));
 }
+
+/** The creator deletes a talk and everything Diadi kept from it. */
+export function deleteTalk(talkId: string): Promise<void> {
+  return apiRequest<void>(`/talks/${encodeURIComponent(talkId)}`, { method: "DELETE" });
+}

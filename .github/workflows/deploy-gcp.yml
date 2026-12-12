@@ -37,8 +37,22 @@ jobs:
             .
 
       - name: Deploy backend to Cloud Run
+        env:
+          # Optional repository variable: a Cloud Storage bucket for Diadi's
+          # database copy (core/db_backup.py). Without it, talks are lost on
+          # every deploy, because the container disk starts empty.
+          DIADI_BACKUP_BUCKET: ${{ vars.DIADI_BACKUP_BUCKET }}
         run: |
-          gcloud run deploy ${{ env.BACKEND_SERVICE }} \
+          BACKUP_FLAGS=()
+          if [ -n "$DIADI_BACKUP_BUCKET" ]; then
+            BACKUP_FLAGS=(
+              --execution-environment=gen2
+              --add-volume="name=diadi-data,type=cloud-storage,bucket=$DIADI_BACKUP_BUCKET"
+              --add-volume-mount="volume=diadi-data,mount-path=/mnt/diadi"
+              --update-env-vars="DIADI_DB_BACKUP_PATH=/mnt/diadi/diadi.db"
+            )
+          fi
+          gcloud run deploy ${{ env.BACKEND_SERVICE }} "${BACKUP_FLAGS[@]}" \
             --image "${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.BACKEND_SERVICE }}" \
             --region ${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} \

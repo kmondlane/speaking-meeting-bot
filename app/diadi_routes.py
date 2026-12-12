@@ -935,6 +935,32 @@ async def get_partner(partner_id: str, client_request: Request):
     return await _partner(partner_id, talks, with_talks=True)
 
 
+@router.delete(
+    "/talks/{talk_id}",
+    tags=["talks"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "Only the talk's creator can delete it"},
+        404: {"description": "Talk not found"},
+        409: {"description": "End the talk first"},
+    },
+)
+async def delete_talk(talk_id: str, client_request: Request):
+    """Delete a talk and everything Diadi kept from it: summary, follow-ups,
+    notes, check-ins and any email address. The partner's invite link stops
+    working. It can't be undone."""
+    from core.talk_store import forget_talk, get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    if _role_for(talk, None, client_request) != "creator":
+        raise HTTPException(status_code=403, detail="Only the talk's creator can delete it")
+    if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
+        raise HTTPException(status_code=409, detail="End the talk before deleting it")
+    await forget_talk(talk_id)
+
+
 # =============================================================================
 # "Remember our talks": cross-session memory, opt-in for both people
 # =============================================================================

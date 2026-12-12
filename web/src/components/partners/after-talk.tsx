@@ -2,6 +2,7 @@
 
 import type { ParticipantRole } from "@/types/talk";
 import { CheckInPrompt } from "./check-in-prompt";
+import { DeleteTalk } from "./delete-talk";
 import { FollowUps } from "./follow-ups";
 import { RememberToggle } from "./remember-toggle";
 
@@ -29,6 +30,7 @@ export function AfterTalk({ talkId, partnerName, rememberedBy, inviteToken }: Af
         rememberedBy={rememberedBy}
         inviteToken={inviteToken}
       />
+      {!inviteToken && <DeleteTalk talkId={talkId} partnerName={partnerName} />}
     </>
   );
 }

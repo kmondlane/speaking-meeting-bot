@@ -109,10 +109,14 @@ check-in lines so "strained" tracks the CSI's distress range.
 
 ## What is not done, and what to decide
 
-1. **Escalation never fires yet.** The intervention engine is called with a
-   tension score of 0, because nothing measures tension. The signal is wired
-   end to end and will work once tension detection exists (for example from
-   the transcript, or raised voices). Until then, it never counts.
+1. **Tension is measured from words only.** Since Dec 12 the bot scores
+   each finished utterance against the Four Horsemen cues (criticism,
+   contempt, defensiveness, stonewalling) plus swearing and absolutist words
+   (`core/tension.py`), and sends only the running level to the server. The
+   facilitator offers a cool-down when it stays above 0.7 for 30 seconds,
+   and each one counts towards the "cool-down" signal. It is a word list:
+   English only, blind to sarcasm and tone of voice. Check it against a few
+   real talks before relying on it.
 2. **Cross-session data is opt-in for both people.** Following the PRD
    (session-only data by default, cross-session memory opt-in), a talk
    counts towards the pair's health only when both people turn on
@@ -121,9 +125,10 @@ check-in lines so "strained" tracks the CSI's distress range.
    creator's choice carries over to their next talk with the same partner;
    the partner agrees on each talk, because their invite link is new each
    time. Without it, the status reads "Too early to tell" and says why.
-3. **Partners are matched by name.** Talks are grouped by the partner's
-   name as typed, so two different people with the same name would merge.
-   Partner accounts or a saved partner list would fix this.
+3. **Partners are people, not names.** Since Dec 12 each talk carries a
+   partner id. Starting a talk, the creator picks someone they've talked
+   with before or marks a same-named person as someone new. Older talks
+   without an id still group by name.
 4. **The partner's view relies on their invite link.** The link now finds
    ended talks in the database too, so it keeps working after a restart.
    A partner who loses the link still has no way back in; partner accounts

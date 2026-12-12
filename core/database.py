@@ -186,6 +186,8 @@ async def load_talks_for_owner(owner_session_id: str) -> list[str]:
 async def delete_talk_from_db(talk_id: str) -> bool:
     """Delete a talk from the database. Returns True if deleted."""
     db = get_db()
+    # The summary row refers to the talk, so it goes first.
+    await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
     cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
     await db.commit()
     return cursor.rowcount > 0

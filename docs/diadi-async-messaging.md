@@ -91,9 +91,20 @@ Follow-ups on agreements, from Dec 12:
 - Follow-ups wait for a real summary. When the AI summary fails, its
   stand-in action items are generic, so none are created.
 
-Still missing: notifications (nobody is told a note arrived), talk
-requests, appreciation notes, and a way for the partner to return without
-their invite link.
+Notifications, also from Dec 12:
+
+- In the app, each person's unread notes are counted from when they last
+  read a talk's follow-ups. The Partners list, the partner page and the
+  follow-ups card show them, and opening the card marks them read.
+- By email, opt-in per person per talk: the email says only that there is a
+  new note and links back. The note never goes in the email, the address is
+  never shown to the other person, and at most one email per person per talk
+  goes out in 15 minutes. It sends through Resend once `RESEND_API_KEY` and
+  `DIADI_EMAIL_FROM` are set; until then the option is hidden.
+- The creator can delete a talk and everything kept from it.
+
+Still missing: talk requests, appreciation notes, and a way for the partner
+to return without their invite link.
 
 ## What it needs underneath
 

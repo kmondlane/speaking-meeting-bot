@@ -12,6 +12,7 @@ original author's machine or help.
 | 1 | Backend builds and its tests pass from a clean checkout | Done | CI "Lint and test": ruff + full pytest suite |
 | 2 | Frontend builds from a clean checkout | Done | `web/src/lib` was never committed, so it was rewritten from how the pages use it and from the backend's `/talks` models. CI "Web app build" runs `npm ci`, `next build` (with lint) and `tsc` |
 | 3 | Deploy from the repo, not a laptop | Partly | `deploy-gcp.yml` runs on pushes to `gcp-deployment` only and has never run on GitHub; past deploys used `scripts/deploy_gcp.sh` by hand |
+| 3a | Talks survive a redeploy | Ready, needs a bucket | The container disk is wiped on every deploy. `core/db_backup.py` restores the database from a copy on start and keeps copying it while running; `deploy-gcp.yml` mounts a Cloud Storage bucket for it once the `DIADI_BACKUP_BUCKET` repository variable is set (`tests/test_db_backup.py`) |
 | 4 | No secret in the browser | Done | The MeetingBaas key is no longer baked into the frontend bundle; the server's own key is used even if an old frontend sends a header (`test_bot_uses_the_servers_key_whatever_the_browser_sends`) |
 | 5 | Sign-in session works between the two Cloud Run hosts | Done in code, unverified live | Production now sets `DIADI_ENV=production` (Secure, `SameSite=None` cookie) and `CORS_ALLOW_ORIGINS` to the frontend URL with credentials. Safari blocks third-party cookies, so a shared custom domain is the robust fix |
 | 6 | Create, start, pause, resume, end a talk | Done offline | `test_talk_runs_end_to_end_with_the_bot_faked`: real routes, websockets, storage and wire format; only MeetingBaas and the child process are faked |
@@ -23,3 +24,16 @@ original author's machine or help.
 | 12 | Interventions are spoken in the meeting | Done | Voice interventions are sent to the bot, which speaks them unless paused (`test_bot_speaks_interventions_and_pause_silences_it`, `SpeakInterventionTest`) |
 | 13 | Talk ends if the bot is removed or the call ends | Done | MeetingBaas's end-of-call webhook ends the talk without a second removal (`test_talk_ends_when_meetingbaas_says_the_bot_is_out`) |
 | 14 | Setup docs a new user can follow | Done, untried | `docs/diadi-setup.md` and `web/README.md`; nobody new has followed them yet |
+| 15 | Only a talk's two people can see or run it | Done | Talk pages, summaries, controls and the live event stream need the creator's session or the partner's invite token (`test_only_the_two_people_can_see_or_run_a_talk`); the creator's session id and check-in answers never leave the server |
+| 16 | Partners are people, not typed names | Done | Talks carry a partner id; the new-talk screen offers past partners and "Someone new" (`test_partners_are_people_not_just_names`). The creator's own name now shows on the invite |
+| 17 | People hear about new follow-up notes | Done in the app; email needs a provider | Unread counts and badges (`test_both_people_follow_up_on_what_they_agreed`). Opt-in email needs a Resend account, key and sending domain |
+| 18 | The cool-down offer can fire | Done offline | Bot-side tension scoring (`tests/test_tension.py`, `test_tension_sends_only_a_level_never_the_words`); untested on real speech |
+| 19 | People can delete what Diadi kept | Done | The creator deletes a talk with its summary, follow-ups, notes, check-ins and email address (`test_the_creator_can_delete_a_talk_and_everything_kept_with_it`) |
+
+## Left for a product decision
+
+- **The partner has no account.** They get in with each talk's invite link,
+  so a partner who loses it, or switches device, can't get back in. The
+  creator is in the same place across devices, because their identity is a
+  browser cookie. Accounts, or a lasting pair link, would fix both.
+- **Tension from tone of voice.** Today's scoring reads words only.

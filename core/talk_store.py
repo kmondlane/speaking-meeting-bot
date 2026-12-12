@@ -760,6 +760,24 @@ async def get_summary_async(talk_id: str) -> Optional[TalkSummary]:
     return None
 
 
+async def forget_talk(talk_id: str) -> None:
+    """Delete a talk and everything kept with it (summary, follow-ups,
+    check-ins, notes, emails), from memory and from the database."""
+    from core.database import delete_talk_from_db
+
+    for store in (TALK_STORE, TALK_SUMMARIES, TALK_BALANCE_METRICS, TALK_TENSION):
+        store.pop(talk_id, None)
+    stop_talk_timer(talk_id)
+    stop_balance_tracker(talk_id)
+    stop_intervention_engine(talk_id)
+    TALK_EVENTS.pop(talk_id, None)
+    try:
+        await delete_talk_from_db(talk_id)
+    except RuntimeError:
+        # No database (some tests run without one).
+        pass
+
+
 def delete_summary(talk_id: str) -> bool:
     """Delete a talk summary by talk ID.
 

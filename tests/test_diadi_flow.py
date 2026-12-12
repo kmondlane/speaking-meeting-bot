@@ -618,3 +618,16 @@ def test_partners_are_people_not_just_names(client):
         },
     )
     assert refused.status_code == 404
+
+
+def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    stranger = TestClient(client.app)
+    assert stranger.delete(f"/talks/{talk_id}").status_code == 403
+
+    assert client.delete(f"/talks/{talk_id}").status_code == 204
+    assert client.get(f"/talks/{talk_id}").status_code == 404
+    assert client.get(f"/talks/invite/{token}").status_code == 404
+    assert client.get("/partners").json()["partners"] == []
+    assert client.delete(f"/talks/{talk_id}").status_code == 404

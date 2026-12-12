@@ -104,15 +104,26 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def _diadi_db_startup() -> None:
-        from core.database import init_db
+        from core.database import DB_PATH, init_db
+        from core.db_backup import Backups, backup_interval, backup_path, restore_if_missing
 
+        # With DIADI_DB_BACKUP_PATH set, a fresh container (a redeploy) starts
+        # from the last copy, and copies keep being made while it runs.
+        copy_path = backup_path()
+        restore_if_missing(DB_PATH, copy_path)
         await init_db()
+        if copy_path:
+            app.state.diadi_backups = Backups(DB_PATH, copy_path, backup_interval())
+            app.state.diadi_backups.start()
 
     @app.on_event("shutdown")
     async def _diadi_db_shutdown() -> None:
         from core.database import close_db
 
         await close_db()
+        backups = getattr(app.state, "diadi_backups", None)
+        if backups:
+            await backups.stop()
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error_without_input(
