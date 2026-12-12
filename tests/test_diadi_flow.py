@@ -638,6 +638,18 @@ def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
 # =============================================================================
 
 
+def _another_browser(client):
+    """A second browser (its own cookies) served on the app's own event loop.
+
+    A TestClient that isn't entered runs each request on a short-lived loop.
+    Database writes the app leaves running in the background then finish on a
+    closed loop, which stops the shared database connection for good and
+    hangs every later test."""
+    other = TestClient(client.app)
+    other.portal = client.portal
+    return other
+
+
 def _sign_in(client, email, **extra):
     from urllib.parse import parse_qs, urlparse
 
@@ -671,7 +683,7 @@ def test_signing_in_keeps_your_talks_on_any_device(client, many_links):
     # The talk made before signing in came along.
     assert [t["id"] for t in laptop.get("/talks").json()["talks"]] == [first]
 
-    phone = TestClient(client.app)
+    phone = _another_browser(client)
     assert phone.get("/talks").json()["talks"] == []
     assert phone.get(f"/talks/{first}").status_code == 403
     _sign_in(phone, "ana@example.com", next="//elsewhere.example")
@@ -717,7 +729,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     talk_id = _create_talk(client, creator_name="Ana", skip_consent=False)
     token = client.get(f"/talks/{talk_id}").json()["invite_token"]
 
-    bob = TestClient(client.app)
+    bob = _another_browser(client)
     claim = {"invite_token": token}
     assert bob.post(f"/talks/{talk_id}/claim", json=claim).status_code == 401
     _sign_in(bob, "bob@example.com")
@@ -729,7 +741,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     assert consent.status_code == 200, consent.text
 
     # On another device Bob finds the talk without the invite link.
-    bob_phone = TestClient(client.app)
+    bob_phone = _another_browser(client)
     _sign_in(bob_phone, "bob@example.com")
     partners = bob_phone.get("/partners").json()["partners"]
     assert len(partners) == 1
@@ -748,7 +760,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     assert client.get(f"/talks/{talk_id}").json()["remembered_by"] == ["invitee"]
 
     # Nobody else can take the talk, and the creator can't claim her own.
-    carol = TestClient(client.app)
+    carol = _another_browser(client)
     _sign_in(carol, "carol@example.com")
     assert carol.post(f"/talks/{talk_id}/claim", json=claim).status_code == 409
     _sign_in(client, "ana@example.com")
@@ -770,7 +782,7 @@ def test_deleting_an_account_removes_what_is_yours(client, many_links):
     mine = _create_talk(client, creator_name="Ana")
     mine_token = client.get(f"/talks/{mine}").json()["invite_token"]
 
-    carol = TestClient(client.app)
+    carol = _another_browser(client)
     invited = _create_talk(carol, creator_name="Carol", partner_name="Ana")
     invited_token = carol.get(f"/talks/{invited}").json()["invite_token"]
     claim = {"invite_token": invited_token}
