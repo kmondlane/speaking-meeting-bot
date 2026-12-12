@@ -36,9 +36,14 @@ async def diadi_db(tmp_path, monkeypatch):
     await database.init_db()
     yield
     await database.close_db()
+    from core.connection import MEETING_DETAILS
+    from core.process import PIPECAT_PROCESSES
     from core.talk_store import TALK_STORE
 
+    # Bots started here are never ended; later tests count live bots.
     TALK_STORE.clear()
+    MEETING_DETAILS.clear()
+    PIPECAT_PROCESSES.clear()
 
 
 @pytest.fixture
@@ -169,7 +174,7 @@ async def test_sign_in_links_are_rate_limited_per_browser(app, monkeypatch):
             (await client.post("/auth/sign-in", json={"email": f"p{i}@example.com"})).status_code
             for i in range(3)
         ]
-    assert codes == [200, 200, 429]
+    assert codes == [202, 202, 429]
 
 
 @pytest.mark.asyncio

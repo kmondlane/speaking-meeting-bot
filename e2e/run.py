@@ -343,7 +343,12 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         assert "client_id" not in body and "bot_id" not in body, body
         import json as _json
 
-        with urllib.request.urlopen(f"{API}/_standin/talks/{state['talk_id']}/bot") as r:
+        # A test-only route, behind the server's API key like the bot API.
+        lookup = urllib.request.Request(
+            f"{API}/_standin/talks/{state['talk_id']}/bot",
+            headers={"x-meeting-baas-api-key": "standin"},
+        )
+        with urllib.request.urlopen(lookup) as r:
             state["client_id"] = _json.loads(r.read())["client_id"]
         assert state["client_id"], "the stand-in server has no bot for this talk"
         await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
