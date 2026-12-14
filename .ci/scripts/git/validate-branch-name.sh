@@ -68,14 +68,15 @@ validate_pull_request_target_policy() {
       exit 1
       ;;
     main)
-      # Two long-lived branches only: preprod is promoted into main, and a
-      # vX.Y.Z tag on main's head ships prod.
-      if [[ "$current_branch" == "$PREPROD_BRANCH" ]]; then
+      # Upstream promotes preprod into main. This fork has no preprod branch
+      # (a push to preprod deploys preprod), so naming-convention branches may
+      # also go straight into main. Merging into main deploys nothing.
+      if [[ "$current_branch" == "$PREPROD_BRANCH" || "$current_branch" =~ $BRANCH_PATTERN ]]; then
         return
       fi
 
-      echo "[ERROR] PRs targeting 'main' must come from '$PREPROD_BRANCH'." >&2
-      echo "[ERROR] Allowed source branch: $PREPROD_BRANCH." >&2
+      echo "[ERROR] PRs targeting 'main' must come from '$PREPROD_BRANCH' or a naming-convention branch." >&2
+      echo "[ERROR] Allowed source branches: $PREPROD_BRANCH, feature/<kebab-case-description>, fix/<kebab-case-description>, chore/<kebab-case-description>, feat/<kebab-case-description>, or bugfix/<kebab-case-description>." >&2
       exit 1
       ;;
   esac
