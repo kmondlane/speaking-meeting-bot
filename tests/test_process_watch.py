@@ -63,7 +63,13 @@ class UnexpectedExitTest(unittest.TestCase):
         self.end_talk.stop()
         message_router.closing_clients.clear()
         STOPPING_BOTS.discard(self.client_id)
-        for table in (MEETING_DETAILS, BOT_CREDENTIALS, PIPECAT_PROCESSES):
+        for table in (
+            MEETING_DETAILS,
+            BOT_CREDENTIALS,
+            PIPECAT_PROCESSES,
+            registry.pipecat_connections,
+            registry.active_connections,
+        ):
             table.pop(self.client_id, None)
 
     def _watch(self, process) -> None:
