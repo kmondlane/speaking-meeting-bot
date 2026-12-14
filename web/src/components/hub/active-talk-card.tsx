@@ -58,7 +58,7 @@ function ParticipantInfo({ talk }: { talk: Talk }) {
     <div className="flex items-center gap-3">
       {/* Avatar placeholder */}
       <div className="h-10 w-10 rounded-full bg-secondary/30 flex items-center justify-center">
-        <span className="text-sm font-medium text-secondary-foreground">
+        <span className="text-sm font-medium text-secondary">
           {partnerName.charAt(0).toUpperCase()}
         </span>
       </div>
@@ -88,7 +88,7 @@ export function ActiveTalkCard({
 
   // Determine CTA text
   const ctaText = isReady
-    ? "Join Talk"
+    ? "Open Talk"
     : isInProgress
       ? "Rejoin Talk"
       : isPaused
@@ -134,11 +134,12 @@ export function ActiveTalkCard({
           </div>
         )}
       </CardContent>
-      <CardFooter className="flex gap-3">
+      <CardFooter className="flex flex-wrap gap-3">
         <Button asChild className="flex-1">
           <Link href={talkLink}>{ctaText}</Link>
         </Button>
-        {!invited && !isInProgress && !isPaused && (
+        {/* Details only when the main button goes somewhere else (the live screen) */}
+        {!invited && talkLink !== `/talks/${talk.id}` && (
           <Button variant="outline" asChild>
             <Link href={`/talks/${talk.id}`}>Details</Link>
           </Button>

@@ -107,7 +107,7 @@ function SynthesisBoardHeader({
             variant="ghost"
             size="sm"
             onClick={onBack}
-            className="h-8 w-8 p-0 sm:w-auto sm:px-2 shrink-0"
+            className="h-11 w-11 p-0 sm:h-8 sm:w-auto sm:px-2 shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="sr-only">Back</span>
@@ -133,7 +133,7 @@ function SynthesisBoardHeader({
       </div>
 
       {/* Right side: Actions */}
-      <div className="flex items-center gap-2 w-full sm:w-auto">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {onShare && (
           <Button variant="outline" size="sm" onClick={onShare} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Share2 className="mr-1 sm:mr-2 h-4 w-4" />
@@ -143,7 +143,7 @@ function SynthesisBoardHeader({
         {onDownload && (
           <Button variant="secondary" size="sm" onClick={onDownload} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Download className="mr-1 sm:mr-2 h-4 w-4" />
-            <span>Print or save as PDF</span>
+            <span>Save as PDF</span>
           </Button>
         )}
       </div>

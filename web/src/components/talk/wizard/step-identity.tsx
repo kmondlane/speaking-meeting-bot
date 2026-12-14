@@ -58,7 +58,7 @@ export function StepIdentity() {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          00 / IDENTITY & BOND
+          01 / IDENTITY & BOND
         </span>
       </div>
 

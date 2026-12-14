@@ -52,7 +52,7 @@ function WizardProgress() {
             {index < currentStep ? (
               <CheckCircle2 className="h-4 w-4" />
             ) : (
-              index
+              index + 1
             )}
           </div>
           {index < steps.length - 1 && (
@@ -334,14 +334,14 @@ export default function NewTalkPage() {
         {/* Wizard container */}
         {fromRequest.ready ? (
           <WizardProvider initialData={fromRequest.initialData}>
-            <Card className="p-6 md:p-8">
+            <Card className="p-4 sm:p-6 md:p-8">
               <WizardProgress />
               <MobileProgress />
               <WizardContentWithSubmit onCreateTalk={handleCreateTalk} />
             </Card>
           </WizardProvider>
         ) : (
-          <Card className="p-6 md:p-8">
+          <Card className="p-4 sm:p-6 md:p-8">
             <p className="text-sm text-muted-foreground">Loading…</p>
           </Card>
         )}

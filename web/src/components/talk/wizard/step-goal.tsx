@@ -55,7 +55,7 @@ export function StepGoal() {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          01 / TALK GOAL
+          02 / TALK GOAL
         </span>
       </div>
 
@@ -114,7 +114,7 @@ export function StepGoal() {
               type="datetime-local"
               value={formData.scheduledAt || ""}
               onChange={(e) => setFieldValue("scheduledAt", e.target.value || undefined)}
-              className={`pl-10 ${scheduledAtError ? "border-destructive" : ""}`}
+              className={`pl-10 min-w-0 w-full appearance-none [&::-webkit-date-and-time-value]:text-left ${scheduledAtError ? "border-destructive" : ""}`}
               aria-invalid={!!scheduledAtError}
               aria-describedby={scheduledAtError ? "scheduledAt-error" : "scheduledAt-hint"}
             />

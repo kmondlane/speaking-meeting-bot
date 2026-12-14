@@ -255,7 +255,13 @@ def shown(locator):
 
 
 AUDIT_JS = r"""
-(phone) => {
+async (phone) => {
+  // Measure settled colors, not a hover or step change halfway through its transition.
+  const moving = document.getAnimations().filter((a) => a instanceof CSSTransition);
+  await Promise.race([
+    Promise.all(moving.map((a) => a.finished.catch(() => null))),
+    new Promise((r) => setTimeout(r, 800)),
+  ]);
   const parse = (c) => {
     const m = c && c.match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
@@ -381,13 +387,17 @@ class Walk:
                     wide = await page.evaluate(
                         """() => {
                           const extra = document.documentElement.scrollWidth - innerWidth;
-                          let worst = null, right = innerWidth;
-                          for (const el of document.querySelectorAll('body *')) {
+                          // The innermost elements that stick out past the right edge.
+                          const out = Array.from(document.querySelectorAll('body *')).filter((el) => {
                             const r = el.getBoundingClientRect();
-                            if (r.width && r.right > right + 1) { right = r.right; worst = el; }
-                          }
-                          const name = worst ? worst.tagName.toLowerCase() + (worst.id ? '#' + worst.id : '') +
-                            ' "' + (worst.innerText || worst.getAttribute('placeholder') || '').trim().slice(0, 30) + '"' : '';
+                            return r.width && r.right > innerWidth + 1;
+                          });
+                          const leaves = out.filter((el) => !out.some((o) => o !== el && el.contains(o)));
+                          const name = leaves.slice(0, 3).map((el) =>
+                            el.tagName.toLowerCase() + '.' + String(el.className || '').split(' ').slice(0, 3).join('.') +
+                            ' "' + (el.innerText || el.getAttribute('placeholder') || el.getAttribute('aria-label') || '')
+                              .trim().replace(/\\s+/g, ' ').slice(0, 30) + '" right=' + Math.round(el.getBoundingClientRect().right)
+                          ).join('; ');
                           return [extra, name];
                         }"""
                     )
@@ -538,7 +548,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         if not anonymous:
             await anon.click()
             await expect(anon).to_have_attribute("aria-checked", "false")
-        await page.get_by_role("button", name="Accept & Initialize Room").click()
+        await page.get_by_role("button", name="Continue to Meeting Link").click()
         await expect(page.get_by_role("heading", name="Invite Your Partner")).to_be_visible()
         await page.locator("#meeting-url").fill(MEETING)
         async with page.expect_response(
@@ -855,7 +865,7 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_role("button", name="Continue to Facilitator").click()
         await alice.get_by_role("button", name="Review & Connect").click()
         await expect(alice.get_by_role("heading", name="Final Review")).to_be_visible()
-        await alice.get_by_role("button", name="Accept & Initialize Room").click()
+        await alice.get_by_role("button", name="Continue to Meeting Link").click()
         await alice.locator("#meeting-url").fill(MEETING)
         async with alice.expect_response(
             lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"

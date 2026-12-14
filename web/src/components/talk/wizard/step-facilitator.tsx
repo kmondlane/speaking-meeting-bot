@@ -50,7 +50,7 @@ export function StepFacilitator() {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          02 / FACILITATOR CALIBRATION
+          03 / FACILITATOR CALIBRATION
         </span>
       </div>
 

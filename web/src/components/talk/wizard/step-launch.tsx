@@ -219,7 +219,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          04 / LAUNCH HUB
+          05 / LAUNCH HUB
         </span>
       </div>
 

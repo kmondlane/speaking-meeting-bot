@@ -46,9 +46,10 @@
     --radius: 0.5rem;
 
     /* Status colors */
-    --status-active: 145 20% 41%;
-    --status-warning: 38 92% 40%;
-    --status-error: 0 72% 45%;
+    /* Status colors are used as text on light tints too, so each reads at 4.5:1 or more. */
+    --status-active: 145 25% 30%;
+    --status-warning: 32 90% 30%;
+    --status-error: 0 72% 42%;
     --status-info: 217 70% 45%;
 
     /* Sidebar */

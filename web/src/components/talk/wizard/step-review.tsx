@@ -202,7 +202,7 @@ export function StepReview() {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          03 / REVIEW & CONFIRM
+          04 / REVIEW & CONFIRM
         </span>
       </div>
 
@@ -350,7 +350,7 @@ export function StepReview() {
           onClick={handleContinue}
           className="w-full sm:w-auto sm:ml-auto"
         >
-          Accept & Initialize Room
+          Continue to Meeting Link
           <ArrowRight className="ml-2 h-4 w-4" />
         </Button>
       </div>

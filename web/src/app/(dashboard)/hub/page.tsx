@@ -109,7 +109,7 @@ export default function HubPage() {
   // Loading state
   if (isLoading) {
     return (
-      <div className="p-6 md:p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="max-w-4xl mx-auto">
           <div className="animate-pulse space-y-6">
             <div className="h-10 bg-muted rounded-lg w-full max-w-md" />
@@ -129,7 +129,7 @@ export default function HubPage() {
   if (error) {
     const parsedError = parseError(error);
     return (
-      <div className="p-6 md:p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="max-w-4xl mx-auto">
           <HubHeader />
           <div className="mt-8">
@@ -148,7 +148,7 @@ export default function HubPage() {
   // Empty state - no talks at all
   if (talks.length === 0) {
     return (
-      <div className="p-6 md:p-8">
+      <div className="p-4 sm:p-6 md:p-8">
         <div className="max-w-4xl mx-auto">
           <HubHeader />
           <div className="mt-16">
@@ -182,7 +182,7 @@ export default function HubPage() {
   }
 
   return (
-    <div className="p-6 md:p-8">
+    <div className="p-4 sm:p-6 md:p-8">
       <div className="max-w-4xl mx-auto">
         {/* Header with title and search */}
         <HubHeader />
@@ -277,7 +277,7 @@ function StartSessionCard() {
   return (
     <section
       aria-labelledby="start-session-title"
-      className="diadi-card p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      className="diadi-card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
     >
       <div>
         <h2 id="start-session-title" className="font-serif text-xl font-semibold">
