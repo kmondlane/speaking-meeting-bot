@@ -15,6 +15,7 @@ import type {
   ParticipantStatusData,
   AIStatusData,
   GoalDriftData,
+  ToneUpdateData,
   ErrorData,
 } from '@/types/events';
 import type { Intervention } from '@/types/intervention';
@@ -126,6 +127,9 @@ export function useTalkEvents(
         break;
       case 'goal_drift':
         currentHandlers.onGoalDrift?.(event.data as GoalDriftData);
+        break;
+      case 'tone_update':
+        currentHandlers.onToneUpdate?.(event.data as ToneUpdateData);
         break;
       case 'error':
         currentHandlers.onError?.(event.data as ErrorData);

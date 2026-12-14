@@ -17,6 +17,7 @@ export type TalkEventType =
   | 'escalation'
   | 'time_remaining'
   | 'goal_drift'
+  | 'tone_update'
   | 'participant_status'
   | 'ai_status'
   | 'error';
@@ -36,8 +37,8 @@ export interface TalkEvent<T = unknown> {
 // =============================================================================
 
 export interface BalanceUpdateData {
-  participantA: { id: string; name: string; percentage: number };
-  participantB: { id: string; name: string; percentage: number };
+  participantA: { id: string; name: string; percentage: number; seconds?: number };
+  participantB: { id: string; name: string; percentage: number; seconds?: number };
   status: 'balanced' | 'mild_imbalance' | 'severe_imbalance';
 }
 
@@ -80,6 +81,12 @@ export interface GoalDriftData {
   isOnGoal: boolean;
   driftDurationSeconds: number;
   originalGoal: string;
+}
+
+export interface ToneUpdateData {
+  /** Room tension from 0 (calm) to 1 (tense). */
+  level: number;
+  label: 'calm' | 'warming' | 'tense';
 }
 
 export interface ErrorData {
@@ -221,6 +228,7 @@ export interface TalkEventHandlers {
   onParticipantStatus?: (data: ParticipantStatusData) => void;
   onAIStatus?: (data: AIStatusData) => void;
   onGoalDrift?: (data: GoalDriftData) => void;
+  onToneUpdate?: (data: ToneUpdateData) => void;
   onError?: (data: ErrorData) => void;
   onConnect?: () => void;
   onDisconnect?: (reason?: string) => void;

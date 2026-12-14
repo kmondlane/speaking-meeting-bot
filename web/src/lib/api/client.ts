@@ -24,6 +24,11 @@ function absoluteApiUrl(path: string): URL {
   return new URL(`${getApiBaseUrl()}${path}`, currentOrigin());
 }
 
+/** Absolute backend URL for a path, for requests apiRequest can't make (files). */
+export function apiUrl(path: string): string {
+  return absoluteApiUrl(path).toString();
+}
+
 /** Full WebSocket URL for a backend path such as `/talks/{id}/events`. */
 export function getWebSocketUrl(path: string): string {
   const suffix = path.startsWith("/") ? path : `/${path}`;

@@ -24,6 +24,12 @@ export interface FacilitatorConfig {
   interrupt_authority: boolean;
   direct_inquiry: boolean;
   silence_detection: boolean;
+  /** Person A and Person B instead of names, for the facilitator and summary. */
+  anonymous_mode?: boolean;
+  /** Live analysis, each switchable: room tone, tension alerts, speaking timer. */
+  sentiment_analysis?: boolean;
+  tension_alerts?: boolean;
+  dialogue_equity?: boolean;
 }
 
 export interface Talk {
@@ -374,4 +380,38 @@ export interface LinkPreviewResponse {
 export interface ClaimResponse {
   talk_id: string;
   claimed: boolean;
+}
+
+// =============================================================================
+// Talk preparation: shared files and private preparation
+// =============================================================================
+
+export type TalkFileVisibility = "shared" | "private";
+export type TalkFileKind = "text" | "audio" | "pdf" | "image";
+
+export interface TalkFileInfo {
+  id: string;
+  owner_role: ParticipantRole;
+  visibility: TalkFileVisibility;
+  name: string;
+  content_type: string;
+  kind: TalkFileKind;
+  size: number;
+  created_at: string;
+  /** Whether you added it. */
+  mine: boolean;
+}
+
+export interface TalkFileListResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  files: TalkFileInfo[];
+  max_bytes: number;
+}
+
+export interface PrepNote {
+  talk_id: string;
+  role: ParticipantRole;
+  text: string;
+  updated_at?: string | null;
 }

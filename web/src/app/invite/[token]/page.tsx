@@ -17,6 +17,7 @@ import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
 import { KeepOnAccount } from "@/components/account";
+import { TalkPrep } from "@/components/prep/talk-prep";
 import Link from "next/link";
 import type { Talk, ConsentRequest } from "@/lib/api/types";
 
@@ -237,6 +238,9 @@ export default function InvitePage() {
               />
             )}
           </div>
+          {talk.status !== "in_progress" && talk.status !== "paused" && (
+            <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
+          )}
           <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>

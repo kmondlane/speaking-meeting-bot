@@ -53,6 +53,10 @@ export const stepFacilitatorSchema = z.object({
     interruptAuthority: z.boolean(),
     directInquiry: z.boolean(),
     silenceDetection: z.boolean(),
+    anonymousMode: z.boolean().optional(),
+    sentimentAnalysis: z.boolean().optional(),
+    tensionAlerts: z.boolean().optional(),
+    dialogueEquity: z.boolean().optional(),
   }),
 });
 
@@ -169,6 +173,10 @@ const DEFAULT_FACILITATOR_CONFIG: FacilitatorConfig = {
   interruptAuthority: true,
   directInquiry: true,
   silenceDetection: true,
+  anonymousMode: false,
+  sentimentAnalysis: true,
+  tensionAlerts: true,
+  dialogueEquity: true,
 };
 
 const DEFAULT_FORM_DATA: TalkWizardFormData = {

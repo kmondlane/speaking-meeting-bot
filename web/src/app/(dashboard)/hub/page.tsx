@@ -36,6 +36,10 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     facilitator: {
       persona: apiTalk.facilitator.persona as Talk["facilitator"]["persona"],
       interruptAuthority: apiTalk.facilitator.interrupt_authority,
+      anonymousMode: apiTalk.facilitator.anonymous_mode ?? false,
+      sentimentAnalysis: apiTalk.facilitator.sentiment_analysis ?? true,
+      tensionAlerts: apiTalk.facilitator.tension_alerts ?? true,
+      dialogueEquity: apiTalk.facilitator.dialogue_equity ?? true,
       directInquiry: apiTalk.facilitator.direct_inquiry,
       silenceDetection: apiTalk.facilitator.silence_detection,
     },

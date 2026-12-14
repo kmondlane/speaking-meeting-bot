@@ -44,6 +44,10 @@ export interface FacilitatorConfig {
   interruptAuthority: boolean;
   directInquiry: boolean;
   silenceDetection: boolean;
+  anonymousMode?: boolean;
+  sentimentAnalysis?: boolean;
+  tensionAlerts?: boolean;
+  dialogueEquity?: boolean;
 }
 
 export interface Talk {
@@ -102,6 +106,8 @@ export interface ParticipantBalance {
   id: string;
   name: string;
   percentage: number;
+  /** Speaking time so far, in seconds, when the server sends it. */
+  seconds?: number;
 }
 
 export interface TalkBalanceMetrics {

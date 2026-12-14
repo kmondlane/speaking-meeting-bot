@@ -125,6 +125,10 @@ interface TalkFormData {
     interruptAuthority: boolean;
     directInquiry: boolean;
     silenceDetection: boolean;
+    anonymousMode?: boolean;
+    sentimentAnalysis?: boolean;
+    tensionAlerts?: boolean;
+    dialogueEquity?: boolean;
   };
   platform: "zoom" | "meet" | "teams" | "diadi";
   meetingUrl?: string;
@@ -290,6 +294,10 @@ export default function NewTalkPage() {
           interrupt_authority: formData.facilitator.interruptAuthority,
           direct_inquiry: formData.facilitator.directInquiry,
           silence_detection: formData.facilitator.silenceDetection,
+          anonymous_mode: formData.facilitator.anonymousMode ?? false,
+          sentiment_analysis: formData.facilitator.sentimentAnalysis ?? true,
+          tension_alerts: formData.facilitator.tensionAlerts ?? true,
+          dialogue_equity: formData.facilitator.dialogueEquity ?? true,
         },
         duration_minutes: formData.durationMinutes,
         scheduled_at: formData.scheduledAt || undefined,

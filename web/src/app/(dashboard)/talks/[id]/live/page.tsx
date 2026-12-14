@@ -12,7 +12,7 @@
 
 'use client';
 
-import { useEffect, useCallback, useMemo } from 'react';
+import { useEffect, useCallback, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, endTalk, pauseTalk, resumeTalk, logError } from '@/lib/api';
@@ -42,6 +42,7 @@ import type {
   AIStatusData,
   GoalDriftData,
   TalkStateData,
+  ToneUpdateData,
 } from '@/types/events';
 import type { Intervention } from '@/types/intervention';
 
@@ -72,6 +73,10 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     facilitator: {
       persona: apiTalk.facilitator.persona,
       interruptAuthority: apiTalk.facilitator.interrupt_authority,
+      anonymousMode: apiTalk.facilitator.anonymous_mode ?? false,
+      sentimentAnalysis: apiTalk.facilitator.sentiment_analysis ?? true,
+      tensionAlerts: apiTalk.facilitator.tension_alerts ?? true,
+      dialogueEquity: apiTalk.facilitator.dialogue_equity ?? true,
       directInquiry: apiTalk.facilitator.direct_inquiry,
       silenceDetection: apiTalk.facilitator.silence_detection,
     },
@@ -199,6 +204,53 @@ function TalkHeader({
   );
 }
 
+const TONE_TEXT: Record<ToneUpdateData['label'], string> = {
+  calm: 'Calm',
+  warming: 'Warming up',
+  tense: 'Tense',
+};
+
+/**
+ * Room tone from the facilitator's tension reading
+ */
+function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
+  const level = tone ? Math.max(0, Math.min(1, tone.level)) : 0;
+  return (
+    <div className="space-y-2" data-testid="room-tone">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium text-foreground">Room tone</span>
+        <span
+          className={cn(
+            'px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider',
+            !tone && 'bg-muted text-muted-foreground',
+            tone?.label === 'calm' && 'bg-status-active/10 text-status-active',
+            tone?.label === 'warming' && 'bg-warning/10 text-warning',
+            tone?.label === 'tense' && 'bg-destructive/10 text-destructive'
+          )}
+        >
+          {tone ? TONE_TEXT[tone.label] : 'Listening'}
+        </span>
+      </div>
+      <div
+        className="relative h-2 w-full overflow-hidden rounded-full bg-muted"
+        role="meter"
+        aria-label="Room tension"
+        aria-valuenow={Math.round(level * 100)}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div
+          className={cn(
+            'absolute left-0 top-0 h-full transition-all duration-500 ease-out',
+            level >= 0.7 ? 'bg-destructive' : level >= 0.35 ? 'bg-warning' : 'bg-status-active'
+          )}
+          style={{ width: `${Math.round(level * 100)}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Main metrics panel showing balance, timer, and goal
  */
@@ -211,7 +263,15 @@ function MetricsPanel({
   isOnGoal,
   goalDriftSeconds,
   onTick,
+  tone,
+  showBalance,
+  showTone,
+  anonymous,
 }: {
+  tone: ToneUpdateData | null;
+  showBalance: boolean;
+  showTone: boolean;
+  anonymous: boolean;
   balance: TalkBalanceMetrics | null;
   timeRemaining: TimeRemainingData | null;
   elapsedSeconds: number;
@@ -223,12 +283,29 @@ function MetricsPanel({
 }) {
   return (
     <div className="space-y-3 sm:space-y-4 p-3 sm:p-4">
+      {anonymous && (
+        <p className="text-xs text-muted-foreground" data-testid="anonymous-note">
+          Anonymous Mode is on. The facilitator calls you Person A and Person B.
+        </p>
+      )}
+
       {/* Talk Balance */}
-      <Card>
-        <CardContent className="p-3 sm:p-4">
-          <TalkBalance balance={balance} />
-        </CardContent>
-      </Card>
+      {showBalance && (
+        <Card>
+          <CardContent className="p-3 sm:p-4">
+            <TalkBalance balance={balance} />
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Room tone */}
+      {showTone && (
+        <Card>
+          <CardContent className="p-3 sm:p-4">
+            <RoomTone tone={tone} />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Timer */}
       <Card>
@@ -454,6 +531,11 @@ export default function LiveTalkPage() {
     [setBalance]
   );
 
+  const [tone, setTone] = useState<ToneUpdateData | null>(null);
+  const handleToneUpdate = useCallback((data: ToneUpdateData) => {
+    setTone(data);
+  }, []);
+
   const handleTimeRemaining = useCallback(
     (data: TimeRemainingData) => {
       setTimeRemaining(data);
@@ -531,6 +613,7 @@ export default function LiveTalkPage() {
   const handlers = useMemo(
     () => ({
       onBalanceUpdate: handleBalanceUpdate,
+      onToneUpdate: handleToneUpdate,
       onTimeRemaining: handleTimeRemaining,
       onAIStatus: handleAIStatus,
       onGoalDrift: handleGoalDrift,
@@ -542,6 +625,7 @@ export default function LiveTalkPage() {
     }),
     [
       handleBalanceUpdate,
+      handleToneUpdate,
       handleTimeRemaining,
       handleAIStatus,
       handleGoalDrift,
@@ -662,6 +746,10 @@ export default function LiveTalkPage() {
           isOnGoal={isOnGoal}
           goalDriftSeconds={goalDriftSeconds}
           onTick={incrementElapsed}
+          tone={tone}
+          showBalance={talk.facilitator.dialogueEquity ?? true}
+          showTone={talk.facilitator.sentimentAnalysis ?? true}
+          anonymous={talk.facilitator.anonymousMode ?? false}
         />
       </div>
 

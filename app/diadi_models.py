@@ -796,7 +796,7 @@ class TalkFileUpload(BaseModel):
 
     invite_token: Optional[str] = Field(None, max_length=200)
     name: str = Field(..., min_length=1, max_length=120)
-    content_type: str = Field(..., min_length=1, max_length=100)
+    content_type: str = Field("", max_length=100)
     visibility: str = Field(..., pattern="^(shared|private)$")
     data_base64: str = Field(..., min_length=1)
 

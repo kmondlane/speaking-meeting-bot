@@ -64,6 +64,7 @@ export type {
   AIStatus,
   AIStatusData,
   GoalDriftData,
+  ToneUpdateData,
   ErrorData,
   BalanceUpdateEvent,
   TimeRemainingEvent,

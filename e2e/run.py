@@ -374,7 +374,7 @@ async def sign_in_from(page: Page, email: str, name: str = "") -> None:
         await page.get_by_role("link", name="Open the sign-in link (local development only)").click()
 
 
-async def make_talk(page: Page, walk: Walk, state: dict) -> None:
+async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False) -> None:
     async def wizard_identity():
         await page.goto(f"{WEB}/talks/new")
         await expect(page.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
@@ -396,6 +396,17 @@ async def make_talk(page: Page, walk: Walk, state: dict) -> None:
         await expect(page.get_by_role("heading", name="Facilitator.")).to_be_visible()
         await page.get_by_role("button", name="Review & Connect").click()
         await expect(page.get_by_role("heading", name="Final Review")).to_be_visible()
+        # Privacy and live analysis switches: Anonymous Mode starts off, the
+        # three live analysis switches start on.
+        anon = page.get_by_role("switch", name="Anonymous Mode")
+        await expect(anon).to_have_attribute("aria-checked", "false")
+        for name in ("Sentiment Analysis", "Tension Alerts", "Dialogue Equity"):
+            await expect(page.get_by_role("switch", name=name)).to_have_attribute("aria-checked", "true")
+        await anon.click()
+        await expect(anon).to_have_attribute("aria-checked", "true")
+        if not anonymous:
+            await anon.click()
+            await expect(anon).to_have_attribute("aria-checked", "false")
         await page.get_by_role("button", name="Accept & Initialize Room").click()
         await expect(page.get_by_role("heading", name="Invite Your Partner")).to_be_visible()
         await page.locator("#meeting-url").fill(MEETING)
@@ -405,6 +416,11 @@ async def make_talk(page: Page, walk: Walk, state: dict) -> None:
             await page.get_by_role("button", name="Create Talk").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
+        facilitator = body["facilitator"]
+        assert facilitator["anonymous_mode"] is anonymous, facilitator
+        assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
+        assert facilitator["dialogue_equity"], facilitator
+        state["anonymous"] = anonymous
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]
         await page.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
@@ -426,6 +442,38 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
+
+    async def prep():
+        chat = "[12/01/26, 09:14] Bob: Can we talk about the launch plan this week?\n"
+        # Bob shares a chat export and keeps a private note.
+        await bob.locator("#add-file-shared").set_input_files(
+            {"name": "WhatsApp Chat.txt", "mimeType": "text/plain", "buffer": chat.encode()}
+        )
+        shared_bob = bob.get_by_test_id("shared-files")
+        await expect(shared_bob.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
+        note = "I want to say I'm stretched thin."
+        await bob.locator("#prep-note").fill(note)
+        await bob.get_by_role("button", name="Save notes").click()
+        await expect(bob.get_by_test_id("private-prep").get_by_text("Saved", exact=True)).to_be_visible(
+            timeout=WAIT
+        )
+        await bob.reload()
+        await expect(bob.locator("#prep-note")).to_have_value(note, timeout=WAIT)
+        # Alice sees the shared file, not Bob's note, and adds a private file of her own.
+        await alice.reload()
+        shared_alice = alice.get_by_test_id("shared-files")
+        await expect(shared_alice.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
+        await expect(alice.locator("#prep-note")).to_have_value("")
+        await alice.locator("#add-file-private").set_input_files(
+            {"name": "my notes.md", "mimeType": "text/markdown", "buffer": b"Ask about the timeline"}
+        )
+        await expect(alice.get_by_test_id("private-prep").get_by_text("my notes.md")).to_be_visible(
+            timeout=WAIT
+        )
+        await expect(shared_alice.get_by_text("my notes.md")).to_have_count(0)
+        await bob.reload()
+        await expect(shared_bob.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("my notes.md")).to_have_count(0)
 
     async def alice_starts():
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
@@ -470,6 +518,14 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("70%").first).to_be_visible()
+        # Speaking timer from the same durations.
+        await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
+        if state.get("anonymous"):
+            await expect(alice.get_by_test_id("anonymous-note")).to_be_visible()
+            await expect(alice.get_by_text("Person A", exact=True).first).to_be_visible(timeout=WAIT)
+        # Room tone from the bot's tension reading.
+        await bot.send({"type": "tension", "data": {"level": 0.9}, "session_id": talk_id})
+        await expect(alice.get_by_test_id("room-tone")).to_contain_text("Tense", timeout=WAIT)
         # A status the screen doesn't know (this broke the whole page before).
         await bot.send({"type": "ai_status", "data": {"status": "thinking"}, "session_id": talk_id})
         await expect(
@@ -512,6 +568,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(bob.get_by_role("button", name="Pause the facilitator")).to_be_visible(timeout=WAIT)
 
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
+    await walk.step("Bob shares a chat export and keeps a private note; Alice adds a private file", prep)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
@@ -877,7 +934,7 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
-        await make_talk(alice, walk, state)
+        await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)

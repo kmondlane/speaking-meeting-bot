@@ -3,9 +3,63 @@
 import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { ArrowRight, ArrowLeft, Pencil } from "lucide-react";
 import { PERSONA_OPTIONS } from "../persona-selector";
-import type { FacilitatorPersona } from "@/types/talk";
+import type { FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
+
+type ReviewSwitchKey = "anonymousMode" | "sentimentAnalysis" | "tensionAlerts" | "dialogueEquity";
+
+const DEFAULT_SWITCHES: Record<ReviewSwitchKey, boolean> = {
+  anonymousMode: false,
+  sentimentAnalysis: true,
+  tensionAlerts: true,
+  dialogueEquity: true,
+};
+
+const LIVE_ANALYSIS: { key: ReviewSwitchKey; label: string; description: string }[] = [
+  {
+    key: "sentimentAnalysis",
+    label: "Sentiment Analysis",
+    description: "Shows the room's tone, calm to tense, during the talk.",
+  },
+  {
+    key: "tensionAlerts",
+    label: "Tension Alerts",
+    description: "The facilitator steps in when tension stays high.",
+  },
+  {
+    key: "dialogueEquity",
+    label: "Dialogue Equity",
+    description: "A speaking timer for each of you, and a nudge when one voice dominates.",
+  },
+];
+
+function SettingSwitch({
+  id,
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium text-foreground block">
+          {label}
+        </label>
+        <p className="text-xs text-muted-foreground">{description}</p>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} aria-label={label} />
+    </div>
+  );
+}
 
 /**
  * Step 3: Final Review
@@ -112,7 +166,15 @@ function SummaryRow({ label, value, onEdit, truncate = false }: SummaryRowProps)
 }
 
 export function StepReview() {
-  const { formData } = useWizardFormData();
+  const { formData, setFieldValue } = useWizardFormData();
+
+  const switchValue = (key: ReviewSwitchKey): boolean =>
+    formData.facilitator[key] ?? DEFAULT_SWITCHES[key];
+
+  const setSwitch = (key: ReviewSwitchKey, value: boolean) => {
+    const facilitator: FacilitatorConfig = { ...formData.facilitator, [key]: value };
+    setFieldValue("facilitator", facilitator);
+  };
   const { nextStep, prevStep, goToStep, canGoBack } = useWizardNavigation();
 
   const handleContinue = () => {
@@ -226,6 +288,48 @@ export function StepReview() {
                   </span>
                 )}
             </div>
+          </div>
+
+          {/* Privacy */}
+          <div className="pt-4 mt-2 border-t border-border">
+            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
+              Privacy
+            </span>
+            <SettingSwitch
+              id="anonymous-mode"
+              label="Anonymous Mode"
+              description="The facilitator and the summary call you Person A and Person B, and your names aren't sent to the AI. Names you type in the goal or in files stay as written."
+              checked={switchValue("anonymousMode")}
+              onChange={(value) => setSwitch("anonymousMode", value)}
+            />
+          </div>
+
+          {/* Live analysis */}
+          <div className="pt-4 mt-2 border-t border-border">
+            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
+              Live Analysis
+            </span>
+            {LIVE_ANALYSIS.map((item) => (
+              <SettingSwitch
+                key={item.key}
+                id={`live-${item.key}`}
+                label={item.label}
+                description={item.description}
+                checked={switchValue(item.key)}
+                onChange={(value) => setSwitch(item.key, value)}
+              />
+            ))}
+          </div>
+
+          {/* Knowledge base */}
+          <div className="pt-4 mt-2 border-t border-border">
+            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
+              Knowledge Base
+            </span>
+            <p className="text-sm text-muted-foreground">
+              Once the room is set up, you can share files with {formData.partnerName || "your partner"}, like
+              a chat export or a voice memo, and keep private preparation only you see.
+            </p>
           </div>
         </div>
       </Card>
