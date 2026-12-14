@@ -416,7 +416,8 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
             await page.get_by_role("button", name="Create Talk").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
-        facilitator = body["facilitator"]
+        # The create response holds only ids; the switches are in the request.
+        facilitator = (await created.value).request.post_data_json["facilitator"]
         assert facilitator["anonymous_mode"] is anonymous, facilitator
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
