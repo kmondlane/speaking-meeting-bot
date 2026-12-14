@@ -85,14 +85,15 @@ function FileRow({
 
   return (
     <li className="py-2 space-y-2" data-testid="talk-file">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <KindIcon kind={file.kind} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-32">
           <p className="text-sm font-medium truncate">{file.name}</p>
           <p className="text-xs text-muted-foreground">
             {who} · {formatSize(file.size)}
           </p>
         </div>
+        <div className="ml-auto flex items-center gap-2">
         <Button
           type="button"
           size="sm"
@@ -114,6 +115,7 @@ function FileRow({
             Remove
           </Button>
         )}
+        </div>
       </div>
       {audioUrl && <audio controls src={audioUrl} className="w-full" />}
       {error && (
@@ -226,7 +228,7 @@ export function TalkPrep({
   return (
     <div className="space-y-4">
       <Card data-testid="shared-files">
-        <CardHeader>
+        <CardHeader className="p-4 sm:p-6">
           <CardTitle className="flex items-center gap-2 text-lg">
             <Users className="h-5 w-5" aria-hidden="true" />
             Shared files
@@ -237,7 +239,7 @@ export function TalkPrep({
             open, but the facilitator doesn&apos;t read them.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
           {files.isError && (
             <p className="text-sm text-destructive" role="alert">
               {parseError(files.error).message}
@@ -268,7 +270,7 @@ export function TalkPrep({
       </Card>
 
       <Card data-testid="private-prep">
-        <CardHeader>
+        <CardHeader className="p-4 sm:p-6">
           <CardTitle className="flex items-center gap-2 text-lg">
             <Lock className="h-5 w-5" aria-hidden="true" />
             Private preparation
@@ -277,7 +279,7 @@ export function TalkPrep({
             Only you see this. It isn&apos;t shared with {partnerName} or the facilitator.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
           <div className="space-y-2">
             <Label htmlFor="prep-note">Your notes</Label>
             <Textarea
