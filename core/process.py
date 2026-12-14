@@ -17,6 +17,25 @@ from utils.runtime import get_state_dir
 PIPECAT_PROCESSES: Dict[str, subprocess.Popen] = {}
 PERSONA_PAYLOAD_TTL_SECONDS = 3600
 
+# The repo root, so the child can import the API's own packages (utils,
+# config, meetingbaas_pipecat). Run as ``python scripts/meetingbaas.py``,
+# Python puts only scripts/ on the path; the Docker image sets PYTHONPATH,
+# but a local run (poetry run, a fresh checkout) does not, and every bot
+# child died at its first import.
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def child_env(base: Dict[str, str] | None = None) -> Dict[str, str]:
+    """The environment for a bot child: the API's own, with the repo root on
+    PYTHONPATH."""
+    env = dict(os.environ if base is None else base)
+    paths = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
+    if REPO_ROOT not in (os.path.abspath(p) for p in paths):
+        paths.insert(0, REPO_ROOT)
+    env["PYTHONPATH"] = os.pathsep.join(paths)
+    return env
+
+
 def stream_output(pipe, prefix):
     for line in iter(pipe.readline, ''):
         print(f"{prefix} {line.strip()}")
@@ -58,6 +77,7 @@ def start_pipecat_warmup() -> None:
     try:
         process = subprocess.Popen(
             [sys.executable, script_path, "--warmup"],
+            env=child_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -170,21 +190,21 @@ def start_pipecat_process(
     if meetingbaas_bot_id:
         command.extend(["--meetingbaas-bot-id", meetingbaas_bot_id])
 
-    child_env = os.environ.copy()
+    env = child_env()
     if mcp_runtime_headers:
-        child_env["MCP_RUNTIME_HEADERS_JSON"] = json.dumps(mcp_runtime_headers)
+        env["MCP_RUNTIME_HEADERS_JSON"] = json.dumps(mcp_runtime_headers)
     # The callback secret travels with the provider keys: memory only in the
     # API, environment only in the child, never in the persona payload file.
     callback_secret = (credentials or {}).get("callback_secret")
     if callback_secret:
-        child_env["CUSTOMER_CALLBACK_SECRET"] = callback_secret
+        env["CUSTOMER_CALLBACK_SECRET"] = callback_secret
     if credentials:
         # Caller-supplied keys override the server's for this child only. The
         # runner keeps reading the same env vars, so it needs no change.
         overrides = credential_env_overrides(
             resolve_llm_provider(persona_data), credentials
         )
-        child_env.update(overrides)
+        env.update(overrides)
         logger.info(
             f"Using caller-supplied credentials for client {client_id}: "
             f"{', '.join(sorted(overrides))}"
@@ -193,7 +213,7 @@ def start_pipecat_process(
     try:
         process = subprocess.Popen(
             command,
-            env=child_env,
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,  # Capture output as text

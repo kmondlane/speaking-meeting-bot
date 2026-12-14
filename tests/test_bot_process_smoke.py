@@ -109,8 +109,17 @@ def test_bot_child_import_warmup_exits_cleanly():
     import subprocess
     import sys
 
+    from core.process import child_env
+
     script = os.path.join(os.path.dirname(__file__), "..", "scripts", "meetingbaas.py")
+    # From outside the repo, as a local install might run it, with the env the
+    # API gives every child.
     result = subprocess.run(
-        [sys.executable, script, "--warmup"], capture_output=True, text=True, timeout=300
+        [sys.executable, script, "--warmup"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        cwd="/",
+        env=child_env(),
     )
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-3000:]

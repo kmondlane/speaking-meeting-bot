@@ -8,6 +8,7 @@ because the bot was ended on purpose is left alone.
 """
 
 import asyncio
+import os
 import subprocess
 import sys
 import unittest
@@ -138,6 +139,30 @@ class UnexpectedExitTest(unittest.TestCase):
         self._watch(stand_in)
         self.mock_leave.assert_not_called()
         self.assertIn(self.client_id, MEETING_DETAILS)
+
+        async def track():
+            lifecycle.track_bot_process(self.client_id, stand_in)
+            return self.client_id in lifecycle.WATCH_TASKS
+
+        self.assertFalse(asyncio.run(track()))
+        self.assertIs(PIPECAT_PROCESSES[self.client_id], stand_in)
+
+
+class ChildEnvTest(unittest.TestCase):
+    """Found with the smoke test: run as ``python scripts/meetingbaas.py``
+    outside Docker, the child could not import the repo's own packages."""
+
+    def test_repo_root_is_put_on_the_path(self):
+        from core.process import REPO_ROOT, child_env
+
+        env = child_env({"PYTHONPATH": "/somewhere/else"})
+        self.assertEqual(env["PYTHONPATH"].split(os.pathsep), [REPO_ROOT, "/somewhere/else"])
+
+    def test_repo_root_is_not_added_twice(self):
+        from core.process import REPO_ROOT, child_env
+
+        env = child_env({"PYTHONPATH": REPO_ROOT})
+        self.assertEqual(env["PYTHONPATH"], REPO_ROOT)
 
 
 # --- A Diadi talk, through the API ------------------------------------------

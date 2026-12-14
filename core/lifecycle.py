@@ -112,6 +112,8 @@ async def _wait_for_exit(process: subprocess.Popen, timeout: float) -> bool:
 def track_bot_process(client_id: str, process: subprocess.Popen) -> None:
     """Remember a bot's Pipecat child and watch it for an unexpected exit."""
     PIPECAT_PROCESSES[client_id] = process
+    if not isinstance(process, subprocess.Popen):
+        return  # a stand-in (tests, the browser test's server): no child to watch
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
