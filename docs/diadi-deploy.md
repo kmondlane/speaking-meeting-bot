@@ -76,7 +76,10 @@ On every start the backend logs one warning per missing setting
   shows whose account it is and asks first, and never moves that browser's
   talks.
 - Either person can pause or end the facilitator.
-- Deleting a talk also deletes the bot's transcript file.
+- The bot keeps no transcript of a Diadi talk. What's kept is the talk's
+  details, its AI summary and the follow-ups, until the talk is deleted.
+  MeetingBaas and the AI providers receive the audio to do their work; check
+  their retention settings before launch.
 - Invite and sign-in tokens are kept out of the access log; meeting links are
   logged by host only. Pages can't be framed and send no Referer.
 
@@ -125,7 +128,11 @@ Before the first deploy:
 After deploying, on a phone and a laptop:
 
 1. Cloud Run logs for the backend show no `Production setting missing` lines.
-2. `https://<backend>/docs` and `https://<backend>/bots` answer 404.
+2. From any computer, run
+   `python scripts/diadi_smoke.py https://<web> https://<backend>`. It checks
+   that both services answer, the web app forwards `/api`, the security
+   headers are set and the bot API and docs answer 404. It sends no email and
+   starts no talk. CI runs the same script against the production containers.
 3. On an iPhone in Safari: sign in with an emailed link, start a talk, and
    check the talk is still there after closing and reopening Safari.
 4. Two real people, two devices: create a talk, the partner accepts from the
@@ -135,6 +142,34 @@ After deploying, on a phone and a laptop:
 5. Redeploy (push the same commit again), then check that talk is still
    listed. That proves the bucket backup.
 6. Delete a test account from the account page and check its talks are gone.
+
+## Rehearse with a real meeting before launch
+
+CI never joins a real call: MeetingBaas, speech, voice and the model are
+stand-ins there. So run one real talk end to end before sharing the link.
+It uses your MeetingBaas, OpenAI, Deepgram and Cartesia keys and costs a few
+minutes of each.
+
+1. Two people, two devices, one Google Meet link you own.
+2. On the deployed app (or locally per [diadi-setup.md](diadi-setup.md) with
+   `DIADI_ENV=production`), person A signs in, creates a talk with the Meet
+   link and sends the invite. Person B opens it and accepts.
+3. A starts the talk. Within about a minute the facilitator asks to join the
+   Meet: admit it.
+4. Check, writing down what you see:
+   - the facilitator introduces itself and speaks the goal;
+   - the live screen shows who is speaking and the speaking timers move;
+   - with Silence Detection on, both stay quiet for about 15 seconds and a
+     nudge appears on screen;
+   - pause from A's screen silences it; resume from B's invite page brings
+     it back;
+   - End on A's screen makes the facilitator leave the Meet.
+5. Both read the summary and agreements, add a follow-up note, and check in.
+6. Delete the talk, then check the invite link says it's no longer valid.
+
+If the facilitator never asks to join, the backend logs show the MeetingBaas
+reply; the usual causes are a missing key or a `BASE_URL` MeetingBaas can't
+reach.
 
 Rolling back: in Cloud Run, open the service, Revisions, and send all traffic
 to the previous revision. Do that for both services.

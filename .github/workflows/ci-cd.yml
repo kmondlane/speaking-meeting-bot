@@ -236,16 +236,14 @@ jobs:
         if: always()
         run: |
           docker run -d --name diadi-api-check --network host \
-            -e DIADI_ENV=production -e BOT_API_ENABLED=false -e PORT=7016 \
+            -e DIADI_ENV=production -e BOT_API_ENABLED=false -e PORT=7014 \
             -e DIADI_APP_URL=http://localhost:3000 \
             -e STANDIN_EMAIL_PORT=7017 \
             diadi-backend:e2e python e2e/standin_server.py
-          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:7016/health && break; sleep 1; done
-          for path in /docs /openapi.json /bots /personas /health/detailed; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:7016$path")
-            echo "$path -> $code"
-            [ "$code" = "404" ] || { echo "$path should be hidden in production"; exit 1; }
-          done
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:7014/health && break; sleep 1; done
+          # The same outside check people run after a real deploy
+          # (docs/diadi-deploy.md); the web container forwards /api here.
+          python3 scripts/diadi_smoke.py http://localhost:3000 http://localhost:7014
           docker logs diadi-api-check 2>&1 | grep -i "production" | head -20 || true
           docker rm -f diadi-api-check
 

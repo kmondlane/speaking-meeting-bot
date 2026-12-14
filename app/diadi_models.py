@@ -96,7 +96,7 @@ class FacilitatorConfig(BaseModel):
     )
     silence_detection: bool = Field(
         default=False,
-        description="Nudges room if silence > 20s",
+        description="Nudges the room after about 15 seconds of silence",
     )
     anonymous_mode: bool = Field(
         default=False,

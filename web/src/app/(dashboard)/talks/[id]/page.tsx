@@ -554,7 +554,7 @@ export default function TalkDetailPage() {
     setIsStarting(true);
     setStartError(null);
     try {
-      const result = await startTalk(
+      await startTalk(
         talkId,
         { meeting_url: talk.meetingUrl || undefined }
       );
