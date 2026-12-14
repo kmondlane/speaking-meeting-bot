@@ -42,7 +42,8 @@ export function AppLayout({ children, className }: AppLayoutProps) {
         id="main-content"
         tabIndex={-1}
         className={cn(
-          "flex-1",
+          // min-w-0: a wide child can't stretch the page past the screen
+          "flex-1 min-w-0",
           // Add bottom padding on mobile to account for fixed nav bar
           "pb-20 md:pb-0",
           // Focus outline for skip link target

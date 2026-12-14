@@ -115,7 +115,7 @@ function SynthesisBoardHeader({
         )}
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="section-header text-secondary whitespace-nowrap text-xs">
+            <span className="section-header text-secondary text-xs">
               RECAP 1 / SYNTHESIS BOARD
             </span>
             <span className="inline-flex items-center rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary whitespace-nowrap">

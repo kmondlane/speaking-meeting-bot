@@ -319,6 +319,8 @@ async (phone) => {
     for (const el of document.querySelectorAll(sel)) {
       if (!shown(el)) continue;
       const r = el.getBoundingClientRect();
+      // Skip links and visually hidden file inputs are 1px on purpose.
+      if (r.width <= 2 && r.height <= 2) continue;
       const small = Math.min(r.width, r.height);
       if (small < 44) out.targets.push(`${Math.round(r.width)}x${Math.round(r.height)} ${el.tagName.toLowerCase()} "${label(el)}"`);
     }

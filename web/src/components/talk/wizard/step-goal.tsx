@@ -149,7 +149,7 @@ export function StepGoal() {
                 type="button"
                 onClick={() => setFieldValue("durationMinutes", option.value)}
                 className={`
-                  px-4 py-2 rounded-lg border text-sm font-medium transition-colors
+                  min-h-11 px-4 py-2 rounded-lg border text-sm font-medium transition-colors
                   ${
                     formData.durationMinutes === option.value
                       ? "bg-primary text-primary-foreground border-primary"

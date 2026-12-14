@@ -11,7 +11,7 @@ export function AccountChip({ next = "/hub" }: { next?: string }) {
   if (!data) return null;
   if (data.signed_in) {
     return (
-      <Link href="/account" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline">
+      <Link href="/account" className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:underline">
         <UserRound className="h-4 w-4" aria-hidden="true" />
         {data.name || data.email}
       </Link>
@@ -21,7 +21,7 @@ export function AccountChip({ next = "/hub" }: { next?: string }) {
   return (
     <Link
       href={`/sign-in?next=${encodeURIComponent(next)}`}
-      className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"
+      className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:underline"
     >
       <UserRound className="h-4 w-4" aria-hidden="true" />
       Sign in to keep your talks on any device
