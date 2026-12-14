@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   WizardProvider,
@@ -11,7 +11,9 @@ import {
   StepReview,
   StepLaunch,
 } from "@/components/talk/wizard";
-import { createTalk } from "@/lib/api/talks";
+import { createTalk, getTalk } from "@/lib/api/talks";
+import { listTalkRequests } from "@/lib/api/partners";
+import type { TalkWizardFormData } from "@/components/talk/wizard/wizard-provider";
 import type { CreateTalkRequest } from "@/lib/api/types";
 import { Card } from "@/components/ui/card";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
@@ -190,9 +192,84 @@ function WizardContentWithSubmit({ onCreateTalk }: WizardContentWithSubmitProps)
   );
 }
 
+/** A UTC time as a datetime-local value in the reader's own time zone. */
+function toLocalInput(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+interface FromRequest {
+  ready: boolean;
+  from?: { talkId: string; requestId: string };
+  initialData?: Partial<TalkWizardFormData>;
+  error?: string;
+}
+
+/**
+ * A talk set up from an accepted request (/talks/new?from=<talk>&request=<id>)
+ * starts with the partner, context, goal and chosen time filled in.
+ */
+function useFromRequest(): FromRequest {
+  const [state, setState] = useState<FromRequest>({ ready: false });
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const talkId = params.get("from");
+    const requestId = params.get("request");
+    if (!talkId || !requestId) {
+      setState({ ready: true });
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const [talk, list] = await Promise.all([getTalk(talkId), listTalkRequests(talkId)]);
+        const asked = list.requests.find((r) => r.id === requestId);
+        if (!asked || asked.status !== "accepted") {
+          throw new Error("That request isn't accepted, or already has a talk.");
+        }
+        const creator = talk.participants.find((p) => p.role === "creator");
+        const partnerId = (talk as { partner_id?: string | null }).partner_id;
+        if (cancelled) return;
+        setState({
+          ready: true,
+          from: { talkId, requestId },
+          initialData: {
+            creatorName: creator?.name,
+            partnerChoice: partnerId || undefined,
+            partnerName: talk.partner_name,
+            relationshipContext: talk.relationship_context,
+            goal: asked.goal,
+            scheduledAt: asked.chosen_time ? toLocalInput(asked.chosen_time) : undefined,
+            durationMinutes: [15, 30, 45, 60].includes(talk.duration_minutes)
+              ? talk.duration_minutes
+              : 30,
+          },
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setState({
+            ready: true,
+            error: err instanceof Error ? err.message : "Couldn't load that request.",
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}
+
 // Main page component
 export default function NewTalkPage() {
   const router = useRouter();
+  const fromRequest = useFromRequest();
+  const from = fromRequest.from;
 
   // Handle talk creation
   const handleCreateTalk = useCallback(
@@ -220,6 +297,8 @@ export default function NewTalkPage() {
         meeting_url: formData.platform !== "diadi" ? formData.meetingUrl : undefined,
         // Skip consent flow in dev mode for testing without a partner
         skip_consent: process.env.NODE_ENV === 'development',
+        from_talk_id: from?.talkId,
+        from_request_id: from?.requestId,
       };
 
       // Create talk via API
@@ -229,7 +308,7 @@ export default function NewTalkPage() {
       const talkId = response.id || response.talk_id;
       router.push(`/talks/${talkId}`);
     },
-    [router]
+    [router, from]
   );
 
   return (
@@ -242,14 +321,22 @@ export default function NewTalkPage() {
           </h1>
         </div>
 
+        {fromRequest.error && <ErrorAlert message={fromRequest.error} />}
+
         {/* Wizard container */}
-        <WizardProvider>
+        {fromRequest.ready ? (
+          <WizardProvider initialData={fromRequest.initialData}>
+            <Card className="p-6 md:p-8">
+              <WizardProgress />
+              <MobileProgress />
+              <WizardContentWithSubmit onCreateTalk={handleCreateTalk} />
+            </Card>
+          </WizardProvider>
+        ) : (
           <Card className="p-6 md:p-8">
-            <WizardProgress />
-            <MobileProgress />
-            <WizardContentWithSubmit onCreateTalk={handleCreateTalk} />
+            <p className="text-sm text-muted-foreground">Loading…</p>
           </Card>
-        </WizardProvider>
+        )}
       </div>
     </div>
   );

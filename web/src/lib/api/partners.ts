@@ -16,6 +16,10 @@ import type {
   RelationshipHealth,
   RememberRequest,
   RememberResponse,
+  TalkRequest,
+  TalkRequestAnswer,
+  TalkRequestCreate,
+  TalkRequestListResponse,
 } from "./types";
 
 export function recordCheckIn(talkId: string, data: CheckInRequest): Promise<CheckInResponse> {
@@ -86,4 +90,30 @@ export function setNoteEmails(talkId: string, data: NotifyRequest): Promise<Noti
     method: "POST",
     body: data,
   });
+}
+
+/** Requests for the next talk made from this one, newest first. */
+export function listTalkRequests(talkId: string, inviteToken?: string): Promise<TalkRequestListResponse> {
+  const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
+  return apiRequest<TalkRequestListResponse>(`/talks/${encodeURIComponent(talkId)}/talk-requests${query}`);
+}
+
+/** Ask the other person for a talk: a goal, up to three times and a short note. */
+export function askForTalk(talkId: string, data: TalkRequestCreate): Promise<TalkRequest> {
+  return apiRequest<TalkRequest>(`/talks/${encodeURIComponent(talkId)}/talk-requests`, {
+    method: "POST",
+    body: data,
+  });
+}
+
+/** Accept (with one of the suggested times) or decline; the sender can withdraw. */
+export function answerTalkRequest(
+  talkId: string,
+  requestId: string,
+  data: TalkRequestAnswer,
+): Promise<TalkRequest> {
+  return apiRequest<TalkRequest>(
+    `/talks/${encodeURIComponent(talkId)}/talk-requests/${encodeURIComponent(requestId)}`,
+    { method: "POST", body: data },
+  );
 }

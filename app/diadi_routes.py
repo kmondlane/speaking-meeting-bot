@@ -41,6 +41,10 @@ from app.diadi_models import (
     StartTalkResponse,
     Talk,
     TalkListResponse,
+    TalkRequest,
+    TalkRequestAnswer,
+    TalkRequestCreate,
+    TalkRequestListResponse,
     TalkStatus,
     TalkAccessRequest,
     TalkSummary,
@@ -236,6 +240,10 @@ async def create_talk(
 
         # Link talk to anonymous user session, and the account if signed in
         owner_session_id, account_id = _me(client_request)
+        parent, asked = await _accepted_request(request, owner_session_id, account_id)
+        if parent and not request.partner_id:
+            # The next talk is with the same person as the one it was asked from.
+            request.partner_id = _partner_id_of(parent)
         partner_id = await _choose_partner_id(request, owner_session_id, account_id)
 
         talk = await talk_service.create_talk(
@@ -257,6 +265,13 @@ async def create_talk(
         talk.owner_account_id = account_id
         update_talk(talk.id, talk)
         await _carry_over_creator_memory(talk)
+        if parent and asked:
+            from datetime import datetime
+
+            asked.status = "scheduled"
+            asked.next_talk_id = talk.id
+            asked.updated_at = datetime.utcnow().isoformat()
+            update_talk(parent.id, parent)
 
         invite_link = f"{link_base}/invite/{talk.invite_token}"
 
@@ -1522,3 +1537,179 @@ async def post_follow_up(
     update_talk(talk.id, talk)
     await _tell_the_other_person(talk, role, _app_url(client_request))
     return item
+
+
+# =============================================================================
+# Talk requests: asking for the next talk between talks
+# =============================================================================
+
+MAX_TALK_REQUEST_TIMES = 3
+
+
+async def _accepted_request(request, owner_session_id, account_id):
+    """For a talk set up from an accepted request: the talk it was asked from
+    and the request. Only that talk's creator sets up the next one."""
+    from core.talk_store import get_talk_async
+
+    if not request.from_talk_id and not request.from_request_id:
+        return None, None
+    if not (request.from_talk_id and request.from_request_id):
+        raise HTTPException(status_code=400, detail="Give both from_talk_id and from_request_id")
+    parent = await get_talk_async(request.from_talk_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    if _role_of(parent, owner_session_id, account_id) != "creator":
+        raise HTTPException(
+            status_code=403, detail="Only the person who started that talk can set up the next one"
+        )
+    asked = next((r for r in parent.talk_requests if r.id == request.from_request_id), None)
+    if not asked:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if asked.status != "accepted":
+        raise HTTPException(status_code=409, detail="That request isn't accepted, or already has a talk")
+    return parent, asked
+
+
+def _parse_time(value: str) -> str:
+    """A suggested time as ISO8601, or 400."""
+    from datetime import datetime
+
+    text = (value or "").strip()
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"Not a date and time: {text[:40]}")
+    return text
+
+
+def _talk_request_list(talk: Talk, role: str) -> TalkRequestListResponse:
+    return TalkRequestListResponse(
+        talk_id=talk.id,
+        role=role,
+        can_ask=talk.status == TalkStatus.ENDED,
+        requests=list(reversed(talk.talk_requests)),
+    )
+
+
+@router.get(
+    "/talks/{talk_id}/talk-requests",
+    tags=["talks"],
+    response_model=TalkRequestListResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def list_talk_requests(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
+    """Requests for the next talk made from this one, newest first. Both
+    people see the same list."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, invite_token, client_request)
+    return _talk_request_list(talk, role)
+
+
+@router.post(
+    "/talks/{talk_id}/talk-requests",
+    tags=["talks"],
+    response_model=TalkRequest,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        400: {"description": "Bad goal or times"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+        409: {"description": "The talk hasn't ended, or you already have an open request"},
+    },
+)
+async def ask_for_a_talk(talk_id: str, body: TalkRequestCreate, client_request: Request):
+    """Ask the other person for a talk: a goal, up to three suggested times
+    and a short note. Disagreements go to a facilitated talk rather than a
+    long message, which is the point of asking."""
+    import uuid
+    from datetime import datetime
+
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    if talk.status != TalkStatus.ENDED:
+        raise HTTPException(status_code=409, detail="Ask for the next talk once this one has ended")
+    if any(r.from_role == role and r.status == "open" for r in talk.talk_requests):
+        raise HTTPException(status_code=409, detail="You already have a request waiting for an answer")
+    goal = body.goal.strip()
+    if not goal:
+        raise HTTPException(status_code=400, detail="Say what you'd like to talk about")
+    times = [_parse_time(t) for t in body.times if t and t.strip()]
+    if len(times) > MAX_TALK_REQUEST_TIMES:
+        raise HTTPException(status_code=400, detail="Suggest up to three times")
+    _limit(client_request, "talk_requests", 10, "Too many talk requests. Try again later.")
+    now = datetime.utcnow().isoformat()
+    asked = TalkRequest(
+        id="r_" + uuid.uuid4().hex[:12],
+        from_role=role,
+        goal=goal,
+        note=(body.note or "").strip() or None,
+        times=times,
+        created_at=now,
+        updated_at=now,
+    )
+    talk.talk_requests.append(asked)
+    update_talk(talk.id, talk)
+    return asked
+
+
+@router.post(
+    "/talks/{talk_id}/talk-requests/{request_id}",
+    tags=["talks"],
+    response_model=TalkRequest,
+    responses={
+        400: {"description": "Pick one of the suggested times"},
+        403: {"description": "Not yours to answer or withdraw"},
+        404: {"description": "Talk or request not found"},
+        409: {"description": "Already answered"},
+    },
+)
+async def answer_talk_request(
+    talk_id: str, request_id: str, body: TalkRequestAnswer, client_request: Request
+):
+    """The other person accepts (picking one of the suggested times, if there
+    are any) or declines; the person who asked can withdraw."""
+    from datetime import datetime
+
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Talk not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    asked = next((r for r in talk.talk_requests if r.id == request_id), None)
+    if not asked:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if asked.status != "open":
+        raise HTTPException(status_code=409, detail="This request has already been answered")
+    if body.action == "withdraw":
+        if role != asked.from_role:
+            raise HTTPException(status_code=403, detail="Only the person who asked can withdraw it")
+        asked.status = "withdrawn"
+    else:
+        if role == asked.from_role:
+            raise HTTPException(status_code=403, detail="The other person answers your request")
+        if body.action == "accept":
+            if asked.times:
+                if body.time not in asked.times:
+                    raise HTTPException(status_code=400, detail="Pick one of the suggested times")
+                asked.chosen_time = body.time
+            asked.status = "accepted"
+        else:
+            asked.status = "declined"
+        asked.reply = (body.reply or "").strip() or None
+    asked.updated_at = datetime.utcnow().isoformat()
+    update_talk(talk.id, talk)
+    return asked

@@ -876,3 +876,94 @@ def test_changing_your_account_email(client, many_links):
     taken = phone.post("/auth/email", json={"email": "ana@old.example"})
     token = parse_qs(urlparse(taken.json()["dev_link"]).query)["token"][0]
     assert phone.post("/auth/verify", json={"token": token}).status_code == 409
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_either_person_can_ask_for_the_next_talk(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    ask = {"invite_token": token, "goal": "Plan the March launch", "times": [
+        "2027-01-05T17:00:00Z", "2027-01-06T09:30:00Z"], "note": "Short one?"}
+
+    # Not before the talk has ended.
+    assert client.get(f"/talks/{talk_id}/talk-requests").json()["can_ask"] is False
+    assert client.post(f"/talks/{talk_id}/talk-requests", json=ask).status_code == 409
+    client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    client.post(f"/talks/{talk_id}/end")
+
+    # The partner asks; both people see the same request.
+    made = client.post(f"/talks/{talk_id}/talk-requests", json=ask)
+    assert made.status_code == 201, made.text
+    rid = made.json()["id"]
+    assert (made.json()["from_role"], made.json()["status"]) == ("invitee", "open")
+    mine = client.get(f"/talks/{talk_id}/talk-requests").json()
+    theirs = client.get(f"/talks/{talk_id}/talk-requests?invite_token={token}").json()
+    assert mine["requests"] == theirs["requests"]
+    assert (mine["role"], theirs["role"], mine["can_ask"]) == ("creator", "invitee", True)
+    # One open request per person at a time.
+    assert client.post(f"/talks/{talk_id}/talk-requests", json=ask).status_code == 409
+
+    # Bad input and the wrong person are refused.
+    assert client.post(
+        f"/talks/{talk_id}/talk-requests", json={"goal": "x", "times": ["next week"]}
+    ).status_code == 400
+    assert client.post(
+        f"/talks/{talk_id}/talk-requests", json={"goal": "x", "times": ["2027-01-01T10:00"] * 4}
+    ).status_code == 422
+    assert client.post(
+        f"/talks/{talk_id}/talk-requests", json={"goal": "x" * 201}
+    ).status_code == 422
+    stranger = TestClient(client.app)
+    assert stranger.get(f"/talks/{talk_id}/talk-requests").status_code == 403
+    answer = f"/talks/{talk_id}/talk-requests/{rid}"
+    assert client.post(answer, json={"action": "withdraw"}).status_code == 403
+    assert client.post(
+        answer, json={"action": "accept", "invite_token": token, "time": ask["times"][0]}
+    ).status_code == 403
+    assert client.post(answer, json={"action": "accept", "time": "2027-02-01T10:00:00Z"}).status_code == 400
+
+    # Setting up a talk needs an accepted request.
+    assert client.post("/talks", json={
+        "goal": "Plan the March launch", "relationship_context": "Co-founders",
+        "partner_name": "Bob", "platform": "meet", "meeting_url": MEETING_URL,
+        "from_talk_id": talk_id, "from_request_id": rid,
+    }).status_code == 409
+
+    accepted = client.post(answer, json={"action": "accept", "time": ask["times"][1], "reply": "Works"})
+    assert accepted.status_code == 200, accepted.text
+    assert (accepted.json()["status"], accepted.json()["chosen_time"]) == ("accepted", ask["times"][1])
+    assert client.post(answer, json={"action": "decline"}).status_code == 409
+
+    # The creator sets up the next talk from it: same partner, request linked.
+    next_id = _create_talk(
+        client, goal="Plan the March launch", partner_name="Robert",
+        scheduled_at=ask["times"][1], from_talk_id=talk_id, from_request_id=rid,
+    )
+    done = client.get(f"/talks/{talk_id}/talk-requests?invite_token={token}").json()["requests"][0]
+    assert (done["status"], done["next_talk_id"]) == ("scheduled", next_id)
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1 and partners[0]["talk_count"] == 2
+    # Only once, and only by the talk's creator.
+    assert client.post("/talks", json={
+        "goal": "Again", "relationship_context": "Co-founders", "partner_name": "Bob",
+        "platform": "meet", "meeting_url": MEETING_URL,
+        "from_talk_id": talk_id, "from_request_id": rid,
+    }).status_code == 409
+
+    # The creator can ask too, and withdraw; the partner can decline.
+    second = client.post(f"/talks/{talk_id}/talk-requests", json={"goal": "Budget"}).json()
+    assert client.post(
+        f"/talks/{talk_id}/talk-requests/{second['id']}", json={"action": "withdraw"}
+    ).json()["status"] == "withdrawn"
+    third = client.post(f"/talks/{talk_id}/talk-requests", json={"goal": "Hiring"}).json()
+    declined = client.post(
+        f"/talks/{talk_id}/talk-requests/{third['id']}",
+        json={"action": "decline", "invite_token": token, "reply": "Let's wait a week"},
+    ).json()
+    assert (declined["status"], declined["reply"]) == ("declined", "Let's wait a week")

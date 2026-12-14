@@ -5,6 +5,7 @@ import { CheckInPrompt } from "./check-in-prompt";
 import { DeleteTalk } from "./delete-talk";
 import { FollowUps } from "./follow-ups";
 import { RememberToggle } from "./remember-toggle";
+import { TalkRequests } from "./talk-requests";
 
 interface AfterTalkProps {
   talkId: string;
@@ -23,6 +24,7 @@ export function AfterTalk({ talkId, partnerName, rememberedBy, inviteToken }: Af
   return (
     <>
       <FollowUps talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
+      <TalkRequests talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
       <CheckInPrompt talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
       <RememberToggle
         talkId={talkId}

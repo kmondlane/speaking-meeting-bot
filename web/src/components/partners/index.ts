@@ -3,3 +3,4 @@ export { CheckInPrompt } from "./check-in-prompt";
 export { FollowUps } from "./follow-ups";
 export { HealthBadge, HealthReasons } from "./health-status";
 export { RememberToggle } from "./remember-toggle";
+export { TalkRequests } from "./talk-requests";

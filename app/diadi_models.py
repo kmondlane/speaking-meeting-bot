@@ -136,6 +136,37 @@ class FollowUp(BaseModel):
     messages: List[FollowUpMessage] = Field(default_factory=list)
 
 
+class TalkRequest(BaseModel):
+    """One person asking the other for a talk, from a talk they had.
+
+    Async messaging is best for arranging the next talk, not for working
+    things out in writing (docs/diadi-async-messaging.md), so a request
+    carries a goal, a few suggested times and a short note. Both people see
+    the same request. Accepting it lets the talk's creator set up the next
+    talk with the goal and time filled in."""
+
+    id: str
+    from_role: str = Field(..., description="'creator' or 'invitee'")
+    goal: str = Field(..., max_length=200)
+    note: Optional[str] = Field(None, max_length=500)
+    times: List[str] = Field(
+        default_factory=list, description="Suggested start times (ISO8601), up to 3"
+    )
+    status: str = Field(
+        "open",
+        description="'open', 'accepted', 'declined', 'withdrawn' or 'scheduled'",
+    )
+    chosen_time: Optional[str] = Field(
+        None, description="The suggested time the other person accepted"
+    )
+    reply: Optional[str] = Field(None, max_length=500)
+    next_talk_id: Optional[str] = Field(
+        None, description="The talk set up from this request, once there is one"
+    )
+    created_at: str
+    updated_at: str
+
+
 class Talk(BaseModel):
     """A Diadi facilitation talk."""
 
@@ -231,6 +262,10 @@ class Talk(BaseModel):
     )
     notified_at: Dict[str, str] = Field(
         default_factory=dict, description="Role -> when they were last emailed"
+    )
+    talk_requests: List[TalkRequest] = Field(
+        default_factory=list,
+        description="Requests for the next talk, made from this one",
     )
 
 
@@ -337,6 +372,14 @@ class CreateTalkRequest(BaseModel):
     skip_consent: bool = Field(
         default=False,
         description="Skip partner consent for testing (creates talk in ready status)",
+    )
+    from_talk_id: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="Set up the talk an accepted request asked for: the talk the request was made from",
+    )
+    from_request_id: Optional[str] = Field(
+        None, max_length=64, description="With from_talk_id: the accepted request"
     )
 
     class Config:
@@ -572,6 +615,33 @@ class FollowUpPostRequest(BaseModel):
     status: Optional[str] = Field(
         None, pattern="^(open|done|needs_change)$"
     )
+
+
+class TalkRequestCreate(BaseModel):
+    """Ask the other person for a talk."""
+
+    invite_token: Optional[str] = None
+    goal: str = Field(..., min_length=1, max_length=200)
+    note: Optional[str] = Field(None, max_length=500)
+    times: List[str] = Field(default_factory=list, max_length=3)
+
+
+class TalkRequestAnswer(BaseModel):
+    """Accept or decline a request (the other person), or withdraw it (the sender)."""
+
+    invite_token: Optional[str] = None
+    action: str = Field(..., pattern="^(accept|decline|withdraw)$")
+    time: Optional[str] = Field(None, max_length=64)
+    reply: Optional[str] = Field(None, max_length=500)
+
+
+class TalkRequestListResponse(BaseModel):
+    talk_id: str
+    role: str = Field(..., description="Who is reading: 'creator' or 'invitee'")
+    can_ask: bool = Field(
+        ..., description="This talk has ended, so either person can ask for the next one"
+    )
+    requests: List[TalkRequest]
 
 
 class FollowUpListResponse(BaseModel):

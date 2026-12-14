@@ -625,6 +625,69 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob turns on Remember and both see the shared health status", remember_and_health)
 
 
+NEXT_GOAL = "Plan the March launch week together"
+NEXT_TIME = "2030-01-15T17:00"  # a datetime-local value; both pages share the browser's zone
+
+
+async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
+    """Async: Bob asks for the next talk, Alice accepts a time and sets it up."""
+
+    async def bob_asks():
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await shown(bob.get_by_role("button", name="Ask Alice for a talk")).click()
+        await bob.locator("#talk-request-goal").fill(NEXT_GOAL)
+        await bob.get_by_label("Suggested time 1").fill(NEXT_TIME)
+        await bob.locator("#talk-request-note").fill("Half an hour is enough")
+        await bob.get_by_role("button", name="Send request").click()
+        await expect(bob.get_by_text("Waiting for an answer")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("button", name="Withdraw")).to_be_visible()
+
+    async def alice_accepts():
+        await alice.goto(f"{WEB}/talks/{state['talk_id']}")
+        await expect(shown(alice.get_by_text(NEXT_GOAL))).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Half an hour is enough", exact=False)).to_be_visible()
+        await shown(alice.get_by_role("button", name=re.compile(r"^Accept "))).click()
+        await expect(alice.get_by_role("link", name="Set up this talk")).to_be_visible(timeout=WAIT)
+
+    async def bob_sees_answer():
+        await bob.reload()
+        await expect(bob.get_by_text(re.compile(r"^Accepted for "))).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("Alice will set up the talk and send you the link.")).to_be_visible()
+
+    async def alice_sets_up():
+        await alice.get_by_role("link", name="Set up this talk").click()
+        await expect(alice.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
+            timeout=WAIT
+        )
+        await expect(alice.locator("#partnerName")).to_have_value("Bob")
+        await alice.get_by_role("button", name="Continue to Setup").click()
+        await expect(alice.locator("#goal")).to_have_value(NEXT_GOAL)
+        await expect(alice.locator("#scheduledAt")).to_have_value(NEXT_TIME)
+        await alice.get_by_role("button", name="Continue to Facilitator").click()
+        await alice.get_by_role("button", name="Review & Connect").click()
+        await expect(alice.get_by_role("heading", name="Final Review")).to_be_visible()
+        await alice.get_by_role("button", name="Accept & Initialize Room").click()
+        await alice.locator("#meeting-url").fill(MEETING)
+        async with alice.expect_response(
+            lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
+        ) as created:
+            await alice.get_by_role("button", name="Create Talk").click()
+        body = await (await created.value).json()
+        assert (await created.value).status == 201, body
+        state["next_talk_id"] = body["id"]
+        await alice.wait_for_url(f"**/talks/{body['id']}", timeout=WAIT)
+        await alice.goto(f"{WEB}/talks/{state['talk_id']}")
+        await expect(alice.get_by_text(re.compile(r"^Talk set up"))).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Open the next talk")).to_have_attribute(
+            "href", f"/talks/{body['id']}"
+        )
+
+    await walk.step("Bob asks Alice for the next talk, with a time and a note", bob_asks)
+    await walk.step("Alice sees Bob's request and accepts the time", alice_accepts)
+    await walk.step("Bob sees that Alice accepted", bob_sees_answer)
+    await walk.step("Alice sets up the next talk with Bob's goal and time filled in", alice_sets_up)
+
+
 # ---------------------------------------------------------------------------
 # The two passes
 # ---------------------------------------------------------------------------
@@ -774,6 +837,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Alice sees Bob's new notes marked, and the mark clears once read", alice_marks)
         await walk.step("Alice's partner page shows how they are doing", health_page)
         await walk.step("After a redeploy the database comes back from its backup", redeploy)
+        await talk_request(alice, bob, walk, state)
         await walk.step("Alice changes her email from her account page", email_change)
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
@@ -817,6 +881,7 @@ async def phone(pw, report: Report) -> None:
         await invite_and_start(alice, bob, walk, state, bot)
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
+        await talk_request(alice, bob, walk, state)
         await walk.step("Alice deletes the talk and Bob's link stops working", delete_talk)
     except Abort:
         pass

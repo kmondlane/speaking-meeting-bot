@@ -87,6 +87,10 @@ export interface CreateTalkRequest {
   platform?: Platform;
   meeting_url?: string;
   skip_consent?: boolean;
+  /** Set up the talk an accepted request asked for: the talk it was asked from. */
+  from_talk_id?: string;
+  /** With from_talk_id: the accepted request. */
+  from_request_id?: string;
 }
 
 export interface CreateTalkResponse {
@@ -260,6 +264,46 @@ export interface FollowUp {
   detail?: string | null;
   status: FollowUpStatus;
   messages: FollowUpMessage[];
+}
+
+export type TalkRequestStatus = "open" | "accepted" | "declined" | "withdrawn" | "scheduled";
+
+/** One person asking the other for the next talk. Both see the same request. */
+export interface TalkRequest {
+  id: string;
+  from_role: ParticipantRole;
+  goal: string;
+  note?: string | null;
+  /** Suggested start times (ISO8601), up to 3. */
+  times: string[];
+  status: TalkRequestStatus;
+  chosen_time?: string | null;
+  reply?: string | null;
+  next_talk_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TalkRequestListResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  /** The talk has ended, so either person can ask for the next one. */
+  can_ask: boolean;
+  requests: TalkRequest[];
+}
+
+export interface TalkRequestCreate {
+  invite_token?: string;
+  goal: string;
+  note?: string;
+  times?: string[];
+}
+
+export interface TalkRequestAnswer {
+  invite_token?: string;
+  action: "accept" | "decline" | "withdraw";
+  time?: string;
+  reply?: string;
 }
 
 export interface FollowUpListResponse {
