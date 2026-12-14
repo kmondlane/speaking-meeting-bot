@@ -55,7 +55,7 @@ export function StepGoal() {
       {/* Step indicator */}
       <div className="mb-6">
         <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          01 / SESSION GOAL
+          01 / TALK GOAL
         </span>
       </div>
 

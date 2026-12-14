@@ -355,7 +355,7 @@ function InterventionCard({
       case 'icebreaker':
         return "I'LL START";
       case 'escalation':
-        return 'PAUSE SESSION';
+        return 'PAUSE TALK';
       case 'silence':
         return 'CONTINUE';
       case 'balance':

@@ -152,6 +152,28 @@ function LiveTalkError({
   );
 }
 
+/** Plain words for why the live screen can't open, by talk status. */
+function notActiveTitle(status: string): string {
+  if (status === 'ended' || status === 'archived') return 'This talk has ended';
+  return "This talk hasn't started";
+}
+
+function notActiveText(status: string): string {
+  switch (status) {
+    case 'ended':
+    case 'archived':
+      return 'You can read the summary from the talk page.';
+    case 'pending_consent':
+      return "Your partner hasn't accepted the invite yet.";
+    case 'ready':
+      return 'Start it from the talk page when you are both ready.';
+    case 'draft':
+      return "The talk setup isn't finished yet.";
+    default:
+      return "The live screen opens once the talk starts.";
+  }
+}
+
 /**
  * Talk not found / invalid state
  */
@@ -163,10 +185,8 @@ function TalkNotActive({ status }: { status: string }) {
       <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mb-4">
         <InfoIcon className="w-8 h-8 text-muted-foreground" />
       </div>
-      <h2 className="text-xl font-semibold mb-2">Talk Not Active</h2>
-      <p className="text-muted-foreground mb-4 max-w-sm">
-        This talk is currently <strong>{status}</strong> and cannot be joined.
-      </p>
+      <h2 className="text-xl font-semibold mb-2">{notActiveTitle(status)}</h2>
+      <p className="text-muted-foreground mb-4 max-w-sm">{notActiveText(status)}</p>
       <Button onClick={() => router.push('/hub')} variant="outline">
         Return to Hub
       </Button>
@@ -504,15 +524,12 @@ export default function LiveTalkPage() {
 
   // Transform and initialize talk in store
   useEffect(() => {
-    console.log('[LiveTalk] apiTalk status:', apiTalk?.status);
     if (apiTalk) {
       const transformed = transformTalk(apiTalk);
-      console.log('[LiveTalk] Initializing talk in store, status:', transformed.status);
       initTalk(talkId, transformed);
     }
 
     return () => {
-      console.log('[LiveTalk] Cleanup: clearing talk');
       clearTalk();
     };
   }, [apiTalk, talkId, initTalk, clearTalk]);
@@ -701,13 +718,11 @@ export default function LiveTalkPage() {
 
   // Talk not found
   if (!talk) {
-    console.log('[LiveTalk] Talk from store is null, showing skeleton');
     return <LiveTalkSkeleton />;
   }
 
   // Talk not active
   if (talk.status !== 'in_progress' && talk.status !== 'paused') {
-    console.log('[LiveTalk] Talk not active, status:', talk.status);
     return <TalkNotActive status={talk.status} />;
   }
 

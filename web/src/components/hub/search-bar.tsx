@@ -39,7 +39,7 @@ function SearchIcon({ className }: { className?: string }) {
 export function SearchBar({
   value,
   onChange,
-  placeholder = "Find sessions, partners, or goals...",
+  placeholder = "Find talks, partners or goals",
   className,
 }: SearchBarProps) {
   return (

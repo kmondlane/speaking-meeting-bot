@@ -218,14 +218,21 @@ export default function HubPage() {
           </div>
         )}
 
-        {/* Recent talks */}
-        <div className="mt-8">
-          <RecentTalksList
-            talks={filteredRecentTalks}
-            limit={5}
-            showViewAll={true}
-          />
-        </div>
+        {/* Recent talks. With an active talk and nothing else, there's
+            nothing to list, so the "No talks yet" empty state stays hidden. */}
+        {searchQuery && filteredRecentTalks.length === 0 ? (
+          <p className="mt-8 text-sm text-muted-foreground" data-testid="no-search-results">
+            No talks match &ldquo;{searchQuery}&rdquo;.
+          </p>
+        ) : (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
+          <div className="mt-8">
+            <RecentTalksList
+              talks={filteredRecentTalks}
+              limit={5}
+              showViewAll={true}
+            />
+          </div>
+        )}
 
       </div>
     </div>
@@ -265,7 +272,7 @@ function HubHeader() {
   );
 }
 
-/** The home hub's "Start New Session" card. */
+/** The home hub's "Start a New Talk" card. */
 function StartSessionCard() {
   return (
     <section
@@ -274,7 +281,7 @@ function StartSessionCard() {
     >
       <div>
         <h2 id="start-session-title" className="font-serif text-xl font-semibold">
-          Start New Session
+          Start a New Talk
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
           Open a safe space for a new conversation.

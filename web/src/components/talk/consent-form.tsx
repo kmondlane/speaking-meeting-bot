@@ -90,7 +90,7 @@ export function ConsentForm({
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">Talk Details</CardTitle>
           <CardDescription>
-            {inviterName} has invited you to a facilitated conversation
+            What {inviterName} wants to talk about, and how it will go
           </CardDescription>
         </CardHeader>
 
@@ -194,18 +194,19 @@ export function ConsentForm({
               </li>
               <li className="flex items-start gap-2">
                 <Lock className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>Nothing is stored by default</span>
+                <span>
+                  Diadi keeps no transcript. It keeps the talk&apos;s details and an AI summary until
+                  the talk is deleted.
+                </span>
               </li>
             </ul>
           </div>
 
-          {/* Privacy Badge */}
-          <div className="flex justify-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-secondary/10 px-3 py-1 text-xs font-medium text-secondary">
-              <Lock className="h-3 w-3" />
-              End-to-End Encrypted Talk
-            </span>
-          </div>
+          {/* What happens to the audio */}
+          <p className="text-xs text-muted-foreground text-center">
+            To listen, the facilitator&apos;s audio passes through the meeting service and AI
+            providers.
+          </p>
 
           {/* Name Input */}
           <form onSubmit={handleAccept} className="space-y-4">

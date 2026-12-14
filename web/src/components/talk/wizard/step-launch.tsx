@@ -210,7 +210,6 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
       onCreateTalk();
       return;
     }
-    console.log("Talk ready to create:", formData);
   };
 
   const meetingUrlError = getFieldError("meetingUrl");

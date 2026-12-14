@@ -1601,10 +1601,13 @@ async def main(
     async def periodic_transcript_save():
         while True:
             await asyncio.sleep(10)  # Save every 10 seconds
-            try:
-                save_transcript(bot_id, persona_name, context.messages, memory.as_records())
-            except Exception as e:
-                log_and_flush(logging.ERROR, f"[TRANSCRIPT] Error saving transcript: {e}")
+            # Diadi keeps no transcript of a talk: nothing reads one, and
+            # the people in the talk are told none is kept.
+            if not talk_id:
+                try:
+                    save_transcript(bot_id, persona_name, context.messages, memory.as_records())
+                except Exception as e:
+                    log_and_flush(logging.ERROR, f"[TRANSCRIPT] Error saving transcript: {e}")
             try:
                 ledger.save(usage_dir(get_state_dir()))
             except Exception as e:
@@ -1787,12 +1790,13 @@ async def main(
             await utterance_tap.flush()
         except Exception as e:
             log_and_flush(logging.WARNING, f"[EVENTS] Error flushing the last utterance: {e}")
-        # Save final transcript
-        try:
-            save_transcript(bot_id, persona_name, context.messages, memory.as_records())
-            log_and_flush(logging.INFO, "[TRANSCRIPT] Final transcript saved on shutdown")
-        except Exception as e:
-            log_and_flush(logging.ERROR, f"[TRANSCRIPT] Error saving final transcript: {e}")
+        # Save final transcript (none for a Diadi talk; see above)
+        if not talk_id:
+            try:
+                save_transcript(bot_id, persona_name, context.messages, memory.as_records())
+                log_and_flush(logging.INFO, "[TRANSCRIPT] Final transcript saved on shutdown")
+            except Exception as e:
+                log_and_flush(logging.ERROR, f"[TRANSCRIPT] Error saving final transcript: {e}")
         # Close the usage ledger and get the last events out before the process goes.
         try:
             ledger.ended_at = time.time()

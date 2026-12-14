@@ -38,6 +38,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -252,6 +253,75 @@ def shown(locator):
     return locator.locator("visible=true").first
 
 
+
+AUDIT_JS = r"""
+(phone) => {
+  const parse = (c) => {
+    const m = c && c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number);
+    return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+  };
+  const over = (top, under) => {
+    const a = top[3];
+    return [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a)).concat([1]);
+  };
+  const lum = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none";
+  };
+  const background = (el) => {
+    const layers = [];
+    let opacity = 1;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      opacity *= parseFloat(cs.opacity || "1");
+      if (cs.backgroundImage && cs.backgroundImage !== "none") return null;
+      const c = parse(cs.backgroundColor);
+      if (c && c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
+    }
+    let bg = [255, 255, 255, 1];
+    for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
+    return { bg, opacity };
+  };
+  const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 50);
+  const out = { contrast: [], targets: [] };
+  for (const el of document.querySelectorAll("body *")) {
+    if (["SCRIPT", "STYLE", "SVG", "PATH", "NOSCRIPT"].includes(el.tagName.toUpperCase())) continue;
+    const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!own || !shown(el)) continue;
+    if (el.closest("[aria-hidden='true'],[disabled],[aria-disabled='true']")) continue;
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    const b = background(el);
+    if (!fg || !b) continue;
+    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
+    const r = ratio(text, b.bg);
+    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+    if (r < need) out.contrast.push(`${r.toFixed(1)}:1 (needs ${need}) "${el.innerText.trim().replace(/\s+/g, " ").slice(0, 40)}"`);
+  }
+  if (phone) {
+    const sel = "a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=switch],[role=checkbox],[role=tab]";
+    for (const el of document.querySelectorAll(sel)) {
+      if (!shown(el)) continue;
+      const r = el.getBoundingClientRect();
+      const small = Math.min(r.width, r.height);
+      if (small < 44) out.targets.push(`${Math.round(r.width)}x${Math.round(r.height)} ${el.tagName.toLowerCase()} "${label(el)}"`);
+    }
+  }
+  return out;
+}
+"""
+
+
 class Walk:
     def __init__(self, name: str, report: Report):
         self.name = name
@@ -260,6 +330,8 @@ class Walk:
         self.errors: dict = {}
         self.console: dict = {}
         self.n = 0
+        # Design checks that report, not fail: contrast, tap size, narrow screens.
+        self.findings: dict = {}
         (OUT / name).mkdir(parents=True, exist_ok=True)
 
     def watch(self, who: str, page: Page) -> None:
@@ -271,6 +343,64 @@ class Walk:
             "console",
             lambda m: self.console[who].append(m.text[:400]) if m.type == "error" else None,
         )
+
+    def note(self, kind: str, path: str, what: str) -> None:
+        self.findings.setdefault((kind, path), set()).add(what)
+
+    async def audit(self) -> None:
+        for page in self.pages.values():
+            try:
+                found = await page.evaluate(AUDIT_JS, self.name == "phone")
+            except Exception:
+                continue
+            path = re.sub(r"/[0-9a-f-]{16,}|/[A-Za-z0-9_-]{20,}", "/:id", urllib.parse.urlparse(page.url).path)
+            for what in found["contrast"]:
+                self.note("contrast", path, what)
+            for what in found["targets"]:
+                self.note("tap target under 44px", path, what)
+
+    def print_findings(self) -> None:
+        lines = [f"## Design checks: {self.name}", ""]
+        for (kind, path), whats in sorted(self.findings.items()):
+            lines.append(f"- {kind} on {path}: {len(whats)}")
+            lines += [f"    - {w}" for w in sorted(whats)[:25]]
+        text = "\n".join(lines) + "\n"
+        print("=====FINDINGS\n" + text + "=====END FINDINGS", flush=True)
+        with open(OUT / "findings.md", "a") as f:
+            f.write(text + "\n")
+
+    async def narrow(self, page: Page, paths: list) -> None:
+        """Open each page at 320px wide (the smallest common phone) and note sideways scrolling."""
+        size = page.viewport_size
+        await page.set_viewport_size({"width": 320, "height": 640})
+        try:
+            for path in paths:
+                try:
+                    await page.goto(f"{WEB}{path}")
+                    await page.wait_for_timeout(1500)
+                    wide = await page.evaluate(
+                        """() => {
+                          const extra = document.documentElement.scrollWidth - innerWidth;
+                          let worst = null, right = innerWidth;
+                          for (const el of document.querySelectorAll('body *')) {
+                            const r = el.getBoundingClientRect();
+                            if (r.width && r.right > right + 1) { right = r.right; worst = el; }
+                          }
+                          const name = worst ? worst.tagName.toLowerCase() + (worst.id ? '#' + worst.id : '') +
+                            ' "' + (worst.innerText || worst.getAttribute('placeholder') || '').trim().slice(0, 30) + '"' : '';
+                          return [extra, name];
+                        }"""
+                    )
+                    shown_path = re.sub(r"/[0-9a-f-]{16,}|/[A-Za-z0-9_-]{20,}", "/:id", path)
+                    if wide[0] > 1:
+                        self.note("320px sideways scroll", shown_path, f"{wide[0]}px too wide; widest: {wide[1]}")
+                    else:
+                        self.note("320px fits", shown_path, "ok")
+                except Exception as exc:
+                    self.note("320px check could not run", path, str(exc)[:120])
+        finally:
+            if size:
+                await page.set_viewport_size(size)
 
     async def _shoot(self, label: str) -> None:
         for who, page in self.pages.items():
@@ -305,6 +435,7 @@ class Walk:
             if new_errors:
                 raise AssertionError("page errors: " + "; ".join(new_errors)[:600])
             await self._shoot(slug)
+            await self.audit()
             self.report.add(self.name, label, True)
             return True
         except Exception as exc:
@@ -497,7 +628,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         assert state["client_id"], "the stand-in server has no bot for this talk"
         await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Talk Not Active")).to_have_count(0)
+        await expect(alice.get_by_text(re.compile(r"This talk (hasn't started|has ended)"))).to_have_count(0)
         await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
 
     async def bob_during():
@@ -807,10 +938,10 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
         async def bob_lists():
             await bob.goto(f"{WEB}/hub")
-            # The hub follows the Stitch home hub design: "Talk.", a greeting, Start New Session.
+            # The hub follows the Stitch home hub design: "Talk.", a greeting, Start a New Talk.
             await expect(bob.get_by_role("heading", name="Talk.", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
-            await expect(bob.get_by_role("heading", name="Start New Session")).to_be_visible()
+            await expect(bob.get_by_role("heading", name="Start a New Talk")).to_be_visible()
             await expect(bob.get_by_role("link", name="Begin", exact=True)).to_have_attribute("href", "/talks/new")
             item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
@@ -902,6 +1033,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
     except Abort:
         pass
     finally:
+        walk.print_findings()
         await bot.close()
         await browser.close()
 
@@ -924,6 +1056,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("link", name="Home")).to_be_visible()
         await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
     async def delete_talk():
@@ -940,10 +1073,16 @@ async def phone(pw, report: Report) -> None:
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
         await talk_request(alice, bob, walk, state)
+        await walk.narrow(alice, [
+            "/hub", "/talks/new", "/partners", "/account",
+            f"/talks/{state.get('next_talk_id', '')}", f"/talks/{state.get('talk_id', '')}",
+        ])
+        await walk.narrow(bob, [f"/invite/{state.get('token', '')}"])
         await walk.step("Alice deletes the talk and Bob's link stops working", delete_talk)
     except Abort:
         pass
     finally:
+        walk.print_findings()
         await bot.close()
         await browser.close()
 

@@ -266,17 +266,17 @@ export function StepReview() {
             </span>
             <div className="flex flex-wrap gap-2">
               {formData.facilitator.interruptAuthority && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
                   Interrupt Authority
                 </span>
               )}
               {formData.facilitator.directInquiry && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
                   Direct Inquiry
                 </span>
               )}
               {formData.facilitator.silenceDetection && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
                   Silence Detection
                 </span>
               )}

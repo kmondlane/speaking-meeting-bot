@@ -127,27 +127,28 @@ function getInviteLink(inviteToken: string): string {
  */
 function createReadinessItems(
   partnerHasConsented: boolean,
-  talkStatus: TalkStatus
+  platform: string,
+  meetingUrl: string | undefined
 ): ReadinessItem[] {
-  const isReady = talkStatus === 'ready';
-
-  return [
-    {
-      id: 'mic',
-      label: 'Mic',
-      status: 'ready', // Assume mic is always ready for now
-    },
-    {
-      id: 'agent',
-      label: 'Agent',
-      status: isReady ? 'ready' : 'initializing',
-    },
+  // Only what Diadi can actually check before the talk. The facilitator
+  // joins the meeting when you start, so it isn't listed as ready here.
+  const items: ReadinessItem[] = [
     {
       id: 'partner',
       label: 'Partner',
       status: partnerHasConsented ? 'ready' : 'pending',
+      detail: partnerHasConsented ? 'Accepted the invite' : "Hasn't accepted yet",
     },
   ];
+  if (platform !== 'diadi') {
+    items.push({
+      id: 'meeting',
+      label: 'Meeting link',
+      status: meetingUrl ? 'ready' : 'pending',
+      detail: meetingUrl ? 'Added' : 'Missing',
+    });
+  }
+  return items;
 }
 
 // =============================================================================
@@ -205,13 +206,13 @@ function PreTalkView({
 
   // Determine partner status for waiting room
   const partnerStatus: 'waiting' | 'joining' | 'ready' | 'joined' =
-    !partner.hasConsented ? 'waiting' : talk.status === 'ready' ? 'joined' : 'joining';
+    !partner.hasConsented ? 'waiting' : talk.status === 'ready' ? 'ready' : 'joining';
 
   // Check if all conditions are met to start
   const canStart = talk.status === 'ready';
 
   // Create readiness items
-  const readinessItems = createReadinessItems(partner.hasConsented, talk.status);
+  const readinessItems = createReadinessItems(partner.hasConsented, talk.platform, talk.meetingUrl);
 
   return (
     <div className="p-4">
@@ -541,27 +542,22 @@ export default function TalkDetailPage() {
 
   // Redirect to live view if talk is active
   useEffect(() => {
-    console.log('[TalkDetail] Talk status:', talk?.status);
     if (talk?.status === 'in_progress' || talk?.status === 'paused') {
-      console.log('[TalkDetail] Redirecting to live view...');
       router.push(`/talks/${talkId}/live`);
     }
   }, [talk?.status, talkId, router]);
 
   // Start talk handler
   const handleStartTalk = async () => {
-    console.log('[TalkDetail] handleStartTalk called, talk:', talk?.status);
     if (!talk) return;
 
     setIsStarting(true);
     setStartError(null);
     try {
-      console.log('[TalkDetail] Calling startTalk API...');
       const result = await startTalk(
         talkId,
         { meeting_url: talk.meetingUrl || undefined }
       );
-      console.log('[TalkDetail] startTalk result:', result);
       await queryClient.invalidateQueries({ queryKey: ['talk', talkId] });
       // Redirect to live view
       router.push(`/talks/${talkId}/live`);

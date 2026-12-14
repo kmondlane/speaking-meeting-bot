@@ -192,10 +192,6 @@ export function useTalkEvents(
     reconnectAttemptRef.current += 1;
     setReconnectCount(reconnectAttemptRef.current);
 
-    console.log(
-      `[useTalkEvents] Reconnecting in ${delay}ms (attempt ${reconnectAttemptRef.current}/${maxReconnectAttempts})`
-    );
-
     reconnectTimeoutRef.current = setTimeout(() => {
       // Trigger reconnect via ref to avoid circular dependency
       connectRef.current();
@@ -218,14 +214,12 @@ export function useTalkEvents(
     setError(null);
 
     const wsUrl = getWebSocketUrl(`/talks/${talkId}/events`);
-    console.log('[useTalkEvents] Connecting to:', wsUrl);
 
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        console.log('[useTalkEvents] Connected');
         setConnectionState('connected');
         setError(null);
         reconnectAttemptRef.current = 0;
@@ -239,7 +233,6 @@ export function useTalkEvents(
       };
 
       ws.onclose = (event) => {
-        console.log('[useTalkEvents] Connection closed:', event.code, event.reason);
         stopHeartbeat();
 
         // Don't reconnect on normal closure (1000) or if talkId is null
@@ -290,7 +283,6 @@ export function useTalkEvents(
   }, [talkId, startHeartbeat, stopHeartbeat, scheduleReconnect, routeEvent]);
 
   const disconnect = useCallback(() => {
-    console.log('[useTalkEvents] Disconnecting');
     clearReconnectTimeout();
     stopHeartbeat();
 

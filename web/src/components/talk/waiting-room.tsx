@@ -23,6 +23,8 @@ export interface ReadinessItem {
   id: string;
   label: string;
   status: ReadinessItemStatus;
+  /** What the state means, shown instead of a generic word. */
+  detail?: string;
 }
 
 export type PartnerStatus =
@@ -223,14 +225,14 @@ export function WaitingRoom({
             {partnerReady ? "You are Ready." : `Waiting for ${partnerName}...`}
           </h1>
           <p className="text-sm text-muted-foreground uppercase tracking-wider">
-            {partnerReady ? "READY TO BEGIN" : "INITIALIZING FACILITATOR"}
+            {partnerReady ? "READY TO BEGIN" : "WAITING FOR YOUR PARTNER"}
           </p>
         </div>
 
         {/* Progress Indicator */}
         <div className="w-full space-y-2">
           <div className="flex justify-between text-xs text-muted-foreground">
-            <span className="uppercase tracking-wider">Agent Pre-Check</span>
+            <span className="uppercase tracking-wider">Before you start</span>
             <span>
               {readinessItems.filter((i) => i.status === "ready").length}/
               {readinessItems.length}
@@ -317,7 +319,7 @@ export function WaitingRoom({
             <CardDescription className="text-base">
               {partnerReady
                 ? "Both participants are ready. You can start the facilitated talk."
-                : "We are just making sure the partner connection is stable before we begin the facilitated talk."}
+                : `${partnerName} hasn't accepted the invite yet. You can send them the invite link again.`}
             </CardDescription>
           </CardHeader>
 
@@ -327,7 +329,7 @@ export function WaitingRoom({
               {/* Left: Readiness Checklist */}
               <div className="space-y-4">
                 <h3 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
-                  System Readiness
+                  Before you start
                 </h3>
                 <ul className="space-y-3">
                   {readinessItems.map((item) => (
@@ -344,31 +346,17 @@ export function WaitingRoom({
                         )}
                       >
                         {item.label}:{" "}
-                        <span className="capitalize">
-                          {item.status === "ready"
-                            ? "Active"
-                            : item.status === "initializing"
-                              ? "Initializing"
-                              : "Pending"}
+                        <span>
+                          {item.detail ??
+                            (item.status === "ready"
+                              ? "Done"
+                              : item.status === "initializing"
+                                ? "In progress"
+                                : "Not yet")}
                         </span>
                       </span>
                     </li>
                   ))}
-                  {/* Partner Status as last item */}
-                  <li className="flex items-center gap-3 text-sm">
-                    <ReadinessStatusDot
-                      status={partnerReady ? "ready" : "pending"}
-                    />
-                    <span
-                      className={cn(
-                        partnerReady
-                          ? "text-foreground"
-                          : "text-muted-foreground"
-                      )}
-                    >
-                      Partner: {getPartnerStatusLabel(partnerStatus)}
-                    </span>
-                  </li>
                 </ul>
               </div>
 
@@ -385,9 +373,9 @@ export function WaitingRoom({
                   className={cn(
                     "mt-1 text-xs uppercase tracking-wider px-2 py-0.5 rounded-full",
                     partnerReady
-                      ? "bg-green-500/10 text-green-600"
+                      ? "bg-green-500/10 text-green-800"
                       : partnerStatus === "joining"
-                        ? "bg-amber-500/10 text-amber-600"
+                        ? "bg-amber-500/10 text-amber-800"
                         : "bg-muted-foreground/10 text-muted-foreground"
                   )}
                 >
@@ -408,13 +396,13 @@ export function WaitingRoom({
 
             {/* Actions Row */}
             <div className="flex items-center justify-between gap-4 pt-4 border-t border-border">
-              {/* Copy Invite Link */}
+              {/* Copy Invite Link, while the partner hasn't accepted */}
+              {!partnerReady && (
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleCopyLink}
                 className="gap-2"
-                disabled={partnerReady}
                 aria-label={copied ? "Link copied" : "Copy invite link"}
               >
                 {copied ? (
@@ -429,6 +417,7 @@ export function WaitingRoom({
                   </>
                 )}
               </Button>
+              )}
 
               {/* Meeting Link (external platforms) */}
               {meetingUrl && (

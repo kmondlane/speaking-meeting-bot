@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { Archive, CircleCheck, Clock, Pause, PencilLine, Play } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/common/empty-state";
@@ -21,17 +22,16 @@ interface RecentTalksListProps {
  * TalkStatusIcon renders an icon based on talk status.
  */
 function TalkStatusIcon({ status }: { status: TalkStatus }) {
-  // Simple icon representation using emoji/characters
-  // Could be replaced with proper icon library
-  const icons: Record<TalkStatus, string> = {
-    draft: "📝",
-    pending_consent: "⏳",
-    ready: "✓",
-    in_progress: "▶",
-    paused: "⏸",
-    ended: "✓",
-    archived: "📁",
+  const icons: Record<TalkStatus, React.ElementType> = {
+    draft: PencilLine,
+    pending_consent: Clock,
+    ready: CircleCheck,
+    in_progress: Play,
+    paused: Pause,
+    ended: CircleCheck,
+    archived: Archive,
   };
+  const Icon = icons[status];
 
   const statusGroup = getTalkStatusGroup(status);
   const bgColors: Record<string, string> = {
@@ -43,11 +43,12 @@ function TalkStatusIcon({ status }: { status: TalkStatus }) {
   return (
     <div
       className={cn(
-        "h-10 w-10 rounded-lg flex items-center justify-center text-lg",
+        "h-10 w-10 shrink-0 rounded-lg flex items-center justify-center",
         bgColors[statusGroup]
       )}
+      aria-hidden="true"
     >
-      {icons[status]}
+      <Icon className="h-5 w-5" />
     </div>
   );
 }
