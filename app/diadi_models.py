@@ -98,6 +98,25 @@ class FacilitatorConfig(BaseModel):
         default=False,
         description="Nudges room if silence > 20s",
     )
+    anonymous_mode: bool = Field(
+        default=False,
+        description=(
+            "Keep names away from the AI: nudges, the balance view and the "
+            "summary say Person A and Person B"
+        ),
+    )
+    sentiment_analysis: bool = Field(
+        default=True,
+        description="Show the room's tone live during the talk",
+    )
+    tension_alerts: bool = Field(
+        default=True,
+        description="Offer a pause when tension stays high",
+    )
+    dialogue_equity: bool = Field(
+        default=True,
+        description="Show each person's speaking time and nudge when one dominates",
+    )
 
 
 class CheckIn(BaseModel):
@@ -750,3 +769,59 @@ class NotifyResponse(BaseModel):
     talk_id: str
     role: str
     email_notices: bool
+
+
+# =============================================================================
+# Talk preparation: shared files and private notes
+# =============================================================================
+
+
+class TalkFileInfo(BaseModel):
+    """A file added to a talk. Shared files are seen by both people; private
+    ones only by the person who added them. The content is fetched apart."""
+
+    id: str
+    owner_role: str = Field(..., description="'creator' or 'invitee'")
+    visibility: str = Field(..., description="'shared' or 'private'")
+    name: str
+    content_type: str
+    kind: str = Field(..., description="'text', 'audio', 'pdf' or 'image'")
+    size: int = Field(..., description="Size in bytes")
+    created_at: str
+    mine: bool = Field(False, description="Whether the caller added it")
+
+
+class TalkFileUpload(BaseModel):
+    """A file to add to a talk, its content base64-encoded."""
+
+    invite_token: Optional[str] = Field(None, max_length=200)
+    name: str = Field(..., min_length=1, max_length=120)
+    content_type: str = Field(..., min_length=1, max_length=100)
+    visibility: str = Field(..., pattern="^(shared|private)$")
+    data_base64: str = Field(..., min_length=1)
+
+
+class TalkFileListResponse(BaseModel):
+    """The files the caller can see on a talk."""
+
+    talk_id: str
+    role: str
+    files: List[TalkFileInfo]
+    max_bytes: int = Field(..., description="Largest file accepted, in bytes")
+
+
+class PrepNote(BaseModel):
+    """A person's private preparation note for a talk. Only they see it; it
+    never goes to the other person or to the facilitator."""
+
+    talk_id: str
+    role: str
+    text: str = ""
+    updated_at: Optional[str] = None
+
+
+class PrepNoteUpdate(BaseModel):
+    """Change your private preparation note."""
+
+    invite_token: Optional[str] = Field(None, max_length=200)
+    text: str = Field("", max_length=5000)

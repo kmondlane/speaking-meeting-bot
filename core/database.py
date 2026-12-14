@@ -74,6 +74,31 @@ async def init_db() -> None:
                 requested_by_session TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS talk_files (
+                id TEXT PRIMARY KEY,
+                -- No foreign key: a talk is saved in the background, and a
+                -- file can arrive before that save finishes.
+                talk_id TEXT NOT NULL,
+                owner_role TEXT NOT NULL,
+                visibility TEXT NOT NULL,
+                name TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                data BLOB NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS talk_prep_notes (
+                talk_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                text TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (talk_id, role)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_talk_files_talk
+                ON talk_files(talk_id);
             CREATE INDEX IF NOT EXISTS idx_talks_owner
                 ON talks(owner_session_id);
             CREATE INDEX IF NOT EXISTS idx_talks_created
@@ -397,8 +422,10 @@ async def load_talks_for_owner(owner_session_id: str) -> list[str]:
 async def delete_talk_from_db(talk_id: str) -> bool:
     """Delete a talk from the database. Returns True if deleted."""
     db = get_db()
-    # The summary row refers to the talk, so it goes first.
+    # These rows refer to the talk, so they go first.
     await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
+    await db.execute("DELETE FROM talk_files WHERE talk_id = ?", (talk_id,))
+    await db.execute("DELETE FROM talk_prep_notes WHERE talk_id = ?", (talk_id,))
     cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
     await db.commit()
     return cursor.rowcount > 0
@@ -442,3 +469,80 @@ async def load_talk_summary(talk_id: str) -> Optional[str]:
     )
     row = await cursor.fetchone()
     return row[0] if row else None
+
+
+# =============================================================================
+# Talk files and private preparation notes
+# =============================================================================
+
+_FILE_COLUMNS = "id, talk_id, owner_role, visibility, name, content_type, kind, size, created_at"
+
+
+async def save_talk_file(row: dict, data: bytes) -> None:
+    """Store a file added to a talk."""
+    db = get_db()
+    await db.execute(
+        f"INSERT INTO talk_files ({_FILE_COLUMNS}, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            row["id"], row["talk_id"], row["owner_role"], row["visibility"], row["name"],
+            row["content_type"], row["kind"], row["size"], row["created_at"], data,
+        ),
+    )
+    await db.commit()
+
+
+async def list_talk_files(talk_id: str) -> list[dict]:
+    """A talk's files without their content, oldest first."""
+    db = get_db()
+    cursor = await db.execute(
+        f"SELECT {_FILE_COLUMNS} FROM talk_files WHERE talk_id = ? ORDER BY created_at",
+        (talk_id,),
+    )
+    return [dict(row) for row in await cursor.fetchall()]
+
+
+async def get_talk_file(talk_id: str, file_id: str, with_data: bool = False) -> Optional[dict]:
+    """One of a talk's files, with its content if asked."""
+    db = get_db()
+    columns = _FILE_COLUMNS + (", data" if with_data else "")
+    cursor = await db.execute(
+        f"SELECT {columns} FROM talk_files WHERE talk_id = ? AND id = ?",
+        (talk_id, file_id),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def delete_talk_file(talk_id: str, file_id: str) -> bool:
+    db = get_db()
+    cursor = await db.execute(
+        "DELETE FROM talk_files WHERE talk_id = ? AND id = ?", (talk_id, file_id)
+    )
+    await db.commit()
+    return cursor.rowcount > 0
+
+
+async def get_prep_note(talk_id: str, role: str) -> Optional[dict]:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT text, updated_at FROM talk_prep_notes WHERE talk_id = ? AND role = ?",
+        (talk_id, role),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def set_prep_note(talk_id: str, role: str, text: str, now: str) -> None:
+    db = get_db()
+    if text:
+        await db.execute(
+            "INSERT INTO talk_prep_notes (talk_id, role, text, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(talk_id, role) DO UPDATE SET text = excluded.text, "
+            "updated_at = excluded.updated_at",
+            (talk_id, role, text, now),
+        )
+    else:
+        await db.execute(
+            "DELETE FROM talk_prep_notes WHERE talk_id = ? AND role = ?", (talk_id, role)
+        )
+    await db.commit()

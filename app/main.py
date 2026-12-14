@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from app.customer_webhooks import webhooks as customer_webhooks
 from app.diadi_auth import router as diadi_auth_router
 from app.diadi_routes import router as diadi_router
+from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
 from app.middleware import (
     AnonymousSessionMiddleware,
@@ -63,6 +64,14 @@ _DOC_PATHS = {"/docs", "/openapi.json", "/redoc", "/docs/oauth2-redirect"}
 
 
 MAX_DIADI_BODY_BYTES = 256 * 1024
+# A file added to a talk (up to 4 MB) arrives base64-encoded, a third larger.
+MAX_DIADI_FILE_BODY_BYTES = 6 * 1024 * 1024
+
+
+def _diadi_body_limit(method: str, path: str) -> int:
+    if method == "POST" and path.startswith("/talks/") and path.rstrip("/").endswith("/files"):
+        return MAX_DIADI_FILE_BODY_BYTES
+    return MAX_DIADI_BODY_BYTES
 
 
 async def api_key_middleware(request: Request, call_next):
@@ -74,7 +83,7 @@ async def api_key_middleware(request: Request, call_next):
             length = int(request.headers.get("content-length") or 0)
         except ValueError:
             length = 0
-        if length > MAX_DIADI_BODY_BYTES:
+        if length > _diadi_body_limit(request.method, path):
             return JSONResponse(status_code=413, content={"detail": "Request too large"})
     if not bot_api_enabled() and not is_diadi_path(path) and (
         path in _DOC_PATHS
@@ -385,6 +394,7 @@ def create_app() -> FastAPI:
     app.include_router(app_router)
     app.include_router(websocket_router)
     app.include_router(diadi_router)
+    app.include_router(diadi_prep_router)
     app.include_router(diadi_auth_router)
     app.include_router(diadi_websocket_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document

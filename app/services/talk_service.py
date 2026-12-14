@@ -131,6 +131,10 @@ class TalkService:
                 "interruptAuthority": talk.facilitator.interrupt_authority,
                 "directInquiry": talk.facilitator.direct_inquiry,
                 "silenceDetection": talk.facilitator.silence_detection,
+                "anonymousMode": talk.facilitator.anonymous_mode,
+                "sentimentAnalysis": talk.facilitator.sentiment_analysis,
+                "tensionAlerts": talk.facilitator.tension_alerts,
+                "dialogueEquity": talk.facilitator.dialogue_equity,
             },
             "facilitatorPaused": paused,
             "aiStatus": ai_status,
@@ -370,10 +374,18 @@ class TalkService:
             f"I'm here to help facilitate your conversation about: {talk.goal}"
         )
 
+        # Shared text files (chat exports, notes both people added) are
+        # background for the facilitator. Private preparation never is.
+        from app.diadi_prep_routes import shared_text_sources
+
+        shared_sources = await shared_text_sources(talk_id)
+
         bot_request = BotRequest(
             meeting_url=meeting_url,
             personas=[persona_name],
             entry_message=entry_message,
+            prompt_data_sources=shared_sources or None,
+            prompt_data_token_limit=6000,
             extra={
                 "talk_id": talk_id,
                 "goal": talk.goal,
@@ -809,8 +821,12 @@ class TalkService:
 
         try:
             # Prepare participants data
+            # In Anonymous Mode the summary model never sees names.
+            from core.talk_store import display_names
+
+            names = display_names(talk)
             participants = [
-                {"id": p.id, "name": p.name, "role": p.role}
+                {"id": p.id, "name": names.get(p.id, p.name), "role": p.role}
                 for p in talk.participants
             ]
 

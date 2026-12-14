@@ -230,6 +230,9 @@ class InterventionEngine:
         self.interrupt_authority = config.get("interrupt_authority", True)
         self.direct_inquiry = config.get("direct_inquiry", True)
         self.silence_detection = config.get("silence_detection", False)
+        # Live analysis switches from the talk's setup.
+        self.tension_alerts = config.get("tension_alerts", True)
+        self.dialogue_equity = config.get("dialogue_equity", True)
 
         # Intervention tracking
         self.last_intervention: Optional[datetime] = None
@@ -380,14 +383,16 @@ class InterventionEngine:
         """
         # Priority order evaluation
         # 1. Escalation (highest priority)
-        intervention = self._check_escalation(tension_score)
-        if intervention:
-            return intervention
+        if self.tension_alerts:
+            intervention = self._check_escalation(tension_score)
+            if intervention:
+                return intervention
 
         # 2. Severe balance (voice intervention)
-        intervention = self._check_severe_balance(balance_status, balance_result)
-        if intervention:
-            return intervention
+        if self.dialogue_equity:
+            intervention = self._check_severe_balance(balance_status, balance_result)
+            if intervention:
+                return intervention
 
         # 3. Time warnings
         intervention = self._check_time_warning(session_goal)
@@ -401,9 +406,10 @@ class InterventionEngine:
                 return intervention
 
         # 5. Mild balance (visual intervention)
-        intervention = self._check_mild_balance(balance_status, balance_result)
-        if intervention:
-            return intervention
+        if self.dialogue_equity:
+            intervention = self._check_mild_balance(balance_status, balance_result)
+            if intervention:
+                return intervention
 
         # 6. Goal drift
         intervention = self._check_goal_drift(is_on_goal, session_goal)

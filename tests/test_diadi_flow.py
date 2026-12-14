@@ -967,3 +967,149 @@ def test_either_person_can_ask_for_the_next_talk(
         json={"action": "decline", "invite_token": token, "reply": "Let's wait a week"},
     ).json()
     assert (declined["status"], declined["reply"]) == ("declined", "Let's wait a week")
+
+
+# =============================================================================
+# Shared files and private preparation
+# =============================================================================
+
+
+def _b64(data: bytes) -> str:
+    import base64
+
+    return base64.b64encode(data).decode()
+
+
+def test_shared_files_and_private_preparation(client):
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    files = f"/talks/{talk_id}/files"
+    chat = "Alice: can we move the launch?\nBob: only if QA signs off".encode()
+
+    # The partner shares a chat export; the creator keeps a private note file.
+    shared = client.post(files, json={
+        "invite_token": token, "name": "WhatsApp Chat.txt", "content_type": "text/plain",
+        "visibility": "shared", "data_base64": _b64(chat)})
+    assert shared.status_code == 201, shared.text
+    assert (shared.json()["kind"], shared.json()["owner_role"]) == ("text", "invitee")
+    private = client.post(files, json={
+        "name": "my thoughts.md", "content_type": "", "visibility": "private",
+        "data_base64": _b64(b"Stay calm about the date.")})
+    assert private.status_code == 201, private.text
+    assert private.json()["content_type"] == "text/markdown"
+    memo = client.post(files, json={
+        "name": "memo.m4a", "content_type": "audio/x-m4a", "visibility": "shared",
+        "data_base64": _b64(b"\x00\x00\x00\x20ftypM4A ")})
+    assert (memo.status_code, memo.json()["kind"]) == (201, "audio")
+
+    # Each person sees the shared files and only their own private ones.
+    mine = client.get(files).json()
+    theirs = client.get(f"{files}?invite_token={token}").json()
+    assert {f["name"] for f in mine["files"]} == {"WhatsApp Chat.txt", "my thoughts.md", "memo.m4a"}
+    assert {f["name"] for f in theirs["files"]} == {"WhatsApp Chat.txt", "memo.m4a"}
+    assert mine["max_bytes"] == 4 * 1024 * 1024
+    pid, sid = private.json()["id"], shared.json()["id"]
+    assert client.get(f"{files}/{pid}/content?invite_token={token}").status_code == 404
+    got = client.get(f"{files}/{sid}/content")
+    assert got.status_code == 200 and got.content == chat
+    assert got.headers["content-type"].startswith("text/plain")
+    assert got.headers["x-content-type-options"] == "nosniff"
+    assert "attachment" in got.headers["content-disposition"]
+
+    # Only the person who added a file can remove it.
+    assert client.delete(f"{files}/{sid}").status_code == 403
+    assert client.delete(f"{files}/{pid}?invite_token={token}").status_code == 404
+
+    # Wrong kinds, fakes, oversize files and strangers are refused.
+    bad = {"name": "x.exe", "content_type": "application/octet-stream",
+           "visibility": "shared", "data_base64": _b64(b"MZ")}
+    assert client.post(files, json=bad).status_code == 415
+    fake_pdf = {**bad, "name": "x.pdf", "content_type": "application/pdf"}
+    assert client.post(files, json=fake_pdf).status_code == 400
+    assert client.post(files, json={**fake_pdf, "data_base64": "not base64!"}).status_code == 400
+    assert client.post(files, json={**bad, "visibility": "everyone"}).status_code == 422
+    big = {**bad, "name": "big.txt", "content_type": "text/plain",
+           "data_base64": _b64(b"a" * (4 * 1024 * 1024 + 1))}
+    assert client.post(files, json=big).status_code == 413
+    stranger = TestClient(client.app)
+    assert stranger.get(files).status_code == 403
+    assert stranger.get(f"/talks/{talk_id}/prep").status_code == 403
+
+    # The facilitator gets shared text files only, never private ones.
+    from app.diadi_prep_routes import shared_text_sources
+
+    sources = client.portal.call(shared_text_sources, talk_id)
+    assert [s["name"] for s in sources] == ["Shared file: WhatsApp Chat.txt"]
+    assert sources[0]["text"] == chat.decode()
+
+    # Private preparation notes: each person reads and writes only their own.
+    prep = f"/talks/{talk_id}/prep"
+    assert client.get(prep).json()["text"] == ""
+    saved = client.put(prep, json={"text": "  I want us to agree a date.  "})
+    assert (saved.status_code, saved.json()["text"]) == (200, "I want us to agree a date.")
+    assert client.get(f"{prep}?invite_token={token}").json()["text"] == ""
+    client.put(prep, json={"invite_token": token, "text": "Ask about QA."})
+    assert client.get(prep).json()["text"] == "I want us to agree a date."
+    assert client.get(f"{prep}?invite_token={token}").json()["text"] == "Ask about QA."
+    assert client.put(prep, json={"text": "x" * 5001}).status_code == 422
+    assert client.put(prep, json={"text": ""}).json()["updated_at"] is None
+
+    # The owner removes their file; deleting the talk removes the rest.
+    assert client.delete(f"{files}/{sid}?invite_token={token}").status_code == 204
+    assert client.delete(f"/talks/{talk_id}").status_code in (200, 204)
+    from core.database import list_talk_files
+
+    assert client.portal.call(list_talk_files, talk_id) == []
+
+
+def test_anonymous_mode_and_live_analysis_switches(client):
+    from core.intervention_engine import InterventionEngine
+    from core.talk_store import (
+        display_names,
+        get_balance_snapshot,
+        get_talk,
+        record_speaker_durations,
+        start_balance_tracker,
+        tone_label,
+    )
+
+    talk_id = _create_talk(client, facilitator={
+        "anonymous_mode": True, "sentiment_analysis": True,
+        "tension_alerts": False, "dialogue_equity": True})
+    talk = get_talk(talk_id)
+    assert talk.facilitator.anonymous_mode is True
+    names = display_names(talk)
+    assert sorted(names.values()) == ["Person A", "Person B"]
+    assert "Bob" not in names.values()
+
+    # The balance view uses the same names and carries each person's time.
+    start_balance_tracker(talk)
+    record_speaker_durations(talk_id, {"0": 90_000, "1": 30_000})
+    snapshot = get_balance_snapshot(talk_id)
+    assert {snapshot["participantA"]["name"], snapshot["participantB"]["name"]} == {
+        "Person A", "Person B"}
+    assert sorted([snapshot["participantA"]["seconds"], snapshot["participantB"]["seconds"]]) == [30, 90]
+
+    # Defaults: names shown, all live analysis on.
+    plain = get_talk(_create_talk(client))
+    assert "Bob" in display_names(plain).values()
+    assert (plain.facilitator.sentiment_analysis, plain.facilitator.tension_alerts,
+            plain.facilitator.dialogue_equity, plain.facilitator.anonymous_mode) == (
+        True, True, True, False)
+
+    assert [tone_label(x) for x in (0.1, 0.5, 0.9)] == ["calm", "warming", "tense"]
+
+    # Switched-off alerts never fire, however tense or lopsided the talk.
+    from datetime import datetime, timedelta
+
+    engine = InterventionEngine(
+        talk_id="t", talk_start=datetime.utcnow() - timedelta(minutes=5),
+        talk_duration_minutes=60,
+        facilitator_config={"tension_alerts": False, "dialogue_equity": False},
+    )
+    lopsided = {"participantA": {"id": "a", "percentage": 90},
+                "participantB": {"id": "b", "percentage": 10},
+                "quiet_speaker": "b", "dominant_speaker": "a"}
+    for _ in range(3):
+        engine.tension_start = datetime.utcnow() - timedelta(minutes=5)
+        assert engine.evaluate("severe_imbalance", lopsided, tension_score=0.95) is None

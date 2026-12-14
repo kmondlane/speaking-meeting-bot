@@ -301,17 +301,28 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                 },
             )
 
+            talk = get_talk(talk_id)
             balance_snapshot = get_balance_snapshot(talk_id)
-            if balance_snapshot and balance_snapshot.get("status") != "waiting_for_speakers":
+            if (
+                balance_snapshot
+                and balance_snapshot.get("status") != "waiting_for_speakers"
+                and (talk is None or talk.facilitator.dialogue_equity)
+            ):
                 await broadcast_talk_event(
                     talk_id,
                     "balance_update",
                     balance_snapshot,
                 )
+            if talk is not None and talk.facilitator.sentiment_analysis:
+                level = get_tension(talk_id)
+                await broadcast_talk_event(
+                    talk_id,
+                    "tone_update",
+                    {"level": round(level, 3), "label": tone_label(level)},
+                )
 
             engine = TALK_INTERVENTION_ENGINES.get(talk_id)
             if engine:
-                talk = get_talk(talk_id)
                 talk_goal = talk.goal if talk else ""
                 balance_result = None
                 balance_status = "balanced"
@@ -463,6 +474,28 @@ def stop_talk_timer(talk_id: str) -> None:
     TALK_TIMER_STATE.pop(talk_id, None)
 
 
+ANONYMOUS_NAMES = {"creator": "Person A", "invitee": "Person B"}
+
+
+def display_names(talk: Talk) -> Dict[str, str]:
+    """The names the facilitator uses, by participant id: their own names, or
+    Person A and Person B in Anonymous Mode."""
+    if talk.facilitator.anonymous_mode:
+        return {
+            p.id: ANONYMOUS_NAMES.get(p.role, "Person") for p in talk.participants
+        }
+    return {p.id: p.name for p in talk.participants}
+
+
+def tone_label(level: float) -> str:
+    """Plain words for a tension level from core.tension."""
+    if level >= 0.7:
+        return "tense"
+    if level >= 0.35:
+        return "warming"
+    return "calm"
+
+
 def start_intervention_engine(talk: Talk) -> None:
     engine = InterventionEngine(
         talk_id=talk.id,
@@ -472,9 +505,11 @@ def start_intervention_engine(talk: Talk) -> None:
             "interrupt_authority": talk.facilitator.interrupt_authority,
             "direct_inquiry": talk.facilitator.direct_inquiry,
             "silence_detection": talk.facilitator.silence_detection,
+            "tension_alerts": talk.facilitator.tension_alerts,
+            "dialogue_equity": talk.facilitator.dialogue_equity,
         },
     )
-    engine.set_participant_names({p.id: p.name for p in talk.participants})
+    engine.set_participant_names(display_names(talk))
     TALK_INTERVENTION_ENGINES[talk.id] = engine
 
 
@@ -626,7 +661,7 @@ def get_balance_snapshot(talk_id: str) -> Optional[Dict[str, Any]]:
     if balance.waiting_for_speakers:
         return {"status": "waiting_for_speakers"}
 
-    names = {p.id: p.name for p in talk.participants}
+    names = display_names(talk)
     payload = balance.to_dict()
     payload["participantA"]["name"] = names.get(
         balance.participant_a_id, "Participant A"
@@ -634,6 +669,12 @@ def get_balance_snapshot(talk_id: str) -> Optional[Dict[str, Any]]:
     payload["participantB"]["name"] = names.get(
         balance.participant_b_id, "Participant B"
     )
+    # The speaking timer: each person's talk time so far, in seconds.
+    for key, pid in (
+        ("participantA", balance.participant_a_id),
+        ("participantB", balance.participant_b_id),
+    ):
+        payload[key]["seconds"] = int(tracker.get_current_speaking_time(pid) / 1000)
     return payload
 
 
