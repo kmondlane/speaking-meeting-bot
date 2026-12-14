@@ -9,6 +9,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.diadi_websockets import handle_pipecat_message
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
+from core.lifecycle import track_bot_process
 from core.process import start_pipecat_process
 from core.router import router as message_router
 from meetingbaas_pipecat.utils.logger import logger
@@ -247,7 +248,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
             )
 
             # Store the process for cleanup
-            PIPECAT_PROCESSES[internal_client_id] = process
+            track_bot_process(internal_client_id, process)
 
         # Process messages - route to Pipecat using internal_client_id
         while True:

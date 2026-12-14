@@ -500,8 +500,15 @@ class TalkService:
         from core.talk_store import broadcast_talk_event
         from scripts.meetingbaas_api import leave_meeting_bot
 
+        from core.lifecycle import STOPPING_BOTS
+
         client_id = talk.client_id
         bot_id = talk.bot_id
+
+        # The child exits once its socket closes below; tell the process
+        # watcher that exit is expected.
+        if client_id:
+            STOPPING_BOTS.add(client_id)
 
         # =====================================================================
         # STEP 1: Set transitional ENDING status and broadcast
@@ -624,6 +631,8 @@ class TalkService:
 
             # Remove from process tracking
             PIPECAT_PROCESSES.pop(client_id, None)
+        if client_id:
+            STOPPING_BOTS.discard(client_id)
 
         # =====================================================================
         # STEP 8: Clean up in-memory state

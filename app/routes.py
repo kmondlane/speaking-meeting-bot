@@ -55,8 +55,8 @@ from utils.provider_usage_report import schedule_provider_usage_report
 from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
 from config.persona_utils import persona_manager
-from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES
-from core.lifecycle import ShutdownReason, shutdown_bot
+from core.connection import BOT_CREDENTIALS, MEETING_DETAILS
+from core.lifecycle import ShutdownReason, shutdown_bot, track_bot_process
 from core.process import start_pipecat_process
 
 # Import from the app module (will be defined in __init__.py)
@@ -698,7 +698,7 @@ async def launch_bot(
         )
 
         # Store the process for later termination
-        PIPECAT_PROCESSES[bot_client_id] = process
+        track_bot_process(bot_client_id, process)
 
         # Poll the bot's lifecycle status until it is actually in the call and
         # write the ready signal then. Complements the roster heuristic in
