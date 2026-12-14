@@ -395,8 +395,8 @@ async def make_talk(page: Page, walk: Walk, state: dict) -> None:
         await page.get_by_role("button", name="Continue to Facilitator").click()
         await expect(page.get_by_role("heading", name="Facilitator.")).to_be_visible()
         await page.get_by_role("button", name="Review & Connect").click()
-        await expect(page.get_by_role("heading", name="Finalize Setup")).to_be_visible()
-        await page.get_by_role("button", name="Accept & Initialize").click()
+        await expect(page.get_by_role("heading", name="Final Review")).to_be_visible()
+        await page.get_by_role("button", name="Accept & Initialize Room").click()
         await expect(page.get_by_role("heading", name="Invite Your Partner")).to_be_visible()
         await page.locator("#meeting-url").fill(MEETING)
         async with page.expect_response(
@@ -686,6 +686,11 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
         async def bob_lists():
             await bob.goto(f"{WEB}/hub")
+            # The hub follows the Stitch home hub design: "Talk.", a greeting, Start New Session.
+            await expect(bob.get_by_role("heading", name="Talk.", exact=True)).to_be_visible(timeout=WAIT)
+            await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
+            await expect(bob.get_by_role("heading", name="Start New Session")).to_be_visible()
+            await expect(bob.get_by_role("link", name="Begin", exact=True)).to_have_attribute("href", "/talks/new")
             item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
             await item.first.click()

@@ -279,7 +279,7 @@ export function WaitingRoom({
             href={meetingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-sm text-primary hover:underline inline-flex items-center gap-1"
+            className="text-sm text-secondary hover:underline inline-flex items-center gap-1"
           >
             <ExternalLink className="h-4 w-4" />
             Open Meeting
@@ -436,7 +436,7 @@ export function WaitingRoom({
                   href={meetingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-sm text-primary hover:underline inline-flex items-center gap-1"
+                  className="text-sm text-secondary hover:underline inline-flex items-center gap-1"
                 >
                   <ExternalLink className="h-4 w-4" />
                   Open Meeting

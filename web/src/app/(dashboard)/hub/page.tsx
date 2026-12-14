@@ -9,6 +9,7 @@ import { ActiveTalkCard, RecentTalksList, SearchBar } from "@/components/hub";
 import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
 import { listTalks, parseError, shouldRetryQuery } from "@/lib/api";
+import { getAccount } from "@/lib/api/auth";
 import type { Talk as ApiTalk } from "@/lib/api/types";
 import type { Talk, TalkStatus } from "@/types/talk";
 
@@ -182,6 +183,11 @@ export default function HubPage() {
         {/* Header with title and search */}
         <HubHeader />
 
+        {/* Start a new session (Stitch home hub) */}
+        <div className="mt-8">
+          <StartSessionCard />
+        </div>
+
         {/* Desktop search bar */}
         <div className="hidden md:block mt-6">
           <SearchBar
@@ -217,34 +223,62 @@ export default function HubPage() {
           />
         </div>
 
-        {/* Quick action - visible when no active talk */}
-        {!primaryActiveTalk && talks.length > 0 && (
-          <div className="mt-8 text-center">
-            <Button asChild size="lg">
-              <Link href="/talks/new">Start New Talk</Link>
-            </Button>
-          </div>
-        )}
       </div>
     </div>
   );
 }
 
+/** Time of day for the greeting, read on the client so server and browser agree. */
+function useDayPart(): string | null {
+  const [part, setPart] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const hour = new Date().getHours();
+    setPart(hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening");
+  }, []);
+  return part;
+}
+
 /**
- * HubHeader displays the page title and tagline.
+ * HubHeader: "Talk." with a greeting, as in the Stitch home hub design.
  */
 function HubHeader() {
+  const part = useDayPart();
+  const { data: account } = useQuery({ queryKey: ["account"], queryFn: getAccount });
+  const firstName =
+    account?.signed_in && account.name ? account.name.trim().split(/\s+/)[0] : null;
   return (
     <div>
-      <h1 className="font-serif text-3xl md:text-4xl font-semibold">
-        The Hub.
+      <h1 className="font-serif text-4xl md:text-5xl font-semibold tracking-tight">
+        Talk.
       </h1>
-      <p className="text-muted-foreground mt-1">
-        Your space for meaningful conversations.
+      <p className="text-muted-foreground mt-2 min-h-6">
+        {part ? `Good ${part}${firstName ? `, ${firstName}` : ""}.` : "\u00a0"}
       </p>
       <div className="mt-2">
         <AccountChip />
       </div>
     </div>
+  );
+}
+
+/** The home hub's "Start New Session" card. */
+function StartSessionCard() {
+  return (
+    <section
+      aria-labelledby="start-session-title"
+      className="diadi-card p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+    >
+      <div>
+        <h2 id="start-session-title" className="font-serif text-xl font-semibold">
+          Start New Session
+        </h2>
+        <p className="text-sm text-muted-foreground mt-1">
+          Open a safe space for a new conversation.
+        </p>
+      </div>
+      <Button asChild size="lg" className="sm:shrink-0">
+        <Link href="/talks/new">Begin</Link>
+      </Button>
+    </section>
   );
 }

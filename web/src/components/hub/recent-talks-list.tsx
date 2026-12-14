@@ -79,7 +79,7 @@ function TalkListItem({ talk }: { talk: Talk }) {
         <div className="flex items-start gap-3">
           <TalkStatusIcon status={talk.status} />
           <div className="flex-1 min-w-0">
-            <h4 className="font-medium text-sm truncate group-hover:text-primary">
+            <h4 className="font-medium text-sm truncate group-hover:text-secondary">
               {talkTitle(talk)}
             </h4>
             <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
@@ -158,7 +158,7 @@ export function RecentTalksList({
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
-            className="text-xs font-medium uppercase tracking-wider text-primary hover:underline"
+            className="text-xs font-medium uppercase tracking-wider text-secondary hover:underline"
           >
             {showAll ? "Show Fewer" : "View All"}
           </button>

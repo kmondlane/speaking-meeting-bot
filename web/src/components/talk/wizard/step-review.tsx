@@ -4,13 +4,16 @@ import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ArrowRight, ArrowLeft, Pencil } from "lucide-react";
+import { PERSONA_OPTIONS } from "../persona-selector";
 import type { FacilitatorPersona } from "@/types/talk";
 
 /**
- * Step 3: Review & Connect
+ * Step 3: Final Review
  *
  * Fourth step of the talk creation wizard where users review all
- * entered information before finalizing the talk setup.
+ * entered information before finalizing the talk setup. Layout follows the
+ * Stitch "Final Review" design (Jan 2026): a configuration checklist, then the
+ * facilitator with its description and active behaviors.
  *
  * Displays summary of:
  * - Partner name
@@ -18,7 +21,7 @@ import type { FacilitatorPersona } from "@/types/talk";
  * - Selected facilitator persona
  * - Duration and schedule (if set)
  *
- * Reference: requirements.md Section 6.4 / Screenshot 2025-12-31 144134.png
+ * Reference: Stitch export stitch_diadi_home_hub / facilitator_calibration_*
  */
 
 // Helper to get display name for persona
@@ -46,7 +49,7 @@ function formatDuration(minutes: number): string {
 
 // Helper to format scheduled date
 function formatScheduledDate(dateString?: string): string {
-  if (!dateString) return "Not scheduled";
+  if (!dateString) return "Starting now";
 
   const date = new Date(dateString);
   const now = new Date();
@@ -143,16 +146,17 @@ export function StepReview() {
 
       {/* Headline */}
       <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-2">
-        Finalize Setup
+        Final Review
       </h1>
 
       {/* Subtitle */}
       <p className="text-sm text-muted-foreground mb-8">
-        Initialize the encrypted facilitation chamber.
+        Review session details
       </p>
 
       {/* Summary Card */}
       <Card className="flex-1 p-6">
+        <h2 className="section-header mb-2 font-sans">Configuration Checklist</h2>
         <div className="space-y-1">
           {/* Partner */}
           <SummaryRow
@@ -169,11 +173,11 @@ export function StepReview() {
             truncate
           />
 
-          {/* Facilitator */}
+          {/* When */}
           <SummaryRow
-            label="Mediator"
-            value={getPersonaDisplayName(formData.facilitator.persona)}
-            onEdit={handleEditFacilitator}
+            label="When"
+            value={formatScheduledDate(formData.scheduledAt)}
+            onEdit={handleEditGoal}
           />
 
           {/* Duration */}
@@ -183,14 +187,15 @@ export function StepReview() {
             onEdit={handleEditGoal}
           />
 
-          {/* Schedule (if set) */}
-          {formData.scheduledAt && (
-            <SummaryRow
-              label="Scheduled"
-              value={formatScheduledDate(formData.scheduledAt)}
-              onEdit={handleEditGoal}
-            />
-          )}
+          {/* Facilitator */}
+          <SummaryRow
+            label="Facilitator"
+            value={getPersonaDisplayName(formData.facilitator.persona)}
+            onEdit={handleEditFacilitator}
+          />
+          <p className="text-sm text-muted-foreground pb-3">
+            {PERSONA_OPTIONS.find((p) => p.id === formData.facilitator.persona)?.description}
+          </p>
 
           {/* Facilitator Settings */}
           <div className="pt-4 mt-2 border-t border-border">
@@ -199,17 +204,17 @@ export function StepReview() {
             </span>
             <div className="flex flex-wrap gap-2">
               {formData.facilitator.interruptAuthority && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary-foreground">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
                   Interrupt Authority
                 </span>
               )}
               {formData.facilitator.directInquiry && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary-foreground">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
                   Direct Inquiry
                 </span>
               )}
               {formData.facilitator.silenceDetection && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary-foreground">
+                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-secondary/10 text-secondary">
                   Silence Detection
                 </span>
               )}
@@ -241,7 +246,7 @@ export function StepReview() {
           onClick={handleContinue}
           className="w-full sm:w-auto sm:ml-auto"
         >
-          Accept & Initialize
+          Accept & Initialize Room
           <ArrowRight className="ml-2 h-4 w-4" />
         </Button>
       </div>

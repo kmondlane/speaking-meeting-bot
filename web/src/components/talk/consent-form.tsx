@@ -152,7 +152,7 @@ export function ConsentForm({
                 href={meetingUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline inline-flex items-center gap-1"
+                className="text-secondary hover:underline inline-flex items-center gap-1"
               >
                 <svg
                   className="h-4 w-4"

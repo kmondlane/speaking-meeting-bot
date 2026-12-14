@@ -15,7 +15,7 @@ interface PersonaOption {
   icon: React.ElementType;
 }
 
-const PERSONA_OPTIONS: PersonaOption[] = [
+export const PERSONA_OPTIONS: PersonaOption[] = [
   {
     id: "neutral_mediator",
     name: "Neutral Mediator",
