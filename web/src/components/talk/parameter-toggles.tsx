@@ -9,7 +9,7 @@ import type { FacilitatorConfig } from "@/types/talk";
  * Parameter configuration for display
  */
 interface ParameterOption {
-  id: keyof Omit<FacilitatorConfig, "persona">;
+  id: "interruptAuthority" | "directInquiry" | "silenceDetection";
   label: string;
   description: string;
   defaultValue: boolean;
