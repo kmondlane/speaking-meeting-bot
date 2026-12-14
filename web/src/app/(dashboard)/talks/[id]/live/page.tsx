@@ -656,7 +656,7 @@ export default function LiveTalkPage() {
   // ---------------------------------------------------------------------
   // WebSocket Connection
   // ---------------------------------------------------------------------
-  const { connectionState, reconnectCount } = useTalkEvents(
+  const { connectionState, reconnectCount, connect: reconnectEvents } = useTalkEvents(
     talk?.status === 'in_progress' || talk?.status === 'paused' ? talkId : null,
     { handlers, autoConnect: true }
   );
@@ -734,8 +734,10 @@ export default function LiveTalkPage() {
       reconnectCount={reconnectCount}
       maxReconnectAttempts={5}
       onReconnect={() => {
-        // Trigger reconnect via refetch which will re-initialize the WebSocket
+        // Refresh the talk and open the live connection again. A refetch alone
+        // leaves the talk id unchanged, so it wouldn't reconnect.
         refetch();
+        reconnectEvents();
       }}
       onReturnToHub={() => router.push('/hub')}
     >

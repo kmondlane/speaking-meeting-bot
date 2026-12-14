@@ -806,13 +806,20 @@ class SpeakerLabeler(FrameProcessor):
     # whose own name contains a wake phrase would wake the bot just by being
     # labelled. Such speakers are left unlabelled.
     def __init__(
-        self, meeting_url: str, my_name: str, wake_phrases: list[str] | None = None, **kwargs
+        self,
+        meeting_url: str,
+        my_name: str,
+        wake_phrases: list[str] | None = None,
+        log_heard: bool = True,
+        **kwargs,
     ):
         super().__init__(**kwargs)
         self._meeting_url = meeting_url
         self._my_name = (my_name or "").strip().lower()
         self._wake_phrases = list(wake_phrases or [])
         self._unlabelled: set[str] = set()
+        # A Diadi talk never logs what people said, even with SPEAKING_LOG_HEARD on.
+        self._log_heard = log_heard
         # Final transcriptions carry other people's speech; they reach the log
         # only when an operator asks for it (SPEAKING_LOG_HEARD=1), else at DEBUG.
         self._heard_level = (
@@ -843,7 +850,8 @@ class SpeakerLabeler(FrameProcessor):
             if len(candidates) == 1:
                 frame.text = self._labelled(candidates[0], frame.text)
             # What the bot heard, as the wake-phrase and the model see it.
-            log_and_flush(self._heard_level, f"[HEARD] {frame.text[:200]}")
+            if self._log_heard:
+                log_and_flush(self._heard_level, f"[HEARD] {frame.text[:200]}")
         await self.push_frame(frame, direction)
 
 
@@ -1173,7 +1181,8 @@ async def main(
             log_and_flush(logging.ERROR, f"[ERROR] Persona '{persona_name}' not found")
             return
     log_and_flush(logging.INFO, f"[PERSONA] Loaded persona: {persona_name}")
-    log_and_flush(logging.INFO, f"[PERSONA] Entry message: {persona.get('entry_message', 'NONE')[:100]}...")
+    # Log the entry message's length, not its words: for a Diadi talk it carries the talk's goal.
+    log_and_flush(logging.INFO, f"[PERSONA] Entry message: {len(persona.get('entry_message') or '')} chars")
 
     additional_content = persona.get("additional_content", "")
     if additional_content:
@@ -1556,6 +1565,7 @@ async def main(
         meeting_url=meeting_url,
         my_name=bot_display_name,
         wake_phrases=wake_phrases if respond_mode == "mentioned" else None,
+        log_heard=not talk_id,
     )
     memory = MeetingMemory()
     conversation_memory = ConversationMemory(
@@ -1650,7 +1660,7 @@ async def main(
     # persona's own entry message. This is what the bot should SAY (not a prompt).
     persona_entry_message = entry_message or persona.get("entry_message", "")
     if persona_entry_message:
-        log_and_flush(logging.INFO, f"[BOT] Will speak entry message: {persona_entry_message[:100]}...")
+        log_and_flush(logging.INFO, f"[BOT] Will speak entry message ({len(persona_entry_message)} chars)")
 
 
     # Bot should speak its introduction and then drive the conversation
