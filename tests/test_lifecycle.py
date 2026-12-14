@@ -191,3 +191,38 @@ class RunnerSigtermTest(unittest.TestCase):
             proc.wait(timeout=30)
         self.assertIn("cleanup ran", rest)
         self.assertEqual(proc.returncode, 0, rest)
+
+
+class EndOfCallEndsDiadiTalkTest(unittest.TestCase):
+    """The other half of the local-test report: a meeting bot that hangs up or
+    fails early must end its Diadi talk, not leave it in progress."""
+
+    def setUp(self):
+        self.client = TestClient(create_app())
+
+    def tearDown(self):
+        message_router.closing_clients.clear()
+
+    def _end_event(self, body: dict) -> str:
+        from unittest.mock import patch
+
+        client_id, bot_id, talk_id = (str(uuid.uuid4()) for _ in range(3))
+        register_bot(client_id, bot_id, FakeProcess(exits_on_socket_close=True))
+        MEETING_DETAILS[client_id][5]["diadi_talk_id"] = talk_id
+        body.setdefault("data", {})["bot_id"] = bot_id
+        with patch("core.talk_store.schedule_talk_end_after_call_ended") as end_talk:
+            response = self.client.post("/webhook", json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(client_id, MEETING_DETAILS)
+        end_talk.assert_called_once()
+        self.assertEqual(end_talk.call_args.args[0], talk_id)
+        return talk_id
+
+    def test_bot_completed_ends_the_talk(self):
+        self._end_event({"event": "bot.completed"})
+
+    def test_bot_failed_ends_the_talk(self):
+        self._end_event({"event": "bot.failed"})
+
+    def test_bot_left_status_ends_the_talk(self):
+        self._end_event({"event": "bot.status_change", "data": {"status": {"code": "bot_left"}}})
