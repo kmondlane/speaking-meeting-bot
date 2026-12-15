@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from app.diadi_models import TalkStatus
 
 ZOOM = "https://zoom.us/j/123456789"
 TALK = {
@@ -268,6 +269,38 @@ async def test_the_invited_partner_can_pause_but_a_stranger_cannot(_bot, _proces
             f"/talks/{talk['id']}/resume", params={"invite_token": talk["invite_token"]}
         )
         assert resumed.status_code == 200
+        # Bob alone can't bring it back: Alice has to agree too.
+        assert resumed.json()["status"] == "paused"
+        assert resumed.json()["resume_requested_by"] == ["invitee"]
+        seen = (await bob.get(f"/talks/invite/{talk['invite_token']}")).json()
+        assert seen["paused_by"] == "invitee"
+        assert seen["resume_requested_by"] == ["invitee"]
+        assert (await stranger.post(f"/talks/{talk['id']}/resume")).status_code in (403, 404)
+        both = await alice.post(f"/talks/{talk['id']}/resume")
+        assert both.json()["status"] == "in_progress"
+        # A fresh pause starts a fresh agreement.
+        assert (await alice.post(f"/talks/{talk['id']}/pause")).json()["status"] == "paused"
+        again = await alice.post(f"/talks/{talk['id']}/resume")
+        assert again.json()["status"] == "paused"
+
+
+@pytest.mark.asyncio
+async def test_resume_needs_only_the_people_who_accepted(app):
+    """If the partner never accepted, the creator alone brings it back."""
+    from app.services.talk_service import talk_service
+    from core.talk_store import get_talk, update_talk
+
+    async with _client(app) as alice:
+        talk = await _ready_talk(alice)
+    stored = get_talk(talk["id"])
+    for p in stored.participants:
+        if p.role == "invitee":
+            p.consented = False
+    stored.status = TalkStatus.IN_PROGRESS
+    update_talk(talk["id"], stored)
+    await talk_service.pause_facilitation(talk["id"], role="creator")
+    resumed = await talk_service.resume_facilitation(talk["id"], role="creator")
+    assert resumed.status == TalkStatus.IN_PROGRESS
 
 
 # --- Smaller guards ---------------------------------------------------------

@@ -59,6 +59,9 @@ export interface TalkStateData {
   clientId?: string | null;
   facilitatorPaused?: boolean;
   aiStatus?: AIStatus;
+  /** While paused: who paused, and who has asked to resume. */
+  pausedBy?: 'creator' | 'invitee' | null;
+  resumeRequestedBy?: Array<'creator' | 'invitee'>;
   reason?: string;
   previousStatus?: TalkStatus;
 }

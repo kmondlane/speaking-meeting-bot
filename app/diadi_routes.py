@@ -66,8 +66,15 @@ def _public_talk(talk: Talk) -> Talk:
     The owner's session id is the creator's session cookie, so it must never
     leave the server (anyone holding it could act as the creator). Check-in
     answers stay private to each person, as the check-in screen promises."""
+    from core.talk_store import TALK_PAUSED_BY, TALK_RESUME_ASKS
+
+    paused = talk.status == TalkStatus.PAUSED
     return talk.model_copy(
         update={
+            "paused_by": TALK_PAUSED_BY.get(talk.id) if paused else None,
+            "resume_requested_by": (
+                sorted(TALK_RESUME_ASKS.get(talk.id, set())) if paused else []
+            ),
             "owner_session_id": None,
             "owner_account_id": None,
             "invitee_account_id": None,
@@ -128,6 +135,19 @@ def _role_for(talk: Talk, invite_token: Optional[str], client_request: Request) 
     if role:
         return role
     raise HTTPException(status_code=403, detail="Not part of this talk")
+
+
+async def _role_in_talk(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+) -> Optional[str]:
+    """The caller's role ('creator' or 'invitee'), 403 if not part of the
+    talk, or None for a talk with no owner to check (internal or very old)."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if talk is None or talk.owner_session_id is None:
+        return None
+    return _role_for(talk, invite_token, client_request)
 
 
 async def _require_part_of_talk(
@@ -615,9 +635,9 @@ async def pause_talk(
         HTTPException: 404 if talk not found, 400 if not in progress.
     """
     # Either person can stop the facilitator: the partner with their invite link.
-    await _require_part_of_talk(talk_id, client_request, invite_token)
+    role = await _role_in_talk(talk_id, client_request, invite_token)
     try:
-        talk = await talk_service.pause_facilitation(talk_id)
+        talk = await talk_service.pause_facilitation(talk_id, role=role)
         return PauseResumeResponse(status=talk.status)
 
     except ValueError as e:
@@ -668,10 +688,16 @@ async def resume_talk(
     Raises:
         HTTPException: 404 if talk not found, 400 if not paused.
     """
-    await _require_part_of_talk(talk_id, client_request, invite_token)
+    # The facilitator comes back only when both people have asked.
+    role = await _role_in_talk(talk_id, client_request, invite_token)
     try:
-        talk = await talk_service.resume_facilitation(talk_id)
-        return PauseResumeResponse(status=talk.status)
+        talk = await talk_service.resume_facilitation(talk_id, role=role)
+        from core.talk_store import TALK_RESUME_ASKS
+
+        return PauseResumeResponse(
+            status=talk.status,
+            resume_requested_by=sorted(TALK_RESUME_ASKS.get(talk_id, set())),
+        )
 
     except ValueError as e:
         error_message = str(e)

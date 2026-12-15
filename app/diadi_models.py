@@ -271,6 +271,16 @@ class Talk(BaseModel):
         description="Roles that agreed Diadi may link this talk with the pair's "
         "other talks (cross-session memory is opt-in for both)",
     )
+    paused_by: Optional[str] = Field(
+        None,
+        description="While the facilitator is paused: who paused it ('creator' or "
+        "'invitee'). Live only, never stored.",
+    )
+    resume_requested_by: List[str] = Field(
+        default_factory=list,
+        description="While paused: who has asked to bring the facilitator back. It "
+        "returns only when both have. Live only, never stored.",
+    )
     follow_ups: List[FollowUp] = Field(
         default_factory=list,
         description="Agreements and action items from the summary, followed up",
@@ -492,6 +502,10 @@ class PauseResumeResponse(BaseModel):
 
     status: TalkStatus = Field(
         ..., description="Talk status after pause/resume"
+    )
+    resume_requested_by: List[str] = Field(
+        default_factory=list,
+        description="Who has asked to resume ('creator', 'invitee'); it resumes when both have",
     )
 
 

@@ -53,6 +53,10 @@ export interface Talk {
   /** In your talk list: whether you started it or were invited. */
   viewer_role?: ParticipantRole | null;
   remembered_by?: ParticipantRole[];
+  /** While paused: who paused the facilitator. */
+  paused_by?: ParticipantRole | null;
+  /** While paused: who has asked to bring it back. It returns when both have. */
+  resume_requested_by?: ParticipantRole[];
 }
 
 export interface ParticipantBalance {
@@ -130,6 +134,8 @@ export interface StartTalkResponse {
 
 export interface PauseResumeResponse {
   status: TalkStatus;
+  /** Who has asked to resume; the facilitator returns once both have. */
+  resume_requested_by?: ParticipantRole[];
 }
 
 export interface EndTalkResponse {

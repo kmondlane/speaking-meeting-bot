@@ -716,25 +716,39 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(dialog).to_have_count(0, timeout=WAIT)
 
     async def pause_reaches_bot():
+        # Either person stops the facilitator at once; it comes back only when
+        # both agree (PRD 7.6). Alice pauses and asks; Bob agrees.
         since = len(bot.received)
         await alice.get_by_role("button", name="Pause Facilitation").click()
         await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
         since = len(bot.received)
         await alice.get_by_role("button", name="Resume Facilitation").click()
-        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("button", name="Waiting for agreement")).to_be_visible(timeout=WAIT)
+        assert not await bot.wait_for(b"resume", since, 2), "the bot resumed on one person's say-so"
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await expect(bob.get_by_text(re.compile(r"wants to bring the facilitator back"))).to_be_visible(timeout=WAIT)
+        await bob.get_by_role("button", name="Agree to resume").click()
         assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible(timeout=WAIT)
 
     async def bob_pauses_from_invite():
-        # The invited partner can stop the facilitator too, from the invite page.
+        # The invited partner can stop the facilitator too, from the invite
+        # page, and Alice then agrees to bring it back from the live page.
         await bob.goto(f"{WEB}/invite/{state['token']}")
         since = len(bot.received)
         await bob.get_by_role("button", name="Pause the facilitator").click()
         assert await bot.wait_for(b"pause", since, 10), "the bot never got Bob's pause"
         await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text(re.compile(r"paused the facilitator"))).to_be_visible(timeout=WAIT)
         since = len(bot.received)
         await bob.get_by_role("button", name="Resume the facilitator").click()
-        assert await bot.wait_for(b"resume", since, 10), "the bot never got Bob's resume"
+        await expect(bob.get_by_role("button", name="Waiting for agreement")).to_be_visible(timeout=WAIT)
+        assert not await bot.wait_for(b"resume", since, 2), "the bot resumed on Bob's say-so alone"
+        await alice.get_by_role("button", name="Agree to Resume").click()
+        assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
+        await bob.reload()
         await expect(bob.get_by_role("button", name="Pause the facilitator")).to_be_visible(timeout=WAIT)
 
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
@@ -743,8 +757,8 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
     await walk.step("A quiet moment brings an on-screen nudge", nudge_on_silence)
-    await walk.step("Pause and resume reach the bot", pause_reaches_bot)
-    await walk.step("Bob can pause and resume the facilitator from his invite page", bob_pauses_from_invite)
+    await walk.step("Pause reaches the bot at once; resume waits for both", pause_reaches_bot)
+    await walk.step("Bob can pause from his invite page, and Alice agrees to resume", bob_pauses_from_invite)
 
 
 async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:

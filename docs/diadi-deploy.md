@@ -89,6 +89,9 @@ On every start the backend logs one warning per missing setting
   details, its AI summary and the follow-ups, until the talk is deleted.
   MeetingBaas and the AI providers receive the audio to do their work; check
   their retention settings before launch.
+- Logs never hold what people say or a talk's goal. The bot logs spoken
+  words only when an operator sets `SPEAKING_LOG_HEARD=1`, and never for a
+  Diadi talk; entry messages are logged by length only.
 - Invite and sign-in tokens are kept out of the access log; meeting links are
   logged by host only. Pages can't be framed and send no Referer.
 
@@ -102,7 +105,10 @@ On every start the backend logs one warning per missing setting
   limit count the wrong address; the per-browser limits and the running-talks
   cap still hold, and the cap is the hard bound on spend.
 - Long talks: Cloud Run closes a request after 60 minutes, so a live screen
-  open longer than that reconnects.
+  open longer than that reconnects on its own.
+- If the live screen can't reconnect within about 30 seconds (five tries), it
+  shows a Reconnect button, and tries again by itself when the network comes
+  back or the tab is shown again.
 
 ## What CI proves before a deploy
 
@@ -123,16 +129,28 @@ local mount, not a Cloud Storage bucket. Everything else is the real code.
 
 ## Pre-launch checklist
 
+Run it top to bottom. Nothing here is automated: each step is yours, and
+each one says how you know it's done.
+
 Before the first deploy:
 
 1. Rotate the two ngrok tokens (the one shared in chat and the one in
-   `config/ngrok/config.yml` in this repo's history).
-2. Create the `RESEND_API_KEY` and `WEBHOOK_SECRET` secrets, and the
-   `DIADI_BACKUP_BUCKET` and `DIADI_EMAIL_FROM` repository variables.
-3. Give the deploy's service account access to the bucket (Storage Object
+   `config/ngrok/config.yml` in this repo's history). The working tree holds
+   no token, and `tests/test_no_secrets_in_tree.py` fails CI if one comes
+   back. Removing the old token from git history is a separate choice.
+2. In Secret Manager, check the four required secrets are there
+   (`MEETING_BAAS_API_KEY`, `OPENAI_API_KEY`, `DEEPGRAM_API_KEY`,
+   `CARTESIA_API_KEY`) and create `RESEND_API_KEY` and `WEBHOOK_SECRET`.
+3. Add the `DIADI_BACKUP_BUCKET` and `DIADI_EMAIL_FROM` repository variables.
+4. Give the deploy's service account access to the bucket (Storage Object
    Admin on that bucket) and to read secrets (Secret Manager Secret Accessor).
-4. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
+5. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
    OpenAI, Deepgram and Cartesia.
+6. Check MeetingBaas's and each AI provider's data retention settings, since
+   Diadi tells people it keeps no transcript.
+
+Deploy: push the commit you want from `main` to the `gcp-deployment` branch.
+The workflow builds and deploys both services.
 
 After deploying, on a phone and a laptop:
 
@@ -151,6 +169,7 @@ After deploying, on a phone and a laptop:
 5. Redeploy (push the same commit again), then check that talk is still
    listed. That proves the bucket backup.
 6. Delete a test account from the account page and check its talks are gone.
+7. Run the real-meeting rehearsal below. Share the link only after it passes.
 
 ## Rehearse with a real meeting before launch
 

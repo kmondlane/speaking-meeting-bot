@@ -252,12 +252,22 @@ class FacilitationGate(FrameProcessor):
         await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
 
 
-def build_diadi_processors(output_transport, talk_id: str):
-    """Processors for a Diadi bot: (before STT, after STT, before TTS)."""
+def build_diadi_processors(output_transport, talk_id: str, goal: str = "", ask=None):
+    """Processors for a Diadi bot: (before STT, after STT, before TTS).
+
+    With the talk's goal and a way to ask its LLM (scripts/diadi_goal.py), the
+    bot also reports whether the talk is on its goal, for the drift nudge.
+    """
     emitter = EventEmitter(output_transport, talk_id)
     state = FacilitationState()
     gate = FacilitationGate(state)
     before_stt = [ControlMessageProcessor(state, speaker=gate), SpeechActivityProcessor(emitter)]
     after_stt = [DiarizationProcessor(emitter), TensionProcessor(emitter)]
+    if goal.strip() and ask is not None:
+        from scripts.diadi_goal import GoalDriftProcessor
+
+        after_stt.append(
+            GoalDriftProcessor(emitter, goal, ask, is_paused=lambda: state.paused)
+        )
     before_tts = [gate]
     return before_stt, after_stt, before_tts

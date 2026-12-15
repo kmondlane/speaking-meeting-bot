@@ -30,6 +30,8 @@ from core.talk_store import (
     list_talks as store_list_talks,
     get_balance_snapshot,
     get_intervention_history,
+    TALK_PAUSED_BY,
+    TALK_RESUME_ASKS,
     pause_talk_timer,
     resume_talk_timer,
     store_balance_metrics,
@@ -138,6 +140,10 @@ class TalkService:
             },
             "facilitatorPaused": paused,
             "aiStatus": ai_status,
+            # Who paused, and who has asked to resume: it resumes only when
+            # both have (PRD 7.6, kill switch).
+            "pausedBy": TALK_PAUSED_BY.get(talk.id) if paused else None,
+            "resumeRequestedBy": sorted(TALK_RESUME_ASKS.get(talk.id, set())) if paused else [],
         }
 
     async def create_talk(
@@ -399,7 +405,9 @@ class TalkService:
             client_request,
             api_key=api_key,
             allow_forward=False,
-            persona_extras={"diadi_talk_id": talk_id},
+            # The goal is what both people agreed to talk about; the bot uses
+            # it to tell whether the talk has drifted (scripts/diadi_goal.py).
+            persona_extras={"diadi_talk_id": talk_id, "diadi_goal": talk.goal or ""},
         )
         if isinstance(result, JSONResponse):
             try:
@@ -703,7 +711,7 @@ class TalkService:
             "summary_available": summary_available,
         }
 
-    async def pause_facilitation(self, talk_id: str) -> Talk:
+    async def pause_facilitation(self, talk_id: str, role: Optional[str] = None) -> Talk:
         """Pause AI facilitation (kill switch).
 
         Immediately pauses AI interventions while keeping the talk active.
@@ -727,6 +735,11 @@ class TalkService:
 
         talk.status = TalkStatus.PAUSED
         store_update_talk(talk_id, talk)
+        if role:
+            TALK_PAUSED_BY[talk_id] = role
+        else:
+            TALK_PAUSED_BY.pop(talk_id, None)
+        TALK_RESUME_ASKS.pop(talk_id, None)
         logger.info(f"Paused facilitation for talk {talk_id}")
 
         # Notify Pipecat to stop interventions
@@ -749,10 +762,14 @@ class TalkService:
 
         return talk
 
-    async def resume_facilitation(self, talk_id: str) -> Talk:
-        """Resume AI facilitation after pause.
+    async def resume_facilitation(self, talk_id: str, role: Optional[str] = None) -> Talk:
+        """Resume AI facilitation after pause, once both people agree.
 
-        Re-enables AI interventions for a previously paused talk.
+        Either person can pause at once, but the facilitator comes back only
+        when both have asked (PRD 7.6: re-enable only with explicit consent
+        from both). With a role, this records that person's ask and resumes
+        when the other has asked too; without one (internal callers) it
+        resumes at once.
 
         Args:
             talk_id: The talk identifier.
@@ -770,8 +787,31 @@ class TalkService:
         if talk.status != TalkStatus.PAUSED:
             raise ValueError("Talk not paused")
 
+        from core.talk_store import broadcast_talk_event
+
+        if role:
+            asks = TALK_RESUME_ASKS.setdefault(talk_id, set())
+            asks.add(role)
+            # Everyone who agreed to the facilitator must agree to bring it
+            # back. A partner who never accepted isn't asked.
+            needed = {
+                p.role
+                for p in talk.participants
+                if p.consented and p.role in ("creator", "invitee")
+            } | {role}
+            if not needed.issubset(asks):
+                logger.info(f"Resume asked for talk {talk_id}; waiting for the other person")
+                await broadcast_talk_event(
+                    talk_id,
+                    "session_state",
+                    {**self._build_talk_state_payload(talk, ai_status="paused", facilitator_paused=True)},
+                )
+                return talk
+
         talk.status = TalkStatus.IN_PROGRESS
         store_update_talk(talk_id, talk)
+        TALK_PAUSED_BY.pop(talk_id, None)
+        TALK_RESUME_ASKS.pop(talk_id, None)
         logger.info(f"Resumed facilitation for talk {talk_id}")
 
         # Notify Pipecat to resume interventions
