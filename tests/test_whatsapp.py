@@ -259,7 +259,7 @@ async def test_joining_needs_the_tick_and_an_international_number(app, fake):
         assert no_tick.status_code == 400
         local = await _join(client, talk, "555 010 0001")
         assert local.status_code == 400 and "country code" in local.json()["detail"]
-        assert (await _join(client, talk, "+12")).status_code == 400
+        assert (await _join(client, talk, "+1234")).status_code == 400
         assert (await _join(client, talk, ALICE)).status_code == 200
         same = await _join(client, talk, ALICE, as_invitee=True)
         assert same.status_code == 400
@@ -321,7 +321,7 @@ async def test_notes_done_talk_requests_and_summaries_reach_the_group(app, fake)
     assert request.startswith("Bob would like to talk about: The hiring plan")
     # Alice answers it, on her own page.
     assert f"https://diadi.example/talks/{talk['id']}" in request
-    ready = next(t for t in sent if "summary is ready" in t)
+    ready = next(t for t in sent if t.startswith("Your Diadi summary is ready"))
     assert f"Alice: https://diadi.example/talks/{talk['id']}" in ready
     assert f"Bob: https://diadi.example/invite/{token}" in ready
 
@@ -344,7 +344,9 @@ async def test_the_summary_service_tells_the_group_its_summary_is_ready(app, fak
         ):
             assert await talk_service._generate_summary(talk["id"]) is True
         await whatsapp_service.drain()
-    assert any("summary is ready" in t for t in fake.sent(next(iter(fake.groups))))
+    assert any(
+        t.startswith("Your Diadi summary is ready") for t in fake.sent(next(iter(fake.groups)))
+    )
 
 
 @pytest.mark.asyncio
