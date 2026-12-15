@@ -107,6 +107,7 @@ from utils.mcp_client import (
 from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
 from scripts.diadi_pipeline import build_diadi_processors, diadi_talk_id
+from scripts.diadi_goal import build_goal_asker
 from scripts.diadi_serializer import DiadiProtobufSerializer
 from utils.speech_activity import SpeechActivityTracker
 from utils.system_prompt import build_system_prompt
@@ -1573,8 +1574,16 @@ async def main(
     )
     utterance_tap = UtteranceTap(sink, memory=memory, bot_name=bot_display_name)
     usage_meter = UsageMeter(ledger)
+    diadi_goal = str(persona_data.get("diadi_goal") or "") if talk_id else ""
     diadi_before_stt, diadi_after_stt, diadi_before_tts = (
-        build_diadi_processors(transport.output(), talk_id) if talk_id else ([], [], [])
+        build_diadi_processors(
+            transport.output(),
+            talk_id,
+            goal=diadi_goal,
+            ask=build_goal_asker(persona_data) if diadi_goal else None,
+        )
+        if talk_id
+        else ([], [], [])
     )
     pipeline = Pipeline([
         audio_input,         # transport input, guarded against early audio

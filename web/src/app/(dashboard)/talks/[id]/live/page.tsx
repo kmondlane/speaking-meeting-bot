@@ -359,13 +359,31 @@ function TalkControls({
   facilitatorPaused,
   isEnding,
   isPausing,
+  resumeRequestedBy = [],
+  pausedBy = null,
+  partnerName = 'your partner',
 }: {
   onEndTalk: () => void;
   onPauseFacilitator: () => void;
   facilitatorPaused: boolean;
   isEnding: boolean;
   isPausing: boolean;
+  resumeRequestedBy?: string[];
+  pausedBy?: string | null;
+  partnerName?: string;
 }) {
+  // The facilitator returns only when both have asked (PRD 7.6).
+  const iAsked = facilitatorPaused && resumeRequestedBy.includes('creator');
+  const theyAsked = facilitatorPaused && resumeRequestedBy.includes('invitee');
+  const pausedNote = !facilitatorPaused
+    ? null
+    : iAsked
+      ? `Waiting for ${partnerName} to agree to bring the facilitator back.`
+      : theyAsked
+        ? `${partnerName} wants to bring the facilitator back.`
+        : pausedBy === 'invitee'
+          ? `${partnerName} paused the facilitator. It comes back when you both agree.`
+          : 'The facilitator is paused. It comes back when you both agree.';
   return (
     <div className="p-3 sm:p-4 border-t border-border space-y-2 sm:space-y-3">
       {/* Kill Switch / Pause Button */}
@@ -373,7 +391,7 @@ function TalkControls({
         variant="outline"
         className="w-full h-10 sm:h-11 text-sm"
         onClick={onPauseFacilitator}
-        disabled={isPausing}
+        disabled={isPausing || iAsked}
       >
         {isPausing ? (
           <LoadingSpinner className="w-4 h-4 mr-2" />
@@ -382,8 +400,19 @@ function TalkControls({
         ) : (
           <PauseIcon className="w-4 h-4 mr-2" />
         )}
-        {facilitatorPaused ? 'Resume Facilitation' : 'Pause Facilitation'}
+        {!facilitatorPaused
+          ? 'Pause Facilitation'
+          : iAsked
+            ? 'Waiting for agreement'
+            : theyAsked
+              ? 'Agree to Resume'
+              : 'Resume Facilitation'}
       </Button>
+      {pausedNote && (
+        <p className="text-xs text-muted-foreground text-center" role="status">
+          {pausedNote}
+        </p>
+      )}
 
       {/* End Talk Button */}
       <Button
@@ -549,6 +578,8 @@ export default function LiveTalkPage() {
   );
 
   const [tone, setTone] = useState<ToneUpdateData | null>(null);
+  const [pausedBy, setPausedBy] = useState<string | null>(null);
+  const [resumeRequestedBy, setResumeRequestedBy] = useState<string[]>([]);
   const handleToneUpdate = useCallback((data: ToneUpdateData) => {
     setTone(data);
   }, []);
@@ -579,6 +610,12 @@ export default function LiveTalkPage() {
       updateTalk({ status: data.status });
       if (typeof data.facilitatorPaused === "boolean") {
         setFacilitatorPaused(data.facilitatorPaused);
+      }
+      if (data.status !== 'paused' || data.pausedBy !== undefined) {
+        setPausedBy(data.status === 'paused' ? data.pausedBy ?? null : null);
+      }
+      if (data.status !== 'paused' || data.resumeRequestedBy) {
+        setResumeRequestedBy(data.status === 'paused' ? data.resumeRequestedBy ?? [] : []);
       }
       if (data.aiStatus) {
         setAIStatus(data.aiStatus);
@@ -687,6 +724,8 @@ export default function LiveTalkPage() {
         : await pauseTalk(talkId);
       const paused = response.status === "paused";
       setFacilitatorPaused(paused);
+      setResumeRequestedBy(paused ? response.resume_requested_by ?? [] : []);
+      if (!facilitatorPaused) setPausedBy(paused ? 'creator' : null);
       updateTalk({ status: response.status as Talk["status"] });
     } catch (err) {
       console.error("Failed to toggle facilitation:", err);
@@ -780,6 +819,9 @@ export default function LiveTalkPage() {
         facilitatorPaused={facilitatorPaused}
         isEnding={isEnding}
         isPausing={isPausing}
+        resumeRequestedBy={resumeRequestedBy}
+        pausedBy={pausedBy}
+        partnerName={partnerName}
       />
     </div>
     </WebSocketDisconnectFallback>

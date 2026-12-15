@@ -234,6 +234,9 @@ export default function InvitePage() {
                 talkId={talk.id}
                 inviteToken={token}
                 paused={talk.status === "paused"}
+                pausedBy={talk.paused_by ?? null}
+                resumeRequestedBy={talk.resume_requested_by ?? []}
+                creatorName={getCreatorName()}
                 onChange={() => refetch()}
               />
             )}
@@ -365,19 +368,39 @@ function SharedHealth({ inviteToken }: { inviteToken: string }) {
 
 /**
  * Either person can pause the AI facilitator or end the talk, not only the
- * person who started it.
+ * person who started it. Pausing works at once; the facilitator comes back
+ * only when both have asked.
  */
 function PartnerControls({
   talkId,
   inviteToken,
   paused,
+  pausedBy,
+  resumeRequestedBy,
+  creatorName,
   onChange,
 }: {
   talkId: string;
   inviteToken: string;
   paused: boolean;
+  pausedBy: string | null;
+  resumeRequestedBy: string[];
+  creatorName: string;
   onChange: () => void;
 }) {
+  const iAsked = resumeRequestedBy.includes("invitee");
+  const theyAsked = resumeRequestedBy.includes("creator");
+  const pausedNote = !paused
+    ? null
+    : iAsked
+      ? `Waiting for ${creatorName} to agree to bring the facilitator back.`
+      : theyAsked
+        ? `${creatorName} wants to bring the facilitator back.`
+        : pausedBy === "invitee"
+          ? "You paused the facilitator. It comes back when you both agree."
+          : pausedBy === "creator"
+            ? `${creatorName} paused the facilitator. It comes back when you both agree.`
+            : "The facilitator is paused. It comes back when you both agree.";
   const [error, setError] = React.useState<string | null>(null);
   const action = useMutation({
     mutationFn: (kind: "pause" | "resume" | "end") =>
@@ -398,10 +421,16 @@ function PartnerControls({
       <div className="flex flex-wrap justify-center gap-2">
         <Button
           variant="outline"
-          disabled={action.isPending}
+          disabled={action.isPending || iAsked}
           onClick={() => action.mutate(paused ? "resume" : "pause")}
         >
-          {paused ? "Resume the facilitator" : "Pause the facilitator"}
+          {!paused
+            ? "Pause the facilitator"
+            : iAsked
+              ? "Waiting for agreement"
+              : theyAsked
+                ? "Agree to resume"
+                : "Resume the facilitator"}
         </Button>
         <Button
           variant="outline"
@@ -411,6 +440,11 @@ function PartnerControls({
           End the talk
         </Button>
       </div>
+      {pausedNote && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {pausedNote}
+        </p>
+      )}
       {error && (
         <p className="text-sm text-destructive" role="alert">
           {error}
