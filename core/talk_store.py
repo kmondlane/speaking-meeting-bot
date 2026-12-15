@@ -8,7 +8,7 @@ import asyncio
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from fastapi import WebSocket
 from loguru import logger
@@ -66,6 +66,12 @@ TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
 TALK_IS_SPEAKING: Dict[str, bool] = {}
 # Latest tension level the bot sent for each talk, and when (see core/tension.py).
 TALK_TENSION: Dict[str, Tuple[float, datetime]] = {}
+# Who paused the facilitator ("creator" or "invitee"), and who has since
+# asked to resume it. It resumes only once both have asked.
+TALK_PAUSED_BY: Dict[str, str] = {}
+TALK_RESUME_ASKS: Dict[str, Set[str]] = {}
+# Whether the bot last judged the talk to be on its goal, and when.
+TALK_ON_GOAL: Dict[str, Tuple[bool, datetime]] = {}
 TALK_BALANCE_METRICS: Dict[str, Dict[str, Any]] = {}
 
 
@@ -353,7 +359,7 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     balance_result=balance_result,
                     silence_duration=silence_duration,
                     tension_score=get_tension(talk_id),
-                    is_on_goal=True,
+                    is_on_goal=get_on_goal(talk_id),
                     session_goal=talk_goal,
                 )
                 if intervention:
@@ -540,6 +546,7 @@ def stop_balance_tracker(talk_id: str) -> None:
     TALK_LAST_SPEECH_AT.pop(talk_id, None)
     TALK_IS_SPEAKING.pop(talk_id, None)
     TALK_TENSION.pop(talk_id, None)
+    TALK_ON_GOAL.pop(talk_id, None)
 
 
 def get_balance_tracker(talk_id: str) -> Optional[BalanceTracker]:
@@ -621,6 +628,27 @@ def get_tension(talk_id: str, now: Optional[datetime] = None) -> float:
     level, at = entry
     elapsed = max(((now or datetime.utcnow()) - at).total_seconds(), 0.0)
     return level * math.pow(0.5, elapsed / TensionMeter.HALF_LIFE)
+
+
+# The bot checks about once a minute; an answer older than this no longer
+# says anything about the talk, so it counts as on goal.
+GOAL_ANSWER_TTL_SECS = 150
+
+
+def record_on_goal(talk_id: str, on_goal: bool) -> None:
+    """Keep the bot's latest judgement of whether the talk is on its goal."""
+    TALK_ON_GOAL[talk_id] = (bool(on_goal), datetime.utcnow())
+
+
+def get_on_goal(talk_id: str, now: Optional[datetime] = None) -> bool:
+    """True unless the bot recently said the talk has left its goal."""
+    entry = TALK_ON_GOAL.get(talk_id)
+    if not entry:
+        return True
+    on_goal, at = entry
+    if ((now or datetime.utcnow()) - at).total_seconds() > GOAL_ANSWER_TTL_SECS:
+        return True
+    return on_goal
 
 
 def record_speaker_durations(
@@ -861,7 +889,10 @@ async def forget_talk(talk_id: str) -> None:
     talk = await get_talk_async(talk_id)
     if talk is not None:
         _delete_bot_files(talk.client_id, talk.bot_id)
-    for store in (TALK_STORE, TALK_SUMMARIES, TALK_BALANCE_METRICS, TALK_TENSION):
+    for store in (
+        TALK_STORE, TALK_SUMMARIES, TALK_BALANCE_METRICS, TALK_TENSION, TALK_ON_GOAL,
+        TALK_PAUSED_BY, TALK_RESUME_ASKS,
+    ):
         store.pop(talk_id, None)
     stop_talk_timer(talk_id)
     stop_balance_tracker(talk_id)

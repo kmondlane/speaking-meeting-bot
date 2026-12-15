@@ -523,7 +523,8 @@ class TestTalkLifecycle:
         # Pause the talk
         await client.post(f"/talks/{ready_talk}/pause", headers=HEADERS)
 
-        # Resume the talk
+        # One person asking isn't enough: both agreed to the facilitator, so
+        # both must agree to bring it back (PRD 7.6).
         response = await client.post(
             f"/talks/{ready_talk}/resume",
             headers=HEADERS,
@@ -531,7 +532,23 @@ class TestTalkLifecycle:
 
         assert response.status_code == 200
         data = response.json()
+        assert data["status"] == "paused"
+        assert data["resume_requested_by"] == ["creator"]
+
+        talk = (await client.get(f"/talks/{ready_talk}", headers=HEADERS)).json()
+        assert talk["resume_requested_by"] == ["creator"]
+        assert talk["paused_by"] == "creator"
+
+        token = talk["invite_token"]
+        response = await client.post(
+            f"/talks/{ready_talk}/resume",
+            params={"invite_token": token},
+            headers=HEADERS,
+        )
+        assert response.status_code == 200
+        data = response.json()
         assert data["status"] == "in_progress"
+        assert data["resume_requested_by"] == []
 
     @pytest.mark.asyncio
     async def test_pause_talk_not_in_progress(self, client, ready_talk):

@@ -85,6 +85,8 @@ export function useTalkEvents(
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptRef = useRef(0);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Set when the server says the talk doesn't exist, so we stop retrying. */
+  const fatalRef = useRef(false);
   const heartbeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Store handlers in ref to avoid re-connections when handlers change
@@ -204,11 +206,19 @@ export function useTalkEvents(
       return;
     }
 
-    // Clean up existing connection
+    // Clean up existing connection. Detach its handlers first, so closing it
+    // doesn't schedule a second reconnect alongside this one.
     if (wsRef.current) {
-      wsRef.current.close();
+      const old = wsRef.current;
+      old.onopen = null;
+      old.onclose = null;
+      old.onerror = null;
+      old.onmessage = null;
+      old.close(1000, 'Replaced');
       wsRef.current = null;
     }
+    clearReconnectTimeout();
+    fatalRef.current = false;
 
     setConnectionState('connecting');
     setError(null);
@@ -244,6 +254,7 @@ export function useTalkEvents(
 
         // Handle session not found (custom code 4004)
         if (event.code === 4004) {
+          fatalRef.current = true;
           setConnectionState('error');
           setError('Talk not found');
           handlersRef.current.onDisconnect?.('Talk not found');
@@ -271,7 +282,8 @@ export function useTalkEvents(
 
           routeEvent(data);
         } catch (err) {
-          console.error('[useTalkEvents] Failed to parse message:', err, event.data);
+          // Leave the message itself out of the log: it can carry what people said.
+          console.error('[useTalkEvents] Failed to parse message:', err);
         }
       };
     } catch (err) {
@@ -280,7 +292,7 @@ export function useTalkEvents(
       setError('Failed to connect');
       scheduleReconnect();
     }
-  }, [talkId, startHeartbeat, stopHeartbeat, scheduleReconnect, routeEvent]);
+  }, [talkId, startHeartbeat, stopHeartbeat, scheduleReconnect, routeEvent, clearReconnectTimeout]);
 
   const disconnect = useCallback(() => {
     clearReconnectTimeout();
@@ -354,6 +366,27 @@ export function useTalkEvents(
     };
   }, [talkId, autoConnect]); // eslint-disable-line react-hooks/exhaustive-deps
   // Note: connect and disconnect are intentionally omitted to prevent reconnection loops
+
+  // After giving up, try again when the network comes back or the tab is
+  // shown again (a phone that slept, a laptop that changed Wi-Fi).
+  useEffect(() => {
+    if (!talkId || typeof window === 'undefined') return;
+    const retry = () => {
+      if (document.visibilityState === 'hidden' || fatalRef.current) return;
+      const state = wsRef.current?.readyState;
+      if (state === WebSocket.OPEN || state === WebSocket.CONNECTING) return;
+      if (reconnectTimeoutRef.current) return; // a retry is already scheduled
+      reconnectAttemptRef.current = 0;
+      setReconnectCount(0);
+      connectRef.current();
+    };
+    window.addEventListener('online', retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      window.removeEventListener('online', retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [talkId]);
 
   // -------------------------------------------------------------------------
   // Return Value

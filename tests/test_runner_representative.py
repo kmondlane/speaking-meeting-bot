@@ -57,6 +57,19 @@ async def check():
         await labeler.process_frame(frame, m.FrameDirection.DOWNSTREAM)
     assert frame.text == "Alice: can we start", frame.text
 
+    # A Diadi talk's labeller never logs what was said, even with the operator switch on.
+    with mock.patch.dict("os.environ", {"SPEAKING_LOG_HEARD": "1"}):
+        quiet = m.SpeakerLabeler(meeting_url="https://meet.google.com/abc", my_name="Atlas", log_heard=False)
+        loud = m.SpeakerLabeler(meeting_url="https://meet.google.com/abc", my_name="Atlas")
+    for lab in (quiet, loud):
+        lab.push_frame = mock.AsyncMock()
+    with mock.patch.object(m, "read_recent_speakers", return_value=[]), \
+            mock.patch.object(m, "log_and_flush") as logged:
+        await quiet.process_frame(TranscriptionFrame(text="private words", user_id="u", timestamp="t"), m.FrameDirection.DOWNSTREAM)
+        assert not any("private words" in str(c) for c in logged.call_args_list), logged.call_args_list
+        await loud.process_frame(TranscriptionFrame(text="private words", user_id="u", timestamp="t"), m.FrameDirection.DOWNSTREAM)
+        assert any("private words" in str(c) for c in logged.call_args_list), logged.call_args_list
+
     # Mentioned mode: unaddressed speech is remembered and handed over when the bot is named.
     mem = m.MeetingMemory()
     cm = m.ConversationMemory(mem, ["atlas"], mentioned=True)

@@ -25,6 +25,7 @@ from core.talk_store import (
     record_speaker_durations,
     record_speech_activity,
     record_tension,
+    record_on_goal,
     register_event_connection,
     unregister_event_connection,
 )
@@ -95,6 +96,14 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
         level = event_data.get("level")
         if isinstance(level, (int, float)) and not isinstance(level, bool):
             record_tension(talk_id, level)
+        return True
+
+    if event_type == "goal":
+        # Only true or false comes from the bot: whether the last couple of
+        # minutes were about the talk's goal. It feeds the goal-drift nudge.
+        on_goal = event_data.get("on_goal")
+        if isinstance(on_goal, bool):
+            record_on_goal(talk_id, on_goal)
         return True
 
     if event_type == "speaker_activity":

@@ -107,6 +107,7 @@ from utils.mcp_client import (
 from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
 from scripts.diadi_pipeline import build_diadi_processors, diadi_talk_id
+from scripts.diadi_goal import build_goal_asker
 from scripts.diadi_serializer import DiadiProtobufSerializer
 from utils.speech_activity import SpeechActivityTracker
 from utils.system_prompt import build_system_prompt
@@ -806,13 +807,20 @@ class SpeakerLabeler(FrameProcessor):
     # whose own name contains a wake phrase would wake the bot just by being
     # labelled. Such speakers are left unlabelled.
     def __init__(
-        self, meeting_url: str, my_name: str, wake_phrases: list[str] | None = None, **kwargs
+        self,
+        meeting_url: str,
+        my_name: str,
+        wake_phrases: list[str] | None = None,
+        log_heard: bool = True,
+        **kwargs,
     ):
         super().__init__(**kwargs)
         self._meeting_url = meeting_url
         self._my_name = (my_name or "").strip().lower()
         self._wake_phrases = list(wake_phrases or [])
         self._unlabelled: set[str] = set()
+        # A Diadi talk never logs what people said, even with SPEAKING_LOG_HEARD on.
+        self._log_heard = log_heard
         # Final transcriptions carry other people's speech; they reach the log
         # only when an operator asks for it (SPEAKING_LOG_HEARD=1), else at DEBUG.
         self._heard_level = (
@@ -843,7 +851,8 @@ class SpeakerLabeler(FrameProcessor):
             if len(candidates) == 1:
                 frame.text = self._labelled(candidates[0], frame.text)
             # What the bot heard, as the wake-phrase and the model see it.
-            log_and_flush(self._heard_level, f"[HEARD] {frame.text[:200]}")
+            if self._log_heard:
+                log_and_flush(self._heard_level, f"[HEARD] {frame.text[:200]}")
         await self.push_frame(frame, direction)
 
 
@@ -1173,7 +1182,8 @@ async def main(
             log_and_flush(logging.ERROR, f"[ERROR] Persona '{persona_name}' not found")
             return
     log_and_flush(logging.INFO, f"[PERSONA] Loaded persona: {persona_name}")
-    log_and_flush(logging.INFO, f"[PERSONA] Entry message: {persona.get('entry_message', 'NONE')[:100]}...")
+    # Log the entry message's length, not its words: for a Diadi talk it carries the talk's goal.
+    log_and_flush(logging.INFO, f"[PERSONA] Entry message: {len(persona.get('entry_message') or '')} chars")
 
     additional_content = persona.get("additional_content", "")
     if additional_content:
@@ -1556,6 +1566,7 @@ async def main(
         meeting_url=meeting_url,
         my_name=bot_display_name,
         wake_phrases=wake_phrases if respond_mode == "mentioned" else None,
+        log_heard=not talk_id,
     )
     memory = MeetingMemory()
     conversation_memory = ConversationMemory(
@@ -1563,8 +1574,16 @@ async def main(
     )
     utterance_tap = UtteranceTap(sink, memory=memory, bot_name=bot_display_name)
     usage_meter = UsageMeter(ledger)
+    diadi_goal = str(persona_data.get("diadi_goal") or "") if talk_id else ""
     diadi_before_stt, diadi_after_stt, diadi_before_tts = (
-        build_diadi_processors(transport.output(), talk_id) if talk_id else ([], [], [])
+        build_diadi_processors(
+            transport.output(),
+            talk_id,
+            goal=diadi_goal,
+            ask=build_goal_asker(persona_data) if diadi_goal else None,
+        )
+        if talk_id
+        else ([], [], [])
     )
     pipeline = Pipeline([
         audio_input,         # transport input, guarded against early audio
@@ -1650,7 +1669,7 @@ async def main(
     # persona's own entry message. This is what the bot should SAY (not a prompt).
     persona_entry_message = entry_message or persona.get("entry_message", "")
     if persona_entry_message:
-        log_and_flush(logging.INFO, f"[BOT] Will speak entry message: {persona_entry_message[:100]}...")
+        log_and_flush(logging.INFO, f"[BOT] Will speak entry message ({len(persona_entry_message)} chars)")
 
 
     # Bot should speak its introduction and then drive the conversation
