@@ -51,12 +51,34 @@ function Account() {
             {data.sign_in_available ? (
               <SignInForm next="/account" askName />
             ) : (
-              <p className="text-sm text-muted-foreground">Sign-in isn&apos;t set up on this server yet.</p>
+              <SignInUnavailable />
             )}
           </CardContent>
         </Card>
       )}
       <WhatsAppLine />
+    </div>
+  );
+}
+
+/** Sign-in is off: no email provider, and the server isn't in development.
+ * On the person's own computer, say how to turn it on; elsewhere, just say so. */
+function SignInUnavailable() {
+  const [local, setLocal] = React.useState(false);
+  React.useEffect(() => {
+    setLocal(["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname));
+  }, []);
+  if (!local) {
+    return <p className="text-sm text-muted-foreground">Sign-in isn&apos;t set up on this server yet.</p>;
+  }
+  return (
+    <div className="space-y-2 text-sm text-muted-foreground">
+      <p>Sign-in isn&apos;t set up on this server yet.</p>
+      <p>
+        On your own computer, add <code className="font-mono">DIADI_ENV=development</code> to the
+        backend&apos;s .env file and restart the backend. The sign-in link then shows on screen
+        instead of being emailed.
+      </p>
     </div>
   );
 }
