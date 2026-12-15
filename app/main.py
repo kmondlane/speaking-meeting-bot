@@ -17,6 +17,7 @@ from app.diadi_auth import router as diadi_auth_router
 from app.diadi_routes import router as diadi_router
 from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
+from app.whatsapp_routes import router as whatsapp_router
 from app.middleware import (
     AnonymousSessionMiddleware,
     RequestLoggingMiddleware,
@@ -100,6 +101,11 @@ async def api_key_middleware(request: Request, call_next):
     # the ready signal never arrived and every bot sat mute through the full
     # 60s ready-wait timeout before speaking its entry message.
     if request.url.path in ["/docs", "/openapi.json", "/redoc", "/health", "/ready", "/", "/webhook", "/health/detailed"]:
+        return await call_next(request)
+    # WhatsApp (app/whatsapp_routes.py): WAHA's webhook is authenticated by
+    # its HMAC signature, and the linked/not-linked status holds nothing
+    # private.
+    if request.url.path in ("/whatsapp/webhook", "/whatsapp/status"):
         return await call_next(request)
 
     # Diadi: /talks, /partners and /auth routes are authenticated by the anonymous
@@ -397,6 +403,7 @@ def create_app() -> FastAPI:
     app.include_router(diadi_prep_router)
     app.include_router(diadi_auth_router)
     app.include_router(diadi_websocket_router)
+    app.include_router(whatsapp_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 

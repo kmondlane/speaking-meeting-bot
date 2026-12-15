@@ -1,0 +1,44 @@
+# WAHA, the WhatsApp gateway behind Diadi's WhatsApp sync
+# (docs/diadi-whatsapp.md). For running on your own machine next to the
+# backend on port 7014:
+#
+#   docker compose -f docker-compose.waha.yml up -d
+#
+# Docker Compose reads WAHA_API_KEY, WAHA_WEBHOOK_HMAC_KEY and
+# WAHA_DASHBOARD_PASSWORD from the .env file next to this one (the backend's
+# own .env), so the backend and WAHA share the same values.
+#
+# WAHA: https://github.com/devlikeapro/waha (Apache-2.0)
+# Its settings: https://waha.devlike.pro/docs/how-to/config/
+services:
+  waha:
+    image: devlikeapro/waha
+    restart: unless-stopped
+    # Only this machine can reach it: WAHA holds a logged-in WhatsApp account.
+    ports:
+      - "127.0.0.1:3100:3000"
+    environment:
+      # GOWS is WAHA's engine built on whatsmeow.
+      WHATSAPP_DEFAULT_ENGINE: GOWS
+      WAHA_API_KEY: ${WAHA_API_KEY:?Set WAHA_API_KEY in .env}
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: ${WAHA_DASHBOARD_USERNAME:-admin}
+      WAHA_DASHBOARD_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in .env}
+      WHATSAPP_SWAGGER_USERNAME: ${WAHA_DASHBOARD_USERNAME:-admin}
+      WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in .env}
+      # Start the "default" session on boot; Diadi uses that one.
+      WHATSAPP_START_SESSION: default
+      # Messages people write in a pair's chat go to the backend, signed.
+      WHATSAPP_HOOK_URL: http://host.docker.internal:7014/whatsapp/webhook
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?Set WAHA_WEBHOOK_HMAC_KEY in .env}
+    extra_hosts:
+      # Lets WAHA reach the backend on this machine (Linux needs this line;
+      # Docker Desktop on Windows and macOS has the name already).
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # The linked session survives restarts, so the QR code is scanned once.
+      - waha-sessions:/app/.sessions
+
+volumes:
+  waha-sessions:

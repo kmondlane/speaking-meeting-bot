@@ -888,6 +888,9 @@ class TalkService:
                 # Store the summary
                 store_summary(talk_id, summary)
                 logger.info(f"Generated and stored summary for talk {talk_id}")
+                from app.services import whatsapp_service
+
+                await whatsapp_service.safely(whatsapp_service.on_summary_ready(talk))
                 return True
             else:
                 logger.warning(

@@ -4,4 +4,5 @@ export * from "./errors";
 export * from "./partners";
 export * from "./prep";
 export * from "./talks";
+export * from "./whatsapp";
 export type * from "./types";

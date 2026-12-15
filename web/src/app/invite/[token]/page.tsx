@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/talks";
 import { parseError } from "@/lib/api";
 import { ConsentForm } from "@/components/talk/consent-form";
-import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
+import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
 import { KeepOnAccount } from "@/components/account";
@@ -244,6 +244,7 @@ export default function InvitePage() {
           {talk.status !== "in_progress" && talk.status !== "paused" && (
             <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
           )}
+          <WhatsAppChat talkId={talk.id} inviteToken={token} />
           <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>

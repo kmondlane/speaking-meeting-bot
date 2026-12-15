@@ -103,6 +103,14 @@ Notifications, also from Dec 12:
   `DIADI_EMAIL_FROM` are set; until then the option is hidden.
 - The creator can delete a talk and everything kept from it.
 
+WhatsApp sync, from Dec 15 ([diadi-whatsapp.md](diadi-whatsapp.md)):
+
+- Each person opts in with their own number; once both have, Diadi makes a
+  WhatsApp group of the two of them and keeps it in step with the
+  follow-ups: notes, things done, talk requests and summaries go to the
+  group, and text written in the group comes back as notes in a "WhatsApp
+  chat" thread both see. Off unless the deployment runs WAHA.
+
 Still missing: talk requests, appreciation notes, and a way for the partner
 to return without their invite link.
 

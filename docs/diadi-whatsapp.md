@@ -1,0 +1,161 @@
+# WhatsApp sync
+
+Diadi can keep a pair's messages between talks in WhatsApp, where people
+already write to each other. Each person opts in with their own number;
+once both have, Diadi makes a WhatsApp group of the two of them and keeps it
+in step with Diadi's follow-ups.
+
+It is off unless `WAHA_URL` is set. Without it nothing changes: the
+WhatsApp card is hidden and no WhatsApp call is ever made.
+
+## How it works
+
+- **Consent first.** A "WhatsApp chat" card sits on the talk page, the
+  partner page and (once they've accepted) the invite page. Each person types
+  their own number with the country code and ticks "Add me to a WhatsApp chat
+  with {name} for messages between talks". Diadi never adds or messages
+  anyone who hasn't done this themselves.
+- **Then automatic.** When both have opted in, Diadi makes the group
+  "Diadi: {A} & {B}" with exactly their two numbers (Diadi's own linked number
+  is the third member) and posts a welcome that says what syncs. If
+  WhatsApp won't add someone (usually their privacy setting for groups),
+  Diadi sends that person the group's invite link in a direct message, and
+  the card tells them so.
+- **One group per pair.** Later talks between the same two people (same
+  creator, same partner) use the same group.
+- **Diadi to WhatsApp:** notes on follow-ups (with who wrote them), a
+  follow-up marked done, a request for the next talk ("{name} would like to
+  talk about ..." with a link to answer), and "your summary is ready" with
+  each person's link.
+- **WhatsApp to Diadi:** text either person writes in the group becomes a
+  note in a "WhatsApp chat" thread in the follow-ups of the pair's latest
+  talk, which both see and can answer from Diadi. Diadi's own messages,
+  anyone else's, media and other chats are ignored, and a message is cut at
+  500 characters, like any note.
+- **Opting out.** "Stop syncing" deletes that person's number, says so in
+  the group and Diadi leaves it. The group stays the pair's own. Deleting a
+  talk (or the creator's account, which deletes their talks) does the same
+  for both numbers; the partner deleting their account deletes their own.
+
+## Privacy
+
+- A number is kept only for someone who opted in, as digits, and only for
+  that pair. It's never logged, never shown to the other person, and the
+  person who gave it sees only its last 3 digits.
+- Numbers are deleted on opt-out and when any of the pair's talks is
+  deleted.
+- Messages are for the pair. Diadi never uses them for the health status or
+  any scoring, and never sends them to an AI model.
+- The webhook (`POST /whatsapp/webhook`) accepts only requests signed with
+  `WAHA_WEBHOOK_HMAC_KEY` (WAHA's HMAC-SHA512, header `X-Webhook-Hmac`). With
+  no key set it refuses everything.
+
+## Risk: WhatsApp's terms and bans
+
+WAHA is an unofficial client: it drives a normal WhatsApp account the way
+WhatsApp Web does. [WhatsApp's Terms of
+Service](https://www.whatsapp.com/legal/terms-of-service) forbid "bulk
+messaging, auto-messaging, auto-dialing" and accessing the service "through
+automated or other means" not authorised by WhatsApp. **The linked number
+can be banned at any time, and that number's account goes with it.** Use a
+number that is only Diadi's, never anyone's personal one.
+
+Diadi keeps the number's behaviour close to a person's (see WAHA's
+[How to avoid blocking](https://waha.devlike.pro/docs/overview/how-to-avoid-blocking/)):
+
+- Groups only ever have the two people who asked, and only after both asked.
+- A daily cap on new groups: `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` (default 20,
+  over a rolling 24 hours). Past it, the card says the chat starts soon, and
+  Diadi tries again the next time either person opens the page.
+- A minimum gap between messages to one group:
+  `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` (default 3).
+- No broadcasts and no messages to anyone who hasn't opted in. The only
+  direct message is the invite link to someone who asked to join.
+
+**The compliant alternative** is Meta's WhatsApp Cloud API [Groups
+API](https://developers.facebook.com/documentation/business-messaging/whatsapp/groups/).
+It needs a WhatsApp Business account with Official Business Account status,
+groups have at most 8 participants, and people join only through an invite
+link (a business can't add them). Diadi's gateway interface
+(`core/whatsapp_gateway.py`) is small enough to add a Cloud API gateway
+beside WAHA: "add both people" would become "send each their invite link".
+
+## Run it on your machine
+
+You need Docker (Docker Desktop on Windows or macOS) and a phone with
+WhatsApp for the number Diadi will use.
+
+1. In the backend's `.env` (the one from [diadi-setup.md](diadi-setup.md)),
+   add these, each a long random value of your own (for example from
+   `openssl rand -hex 32`):
+   ```
+   WAHA_URL=http://localhost:3100
+   WAHA_API_KEY=...
+   WAHA_WEBHOOK_HMAC_KEY=...
+   WAHA_DASHBOARD_PASSWORD=...
+   ```
+2. Start WAHA from the repo root:
+   ```
+   docker compose -f docker-compose.waha.yml up -d
+   ```
+   It listens on http://localhost:3100 (this machine only), uses the GOWS
+   engine, and sends message events to the backend on port 7014, signed
+   with `WAHA_WEBHOOK_HMAC_KEY`.
+3. Link Diadi's number: open http://localhost:3100/dashboard, sign in as
+   `admin` with `WAHA_DASHBOARD_PASSWORD`, connect with `WAHA_API_KEY`, open
+   the `default` session and scan its QR code from the phone (WhatsApp >
+   Settings > Linked devices > Link a device). The session shows `WORKING`
+   when it's linked.
+4. Start (or restart) the backend so it reads the new settings. Your account
+   page now says "WhatsApp: linked".
+5. Make a talk, open it, and join the WhatsApp chat with your own number;
+   accept as the partner from the invite link in another browser and join
+   with a second number. The group appears on both phones.
+
+To stop: `docker compose -f docker-compose.waha.yml down` (the linked
+session is kept in the `waha-sessions` volume; add `-v` to unlink and forget
+it).
+
+## In production
+
+WAHA must run somewhere always on, with its `/app/.sessions` folder on disk
+that survives restarts (a small VM is the simplest), and reachable by the
+backend over HTTPS. Set on the backend: `WAHA_URL` (WAHA's address),
+`WAHA_API_KEY` and `WAHA_WEBHOOK_HMAC_KEY` (as secrets), and optionally
+`WAHA_SESSION`, `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` and
+`WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES`. On WAHA, set `WHATSAPP_HOOK_URL` to
+`https://<backend address>/whatsapp/webhook`, `WHATSAPP_HOOK_EVENTS=message`
+and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
+Keep WAHA's dashboard and API off the open internet, or behind its API key
+and dashboard password at the very least.
+
+## Settings
+
+| Variable | Where | Default | What it does |
+|---|---|---|---|
+| `WAHA_URL` | backend | unset (off) | WAHA's address. Unset turns the feature off. |
+| `WAHA_API_KEY` | backend and WAHA | none | Sent as `X-Api-Key` on every call to WAHA. |
+| `WAHA_WEBHOOK_HMAC_KEY` | backend (WAHA calls it `WHATSAPP_HOOK_HMAC_KEY`) | none | Checks WAHA's signature on each event. Unset: every event is refused. |
+| `WAHA_SESSION` | backend | `default` | The WAHA session holding Diadi's number. |
+| `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | backend | 20 | New groups per rolling 24 hours. |
+| `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | backend | 3 | Gap between messages to one group. |
+| `DIADI_LIMIT_WHATSAPP` | backend | 10 | Opt-ins per browser per hour. |
+
+## Where it lives
+
+- `core/whatsapp_gateway.py`: the `WhatsAppGateway` interface,
+  `WahaGateway` (WAHA's HTTP API) and `FakeWhatsAppGateway` (tests), number
+  handling and the webhook signature check.
+- `app/services/whatsapp_service.py`: opt-in and out, making the group, and
+  the sync both ways. `app/whatsapp_routes.py`: the routes.
+- `web/src/components/partners/whatsapp-chat.tsx`: the card; the thread is in
+  `follow-ups.tsx`.
+- Tests: `tests/test_whatsapp.py`, and the browser run in `e2e/run.py` against
+  a stand-in WAHA in `e2e/standin_server.py`.
+
+WAHA's API pages this follows: [groups](https://waha.devlike.pro/docs/how-to/groups/),
+[sending](https://waha.devlike.pro/docs/how-to/send-messages/),
+[sessions](https://waha.devlike.pro/docs/how-to/sessions/),
+[contacts and LIDs](https://waha.devlike.pro/docs/how-to/contacts/),
+[events and HMAC](https://waha.devlike.pro/docs/how-to/events/),
+[configuration](https://waha.devlike.pro/docs/how-to/config/).

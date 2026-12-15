@@ -4,7 +4,9 @@ Starts the real backend (e2e/standin_server.py) and expects the built web app
 on WEB_URL. Alice starts talks and Bob is invited. Two passes:
 
 - desktop (Chromium, 1280x800): both sign in, the whole talk, check-ins,
-  health, follow-ups and notes, the "new note" marks, a redeploy that
+  health, follow-ups and notes, the "new note" marks, the WhatsApp chat
+  (both opt in, Diadi makes one group, messages sync both ways, against a
+  stand-in for the WAHA gateway), a redeploy that
   restores the database from its backup, changing an email, and deleting
   both accounts.
 - phone (WebKit as an iPhone 13): no accounts, the whole talk on a small
@@ -60,6 +62,12 @@ MODE = os.environ.get("E2E_ENV", "development")
 IMAGE = os.environ.get("E2E_BACKEND_IMAGE", "")
 INBOX_PORT = os.environ.get("E2E_INBOX_PORT", "7015")
 INBOX = f"http://127.0.0.1:{INBOX_PORT}"
+# A stand-in for WAHA, the WhatsApp gateway (e2e/standin_server.py). The
+# numbers are in the 555-01xx range, which is set aside for fiction.
+WAHA_PORT = os.environ.get("E2E_WAHA_PORT", "7016")
+WAHA = f"http://127.0.0.1:{WAHA_PORT}"
+ALICE_PHONE = "+1 555 010 0001"
+BOB_PHONE = "+15550100002"
 # The production run puts a local TLS proxy in front of the web app, as Cloud
 # Run's front end is, so Secure cookies behave as on the real site.
 LOCAL_TLS = WEB.startswith("https://")
@@ -96,6 +104,7 @@ class Server:
             BASE_URL=API,
             PIPECAT_INTERNAL_TOKEN=PIPECAT_TOKEN,
             PORT=API.rsplit(":", 1)[-1],
+            STANDIN_WAHA_PORT=WAHA_PORT,
         )
         if MODE == "production":
             env.update(
@@ -494,6 +503,23 @@ def mailed_link(to: str, subject: str, after: int = 0) -> str:
     raise AssertionError(f'no "{subject}" mail reached {to}')
 
 
+def waha_calls(op: str) -> list:
+    """What Diadi asked of the stand-in WhatsApp gateway, oldest first."""
+    import json as _json
+
+    with urllib.request.urlopen(f"{WAHA}/_standin/calls", timeout=5) as r:
+        return [c for c in _json.loads(r.read()) if c["op"] == op]
+
+
+def waha_sent(chat_id: str, text: str) -> bool:
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        if any(c["chat_id"] == chat_id and c["text"] == text for c in waha_calls("send_text")):
+            return True
+        time.sleep(0.3)
+    return False
+
+
 def mail_count(to: str, subject: str) -> int:
     import json as _json
 
@@ -840,6 +866,79 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob turns on Remember and both see the shared health status", remember_and_health)
 
 
+async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
+    """Both opt in to a WhatsApp chat; Diadi makes one group of the two of
+    them, and messages go both ways (the gateway is a stand-in)."""
+    import json as _json
+
+    consent = re.compile(r"^Add me to a WhatsApp chat with ")
+
+    async def alice_joins():
+        await alice.goto(f"{WEB}/talks/{state['talk_id']}")
+        await shown(alice.get_by_label("Your WhatsApp number")).fill(ALICE_PHONE)
+        await shown(alice.get_by_label(consent)).check()
+        await shown(alice.get_by_role("button", name="Join the WhatsApp chat")).click()
+        await expect(alice.get_by_text("Waiting for Bob to join")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Your number ending in 001")).to_be_visible()
+        assert waha_calls("create_group") == [], "a group was made before both opted in"
+
+    async def bob_joins():
+        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await expect(shown(bob.get_by_text("has joined. Add your number to start the chat."))).to_be_visible(
+            timeout=WAIT
+        )
+        await shown(bob.get_by_label("Your WhatsApp number")).fill(BOB_PHONE)
+        await shown(bob.get_by_label(consent)).check()
+        await shown(bob.get_by_role("button", name="Join the WhatsApp chat")).click()
+        await expect(bob.get_by_text("Chat created on WhatsApp")).to_be_visible(timeout=WAIT)
+        made = waha_calls("create_group")
+        assert len(made) == 1, made
+        assert made[0]["phones"] == ["15550100001", "15550100002"], made
+        state["group_id"] = made[0]["group_id"]
+        welcome = [c for c in waha_calls("send_text") if c["chat_id"] == state["group_id"]]
+        deadline = time.time() + 10
+        while not welcome and time.time() < deadline:
+            time.sleep(0.3)
+            welcome = [c for c in waha_calls("send_text") if c["chat_id"] == state["group_id"]]
+        assert welcome and welcome[0]["text"].startswith("Hi "), welcome
+
+    async def alice_writes():
+        await alice.reload()
+        thread = shown(alice.get_by_role("listitem", name="WhatsApp chat"))
+        await thread.get_by_label("Write in the WhatsApp chat").fill("See you Friday")
+        await thread.get_by_role("button", name="Send", exact=True).click()
+        await expect(thread.get_by_text("See you Friday")).to_be_visible(timeout=WAIT)
+        assert waha_sent(state["group_id"], "Alice: See you Friday"), "Alice's note never reached the group"
+
+    async def bob_writes_on_whatsapp():
+        ask = urllib.request.Request(
+            f"{WAHA}/_standin/incoming",
+            data=_json.dumps({
+                "group_id": state["group_id"],
+                "phone": "15550100002",
+                "text": "Written on WhatsApp: on my way",
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(ask, timeout=15) as r:
+            answer = _json.loads(r.read())
+        assert answer.get("outcome") == "note added", answer
+        await alice.reload()
+        thread = shown(alice.get_by_role("listitem", name="WhatsApp chat"))
+        await expect(thread.get_by_text("Written on WhatsApp: on my way")).to_be_visible(timeout=WAIT)
+        await expect(thread.get_by_text("via WhatsApp")).to_be_visible()
+
+    async def account_shows_link():
+        await alice.goto(f"{WEB}/account")
+        await expect(alice.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+
+    await walk.step("Alice opts in to a WhatsApp chat with Bob and waits for him", alice_joins)
+    await walk.step("Bob opts in from his invite page and Diadi makes one group of the two", bob_joins)
+    await walk.step("Alice's note in Diadi reaches the WhatsApp group", alice_writes)
+    await walk.step("Bob's WhatsApp message shows up in Alice's follow-ups", bob_writes_on_whatsapp)
+    await walk.step("The account page says Diadi's WhatsApp number is linked", account_shows_link)
+
+
 NEXT_GOAL = "Plan the March launch week together"
 NEXT_TIME = "2030-01-15T17:00"  # a datetime-local value; both pages share the browser's zone
 
@@ -1051,6 +1150,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Bob finds the talk in his own list and Alice under Partners", bob_lists)
         await walk.step("Alice sees Bob's new notes marked, and the mark clears once read", alice_marks)
         await walk.step("Alice's partner page shows how they are doing", health_page)
+        await whatsapp(alice, bob, walk, state)
         await walk.step("After a redeploy the database comes back from its backup", redeploy)
         await talk_request(alice, bob, walk, state)
         await walk.step("Alice changes her email from her account page", email_change)

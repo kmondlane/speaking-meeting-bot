@@ -883,12 +883,16 @@ def _delete_bot_files(*ids) -> None:
 
 async def forget_talk(talk_id: str) -> None:
     """Delete a talk and everything kept with it (summary, follow-ups,
-    check-ins, notes, emails), from memory and from the database."""
+    check-ins, notes, emails), from memory and from the database. The pair's
+    WhatsApp numbers go too, and Diadi stops syncing their chat."""
     from core.database import delete_talk_from_db
 
     talk = await get_talk_async(talk_id)
     if talk is not None:
         _delete_bot_files(talk.client_id, talk.bot_id)
+        from app.services import whatsapp_service
+
+        await whatsapp_service.safely(whatsapp_service.forget_talk(talk))
     for store in (
         TALK_STORE, TALK_SUMMARIES, TALK_BALANCE_METRICS, TALK_TENSION, TALK_ON_GOAL,
         TALK_PAUSED_BY, TALK_RESUME_ASKS,

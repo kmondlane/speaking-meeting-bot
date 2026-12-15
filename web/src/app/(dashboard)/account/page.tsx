@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { parseError } from "@/lib/api";
+import { getWhatsAppDeploymentStatus, parseError } from "@/lib/api";
 import { changeEmail, deleteAccount, getAccount, renameAccount, signOut } from "@/lib/api/auth";
 
 /** Your account: who you're signed in as, your name, signing out, and deleting it all. */
@@ -55,7 +55,28 @@ function Account() {
           </CardContent>
         </Card>
       )}
+      <WhatsAppLine />
     </div>
+  );
+}
+
+const WHATSAPP_STATE: Record<string, string> = {
+  off: "off",
+  linked: "linked",
+  not_linked: "not linked",
+  unreachable: "can't be reached right now",
+};
+
+/** Read-only: whether this Diadi's own WhatsApp number is linked. */
+function WhatsAppLine() {
+  const { data } = useQuery({
+    queryKey: ["whatsapp-deployment"],
+    queryFn: getWhatsAppDeploymentStatus,
+    retry: false,
+  });
+  if (!data) return null;
+  return (
+    <p className="text-sm text-muted-foreground">WhatsApp: {WHATSAPP_STATE[data.state] ?? data.state}</p>
   );
 }
 
