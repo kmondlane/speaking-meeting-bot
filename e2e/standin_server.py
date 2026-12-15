@@ -14,18 +14,30 @@ engine. Only the calls that leave the server are replaced:
   STANDIN_EMAIL_PORT set (the production run), the app sends real Resend API
   requests to a local inbox on that port instead of api.resend.com, and the
   test reads the links out of the mail, as a person would.
+- WhatsApp: with STANDIN_WAHA_PORT set, a local stand-in for WAHA (the
+  WhatsApp gateway, docs/diadi-whatsapp.md) answers its HTTP API on that
+  port, checks the API key, and records what Diadi asked of it. It answers
+  group members as WhatsApp LIDs, as the GOWS engine often does, so the
+  number lookups run too. GET /_standin/calls lists the calls; POST
+  /_standin/incoming signs a message event with the webhook key and posts it
+  to the backend, as WAHA does when someone writes in the group. No real
+  WhatsApp service is involved.
 
 Run with the project's environment, for example:
     DIADI_DB_PATH=/tmp/run/diadi.db CORS_ALLOW_ORIGINS=http://localhost:3000 \
         poetry run python e2e/standin_server.py
 """
 
+import hashlib
+import hmac
 import json
 import os
 import sys
 import threading
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -98,6 +110,162 @@ def start_inbox(port: int) -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+WAHA_KEY = "standin-waha-key"
+WAHA_HMAC = "standin-waha-hmac"
+DIADI_NUMBER = "15550100009"  # 555-01xx numbers are set aside for fiction
+
+
+def _lid(phone: str) -> str:
+    return "77" + phone[-9:]
+
+
+class _Waha(BaseHTTPRequestHandler):
+    """Stands in for WAHA's HTTP API (https://waha.devlike.pro/docs/how-to/groups/,
+    /send-messages/, /sessions/, /contacts/) for one session, "default"."""
+
+    calls: list = []
+    groups: dict = {}
+    lock = threading.Lock()
+    backend = "http://127.0.0.1:7014"
+
+    def _json(self, status: int, body) -> None:
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(length)) if length else {}
+
+    def _record(self, op: str, **details) -> None:
+        with self.lock:
+            self.calls.append({"op": op, **details})
+
+    def _authorised(self) -> bool:
+        if self.headers.get("X-Api-Key") == WAHA_KEY:
+            return True
+        self._json(401, {"message": "Unauthorized"})
+        return False
+
+    def do_GET(self):
+        path = unquote(urlparse(self.path).path)
+        if path == "/_standin/calls":
+            with self.lock:
+                return self._json(200, list(self.calls))
+        if not self._authorised():
+            return
+        parts = path.strip("/").split("/")
+        if path == "/api/sessions/default":
+            return self._json(200, {
+                "name": "default",
+                "status": "WORKING",
+                "me": {"id": f"{DIADI_NUMBER}@c.us", "pushName": "Diadi"},
+                "engine": {"engine": "GOWS"},
+            })
+        if parts[:3] == ["api", "default", "groups"] and len(parts) == 6 and parts[4:] == ["participants", "v2"]:
+            members = self.groups.get(parts[3], [])
+            return self._json(200, [{"id": f"{DIADI_NUMBER}@c.us", "role": "superadmin"}] + [
+                {"id": f"{_lid(p)}@lid", "role": "participant"} for p in members
+            ])
+        if parts[:3] == ["api", "default", "groups"] and len(parts) == 5 and parts[4] == "invite-code":
+            self._record("invite_code", group_id=parts[3])
+            return self._json(200, "StandinInvite123")
+        if parts[:4] == ["api", "default", "lids", "pn"] and len(parts) == 5:
+            return self._json(200, {"lid": f"{_lid(parts[4])}@lid", "pn": f"{parts[4]}@c.us"})
+        if parts[:3] == ["api", "default", "lids"] and len(parts) == 4 and parts[3].endswith("@lid"):
+            lid = parts[3].split("@")[0]
+            with self.lock:
+                known = {_lid(p): p for members in self.groups.values() for p in members}
+            pn = known.get(lid)
+            return self._json(200, {"lid": parts[3], "pn": f"{pn}@c.us" if pn else None})
+        self._json(404, {"message": "Not found"})
+
+    def do_POST(self):
+        path = unquote(urlparse(self.path).path)
+        if path == "/_standin/incoming":
+            return self._incoming(self._body())
+        if not self._authorised():
+            return
+        body = self._body()
+        parts = path.strip("/").split("/")
+        if path == "/api/default/groups":
+            phones = [p["id"].split("@")[0] for p in body.get("participants", [])]
+            with self.lock:
+                group_id = f"1203630000{len(self.groups) + 1:08d}@g.us"
+                self.groups[group_id] = phones
+            self._record("create_group", name=body.get("name"), phones=phones, group_id=group_id)
+            # GOWS answers with whatsmeow's GroupInfo.
+            return self._json(201, {"JID": group_id, "Name": body.get("name"), "Participants": [
+                {"JID": f"{p}@s.whatsapp.net", "Error": 0} for p in phones
+            ]})
+        if parts[:3] == ["api", "default", "groups"] and parts[4:] == ["participants", "add"]:
+            phones = [p["id"].split("@")[0] for p in body.get("participants", [])]
+            with self.lock:
+                self.groups.setdefault(parts[3], []).extend(phones)
+            self._record("add_participants", group_id=parts[3], phones=phones)
+            return self._json(200, {})
+        if parts[:3] == ["api", "default", "groups"] and parts[4:] == ["leave"]:
+            self._record("leave_group", group_id=parts[3])
+            return self._json(200, {})
+        if path == "/api/sendText":
+            self._record("send_text", chat_id=body.get("chatId"), text=body.get("text"))
+            return self._json(201, {"id": f"true_{body.get('chatId')}_standin"})
+        self._json(404, {"message": "Not found"})
+
+    def _incoming(self, ask: dict) -> None:
+        """Someone writes in a group: WAHA posts a signed "message" event."""
+        with self.lock:
+            count = len(self.calls)
+        event = {
+            "id": f"evt_standin_{count}",
+            "timestamp": 1765800000000,
+            "event": "message",
+            "session": "default",
+            "me": {"id": f"{DIADI_NUMBER}@c.us", "pushName": "Diadi"},
+            "payload": {
+                "id": f"false_{ask['group_id']}_STANDIN{count}",
+                "timestamp": 1765800000,
+                "from": ask["group_id"],
+                "fromMe": False,
+                "participant": f"{_lid(ask['phone'])}@lid",
+                "body": ask["text"],
+                "hasMedia": False,
+            },
+            "engine": "GOWS",
+            "environment": {"tier": "CORE", "engine": "GOWS"},
+        }
+        data = json.dumps(event).encode()
+        signature = hmac.new(WAHA_HMAC.encode(), data, hashlib.sha512).hexdigest()
+        request = urllib.request.Request(
+            f"{self.backend}/whatsapp/webhook",
+            data=data,
+            headers={
+                "Content-Type": "application/json",
+                "X-Webhook-Hmac": signature,
+                "X-Webhook-Hmac-Algorithm": "sha512",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as r:
+                return self._json(r.status, json.loads(r.read()))
+        except urllib.error.HTTPError as exc:
+            return self._json(exc.code, {"error": exc.read().decode(errors="replace")})
+        except urllib.error.URLError as exc:
+            return self._json(502, {"error": str(exc.reason)})
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_waha(port: int, backend_port: int) -> None:
+    _Waha.backend = f"http://127.0.0.1:{backend_port}"
+    server = ThreadingHTTPServer(("127.0.0.1", port), _Waha)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 def main() -> None:
     import uvicorn
     from datetime import timedelta
@@ -127,6 +295,13 @@ def main() -> None:
         os.environ.setdefault("DIADI_EMAIL_FROM", "Diadi <hello@example.com>")
         start_inbox(int(inbox_port))
         stand_ins.append(patch("core.notify.RESEND_URL", f"http://127.0.0.1:{inbox_port}/emails"))
+    waha_port = os.environ.get("STANDIN_WAHA_PORT")
+    if waha_port:
+        os.environ["WAHA_URL"] = f"http://127.0.0.1:{waha_port}"
+        os.environ["WAHA_API_KEY"] = WAHA_KEY
+        os.environ["WAHA_WEBHOOK_HMAC_KEY"] = WAHA_HMAC
+        os.environ.setdefault("WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES", "0.2")
+        start_waha(int(waha_port), int(os.environ.get("PORT", "7014")))
     for stand_in in stand_ins:
         stand_in.start()
 

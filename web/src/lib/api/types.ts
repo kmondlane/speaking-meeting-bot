@@ -261,11 +261,14 @@ export interface FollowUpMessage {
   text?: string | null;
   status?: FollowUpStatus | null;
   created_at: string;
+  /** "whatsapp" when it was written in the pair's WhatsApp chat. */
+  via?: "whatsapp" | null;
 }
 
 export interface FollowUp {
   id: string;
-  kind: "agreement" | "action";
+  /** "whatsapp" is the pair's WhatsApp chat thread: notes only, no status. */
+  kind: "agreement" | "action" | "whatsapp";
   title: string;
   detail?: string | null;
   status: FollowUpStatus;
@@ -414,4 +417,39 @@ export interface PrepNote {
   role: ParticipantRole;
   text: string;
   updated_at?: string | null;
+}
+
+// WhatsApp sync between talks (docs/diadi-whatsapp.md)
+
+export type WhatsAppState = "off" | "not_joined" | "waiting" | "chat_created" | "busy" | "trouble";
+
+export interface WhatsAppPerson {
+  name: string;
+  opted_in: boolean;
+  /** The last 3 digits of your own number; never shown for the other person. */
+  number_ending?: string | null;
+  /** WhatsApp wouldn't add them, so Diadi sent them the invite link. */
+  invite_sent: boolean;
+}
+
+export interface WhatsAppStatus {
+  /** False when this Diadi doesn't sync with WhatsApp: show nothing. */
+  enabled: boolean;
+  talk_id: string;
+  role: ParticipantRole;
+  state: WhatsAppState;
+  /** The invited partner can join once they've accepted the invitation. */
+  can_join: boolean;
+  you: WhatsAppPerson;
+  other: WhatsAppPerson;
+}
+
+export interface WhatsAppJoinRequest {
+  invite_token?: string;
+  phone: string;
+  consent: boolean;
+}
+
+export interface WhatsAppDeploymentStatus {
+  state: "off" | "linked" | "not_linked" | "unreachable";
 }

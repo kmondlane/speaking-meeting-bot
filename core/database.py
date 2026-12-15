@@ -97,6 +97,29 @@ async def init_db() -> None:
                 PRIMARY KEY (talk_id, role)
             );
 
+            -- WhatsApp sync for a pair (docs/diadi-whatsapp.md). One row
+            -- per creator and partner; numbers live in data, only for people
+            -- who opted in, and are deleted on opt-out or talk deletion.
+            CREATE TABLE IF NOT EXISTS whatsapp_pairs (
+                id TEXT PRIMARY KEY,
+                owner_session_id TEXT,
+                owner_account_id TEXT,
+                partner_id TEXT NOT NULL,
+                group_id TEXT,
+                data TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            -- When Diadi made a WhatsApp group, for the daily cap. No ids.
+            CREATE TABLE IF NOT EXISTS whatsapp_groups_made (
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_partner
+                ON whatsapp_pairs(partner_id);
+            CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_group
+                ON whatsapp_pairs(group_id);
             CREATE INDEX IF NOT EXISTS idx_talk_files_talk
                 ON talk_files(talk_id);
             CREATE INDEX IF NOT EXISTS idx_talks_owner
@@ -546,3 +569,90 @@ async def set_prep_note(talk_id: str, role: str, text: str, now: str) -> None:
             "DELETE FROM talk_prep_notes WHERE talk_id = ? AND role = ?", (talk_id, role)
         )
     await db.commit()
+
+
+# =========================================================================
+# WhatsApp sync for a pair
+# =========================================================================
+
+
+async def find_whatsapp_pair(
+    partner_id: str, owner_session_id: Optional[str], owner_account_id: Optional[str]
+) -> Optional[dict]:
+    """The pair row for a creator (by account, else session) and partner."""
+    db = get_db()
+    cursor = await db.execute(
+        """
+        SELECT id, owner_session_id, owner_account_id, partner_id, group_id, data
+        FROM whatsapp_pairs
+        WHERE partner_id = ?
+          AND ((? IS NOT NULL AND owner_account_id = ?)
+               OR (? IS NOT NULL AND owner_session_id = ?))
+        ORDER BY created_at
+        LIMIT 1
+        """,
+        (partner_id, owner_account_id, owner_account_id, owner_session_id, owner_session_id),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def find_whatsapp_pair_by_group(group_id: str) -> Optional[dict]:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id, owner_session_id, owner_account_id, partner_id, group_id, data "
+        "FROM whatsapp_pairs WHERE group_id = ? LIMIT 1",
+        (group_id,),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def save_whatsapp_pair(row: dict) -> None:
+    db = get_db()
+    now = datetime.now(timezone.utc).isoformat()
+    await db.execute(
+        """
+        INSERT INTO whatsapp_pairs
+            (id, owner_session_id, owner_account_id, partner_id, group_id, data, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            owner_session_id = excluded.owner_session_id,
+            owner_account_id = excluded.owner_account_id,
+            group_id = excluded.group_id,
+            data = excluded.data,
+            updated_at = excluded.updated_at
+        """,
+        (
+            row["id"],
+            row.get("owner_session_id"),
+            row.get("owner_account_id"),
+            row["partner_id"],
+            row.get("group_id"),
+            row["data"],
+            now,
+            now,
+        ),
+    )
+    await db.commit()
+
+
+async def delete_whatsapp_pair(pair_id: str) -> None:
+    db = get_db()
+    await db.execute("DELETE FROM whatsapp_pairs WHERE id = ?", (pair_id,))
+    await db.commit()
+
+
+async def record_whatsapp_group_made(now_iso: str) -> None:
+    db = get_db()
+    await db.execute("INSERT INTO whatsapp_groups_made (created_at) VALUES (?)", (now_iso,))
+    await db.commit()
+
+
+async def whatsapp_groups_made_since(since_iso: str) -> int:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT COUNT(*) FROM whatsapp_groups_made WHERE created_at >= ?", (since_iso,)
+    )
+    row = await cursor.fetchone()
+    return int(row[0]) if row else 0

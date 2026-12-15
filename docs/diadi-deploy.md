@@ -44,6 +44,8 @@ Secrets in Secret Manager:
 | `CARTESIA_API_KEY` | yes | The facilitator can't speak. |
 | `RESEND_API_KEY` | for sign-in | Nobody can sign in, and note emails are off. The rest of Diadi works without accounts. |
 | `WEBHOOK_SECRET` | recommended | A new one is made on every start, so MeetingBaas calls for bots launched before a restart are refused. |
+| `WAHA_API_KEY` | for WhatsApp | WhatsApp sync can't call WAHA. See [diadi-whatsapp.md](diadi-whatsapp.md). |
+| `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
 Variables):
@@ -54,6 +56,9 @@ Variables):
 | `DIADI_EMAIL_FROM` | for sign-in | Same as `RESEND_API_KEY`. An address on a domain verified in Resend, like `Diadi <hello@yourdomain.com>`. |
 | `DIADI_APP_URL` | only with a custom domain | Links point at the `run.app` address. |
 | `DIADI_MAX_ACTIVE_TALKS` | no | Cap of 10 talks at once. |
+| `WAHA_URL` | no | WhatsApp sync is off (the card is hidden). WAHA has to run somewhere always on; see [diadi-whatsapp.md](diadi-whatsapp.md). |
+| `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
+| `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 
 On every start the backend logs one warning per missing setting
 (`Production setting missing: ...`), so the Cloud Run logs show what's left.
@@ -76,6 +81,10 @@ On every start the backend logs one warning per missing setting
   shows whose account it is and asks first, and never moves that browser's
   talks.
 - Either person can pause or end the facilitator.
+- WhatsApp numbers are kept only for people who opted in to a pair's
+  WhatsApp chat, never logged or shown to the other person, and deleted on
+  opt-out and with the talk. The linked WhatsApp number runs on an
+  unofficial client and can be banned; see [diadi-whatsapp.md](diadi-whatsapp.md).
 - The bot keeps no transcript of a Diadi talk. What's kept is the talk's
   details, its AI summary and the follow-ups, until the talk is deleted.
   MeetingBaas and the AI providers receive the audio to do their work; check

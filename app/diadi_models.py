@@ -141,6 +141,9 @@ class FollowUpMessage(BaseModel):
         None, description="Status this note set: 'open', 'done' or 'needs_change'"
     )
     created_at: str
+    via: Optional[str] = Field(
+        None, description="'whatsapp' when it was written in the pair's WhatsApp chat"
+    )
 
 
 class FollowUp(BaseModel):
@@ -148,7 +151,11 @@ class FollowUp(BaseModel):
     talks. Both people see the same item and the same notes."""
 
     id: str
-    kind: str = Field(..., description="'agreement' or 'action'")
+    kind: str = Field(
+        ...,
+        description="'agreement', 'action', or 'whatsapp' (the pair's WhatsApp chat, "
+        "synced both ways; it has notes but no status of its own)",
+    )
     title: str
     detail: Optional[str] = None
     status: str = Field("open", description="'open', 'done' or 'needs_change'")
@@ -825,3 +832,77 @@ class PrepNoteUpdate(BaseModel):
 
     invite_token: Optional[str] = Field(None, max_length=200)
     text: str = Field("", max_length=5000)
+
+
+# =============================================================================
+# WhatsApp sync between talks (docs/diadi-whatsapp.md)
+# =============================================================================
+
+
+class WhatsAppPair(BaseModel):
+    """What Diadi keeps to sync one pair with a WhatsApp group. Stored apart
+    from talks (core/database.py whatsapp_pairs); never sent to a browser."""
+
+    id: str
+    owner_session_id: Optional[str] = None
+    owner_account_id: Optional[str] = None
+    partner_id: str
+    phones: Dict[str, str] = Field(
+        default_factory=dict,
+        description="Role -> number (digits), only for people who opted in",
+    )
+    consented_at: Dict[str, str] = Field(default_factory=dict)
+    group_id: Optional[str] = None
+    invite_sent: List[str] = Field(
+        default_factory=list,
+        description="Roles WhatsApp wouldn't add, so Diadi sent them the invite link",
+    )
+    problem: Optional[str] = Field(
+        None, description="Why there is no group yet: 'busy' (daily cap) or 'unreachable'"
+    )
+    talk_ids: List[str] = Field(default_factory=list)
+    created_at: str
+
+
+class WhatsAppJoinRequest(BaseModel):
+    """One person asks to be added to a WhatsApp chat with the other."""
+
+    invite_token: Optional[str] = Field(None, max_length=200)
+    phone: str = Field(..., min_length=4, max_length=32)
+    consent: bool = Field(
+        ...,
+        description="The person ticked 'Add me to a WhatsApp chat with {other} "
+        "for messages between talks'",
+    )
+
+
+class WhatsAppPerson(BaseModel):
+    name: str
+    opted_in: bool = False
+    number_ending: Optional[str] = Field(
+        None, description="Last 3 digits of your own number; never the other person's"
+    )
+    invite_sent: bool = Field(
+        False, description="WhatsApp wouldn't add them, so Diadi sent them an invite link"
+    )
+
+
+class WhatsAppStatus(BaseModel):
+    enabled: bool = Field(..., description="This Diadi syncs with WhatsApp")
+    talk_id: str
+    role: str
+    state: str = Field(
+        ...,
+        description="'off', 'not_joined' (you haven't opted in), 'waiting' (for the "
+        "other person), 'chat_created', 'busy' (Diadi can't start new chats today) "
+        "or 'trouble' (WhatsApp couldn't be reached; Diadi tries again)",
+    )
+    can_join: bool = Field(
+        False, description="You can opt in: the invited person must accept the talk first"
+    )
+    you: WhatsAppPerson
+    other: WhatsAppPerson
+
+
+class WhatsAppDeploymentStatus(BaseModel):
+    state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")

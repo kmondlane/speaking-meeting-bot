@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Talk as ApiTalk, TalkSummary as ApiTalkSummary } from '@/lib/api/types';
 import type { Talk, TalkStatus, TalkSummary } from '@/types/talk';
-import { AfterTalk } from '@/components/partners';
+import { AfterTalk, WhatsAppChat } from '@/components/partners';
 
 // Lazy load recap components - only needed for ended sessions
 const SynthesisBoard = lazy(() => import('@/components/recap/synthesis-board').then(m => ({ default: m.SynthesisBoard })));
@@ -240,8 +240,9 @@ function PreTalkView({
         isStarting={isStarting}
       />
 
-      <div className="mt-6 max-w-2xl">
+      <div className="mt-6 max-w-2xl space-y-6">
         <TalkPrep talkId={talk.id} partnerName={partner.name} />
+        <WhatsAppChat talkId={talk.id} />
       </div>
     </div>
   );

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, CheckCircle2, Circle, MessageSquare, RefreshCw } from "lucide-react";
+import { Bell, BellOff, CheckCircle2, Circle, MessageCircle, MessageSquare, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,6 +32,93 @@ function messageText(message: FollowUpMessage): string {
   const action = parts.join(", ");
   if (message.text) return action ? `${action}: "${message.text}"` : `"${message.text}"`;
   return action;
+}
+
+/**
+ * The pair's WhatsApp chat, as a thread both see: messages written in the
+ * WhatsApp group arrive here, and what either person writes here goes to the
+ * group. It takes notes only, no status.
+ */
+function WhatsAppThread({
+  item,
+  talkId,
+  inviteToken,
+  partnerName,
+}: {
+  item: FollowUp;
+  talkId: string;
+  inviteToken?: string;
+  partnerName: string;
+}) {
+  const queryClient = useQueryClient();
+  const viewer: ParticipantRole = inviteToken ? "invitee" : "creator";
+  const [note, setNote] = React.useState("");
+  const mutation = useMutation({
+    mutationFn: (text: string) => postFollowUp(talkId, item.id, { text, invite_token: inviteToken }),
+    onSuccess: () => {
+      setNote("");
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+    },
+  });
+
+  return (
+    <li className="rounded-card border p-4 space-y-3" aria-label="WhatsApp chat">
+      <div className="flex items-start gap-3">
+        <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">{item.title}</p>
+          <p className="text-sm text-muted-foreground">
+            Messages from your WhatsApp chat with {partnerName}. What you write here goes to the chat too.
+          </p>
+        </div>
+      </div>
+
+      {item.messages.length > 0 && (
+        <ul className="space-y-1 border-l pl-4 text-sm">
+          {item.messages.map((message, index) => (
+            <li key={index} className="break-words">
+              <span className="font-medium">{who(message.role, viewer, partnerName)}</span>{" "}
+              {message.text}
+              {message.via === "whatsapp" && (
+                <span className="ml-2 text-xs uppercase tracking-wide text-muted-foreground">via WhatsApp</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        className="space-y-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (note.trim()) mutation.mutate(note.trim());
+        }}
+      >
+        <Textarea
+          aria-label="Write in the WhatsApp chat"
+          value={note}
+          maxLength={MAX_NOTE}
+          onChange={(event) => setNote(event.target.value)}
+          className="min-h-[64px]"
+          placeholder={`A message for ${partnerName}`}
+        />
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-muted-foreground">
+            {note.length}/{MAX_NOTE}
+          </p>
+          <Button size="sm" type="submit" disabled={!note.trim() || mutation.isPending}>
+            Send
+          </Button>
+        </div>
+      </form>
+
+      {mutation.isError && (
+        <p role="alert" className="text-sm text-status-error">
+          {parseError(mutation.error).message}
+        </p>
+      )}
+    </li>
+  );
 }
 
 function FollowUpItem({
@@ -311,20 +398,30 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
             </Button>
           </div>
         )}
-        {data && data.ready && data.follow_ups.length === 0 && (
+        {data && data.ready && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
           <p className="text-sm text-muted-foreground">This talk didn&apos;t end with anything to follow up.</p>
         )}
         {data && data.follow_ups.length > 0 && (
           <ul className="space-y-3">
-            {data.follow_ups.map((item) => (
-              <FollowUpItem
-                key={item.id}
-                item={item}
-                talkId={talkId}
-                inviteToken={inviteToken}
-                partnerName={partnerName}
-              />
-            ))}
+            {data.follow_ups.map((item) =>
+              item.kind === "whatsapp" ? (
+                <WhatsAppThread
+                  key={item.id}
+                  item={item}
+                  talkId={talkId}
+                  inviteToken={inviteToken}
+                  partnerName={partnerName}
+                />
+              ) : (
+                <FollowUpItem
+                  key={item.id}
+                  item={item}
+                  talkId={talkId}
+                  inviteToken={inviteToken}
+                  partnerName={partnerName}
+                />
+              ),
+            )}
           </ul>
         )}
         {data && data.ready && data.follow_ups.length > 0 && data.email_available && (

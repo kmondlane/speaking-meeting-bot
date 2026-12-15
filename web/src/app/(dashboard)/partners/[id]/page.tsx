@@ -8,7 +8,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
-import { HealthBadge, HealthReasons, RememberToggle } from "@/components/partners";
+import { HealthBadge, HealthReasons, RememberToggle, WhatsAppChat } from "@/components/partners";
 import { getPartner, parseError, shouldRetryQuery } from "@/lib/api";
 import type { PartnerTalk } from "@/lib/api/types";
 
@@ -54,6 +54,7 @@ export default function PartnerPage() {
     queryFn: () => getPartner(partnerId),
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
+  const latestTalk = data?.talks.find((talk) => talk.status !== "archived");
 
   return (
     <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-6">
@@ -107,6 +108,9 @@ export default function PartnerPage() {
             partnerName={data.name}
             rememberedBy={data.you_remember ? ["creator"] : []}
           />
+
+          {/* One WhatsApp chat per pair: the latest talk stands for it. */}
+          {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
 
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-semibold">Talks together</h2>

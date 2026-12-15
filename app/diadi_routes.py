@@ -1092,7 +1092,9 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
                 escalations=records[t.id].escalations,
                 agreements=records[t.id].agreements,
                 remembered=_is_remembered(t),
-                open_follow_ups=sum(1 for f in t.follow_ups if f.status != "done"),
+                open_follow_ups=sum(
+                    1 for f in t.follow_ups if f.status != "done" and f.kind != "whatsapp"
+                ),
                 unread_follow_ups=_unread_for(t, role(t)),
                 role=role(t),
                 open_path=_open_path(t, role(t)),
@@ -1169,8 +1171,10 @@ async def get_partner(partner_id: str, client_request: Request):
 )
 async def delete_talk(talk_id: str, client_request: Request):
     """Delete a talk and everything Diadi kept from it: summary, follow-ups,
-    notes, check-ins and any email address. The partner's invite link stops
-    working. It can't be undone."""
+    notes, check-ins and any email address. If the pair synced with WhatsApp,
+    Diadi also deletes both phone numbers it kept for them, says so in their
+    WhatsApp chat and leaves it. The partner's invite link stops working. It
+    can't be undone."""
     from core.talk_store import forget_talk, get_talk_async
 
     talk = await get_talk_async(talk_id)
@@ -1347,7 +1351,8 @@ async def _seed_follow_ups(talk: Talk) -> Talk:
         for i, text in enumerate(summary.action_items)
         if text and text.strip()
     ]
-    talk.follow_ups = items
+    # The pair's WhatsApp chat thread may already be here; keep it.
+    talk.follow_ups = items + [f for f in talk.follow_ups if f.kind == "whatsapp"]
     talk.follow_ups_seeded = True
     update_talk(talk.id, talk)
     return talk
@@ -1522,20 +1527,24 @@ async def post_follow_up(
     item = next((f for f in talk.follow_ups if f.id == follow_up_id), None)
     if not item:
         raise HTTPException(status_code=404, detail="Follow-up not found")
-    item.messages.append(
-        FollowUpMessage(
-            role=role,
-            text=text,
-            status=body.status,
-            created_at=datetime.utcnow().isoformat(),
-        )
+    if item.kind == "whatsapp" and (body.status or not text):
+        raise HTTPException(status_code=400, detail="The WhatsApp chat takes notes only")
+    message = FollowUpMessage(
+        role=role,
+        text=text,
+        status=body.status,
+        created_at=datetime.utcnow().isoformat(),
     )
+    item.messages.append(message)
     if body.status:
         item.status = body.status
     # Writing a note means you've read what's there.
     talk.follow_ups_seen[role] = datetime.utcnow().isoformat()
     update_talk(talk.id, talk)
     await _tell_the_other_person(talk, role, _app_url(client_request))
+    from app.services import whatsapp_service
+
+    await whatsapp_service.safely(whatsapp_service.on_follow_up(talk, item, message))
     return item
 
 
@@ -1662,6 +1671,9 @@ async def ask_for_a_talk(talk_id: str, body: TalkRequestCreate, client_request: 
     )
     talk.talk_requests.append(asked)
     update_talk(talk.id, talk)
+    from app.services import whatsapp_service
+
+    await whatsapp_service.safely(whatsapp_service.on_talk_request(talk, asked))
     return asked
 
 

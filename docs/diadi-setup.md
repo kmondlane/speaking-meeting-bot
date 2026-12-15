@@ -52,6 +52,16 @@ in production).
    In development the talk skips the partner's consent step, so one person
    can test it. Admit the bot when it asks to join the meeting.
 
+## WhatsApp (optional)
+
+Diadi can keep a pair's messages between talks in a WhatsApp group of the
+two of them, once both opt in. It needs WAHA, a self-hosted WhatsApp gateway,
+in Docker next to the backend: `docker compose -f docker-compose.waha.yml up
+-d`, then scan the QR code in WAHA's dashboard with the phone for Diadi's own
+number. Exact steps, settings and the risk to that number:
+[diadi-whatsapp.md](diadi-whatsapp.md). Without `WAHA_URL` the feature is
+off and nothing else changes.
+
 ## Deploy to Google Cloud Run
 
 See [diadi-deploy.md](diadi-deploy.md): what the deploy sets up, every

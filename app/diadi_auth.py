@@ -325,7 +325,8 @@ async def sign_out(response: Response):
 async def delete_my_account(client_request: Request, response: Response):
     """Delete the account and what's yours in Diadi: every talk you started
     (with its summary, notes and check-ins) and, on talks you were invited
-    to, your check-ins, your email address and your 'Remember our talks'.
+    to, your check-ins, your email address, your WhatsApp number and your
+    'Remember our talks'.
     Your partner keeps their side of those talks and the notes you both
     wrote. It can't be undone."""
     from core.database import delete_account, sessions_for_account
@@ -360,6 +361,9 @@ async def delete_my_account(client_request: Request, response: Response):
             talk.notified_at.pop("invitee", None)
             talk.remembered_by = [r for r in talk.remembered_by if r != "invitee"]
             update_talk(talk.id, talk)
+            from app.services import whatsapp_service
+
+            await whatsapp_service.safely(whatsapp_service.opt_out(talk, "invitee"))
     await delete_account(account_id)
     await _fresh_session(response, None)
     response.status_code = status.HTTP_204_NO_CONTENT
