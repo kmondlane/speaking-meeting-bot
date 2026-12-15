@@ -56,8 +56,11 @@ printf '%s\n' "$deploy_output" | grep -Fq 'speaking-bot upgrade'
 echo "[INFO] Testing branch name and PR target policy..."
 BRANCH_NAME=preprod PR_BASE_BRANCH=main GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null
 BRANCH_NAME=feat/x PR_BASE_BRANCH=preprod GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null
-if BRANCH_NAME=feat/x PR_BASE_BRANCH=main GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null 2>&1; then
-  echo "[ERROR] A feature branch must not target main directly" >&2
+# This fork lets naming-convention branches target main (it has no preprod
+# branch); a branch outside the convention still may not.
+BRANCH_NAME=feat/x PR_BASE_BRANCH=main GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null
+if BRANCH_NAME=random-branch PR_BASE_BRANCH=main GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null 2>&1; then
+  echo "[ERROR] A branch outside the naming convention must not target main" >&2
   exit 1
 fi
 BRANCH_NAME=feat/valid-branch GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=branch bash .ci/scripts/git/validate-branch-name.sh >/dev/null
