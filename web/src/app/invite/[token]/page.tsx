@@ -1,58 +1,73 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
-import { getSessionByInviteToken, recordConsent } from "@/lib/api/sessions";
-import { ConsentForm } from "@/components/session/consent-form";
+import {
+  endTalk,
+  getTalkByInviteToken,
+  pauseTalk,
+  recordConsent,
+  resumeTalk,
+} from "@/lib/api/talks";
+import { parseError } from "@/lib/api";
+import { ConsentForm } from "@/components/talk/consent-form";
+import { AfterTalk, HealthBadge, HealthReasons } from "@/components/partners";
+import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
+import { KeepOnAccount } from "@/components/account";
+import { TalkPrep } from "@/components/prep/talk-prep";
 import Link from "next/link";
-import type { Session, ConsentRequest } from "@/lib/api/types";
+import type { Talk, ConsentRequest } from "@/lib/api/types";
 
 /**
  * InvitePage - Partner invitation landing page.
  *
  * Partners arrive here via an invite link (e.g., /invite/abc123).
- * They can view session details and accept or decline the invitation.
+ * They can view talk details and accept or decline the invitation.
  */
 export default function InvitePage() {
   const params = useParams();
-  const router = useRouter();
   const token = params.token as string;
 
   const [consentResult, setConsentResult] = React.useState<
     "accepted" | "declined" | null
   >(null);
 
-  // Fetch session data using the invite token
+  // Fetch talk data using the invite token
   const {
-    data: session,
+    data: talk,
     isLoading,
     error,
-  } = useQuery<Session, Error>({
-    queryKey: ["session", "invite", token],
-    queryFn: () => getSessionByInviteToken(token),
+    refetch,
+  } = useQuery<Talk, Error>({
+    queryKey: ["talk", "invite", token],
+    queryFn: () => getTalkByInviteToken(token),
     enabled: !!token,
     retry: false,
+    // While the talk runs, keep its status current for the partner's controls.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "in_progress" || status === "paused" ? 10_000 : false;
+    },
   });
 
   // Consent mutation
   const consentMutation = useMutation({
     mutationFn: async ({
-      sessionId,
+      talkId,
       data,
     }: {
-      sessionId: string;
+      talkId: string;
       data: ConsentRequest;
-    }) => recordConsent(sessionId, data),
+    }) => recordConsent(talkId, data),
     onSuccess: (_response, variables) => {
       if (variables.data.consented) {
+        // The partner stays on their invite link: it's their way back in,
+        // unless they keep the talk on an account.
         setConsentResult("accepted");
-        // Redirect to session detail page after a brief delay
-        setTimeout(() => {
-          router.push(`/sessions/${variables.sessionId}`);
-        }, 2000);
+        refetch();
       } else {
         setConsentResult("declined");
       }
@@ -61,17 +76,17 @@ export default function InvitePage() {
 
   // Get the creator's name from participants
   const getCreatorName = (): string => {
-    if (!session?.participants) return "Someone";
-    const creator = session.participants.find((p) => p.role === "creator");
+    if (!talk?.participants) return "Someone";
+    const creator = talk.participants.find((p) => p.role === "creator");
     return creator?.name || "Someone";
   };
 
   // Handle accept
   const handleAccept = async (inviteeName: string) => {
-    if (!session) return;
+    if (!talk) return;
 
     await consentMutation.mutateAsync({
-      sessionId: session.id,
+      talkId: talk.id,
       data: {
         invite_token: token,
         invitee_name: inviteeName,
@@ -82,10 +97,10 @@ export default function InvitePage() {
 
   // Handle decline
   const handleDecline = async () => {
-    if (!session) return;
+    if (!talk) return;
 
     await consentMutation.mutateAsync({
-      sessionId: session.id,
+      talkId: talk.id,
       data: {
         invite_token: token,
         invitee_name: "", // Name not needed for decline
@@ -107,7 +122,7 @@ export default function InvitePage() {
   }
 
   // Error state - invalid or expired token
-  if (error || !session) {
+  if (error || !talk) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="text-center space-y-4 max-w-md">
@@ -129,11 +144,32 @@ export default function InvitePage() {
     );
   }
 
-  // Session already started or ended
+  // Talk ended: the partner follows up, checks in and chooses whether Diadi
+  // remembers the talk, and sees the same status the creator does
+  if (talk.status === "ended") {
+    const creator = talk.participants.find((p) => p.role === "creator");
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-4">
+          <AfterTalk
+            talkId={talk.id}
+            partnerName={creator?.name || "Your partner"}
+            rememberedBy={talk.remembered_by ?? []}
+            inviteToken={token}
+          />
+          <SharedHealth inviteToken={token} />
+          <KeepOnAccount talkId={talk.id} inviteToken={token} />
+        </div>
+      </div>
+    );
+  }
+
+  // Talk cancelled, or already started without this partner. A partner who
+  // accepted gets the meeting link below instead.
+  const partnerAccepted = talk.participants.some((p) => p.role === "invitee" && p.consented);
   if (
-    session.status === "in_progress" ||
-    session.status === "ended" ||
-    session.status === "archived"
+    talk.status === "archived" ||
+    ((talk.status === "in_progress" || talk.status === "paused") && !partnerAccepted)
   ) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -142,12 +178,12 @@ export default function InvitePage() {
             <AlertCircle className="h-6 w-6 text-warning" />
           </div>
           <h1 className="font-serif text-2xl font-semibold">
-            Session No Longer Available
+            Talk No Longer Available
           </h1>
           <p className="text-muted-foreground">
-            {session.status === "archived"
-              ? "This session has been cancelled."
-              : "This session has already started or ended."}
+            {talk.status === "archived"
+              ? "This talk has been cancelled."
+              : "This talk has already started."}
           </p>
           <Button asChild variant="outline">
             <Link href="/">Go to Home</Link>
@@ -157,22 +193,55 @@ export default function InvitePage() {
     );
   }
 
-  // Consent accepted success state
-  if (consentResult === "accepted") {
+  // Accepted, now or on an earlier visit: what's next, and keeping the talk
+  const invitee = talk.participants.find((p) => p.role === "invitee");
+  if (consentResult === "accepted" || invitee?.consented) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="text-center space-y-4 max-w-md">
-          <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
-            <CheckCircle2 className="h-6 w-6 text-status-active" />
+        <div className="w-full max-w-md space-y-4">
+          <div className="text-center space-y-4">
+            <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
+              <CheckCircle2 className="h-6 w-6 text-status-active" />
+            </div>
+            <h1 className="font-serif text-2xl font-semibold">
+              You&apos;re All Set!
+            </h1>
+            <p className="text-muted-foreground">
+              You&apos;ve accepted {getCreatorName()}&apos;s invitation to talk about: {talk.goal}
+            </p>
+            {talk.scheduled_at && (
+              <p className="text-sm">
+                {new Date(talk.scheduled_at).toLocaleString(undefined, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </p>
+            )}
+            {talk.meeting_url && /^https?:\/\//i.test(talk.meeting_url) && (
+              <Button asChild>
+                <a href={talk.meeting_url} target="_blank" rel="noopener noreferrer">
+                  Open the meeting
+                </a>
+              </Button>
+            )}
+            <p className="text-sm text-muted-foreground">
+              {talk.status === "in_progress" || talk.status === "paused"
+                ? "Your talk is under way. Join with the meeting link."
+                : "Come back to this link after the talk for the summary and what you agreed."}
+            </p>
+            {(talk.status === "in_progress" || talk.status === "paused") && (
+              <PartnerControls
+                talkId={talk.id}
+                inviteToken={token}
+                paused={talk.status === "paused"}
+                onChange={() => refetch()}
+              />
+            )}
           </div>
-          <h1 className="font-serif text-2xl font-semibold">
-            You&apos;re All Set!
-          </h1>
-          <p className="text-muted-foreground">
-            You&apos;ve accepted the invitation. Redirecting you to the session
-            details...
-          </p>
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary mx-auto" />
+          {talk.status !== "in_progress" && talk.status !== "paused" && (
+            <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
+          )}
+          <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>
     );
@@ -220,10 +289,10 @@ export default function InvitePage() {
         <main className="flex-1 px-4 pb-8 flex flex-col items-center">
           <ConsentForm
             inviterName={getCreatorName()}
-            goal={session.goal}
-            scheduledAt={session.scheduled_at}
-            durationMinutes={session.duration_minutes}
-            meetingUrl={session.meeting_url}
+            goal={talk.goal}
+            scheduledAt={talk.scheduled_at}
+            durationMinutes={talk.duration_minutes}
+            meetingUrl={talk.meeting_url}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
@@ -259,16 +328,94 @@ export default function InvitePage() {
         <div className="flex-1 flex items-center justify-center p-8 bg-muted/30">
           <ConsentForm
             inviterName={getCreatorName()}
-            goal={session.goal}
-            scheduledAt={session.scheduled_at}
-            durationMinutes={session.duration_minutes}
-            meetingUrl={session.meeting_url}
+            goal={talk.goal}
+            scheduledAt={talk.scheduled_at}
+            durationMinutes={talk.duration_minutes}
+            meetingUrl={talk.meeting_url}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/** How the two of you are doing, as the person who invited you sees it too. */
+function SharedHealth({ inviteToken }: { inviteToken: string }) {
+  const { data } = useQuery({
+    queryKey: ["partners", "invite", inviteToken],
+    queryFn: () => getHealthByInviteToken(inviteToken),
+  });
+  if (!data) return null;
+  return (
+    <div className="rounded-card border p-4 space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-serif text-lg font-semibold">How you two are doing</h2>
+        <HealthBadge health={data} />
+      </div>
+      <HealthReasons reasons={data.reasons} />
+      <p className="text-xs text-muted-foreground">
+        You both see this same status. Neither of you sees the other&apos;s answers.
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Either person can pause the AI facilitator or end the talk, not only the
+ * person who started it.
+ */
+function PartnerControls({
+  talkId,
+  inviteToken,
+  paused,
+  onChange,
+}: {
+  talkId: string;
+  inviteToken: string;
+  paused: boolean;
+  onChange: () => void;
+}) {
+  const [error, setError] = React.useState<string | null>(null);
+  const action = useMutation({
+    mutationFn: (kind: "pause" | "resume" | "end") =>
+      kind === "pause"
+        ? pauseTalk(talkId, inviteToken)
+        : kind === "resume"
+          ? resumeTalk(talkId, inviteToken)
+          : endTalk(talkId, inviteToken),
+    onSuccess: () => {
+      setError(null);
+      onChange();
+    },
+    onError: (err) => setError(parseError(err).message),
+  });
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button
+          variant="outline"
+          disabled={action.isPending}
+          onClick={() => action.mutate(paused ? "resume" : "pause")}
+        >
+          {paused ? "Resume the facilitator" : "Pause the facilitator"}
+        </Button>
+        <Button
+          variant="outline"
+          disabled={action.isPending}
+          onClick={() => action.mutate("end")}
+        >
+          End the talk
+        </Button>
+      </div>
+      {error && (
+        <p className="text-sm text-destructive" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

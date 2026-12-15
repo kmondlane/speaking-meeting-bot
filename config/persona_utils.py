@@ -1,12 +1,10 @@
-import asyncio
 import os
 import random
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
-import aiohttp
 import markdown
+from dotenv import load_dotenv
 from loguru import logger
 
 from config.prompts import (
@@ -16,7 +14,8 @@ from config.prompts import (
     PERSONA_INTERACTION_INSTRUCTIONS,
 )
 
-# Environment variables loaded centrally in app/__init__.py
+# Load environment variables from .env file
+load_dotenv()
 
 
 class PersonaManager:
@@ -30,7 +29,6 @@ class PersonaManager:
         """Parse README.md content to extract persona information"""
         # Reset markdown instance for new content
         self.md.reset()
-        html = self.md.convert(content)
 
         # Split content by sections
         sections = content.split("\n## ")
@@ -38,8 +36,26 @@ class PersonaManager:
         # Get name from first line (# Title)
         name = sections[0].split("\n", 1)[0].replace("# ", "").strip()
 
-        # Get prompt (first paragraph after title)
-        prompt = sections[0].split("\n\n", 1)[1].strip()
+        # Get prompt - include ALL content sections except Metadata, Characteristics, and Voice
+        # These sections contain the personality, instructions, and knowledge
+        prompt_parts = []
+
+        # First section (after title) - the main description
+        if "\n\n" in sections[0]:
+            first_part = sections[0].split("\n\n", 1)[1].strip()
+            if first_part:
+                prompt_parts.append(first_part)
+
+        # Process remaining sections - include everything except metadata-like sections
+        skip_sections = ["metadata", "characteristics", "voice"]
+        for section in sections[1:]:
+            section_title = section.split("\n", 1)[0].strip().lower()
+            if section_title not in skip_sections:
+                # Include section with its header restored
+                prompt_parts.append("## " + section)
+
+        # Combine all parts into the full prompt
+        prompt = "\n\n".join(prompt_parts)
 
         # Parse metadata section
         metadata = {

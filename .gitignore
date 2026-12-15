@@ -15,6 +15,8 @@ downloads/
 eggs/
 .eggs/
 lib/
+# The Next.js app's own lib folder is source, not a Python build dir.
+!web/src/lib/
 lib64/
 parts/
 sdist/
@@ -128,8 +130,9 @@ env/
 venv/
 ENV/
 env.bak/
+# The Python-template env/ rule above also matches .ci/env (CI config, not a virtualenv)
+!.ci/env/
 venv.bak/
-.claude/settings.local.json
 
 # Spyder project settings
 .spyderproject
@@ -161,9 +164,34 @@ cython_debug/
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
-.local_dev_mode
 
-# Next.js (web/)
+# MacOSX
+.DS_Store
+
+transcripts/*
+ready_signals/*
+call_summaries/*
+
+# local secrets, never commit
+.env_clean
+
+# CI working files (see .ci/scripts)
+.ci/*.local-image
+.ci/*.remote-image
+.ci/home
+.ci/tmp-validate
+.ci/deployment
+
+# Runtime state written by the API in a checkout (tests included)
+meeting_details/
+
+# Diadi (talk storage, local Claude Code files, Next.js frontend in web/)
+diadi.db
+diadi.db-shm
+diadi.db-wal
+.claude/settings.local.json
+.claude/skills/
+.claude/plans/
 web/node_modules/
 web/.next/
 web/out/
@@ -171,8 +199,3 @@ web/.env*.local
 web/npm-debug.log*
 web/yarn-debug.log*
 web/yarn-error.log*
-web/.pnpm-debug.log*
-web/.vercel
-web/*.tsbuildinfo
-web/next-env.d.ts
-nul

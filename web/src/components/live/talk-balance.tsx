@@ -13,7 +13,7 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import type { TalkBalanceMetrics, BalanceStatus } from '@/types/session';
+import type { TalkBalanceMetrics, BalanceStatus } from '@/types/talk';
 
 // =============================================================================
 // Types
@@ -107,6 +107,14 @@ function TalkBalanceSkeleton({ compact }: { compact?: boolean }) {
       />
     </div>
   );
+}
+
+/** Seconds as m:ss. */
+function formatSpeakingTime(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -205,6 +213,19 @@ export function TalkBalance({
           style={{ width: `${rightPercent}%` }}
         />
       </div>
+
+      {/* Speaking timer, when the server sends speaking time */}
+      {!compact &&
+        typeof participantA.seconds === 'number' &&
+        typeof participantB.seconds === 'number' && (
+          <div
+            className="flex items-center justify-between text-xs text-muted-foreground tabular-nums"
+            data-testid="speaking-timer"
+          >
+            <span>{formatSpeakingTime(participantA.seconds)} speaking</span>
+            <span>{formatSpeakingTime(participantB.seconds)} speaking</span>
+          </div>
+        )}
 
       {/* Optional: Section header for context */}
       {!compact && (

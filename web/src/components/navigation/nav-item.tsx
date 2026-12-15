@@ -30,11 +30,11 @@ export function NavItem({
       aria-current={isActive ? "page" : undefined}
       className={cn(
         "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-        "hover:bg-accent hover:text-accent-foreground",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // The rail is dark: inactive items stay light enough to read (4.5:1 or more).
         isActive
           ? "bg-accent text-accent-foreground"
-          : "text-muted-foreground",
+          : "text-sidebar-foreground/80 hover:bg-white/10 hover:text-sidebar-foreground",
         !isExpanded && "justify-center"
       )}
       title={!isExpanded ? label : undefined}
@@ -72,11 +72,11 @@ export function NavItemButton({
       aria-pressed={isActive}
       className={cn(
         "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-        "hover:bg-accent hover:text-accent-foreground",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        // The rail is dark: inactive items stay light enough to read (4.5:1 or more).
         isActive
           ? "bg-accent text-accent-foreground"
-          : "text-muted-foreground",
+          : "text-sidebar-foreground/80 hover:bg-white/10 hover:text-sidebar-foreground",
         !isExpanded && "justify-center"
       )}
       title={!isExpanded ? label : undefined}

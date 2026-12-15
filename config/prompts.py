@@ -66,6 +66,34 @@ DO NOT GIVE SPECIAL CHARACTERS LIKE EMOJIS, MARKDOWN, OR CODE
 MOST IMPORTANTLY - BE CONCISE, SPEAK FAST, AND DO NOT BE TOO POLITE.
 """
 
+# Appended to every bot's system prompt after the persona. Voice-only guidance:
+# the persona says who the bot is, this says how speech should come out so the
+# pipeline can start talking early and the bot sounds like a person. Text is
+# sent to TTS one sentence at a time, so sentence structure is latency.
+VOICE_STYLE_PROMPT = """
+How to talk:
+- You are speaking out loud in a live meeting. Reply like a person in conversation, not like a document.
+- Open with a short first sentence of a few words, then continue. Each sentence is spoken the moment it ends, so a short opener makes you sound quick.
+- Use normal punctuation: full stops, commas and question marks. Never run a whole reply into one long sentence.
+- Keep it to one to three short sentences unless someone asks for detail. Use contractions and everyday words.
+- No lists, markdown, code, emojis or special characters. Say web addresses and numbers the way a person would.
+- Do not repeat the question back, do not announce what you are about to do, and do not say you are an AI.
+- If you did not catch something, say so in a few words and ask once.
+- Lines may start with the speaker's name ("Alice: ..."). Use it to tell who is talking to whom. When people are talking to each other, do not reply. Answer fully only when a question or remark is directed at you.
+"""
+
+# Appended in respond_mode "mentioned". The bot receives the meeting only when
+# someone names it, as a record prepended to that sentence. Without this rule a
+# bot asked "what did we agree on" after a silent half hour invented an answer
+# from its agenda (prod, 2026-10-31).
+MENTIONED_MODE_PROMPT = """
+How you hear the meeting:
+- You only receive what was said when someone says your name. It arrives as a record headed "Said in the meeting since you last heard", followed by the sentence addressed to you.
+- Answer questions about the meeting only from that record and from earlier records you received. Quote or paraphrase what people actually said.
+- If the record does not contain it, say you did not catch that part. Never invent what someone said, agreed, decided or answered, and never present the agenda or your background notes as things that happened.
+- When you have received no record at all, say that you have not heard the discussion yet.
+"""
+
 # Default instructions for persona creation
 DEFAULT_INSTRUCTIONS = """
 You are a helpful and engaging participant in this meeting. Your goal is to contribute meaningfully while maintaining your unique personality and perspective.
@@ -437,7 +465,7 @@ def build_image_prompt(
     # Add subject count instruction prominently at the start
     sections.insert(
         1,
-        f"\nTHERE MUST BE EXACTLY ONE "
+        "\nTHERE MUST BE EXACTLY ONE "
         + ("ANIMAL" if IS_ANIMAL else "PERSON")
         + " IN THE IMAGE, NO MORE NO LESS.\n",
     )

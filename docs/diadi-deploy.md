@@ -1,0 +1,175 @@
+# Deploying Diadi for real people
+
+This is the production guide: what the deploy sets up, every setting and what
+breaks without it, and the checklist to run before sharing the link. Local
+development is in [diadi-setup.md](diadi-setup.md).
+
+## How production fits together
+
+```
+browser ──► web app (Cloud Run, Next.js)  ──/api/*──►  backend (Cloud Run, FastAPI)
+               same site: cookie is first-party          one instance, talks in memory
+                                                          + SQLite copied to a bucket
+MeetingBaas bot ──────────────── audio websocket + webhook ──► backend
+```
+
+- The browser only talks to the web app. The web app forwards `/api/*`
+  (WebSockets included) to the backend (`web/next.config.mjs`). This keeps the
+  session cookie first-party, which iPhone Safari requires: it blocks cookies
+  between two `run.app` addresses.
+- The backend runs as exactly one instance (`--max-instances=1`), because live
+  talks are held in memory. That one instance handles up to
+  `DIADI_MAX_ACTIVE_TALKS` talks at once (10 by default).
+- Talks and accounts live in SQLite on the container's disk, copied every
+  minute to a Cloud Storage bucket and restored on start. Without the bucket,
+  every deploy or restart starts empty.
+
+`.github/workflows/deploy-gcp.yml` runs on every push to the `gcp-deployment`
+branch. `scripts/deploy_gcp.sh` does the same from a terminal.
+
+## Settings
+
+Set by the deploy (no action needed): `DIADI_ENV=production`,
+`BOT_API_ENABLED=false`, `DIADI_COOKIE_SAMESITE=lax`,
+`DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
+`DIADI_APP_URL` (the web app's address unless you set your own).
+
+Secrets in Secret Manager:
+
+| Secret | Required | Without it |
+|---|---|---|
+| `MEETING_BAAS_API_KEY` | yes | The facilitator can't join meetings. |
+| `OPENAI_API_KEY` | yes | No facilitation, nudges or summaries. |
+| `DEEPGRAM_API_KEY` | yes | The facilitator can't hear. |
+| `CARTESIA_API_KEY` | yes | The facilitator can't speak. |
+| `RESEND_API_KEY` | for sign-in | Nobody can sign in, and note emails are off. The rest of Diadi works without accounts. |
+| `WEBHOOK_SECRET` | recommended | A new one is made on every start, so MeetingBaas calls for bots launched before a restart are refused. |
+
+Repository variables (GitHub, Settings, Secrets and variables, Actions,
+Variables):
+
+| Variable | Required | Without it |
+|---|---|---|
+| `DIADI_BACKUP_BUCKET` | yes, for real use | Talks, partners and accounts are lost on every deploy. |
+| `DIADI_EMAIL_FROM` | for sign-in | Same as `RESEND_API_KEY`. An address on a domain verified in Resend, like `Diadi <hello@yourdomain.com>`. |
+| `DIADI_APP_URL` | only with a custom domain | Links point at the `run.app` address. |
+| `DIADI_MAX_ACTIVE_TALKS` | no | Cap of 10 talks at once. |
+
+On every start the backend logs one warning per missing setting
+(`Production setting missing: ...`), so the Cloud Run logs show what's left.
+
+## What protects real users
+
+- Production is the default. Development behaviour (sign-in link on screen,
+  starting a talk without the partner's consent) only happens with
+  `DIADI_ENV=development`.
+- The upstream `/bots`, `/personas` and `/docs` endpoints are off, so nobody
+  can launch bots on this server's keys. `/health/detailed` needs the
+  `x-admin-token` header when `DIADI_ADMIN_TOKEN` is set.
+- A talk's bot starts only after the partner accepts. Per browser and per
+  address there are hourly limits on new talks, started talks and sign-in
+  emails, and a cap on talks running at once. Meeting links must be Google
+  Meet, Zoom or Teams over https.
+- The bot's own ids never reach the browser, and the internal bot socket needs
+  a per-process token, so nobody else can listen to a talk's audio.
+- A sign-in link opened in a different browser from the one that asked for it
+  shows whose account it is and asks first, and never moves that browser's
+  talks.
+- Either person can pause or end the facilitator.
+- The bot keeps no transcript of a Diadi talk. What's kept is the talk's
+  details, its AI summary and the follow-ups, until the talk is deleted.
+  MeetingBaas and the AI providers receive the audio to do their work; check
+  their retention settings before launch.
+- Invite and sign-in tokens are kept out of the access log; meeting links are
+  logged by host only. Pages can't be framed and send no Referer.
+
+## Known limits
+
+- One backend instance. Past `DIADI_MAX_ACTIVE_TALKS` talks at once, people
+  are asked to try again in a few minutes. Raise the cap only after watching
+  memory and CPU in a busy hour.
+- Limits are kept in memory, so a restart resets them. Someone who calls the
+  backend address directly (not through the web app) can make the per-address
+  limit count the wrong address; the per-browser limits and the running-talks
+  cap still hold, and the cap is the hard bound on spend.
+- Long talks: Cloud Run closes a request after 60 minutes, so a live screen
+  open longer than that reconnects.
+
+## What CI proves before a deploy
+
+The "End-to-end (production containers)" job builds both images exactly as
+the deploy does, runs them in production mode behind a local HTTPS proxy (as
+Cloud Run's front end is), and walks two people through Diadi in Chromium
+(desktop) and WebKit (iPhone 13): emailed sign-in, a whole talk with the bot,
+pause and resume from both sides, the summary, follow-ups and note emails,
+check-ins and the shared health status, a redeploy that restores from the
+backup, an email change and deleting accounts and talks. It also checks the
+web app's security headers and that the backend hides its bot API and docs.
+
+Stand-ins in that job: MeetingBaas (creating and removing the meeting bot),
+the bot process itself (speech-to-text, voice and the talking model; the test
+plays the bot over the real websocket), the OpenAI summary, and Resend (the
+app sends real Resend requests to a local inbox). The backup folder is a
+local mount, not a Cloud Storage bucket. Everything else is the real code.
+
+## Pre-launch checklist
+
+Before the first deploy:
+
+1. Rotate the two ngrok tokens (the one shared in chat and the one in
+   `config/ngrok/config.yml` in this repo's history).
+2. Create the `RESEND_API_KEY` and `WEBHOOK_SECRET` secrets, and the
+   `DIADI_BACKUP_BUCKET` and `DIADI_EMAIL_FROM` repository variables.
+3. Give the deploy's service account access to the bucket (Storage Object
+   Admin on that bucket) and to read secrets (Secret Manager Secret Accessor).
+4. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
+   OpenAI, Deepgram and Cartesia.
+
+After deploying, on a phone and a laptop:
+
+1. Cloud Run logs for the backend show no `Production setting missing` lines.
+2. From any computer, run
+   `python scripts/diadi_smoke.py https://<web> https://<backend>`. It checks
+   that both services answer, the web app forwards `/api`, the security
+   headers are set and the bot API and docs answer 404. It sends no email and
+   starts no talk. CI runs the same script against the production containers.
+3. On an iPhone in Safari: sign in with an emailed link, start a talk, and
+   check the talk is still there after closing and reopening Safari.
+4. Two real people, two devices: create a talk, the partner accepts from the
+   invite, start it with a Google Meet link, admit the bot, talk for a few
+   minutes, pause and resume from both sides, end it, and read the summary on
+   both sides.
+5. Redeploy (push the same commit again), then check that talk is still
+   listed. That proves the bucket backup.
+6. Delete a test account from the account page and check its talks are gone.
+
+## Rehearse with a real meeting before launch
+
+CI never joins a real call: MeetingBaas, speech, voice and the model are
+stand-ins there. So run one real talk end to end before sharing the link.
+It uses your MeetingBaas, OpenAI, Deepgram and Cartesia keys and costs a few
+minutes of each.
+
+1. Two people, two devices, one Google Meet link you own.
+2. On the deployed app (or locally per [diadi-setup.md](diadi-setup.md) with
+   `DIADI_ENV=production`), person A signs in, creates a talk with the Meet
+   link and sends the invite. Person B opens it and accepts.
+3. A starts the talk. Within about a minute the facilitator asks to join the
+   Meet: admit it.
+4. Check, writing down what you see:
+   - the facilitator introduces itself and speaks the goal;
+   - the live screen shows who is speaking and the speaking timers move;
+   - with Silence Detection on, both stay quiet for about 15 seconds and a
+     nudge appears on screen;
+   - pause from A's screen silences it; resume from B's invite page brings
+     it back;
+   - End on A's screen makes the facilitator leave the Meet.
+5. Both read the summary and agreements, add a follow-up note, and check in.
+6. Delete the talk, then check the invite link says it's no longer valid.
+
+If the facilitator never asks to join, the backend logs show the MeetingBaas
+reply; the usual causes are a missing key or a `BASE_URL` MeetingBaas can't
+reach.
+
+Rolling back: in Cloud Run, open the service, Revisions, and send all traffic
+to the previous revision. Do that for both services.

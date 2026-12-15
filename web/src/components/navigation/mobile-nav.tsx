@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Users, Plus } from "lucide-react";
+import { Home, Users, Plus, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface MobileNavProps {
@@ -13,6 +13,7 @@ interface MobileNavProps {
 const MOBILE_NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Home" },
   { href: "/partners", icon: Users, label: "Partners" },
+  { href: "/account", icon: UserRound, label: "Account" },
 ] as const;
 
 export function MobileNav({ className }: MobileNavProps) {
@@ -36,16 +37,16 @@ export function MobileNav({ className }: MobileNavProps) {
           isActive={pathname.startsWith(MOBILE_NAV_ITEMS[0].href)}
         />
 
-        {/* Center CTA button - New Session */}
+        {/* Center CTA button - New Talk */}
         <Link
-          href="/sessions/new"
+          href="/talks/new"
           className={cn(
             "flex h-14 w-14 -mt-6 items-center justify-center rounded-full",
             "bg-secondary text-secondary-foreground shadow-elevated",
             "hover:bg-secondary/90 transition-colors",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           )}
-          aria-label="New Session"
+          aria-label="New Talk"
         >
           <Plus className="h-6 w-6" />
         </Link>
@@ -56,6 +57,14 @@ export function MobileNav({ className }: MobileNavProps) {
           icon={MOBILE_NAV_ITEMS[1].icon}
           label={MOBILE_NAV_ITEMS[1].label}
           isActive={pathname.startsWith(MOBILE_NAV_ITEMS[1].href)}
+        />
+
+        {/* Account button */}
+        <MobileNavItem
+          href={MOBILE_NAV_ITEMS[2].href}
+          icon={MOBILE_NAV_ITEMS[2].icon}
+          label={MOBILE_NAV_ITEMS[2].label}
+          isActive={pathname.startsWith(MOBILE_NAV_ITEMS[2].href)}
         />
       </div>
     </nav>
@@ -79,7 +88,7 @@ function MobileNavItem({
     <Link
       href={href}
       className={cn(
-        "flex flex-col items-center gap-1 px-4 py-2 text-xs transition-colors",
+        "flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 px-3 py-2 text-xs transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg",
         isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
       )}

@@ -1,32 +1,22 @@
-"""Pytest configuration and shared fixtures for integration tests."""
+import os
+from unittest import mock
 
 import pytest
 
-
-def pytest_configure(config):
-    """Configure pytest with custom markers."""
-    config.addinivalue_line("markers", "asyncio: mark test as an async test")
+# Production is the app's default; the tests run as local development (plain
+# http cookies, the sign-in link handed back, the consent shortcut).
+os.environ.setdefault("DIADI_ENV", "development")
 
 
 @pytest.fixture(autouse=True)
-def reset_session_store():
-    """Reset session store before each test."""
-    # Import and clear the session store
-    try:
-        from core.session_store import SESSION_STORE, SESSION_EVENTS, SESSION_SUMMARIES
+def fresh_rate_limits():
+    from core import rate_limit
 
-        SESSION_STORE.clear()
-        SESSION_EVENTS.clear()
-        SESSION_SUMMARIES.clear()
-    except ImportError:
-        pass
+    rate_limit.reset()
     yield
-    # Cleanup after test
-    try:
-        from core.session_store import SESSION_STORE, SESSION_EVENTS, SESSION_SUMMARIES
 
-        SESSION_STORE.clear()
-        SESSION_EVENTS.clear()
-        SESSION_SUMMARIES.clear()
-    except ImportError:
-        pass
+
+@pytest.fixture(autouse=True)
+def no_llm_key_check_over_the_network():
+    with mock.patch("app.routes.llm_key_rejected", new=mock.AsyncMock(return_value=False)):
+        yield

@@ -98,8 +98,8 @@ const config: Config = {
   			sm: 'calc(var(--radius) - 4px)'
   		},
   		boxShadow: {
-  			card: '0 2px 8px rgba(0, 0, 0, 0.08)',
-  			elevated: '0 4px 16px rgba(0, 0, 0, 0.12)'
+  			card: '0 4px 20px -2px rgba(0, 0, 0, 0.05)',
+  			elevated: '0 10px 25px -5px rgba(0, 0, 0, 0.08)'
   		},
   		animation: {
   			pulse: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',

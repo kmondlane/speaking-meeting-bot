@@ -1,0 +1,417 @@
+/**
+ * Shapes of the Diadi backend's /talks API, as it sends them (snake_case).
+ * They mirror the Pydantic models in app/diadi_models.py. Pages turn these
+ * into the camelCase types in @/types/talk.
+ */
+import type {
+  BalanceStatus,
+  FacilitatorPersona,
+  KeyAgreement,
+  ParticipantRole,
+  Platform,
+  TalkStatus,
+} from "@/types/talk";
+
+export interface Participant {
+  id: string;
+  name: string;
+  role: ParticipantRole;
+  consented: boolean;
+}
+
+export interface FacilitatorConfig {
+  persona: FacilitatorPersona;
+  interrupt_authority: boolean;
+  direct_inquiry: boolean;
+  silence_detection: boolean;
+  /** Person A and Person B instead of names, for the facilitator and summary. */
+  anonymous_mode?: boolean;
+  /** Live analysis, each switchable: room tone, tension alerts, speaking timer. */
+  sentiment_analysis?: boolean;
+  tension_alerts?: boolean;
+  dialogue_equity?: boolean;
+}
+
+export interface Talk {
+  id: string;
+  title?: string;
+  goal: string;
+  relationship_context: string;
+  partner_name: string;
+  platform: Platform;
+  meeting_url?: string;
+  duration_minutes: number;
+  scheduled_at?: string;
+  status: TalkStatus;
+  participants: Participant[];
+  facilitator: FacilitatorConfig;
+  created_at: string;
+  invite_token: string;
+  bot_id?: string;
+  client_id?: string;
+  /** Who agreed Diadi may link this talk with the pair's other talks. */
+  /** In your talk list: whether you started it or were invited. */
+  viewer_role?: ParticipantRole | null;
+  remembered_by?: ParticipantRole[];
+}
+
+export interface ParticipantBalance {
+  id: string;
+  name: string;
+  percentage: number;
+}
+
+export interface TalkBalanceMetrics {
+  participant_a: ParticipantBalance;
+  participant_b: ParticipantBalance;
+  status: BalanceStatus;
+}
+
+export interface TalkSummary {
+  talk_id: string;
+  duration_minutes: number;
+  consensus_summary: string;
+  action_items: string[];
+  balance: TalkBalanceMetrics;
+  intervention_count: number;
+  key_agreements: KeyAgreement[];
+}
+
+export interface CreateTalkRequest {
+  goal: string;
+  relationship_context: string;
+  partner_name: string;
+  /** Someone you've talked with before (an id from GET /partners). */
+  partner_id?: string;
+  /** Someone new, even if you've used this name before. */
+  new_partner?: boolean;
+  /** Your name, as your partner will see it on the invite. */
+  creator_name?: string;
+  facilitator?: FacilitatorConfig;
+  duration_minutes?: number;
+  scheduled_at?: string;
+  platform?: Platform;
+  meeting_url?: string;
+  skip_consent?: boolean;
+  /** Set up the talk an accepted request asked for: the talk it was asked from. */
+  from_talk_id?: string;
+  /** With from_talk_id: the accepted request. */
+  from_request_id?: string;
+}
+
+export interface CreateTalkResponse {
+  id: string;
+  /** Older name for `id`; kept so callers that read either still work. */
+  talk_id?: string;
+  status: TalkStatus;
+  invite_link: string;
+  invite_token: string;
+}
+
+export interface ConsentRequest {
+  invite_token: string;
+  invitee_name: string;
+  consented: boolean;
+}
+
+export interface ConsentResponse {
+  status: TalkStatus;
+  participants: Participant[];
+}
+
+export interface StartTalkRequest {
+  meeting_url?: string;
+}
+
+export interface StartTalkResponse {
+  status: TalkStatus;
+  event_url: string;
+}
+
+export interface PauseResumeResponse {
+  status: TalkStatus;
+}
+
+export interface EndTalkResponse {
+  status: TalkStatus;
+  summary_available: boolean;
+}
+
+export interface ListTalksParams {
+  status?: TalkStatus;
+  limit?: number;
+  offset?: number;
+}
+
+export interface TalkListResponse {
+  talks: Talk[];
+  total: number;
+  hasMore: boolean;
+}
+
+// Post-talk check-ins and relationship health (app/diadi_models.py)
+
+export interface CheckInRequest {
+  /** The partner sends the invite token from their link; the creator sends none. */
+  invite_token?: string;
+  felt_heard: number;
+  understood: number;
+  progress: number;
+}
+
+export interface CheckInResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  check_ins_recorded: number;
+  /** Whether the person asking has checked in on this talk. */
+  checked_in: boolean;
+}
+
+export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";
+export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
+export type HealthReasonTone = "concern" | "positive" | "info";
+
+export interface HealthReason {
+  signal: string;
+  tone: HealthReasonTone;
+  message: string;
+}
+
+export interface RelationshipHealth {
+  status: HealthStatus;
+  label: string;
+  trend: HealthTrend;
+  reasons: HealthReason[];
+  talks_considered: number;
+  signals: Record<string, number | null>;
+}
+
+export interface PartnerTalk {
+  id: string;
+  title?: string | null;
+  goal: string;
+  status: TalkStatus;
+  created_at: string;
+  /** How many of the two checked in. Each person's answers stay private. */
+  check_ins_recorded: number;
+  balance_status?: BalanceStatus | null;
+  escalations: number;
+  agreements?: number | null;
+  /** Both people agreed Diadi may link this talk. */
+  remembered: boolean;
+  open_follow_ups: number;
+  /** Notes from your partner you haven't read yet. */
+  unread_follow_ups: number;
+  /** Whether you started this talk or were invited. */
+  role?: ParticipantRole;
+  /** Where to open it: /talks/{id}, or /invite/{token} for a talk you were invited to. */
+  open_path?: string;
+}
+
+export interface PartnerSummary {
+  id: string;
+  name: string;
+  relationship_context: string;
+  talk_count: number;
+  last_talk_at?: string | null;
+  health: RelationshipHealth;
+  /** You've turned on "Remember our talks" with this partner. */
+  you_remember: boolean;
+  /** Finished talks both of you agreed Diadi may link. */
+  remembered_talks: number;
+  /** Notes from this partner you haven't read yet, across talks. */
+  unread_follow_ups: number;
+  /** Whether you started your latest talk with them or were invited. */
+  role?: ParticipantRole;
+}
+
+export interface PartnerDetail extends PartnerSummary {
+  talks: PartnerTalk[];
+}
+
+export interface PartnerListResponse {
+  partners: PartnerSummary[];
+}
+
+// "Remember our talks": cross-session memory, opt-in for both people
+
+export interface RememberRequest {
+  invite_token?: string;
+  remember: boolean;
+}
+
+export interface RememberResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  remembered_by: ParticipantRole[];
+}
+
+export interface PartnerRememberResponse {
+  partner_id: string;
+  remember: boolean;
+  talks_updated: number;
+}
+
+// Follow-ups on agreements (async messaging between talks)
+
+export type FollowUpStatus = "open" | "done" | "needs_change";
+
+export interface FollowUpMessage {
+  role: ParticipantRole;
+  text?: string | null;
+  status?: FollowUpStatus | null;
+  created_at: string;
+}
+
+export interface FollowUp {
+  id: string;
+  kind: "agreement" | "action";
+  title: string;
+  detail?: string | null;
+  status: FollowUpStatus;
+  messages: FollowUpMessage[];
+}
+
+export type TalkRequestStatus = "open" | "accepted" | "declined" | "withdrawn" | "scheduled";
+
+/** One person asking the other for the next talk. Both see the same request. */
+export interface TalkRequest {
+  id: string;
+  from_role: ParticipantRole;
+  goal: string;
+  note?: string | null;
+  /** Suggested start times (ISO8601), up to 3. */
+  times: string[];
+  status: TalkRequestStatus;
+  chosen_time?: string | null;
+  reply?: string | null;
+  next_talk_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TalkRequestListResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  /** The talk has ended, so either person can ask for the next one. */
+  can_ask: boolean;
+  requests: TalkRequest[];
+}
+
+export interface TalkRequestCreate {
+  invite_token?: string;
+  goal: string;
+  note?: string;
+  times?: string[];
+}
+
+export interface TalkRequestAnswer {
+  invite_token?: string;
+  action: "accept" | "decline" | "withdraw";
+  time?: string;
+  reply?: string;
+}
+
+export interface FollowUpListResponse {
+  talk_id: string;
+  /** False until the talk summary's agreements have been read in. */
+  ready: boolean;
+  follow_ups: FollowUp[];
+  /** Who is reading: the creator, or the partner on their invite link. */
+  role: ParticipantRole;
+  /** Notes from the other person you haven't read yet. */
+  unread: number;
+  /** You get an email when the other person adds a note. */
+  email_notices: boolean;
+  /** This Diadi can send email. */
+  email_available: boolean;
+}
+
+export interface NotifyRequest {
+  invite_token?: string;
+  /** Where to send notices; leave out to stop them. */
+  email?: string;
+}
+
+export interface NotifyResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  email_notices: boolean;
+}
+
+export interface FollowUpPostRequest {
+  invite_token?: string;
+  text?: string;
+  status?: FollowUpStatus;
+}
+
+// Accounts: sign in with an emailed link
+
+export interface SignInRequest {
+  email: string;
+  name?: string;
+  /** App path to come back to after signing in. */
+  next?: string;
+}
+
+export interface SignInResponse {
+  sent: boolean;
+  /** Local development only, when the server has no email provider. */
+  dev_link?: string | null;
+}
+
+export interface AccountResponse {
+  signed_in: boolean;
+  email?: string | null;
+  name?: string | null;
+  sign_in_available: boolean;
+  next?: string | null;
+  /** This link confirmed a new email address for the account. */
+  email_changed?: boolean;
+}
+
+export interface LinkPreviewResponse {
+  email: string;
+  kind: "sign_in" | "email_change";
+  /** This browser is the one that asked for the link. */
+  same_browser: boolean;
+}
+
+export interface ClaimResponse {
+  talk_id: string;
+  claimed: boolean;
+}
+
+// =============================================================================
+// Talk preparation: shared files and private preparation
+// =============================================================================
+
+export type TalkFileVisibility = "shared" | "private";
+export type TalkFileKind = "text" | "audio" | "pdf" | "image";
+
+export interface TalkFileInfo {
+  id: string;
+  owner_role: ParticipantRole;
+  visibility: TalkFileVisibility;
+  name: string;
+  content_type: string;
+  kind: TalkFileKind;
+  size: number;
+  created_at: string;
+  /** Whether you added it. */
+  mine: boolean;
+}
+
+export interface TalkFileListResponse {
+  talk_id: string;
+  role: ParticipantRole;
+  files: TalkFileInfo[];
+  max_bytes: number;
+}
+
+export interface PrepNote {
+  talk_id: string;
+  role: ParticipantRole;
+  text: string;
+  updated_at?: string | null;
+}

@@ -26,15 +26,15 @@ import {
 // Types
 // =============================================================================
 
-export interface SessionRating {
+export interface TalkRating {
   overall: number; // 1-5 stars
   helpful: boolean;
   feedback?: string;
 }
 
 interface RatingPromptProps {
-  sessionId: string;
-  onSubmit: (rating: SessionRating) => void;
+  talkId: string;
+  onSubmit: (rating: TalkRating) => void;
   onSkip?: () => void;
   isSubmitting?: boolean;
   className?: string;
@@ -48,8 +48,8 @@ interface StarRatingProps {
 }
 
 interface RatingPromptDialogProps {
-  sessionId: string;
-  onSubmit: (rating: SessionRating) => void;
+  talkId: string;
+  onSubmit: (rating: TalkRating) => void;
   trigger?: React.ReactNode;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -82,7 +82,7 @@ export function StarRating({
     <div
       className="flex items-center gap-1"
       role="radiogroup"
-      aria-label="Session rating"
+      aria-label="Talk rating"
     >
       {[1, 2, 3, 4, 5].map((star) => (
         <button
@@ -172,7 +172,7 @@ function HelpfulToggle({
  * Reference: requirements.md Section 6.9 Post-Session Recap Design
  */
 export function RatingPrompt({
-  sessionId,
+  talkId,
   onSubmit,
   onSkip,
   isSubmitting = false,
@@ -213,7 +213,7 @@ export function RatingPrompt({
   return (
     <Card className={cn(className)}>
       <CardHeader>
-        <CardTitle className="font-serif text-xl">How was your session?</CardTitle>
+        <CardTitle className="font-serif text-xl">How was your talk?</CardTitle>
         <CardDescription>
           Your feedback helps us improve the experience.
         </CardDescription>
@@ -252,11 +252,11 @@ export function RatingPrompt({
 
         {/* Optional feedback */}
         <div className="space-y-2">
-          <label htmlFor={`feedback-${sessionId}`} className="text-sm font-medium">
+          <label htmlFor={`feedback-${talkId}`} className="text-sm font-medium">
             Anything else you&apos;d like to share? (optional)
           </label>
           <Textarea
-            id={`feedback-${sessionId}`}
+            id={`feedback-${talkId}`}
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
             placeholder="Share your thoughts about the session..."
@@ -330,7 +330,7 @@ export function RatingPromptCompact({
 
   return (
     <div className={cn('flex items-center gap-3', className)}>
-      <span className="text-sm text-muted-foreground">Rate session:</span>
+      <span className="text-sm text-muted-foreground">Rate this talk:</span>
       <StarRating
         value={rating}
         onChange={handleSubmit}
@@ -345,7 +345,7 @@ export function RatingPromptCompact({
  * RatingPromptDialog - Rating prompt in a dialog/modal.
  */
 export function RatingPromptDialog({
-  sessionId,
+  talkId,
   onSubmit,
   trigger,
   open,
@@ -360,7 +360,7 @@ export function RatingPromptDialog({
     ? (onOpenChange ?? (() => {}))
     : setInternalOpen;
 
-  const handleSubmit = async (rating: SessionRating) => {
+  const handleSubmit = async (rating: TalkRating) => {
     setIsSubmitting(true);
     try {
       await onSubmit(rating);
@@ -377,14 +377,14 @@ export function RatingPromptDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-serif text-xl">
-            How was your session?
+            How was your talk?
           </DialogTitle>
           <DialogDescription>
             Your feedback helps us improve the experience.
           </DialogDescription>
         </DialogHeader>
         <RatingPromptInner
-          sessionId={sessionId}
+          talkId={talkId}
           onSubmit={handleSubmit}
           isSubmitting={isSubmitting}
         />
@@ -397,12 +397,12 @@ export function RatingPromptDialog({
  * Inner rating form for dialog use.
  */
 function RatingPromptInner({
-  sessionId,
+  talkId,
   onSubmit,
   isSubmitting,
 }: {
-  sessionId: string;
-  onSubmit: (rating: SessionRating) => void;
+  talkId: string;
+  onSubmit: (rating: TalkRating) => void;
   isSubmitting: boolean;
 }) {
   const [rating, setRating] = React.useState(0);
@@ -461,11 +461,11 @@ function RatingPromptInner({
 
       {/* Optional feedback */}
       <div className="space-y-2">
-        <label htmlFor={`dialog-feedback-${sessionId}`} className="text-sm font-medium">
+        <label htmlFor={`dialog-feedback-${talkId}`} className="text-sm font-medium">
           Anything else? (optional)
         </label>
         <Textarea
-          id={`dialog-feedback-${sessionId}`}
+          id={`dialog-feedback-${talkId}`}
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           placeholder="Share your thoughts..."

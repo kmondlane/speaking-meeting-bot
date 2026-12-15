@@ -10,14 +10,14 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import type { SessionSummary, TalkBalanceMetrics } from '@/types/session';
+import type { TalkSummary, TalkBalanceMetrics } from '@/types/talk';
 
 // =============================================================================
 // Types
 // =============================================================================
 
 interface SynthesisBoardProps {
-  summary: SessionSummary;
+  summary: TalkSummary;
   sessionTitle?: string;
   endedAt?: string;
   onBack?: () => void;
@@ -39,7 +39,7 @@ interface ConsensusSummaryCardProps {
   className?: string;
 }
 
-interface SessionMetricsProps {
+interface TalkMetricsProps {
   durationMinutes: number;
   interventionCount: number;
   balance: TalkBalanceMetrics;
@@ -107,7 +107,7 @@ function SynthesisBoardHeader({
             variant="ghost"
             size="sm"
             onClick={onBack}
-            className="h-8 w-8 p-0 sm:w-auto sm:px-2 shrink-0"
+            className="h-11 w-11 p-0 sm:h-8 sm:w-auto sm:px-2 shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
             <span className="sr-only">Back</span>
@@ -115,7 +115,7 @@ function SynthesisBoardHeader({
         )}
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="section-header text-secondary whitespace-nowrap text-xs">
+            <span className="section-header text-secondary text-xs">
               RECAP 1 / SYNTHESIS BOARD
             </span>
             <span className="inline-flex items-center rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary whitespace-nowrap">
@@ -133,19 +133,17 @@ function SynthesisBoardHeader({
       </div>
 
       {/* Right side: Actions */}
-      <div className="flex items-center gap-2 w-full sm:w-auto">
+      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
         {onShare && (
           <Button variant="outline" size="sm" onClick={onShare} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Share2 className="mr-1 sm:mr-2 h-4 w-4" />
-            <span className="hidden xs:inline">SHARE</span>
-            <span className="xs:hidden">Share</span>
+            <span>Share</span>
           </Button>
         )}
         {onDownload && (
           <Button variant="secondary" size="sm" onClick={onDownload} className="flex-1 sm:flex-none text-xs sm:text-sm">
             <Download className="mr-1 sm:mr-2 h-4 w-4" />
-            <span className="hidden xs:inline">DOWNLOAD</span>
-            <span className="xs:hidden">PDF</span>
+            <span>Save as PDF</span>
           </Button>
         )}
       </div>
@@ -180,12 +178,12 @@ function ConsensusSummaryCard({ summary, className }: ConsensusSummaryCardProps)
 /**
  * Session metrics display showing duration, interventions, and balance.
  */
-function SessionMetrics({
+function TalkMetrics({
   durationMinutes,
   interventionCount,
   balance,
   className,
-}: SessionMetricsProps) {
+}: TalkMetricsProps) {
   return (
     <div className={cn('grid grid-cols-1 sm:grid-cols-3 gap-4', className)}>
       {/* Duration */}
@@ -259,7 +257,7 @@ export function SynthesisBoard({
       {/* Session metrics */}
       <Card>
         <CardContent className="pt-6">
-          <SessionMetrics
+          <TalkMetrics
             durationMinutes={summary.durationMinutes}
             interventionCount={summary.interventionCount}
             balance={summary.balance}
@@ -319,4 +317,4 @@ export function SynthesisBoardSkeleton() {
   );
 }
 
-export { SynthesisBoardHeader, ConsensusSummaryCard, SessionMetrics };
+export { SynthesisBoardHeader, ConsensusSummaryCard, TalkMetrics };
