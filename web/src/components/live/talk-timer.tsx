@@ -235,7 +235,7 @@ export function TalkTimer({
       {/* Time display */}
       <span
         className={cn(
-          'font-mono tabular-nums font-medium',
+          'font-sans tabular-nums font-medium',
           compact ? 'text-sm' : 'text-base',
           colors.text
         )}
@@ -245,7 +245,7 @@ export function TalkTimer({
 
       {/* Progress bar (non-compact only) */}
       {!compact && (
-        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+        <div className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-muted">
           <div
             className={cn(
               'h-full transition-all duration-1000 ease-linear',
@@ -376,7 +376,7 @@ export function TalkTimerHUD({
       }
     >
       <div className={cn('h-2 w-2 rounded-full animate-pulse', dotColor)} />
-      <span className="text-sm font-mono tabular-nums text-white/90">
+      <span className="text-sm font-sans tabular-nums text-white/90">
         {displayTime}
       </span>
     </div>
@@ -429,7 +429,7 @@ export function TalkTimerLarge({
         {/* Time */}
         <span
           className={cn(
-            'text-3xl font-mono tabular-nums font-bold',
+            'text-3xl font-sans tabular-nums font-bold',
             colors.text
           )}
         >
@@ -463,7 +463,7 @@ export function TalkTimerLarge({
       {showBoth && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span>Elapsed:</span>
-          <span className="font-mono tabular-nums">
+          <span className="font-sans tabular-nums">
             {formatTime(elapsedSeconds)}
           </span>
         </div>
@@ -514,13 +514,13 @@ export function TalkTimerDual({
       <div className="flex items-center justify-between text-sm">
         <div className="flex items-center gap-1.5">
           <span className="text-muted-foreground">Elapsed</span>
-          <span className="font-mono tabular-nums font-medium">
+          <span className="font-sans tabular-nums font-medium">
             {formatTime(elapsedSeconds)}
           </span>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <span className={cn('font-mono tabular-nums font-medium', colors.text)}>
+          <span className={cn('font-sans tabular-nums font-medium', colors.text)}>
             {formatTime(remainingSeconds)}
           </span>
           <span className="text-muted-foreground">Remaining</span>

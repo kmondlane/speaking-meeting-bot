@@ -63,7 +63,7 @@ export function StepFacilitator() {
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-8">
         {/* Left column: Persona selection */}
         <div className="space-y-4">
-          <h2 className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+          <h2 className="font-sans text-xs font-medium tracking-widest text-muted-foreground uppercase">
             Choose Agent Persona
           </h2>
           <PersonaSelector
@@ -74,7 +74,7 @@ export function StepFacilitator() {
 
         {/* Right column: Parameter toggles */}
         <div className="space-y-4">
-          <h2 className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
+          <h2 className="font-sans text-xs font-medium tracking-widest text-muted-foreground uppercase">
             Agent Parameters
           </h2>
           <ParameterToggles

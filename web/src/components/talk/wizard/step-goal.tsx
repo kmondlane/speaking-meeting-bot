@@ -92,7 +92,7 @@ export function StepGoal() {
           <p
             id="goal-hint"
             className={`text-xs ${
-              isGoalNearLimit ? "text-warning" : "text-muted-foreground"
+              isGoalNearLimit ? "text-status-warning" : "text-muted-foreground"
             }`}
           >
             {goalLength}/{goalMaxLength} characters

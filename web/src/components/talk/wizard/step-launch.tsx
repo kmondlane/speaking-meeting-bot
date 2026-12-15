@@ -264,7 +264,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
               >
                 {copied ? (
                   <>
-                    <Check className="mr-2 h-4 w-4 text-green-600" />
+                    <Check className="mr-2 h-4 w-4 text-status-active" />
                     Copied
                   </>
                 ) : (

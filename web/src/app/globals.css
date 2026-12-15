@@ -133,9 +133,10 @@
     @apply rounded-card bg-card shadow-card;
   }
 
-  /* Section header (all caps, small, spaced tracking) */
+  /* Section header (all caps, small, spaced tracking). Always Manrope, even on an h2/h3,
+     so every eyebrow label reads the same. */
   .section-header {
-    @apply text-section-header uppercase tracking-widest text-muted-foreground;
+    @apply font-sans text-section-header uppercase tracking-widest text-muted-foreground;
   }
 
   /* Status badge base */

@@ -93,19 +93,19 @@ export function GoalSnippet({
   return (
     <div
       className={cn(
-        'rounded-lg border border-border/50',
-        compact ? 'p-2' : 'p-3',
+        'rounded-card border bg-card text-card-foreground shadow-card',
+        compact ? 'p-2' : 'p-3 sm:p-4',
         className
       )}
     >
       {/* Header row */}
       <div className="flex items-center justify-between gap-2 mb-1.5">
-        <span className="text-[10px] text-muted-foreground uppercase tracking-widest">
+        <span className="text-xs text-muted-foreground uppercase tracking-widest">
           Talk Goal
         </span>
         <span
           className={cn(
-            'px-1.5 py-0.5 rounded text-[9px] font-medium uppercase tracking-wider',
+            'px-2 py-0.5 rounded-full text-xs font-medium uppercase tracking-wider',
             driftStatus.bgColor,
             driftStatus.textColor
           )}
@@ -129,7 +129,7 @@ export function GoalSnippet({
       {driftStatus.showWarning && (
         <p
           className={cn(
-            'mt-1.5 text-[10px] flex items-center gap-1',
+            'mt-1.5 text-xs flex items-center gap-1',
             driftStatus.textColor
           )}
         >
@@ -196,7 +196,7 @@ export function GoalCard({
     >
       {/* Header */}
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-xs font-medium uppercase tracking-widest text-muted-foreground">
+        <h3 className="font-sans text-xs font-medium uppercase tracking-widest text-muted-foreground">
           Active Goal
         </h3>
         <span

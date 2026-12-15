@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Mail, AlertCircle, CheckCircle2 } from "lucide-react";
+import { Mail, AlertCircle, CheckCircle2, Pause, PhoneOff, Play } from "lucide-react";
 import {
   endTalk,
   getTalkByInviteToken,
@@ -174,8 +174,8 @@ export default function InvitePage() {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="text-center space-y-4 max-w-md">
-          <div className="mx-auto w-12 h-12 rounded-full bg-warning/10 flex items-center justify-center">
-            <AlertCircle className="h-6 w-6 text-warning" />
+          <div className="mx-auto w-12 h-12 rounded-full bg-status-warning/10 flex items-center justify-center">
+            <AlertCircle className="h-6 w-6 text-status-warning" />
           </div>
           <h1 className="font-serif text-2xl font-semibold">
             Talk No Longer Available
@@ -418,36 +418,39 @@ function PartnerControls({
   });
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button
-          variant="outline"
-          disabled={action.isPending || iAsked}
-          onClick={() => action.mutate(paused ? "resume" : "pause")}
-        >
-          {!paused
-            ? "Pause the facilitator"
-            : iAsked
-              ? "Waiting for agreement"
-              : theyAsked
-                ? "Agree to resume"
-                : "Resume the facilitator"}
-        </Button>
-        <Button
-          variant="outline"
-          disabled={action.isPending}
-          onClick={() => action.mutate("end")}
-        >
-          End the talk
-        </Button>
-      </div>
+    <div className="mx-auto w-full max-w-sm space-y-2">
+      {/* Same order and weight as the live page: pause or resume first, end talk below it. */}
+      <Button
+        className="w-full"
+        variant={paused && !iAsked ? "default" : "outline"}
+        disabled={action.isPending || iAsked}
+        onClick={() => action.mutate(paused ? "resume" : "pause")}
+      >
+        {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+        {!paused
+          ? "Pause the facilitator"
+          : iAsked
+            ? "Waiting for agreement"
+            : theyAsked
+              ? "Agree to resume"
+              : "Resume the facilitator"}
+      </Button>
       {pausedNote && (
         <p className="text-sm text-muted-foreground" role="status">
           {pausedNote}
         </p>
       )}
+      <Button
+        className="w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        variant="outline"
+        disabled={action.isPending}
+        onClick={() => action.mutate("end")}
+      >
+        <PhoneOff aria-hidden="true" />
+        End the talk
+      </Button>
       {error && (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-sm text-status-error" role="alert">
           {error}
         </p>
       )}
