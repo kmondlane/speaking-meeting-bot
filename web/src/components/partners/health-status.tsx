@@ -6,9 +6,9 @@ import { cn } from "@/lib/utils";
 import type { HealthReason, HealthStatus, HealthTrend, RelationshipHealth } from "@/lib/api/types";
 
 const STATUS_STYLES: Record<HealthStatus, { dot: string; chip: string }> = {
-  steady: { dot: "bg-emerald-500", chip: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
-  needs_care: { dot: "bg-amber-500", chip: "bg-amber-500/10 text-amber-700 dark:text-amber-300" },
-  strained: { dot: "bg-rose-500", chip: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
+  steady: { dot: "bg-status-active", chip: "bg-status-active/10 text-status-active" },
+  needs_care: { dot: "bg-status-warning", chip: "bg-status-warning/10 text-status-warning" },
+  strained: { dot: "bg-status-error", chip: "bg-status-error/10 text-status-error" },
   too_early: { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground" },
 };
 
@@ -53,8 +53,8 @@ export function HealthBadge({ health, className }: { health: RelationshipHealth;
 }
 
 const TONE_STYLES: Record<HealthReason["tone"], string> = {
-  concern: "border-amber-500/40",
-  positive: "border-emerald-500/40",
+  concern: "border-status-warning/40",
+  positive: "border-status-active/40",
   info: "border-border",
 };
 

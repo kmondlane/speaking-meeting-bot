@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { getWhatsAppDeploymentStatus, parseError } from "@/lib/api";
 import { changeEmail, deleteAccount, getAccount, renameAccount, signOut } from "@/lib/api/auth";
 
@@ -76,7 +77,20 @@ function WhatsAppLine() {
   });
   if (!data) return null;
   return (
-    <p className="text-sm text-muted-foreground">WhatsApp: {WHATSAPP_STATE[data.state] ?? data.state}</p>
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "h-2 w-2 shrink-0 rounded-full",
+          data.state === "linked"
+            ? "bg-status-active"
+            : data.state === "unreachable"
+              ? "bg-status-warning"
+              : "bg-muted-foreground/50",
+        )}
+      />
+      WhatsApp: {WHATSAPP_STATE[data.state] ?? data.state}
+    </p>
   );
 }
 

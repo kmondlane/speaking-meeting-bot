@@ -72,7 +72,7 @@ function ReadinessStatusDot({ status, size = "md" }: ReadinessStatusDotProps) {
   if (status === "ready") {
     return (
       <span
-        className={cn(sizeClasses, "rounded-full bg-green-500")}
+        className={cn(sizeClasses, "rounded-full bg-status-active")}
         aria-label="Ready"
       />
     );
@@ -81,7 +81,7 @@ function ReadinessStatusDot({ status, size = "md" }: ReadinessStatusDotProps) {
   if (status === "initializing") {
     return (
       <Loader2
-        className={cn(sizeClasses, "animate-spin text-amber-500")}
+        className={cn(sizeClasses, "animate-spin text-status-warning")}
         aria-label="Initializing"
       />
     );
@@ -111,9 +111,9 @@ function PartnerAvatar({ name, avatarUrl, status, size = "lg" }: PartnerAvatarPr
   // Ring color based on status
   const ringColor =
     status === "ready" || status === "joined"
-      ? "ring-green-500"
+      ? "ring-status-active"
       : status === "joining"
-        ? "ring-amber-500"
+        ? "ring-status-warning"
         : "ring-muted-foreground/30";
 
   return (
@@ -147,7 +147,7 @@ function PartnerAvatar({ name, avatarUrl, status, size = "lg" }: PartnerAvatarPr
       {status === "joining" && (
         <span
           className={cn(
-            "absolute inset-0 rounded-full ring-2 ring-amber-500 animate-ping opacity-50"
+            "absolute inset-0 rounded-full ring-2 ring-status-warning animate-ping opacity-50"
           )}
         />
       )}
@@ -328,7 +328,7 @@ export function WaitingRoom({
             <div className="grid grid-cols-2 gap-8">
               {/* Left: Readiness Checklist */}
               <div className="space-y-4">
-                <h3 className="text-sm font-medium uppercase tracking-wider text-muted-foreground">
+                <h3 className="font-sans text-sm font-medium uppercase tracking-wider text-muted-foreground">
                   Before you start
                 </h3>
                 <ul className="space-y-3">
@@ -373,9 +373,9 @@ export function WaitingRoom({
                   className={cn(
                     "mt-1 text-xs uppercase tracking-wider px-2 py-0.5 rounded-full",
                     partnerReady
-                      ? "bg-green-500/10 text-green-800"
+                      ? "bg-status-active/10 text-status-active"
                       : partnerStatus === "joining"
-                        ? "bg-amber-500/10 text-amber-800"
+                        ? "bg-status-warning/10 text-status-warning"
                         : "bg-muted-foreground/10 text-muted-foreground"
                   )}
                 >

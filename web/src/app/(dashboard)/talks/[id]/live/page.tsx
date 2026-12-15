@@ -241,10 +241,10 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
         <span className="font-medium text-foreground">Room tone</span>
         <span
           className={cn(
-            'px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider',
+            'px-2 py-0.5 rounded-full text-xs font-medium uppercase tracking-wider',
             !tone && 'bg-muted text-muted-foreground',
             tone?.label === 'calm' && 'bg-status-active/10 text-status-active',
-            tone?.label === 'warming' && 'bg-warning/10 text-warning',
+            tone?.label === 'warming' && 'bg-status-warning/10 text-status-warning',
             tone?.label === 'tense' && 'bg-destructive/10 text-destructive'
           )}
         >
@@ -262,7 +262,7 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
         <div
           className={cn(
             'absolute left-0 top-0 h-full transition-all duration-500 ease-out',
-            level >= 0.7 ? 'bg-destructive' : level >= 0.35 ? 'bg-warning' : 'bg-status-active'
+            level >= 0.7 ? 'bg-destructive' : level >= 0.35 ? 'bg-status-warning' : 'bg-status-active'
           )}
           style={{ width: `${Math.round(level * 100)}%` }}
         />
@@ -336,6 +336,7 @@ function MetricsPanel({
             durationMinutes={durationMinutes}
             onTick={onTick}
             isActive
+            className="w-full"
           />
         </CardContent>
       </Card>
@@ -386,19 +387,19 @@ function TalkControls({
           : 'The facilitator is paused. It comes back when you both agree.';
   return (
     <div className="p-3 sm:p-4 border-t border-border space-y-2 sm:space-y-3">
-      {/* Kill Switch / Pause Button */}
+      {/* Pause / resume. Once paused, bringing the facilitator back is the next step, so it takes the primary style. */}
       <Button
-        variant="outline"
-        className="w-full h-10 sm:h-11 text-sm"
+        variant={facilitatorPaused && !iAsked ? 'default' : 'outline'}
+        className="w-full min-h-11 md:h-11"
         onClick={onPauseFacilitator}
         disabled={isPausing || iAsked}
       >
         {isPausing ? (
-          <LoadingSpinner className="w-4 h-4 mr-2" />
+          <LoadingSpinner className="w-4 h-4" />
         ) : facilitatorPaused ? (
-          <PlayIcon className="w-4 h-4 mr-2" />
+          <PlayIcon className="w-4 h-4" />
         ) : (
-          <PauseIcon className="w-4 h-4 mr-2" />
+          <PauseIcon className="w-4 h-4" />
         )}
         {!facilitatorPaused
           ? 'Pause Facilitation'
@@ -417,14 +418,14 @@ function TalkControls({
       {/* End Talk Button */}
       <Button
         variant="destructive"
-        className="w-full h-10 sm:h-11 text-sm"
+        className="w-full min-h-11 md:h-11"
         onClick={onEndTalk}
         disabled={isEnding}
       >
         {isEnding ? (
-          <LoadingSpinner className="w-4 h-4 mr-2" />
+          <LoadingSpinner className="w-4 h-4" />
         ) : (
-          <PhoneOffIcon className="w-4 h-4 mr-2" />
+          <PhoneOffIcon className="w-4 h-4" />
         )}
         End Talk
       </Button>

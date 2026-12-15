@@ -77,7 +77,7 @@ export function RememberToggle({
         checked={on}
         disabled={mutation.isPending}
         onCheckedChange={(checked) => mutation.mutate(checked)}
-        className="mt-0.5"
+        className="-mt-2 md:mt-0.5"
       />
       <div className="space-y-1">
         <label htmlFor={id} className="text-sm font-medium">

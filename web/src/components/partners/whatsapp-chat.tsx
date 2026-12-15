@@ -2,12 +2,13 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Clock, MessageCircle } from "lucide-react";
+import { Check, CheckCircle2, Clock, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getWhatsApp, joinWhatsApp, leaveWhatsApp, parseError } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { WhatsAppStatus } from "@/lib/api/types";
 
 interface WhatsAppChatProps {
@@ -82,7 +83,7 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
   return (
     <Card className={className}>
       <CardHeader>
-        <p className="text-xs font-medium uppercase tracking-widest text-muted-foreground">Between talks</p>
+        <p className="section-header">Between talks</p>
         <CardTitle className="flex items-center gap-2 text-xl">
           <MessageCircle className="h-5 w-5 text-primary" aria-hidden="true" />
           WhatsApp chat
@@ -157,15 +158,25 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
               />
               <p className="text-xs text-muted-foreground">With your country code, starting with +.</p>
             </div>
-            <div className="flex items-start gap-3">
+            {/* The real checkbox is a 44x44 tap target laid, unseen, over the 20px box drawn beside it. */}
+            <div className="relative flex items-start gap-3">
               <input
                 id={consentId}
                 type="checkbox"
                 checked={consent}
                 onChange={(event) => setConsent(event.target.checked)}
-                className="mt-0.5 h-5 w-5 shrink-0 accent-primary md:h-4 md:w-4"
+                className="peer absolute -left-3 -top-2.5 z-10 h-11 w-11 cursor-pointer opacity-0"
               />
-              <label htmlFor={consentId} className="text-sm">
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
+                  consent ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-background",
+                )}
+              >
+                {consent && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+              </span>
+              <label htmlFor={consentId} className="cursor-pointer text-sm">
                 Add me to a WhatsApp chat with {other} for messages between talks
               </label>
             </div>
