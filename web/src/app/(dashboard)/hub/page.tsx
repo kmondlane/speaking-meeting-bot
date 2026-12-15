@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
+import { ArrowRight, Sprout } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { AccountChip } from "@/components/account";
 import { ActiveTalkCard, RecentTalksList, SearchBar } from "@/components/hub";
 import { EmptyState } from "@/components/common";
@@ -213,7 +214,9 @@ export default function HubPage() {
         {/* Active talk card */}
         {primaryActiveTalk && (
           <div className="mt-8">
-            <h2 className="section-header mb-4">Active Talk</h2>
+            <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
+              Active Talk
+            </h2>
             <ActiveTalkCard talk={primaryActiveTalk} />
           </div>
         )}
@@ -249,26 +252,72 @@ function useDayPart(): string | null {
   return part;
 }
 
+/** First letter of a name or email, for an avatar. */
+function initialOf(text: string | null | undefined): string {
+  return (text || "").trim().charAt(0).toUpperCase() || "?";
+}
+
 /**
- * HubHeader: "Talk." with a greeting, as in the Stitch home hub design.
+ * HubHeader, as in the Stitch home hub: an avatar that opens your account,
+ * then "Talk." and a greeting. Signed out, the avatar's place goes to a
+ * sign-in link instead.
  */
 function HubHeader() {
   const part = useDayPart();
   const { data: account } = useQuery({ queryKey: ["account"], queryFn: getAccount });
+  const signedIn = Boolean(account?.signed_in);
+  const who = account?.name || account?.email || "";
   const firstName =
-    account?.signed_in && account.name ? account.name.trim().split(/\s+/)[0] : null;
+    signedIn && account?.name ? account.name.trim().split(/\s+/)[0] : null;
   return (
     <div>
-      <h1 className="font-serif text-4xl md:text-5xl font-semibold tracking-tight">
+      {signedIn && (
+        <Link
+          href="/account"
+          aria-label={who}
+          title={who}
+          className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border-2 border-card bg-primary/20 font-serif text-base font-semibold text-secondary shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {initialOf(who)}
+          {/* Signed in */}
+          <span
+            aria-hidden="true"
+            className="absolute right-0 top-0 h-3 w-3 rounded-full border-2 border-background bg-primary"
+          />
+        </Link>
+      )}
+      <h1
+        className={cn(
+          "font-serif text-[42px] md:text-5xl font-bold leading-[0.95] tracking-tight",
+          signedIn && "mt-6"
+        )}
+      >
         Talk.
       </h1>
-      <p className="text-muted-foreground mt-2 min-h-6">
+      <p className="mt-2 min-h-5 text-sm font-medium text-muted-foreground">
         {part ? `Good ${part}${firstName ? `, ${firstName}` : ""}.` : "\u00a0"}
       </p>
-      <div className="mt-2">
-        <AccountChip />
-      </div>
+      {account && !signedIn && (
+        <div className="mt-2">
+          <AccountChip />
+        </div>
+      )}
     </div>
+  );
+}
+
+/**
+ * A small abstract picture for the start card: sage and sand shapes, in the
+ * spirit of the Stitch card's artwork. Decorative only.
+ */
+function StartCardArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false" className={className}>
+      <rect width="120" height="120" rx="6" fill="#6F8A72" />
+      <path d="M58 0h62v74c-14 6-26-2-30-14-5-15-20-14-30-26C52 24 50 10 58 0Z" fill="#EDE3D1" />
+      <path d="M120 120H70c-4-14 2-30 14-36 8-4 10-14 6-22 10 2 22 8 30 18v40Z" fill="#D9BFA0" />
+      <path d="M0 78c16-6 30 0 36 14 4 10 12 18 22 28H0V78Z" fill="#5B7461" />
+    </svg>
   );
 }
 
@@ -277,19 +326,42 @@ function StartSessionCard() {
   return (
     <section
       aria-labelledby="start-session-title"
-      className="diadi-card p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+      className="group relative overflow-hidden rounded-[24px] bg-card shadow-card transition-shadow hover:shadow-elevated"
     >
-      <div>
-        <h2 id="start-session-title" className="font-serif text-xl font-semibold">
-          Start a New Talk
-        </h2>
-        <p className="text-sm text-muted-foreground mt-1">
-          Open a safe space for a new conversation.
-        </p>
+      {/* The Stitch card's warm wash and soft glows. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute right-0 top-0 h-full w-2/3 bg-gradient-to-l from-[#F2EFE9] to-transparent opacity-50"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-5 -top-5 h-48 w-48 rounded-full bg-[#F0EADD] opacity-60 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-2.5 right-10 h-32 w-32 rounded-full bg-primary/10 blur-2xl"
+      />
+      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-24 w-24 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32" />
+      <div className="relative flex flex-col gap-6 p-6 md:p-8">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
+          <Sprout className="h-7 w-7" aria-hidden="true" />
+        </div>
+        <div className="mt-2">
+          <h2 id="start-session-title" className="font-serif text-2xl font-bold">
+            Start a New Talk
+          </h2>
+          <p className="mt-2 max-w-[70%] text-base leading-relaxed text-muted-foreground">
+            Open a safe space for a new conversation.
+          </p>
+        </div>
+        <Link
+          href="/talks/new"
+          className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98] sm:w-auto sm:min-w-60 sm:self-start sm:px-10"
+        >
+          Begin
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </Link>
       </div>
-      <Button asChild size="lg" className="sm:shrink-0">
-        <Link href="/talks/new">Begin</Link>
-      </Button>
     </section>
   );
 }

@@ -9,6 +9,35 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { ArrowRight } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+// Stitch "Session Setup" styling, shared by this step's parts.
+const PANEL = "rounded-2xl border border-border/70 bg-background/60 p-5";
+const EYEBROW = "text-[11px] font-bold uppercase tracking-widest text-muted-foreground";
+const FIELD =
+  "h-12 md:h-12 rounded-xl border-transparent bg-card font-serif text-lg md:text-lg shadow-none placeholder:font-serif placeholder:text-muted-foreground/70";
+const CHIP = "rounded-full normal-case tracking-normal text-xs font-semibold";
+
+/** The pair, as the Stitch "The Dyad" card: two initials and both names. */
+function Dyad({ you, partner }: { you: string; partner: string }) {
+  const initial = (name: string) => name.trim().charAt(0).toUpperCase();
+  return (
+    <div className={cn(PANEL, "flex flex-col items-center gap-3 text-center")}>
+      <p className={cn(EYEBROW, "self-start")}>The Dyad</p>
+      <div className="flex -space-x-2" aria-hidden="true">
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#EDE5D8] font-serif text-lg font-semibold ring-2 ring-card">
+          {initial(you) || "?"}
+        </span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/20 font-serif text-lg font-semibold text-secondary ring-2 ring-card">
+          {initial(partner) || "?"}
+        </span>
+      </div>
+      <p className="font-serif text-xl">
+        {you.trim() || "You"} &amp; {partner.trim() || "your partner"}
+      </p>
+    </div>
+  );
+}
 
 /**
  * Step 0: Identity & Bond
@@ -56,137 +85,142 @@ export function StepIdentity() {
   return (
     <div className="flex flex-col h-full">
       {/* Step indicator */}
-      <div className="mb-6">
-        <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          01 / IDENTITY & BOND
+      <div className="mb-4">
+        <span className="text-xs font-semibold uppercase tracking-wide text-secondary">
+          01 / Identity &amp; Bond
         </span>
       </div>
 
       {/* Headline */}
-      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-8">
+      <h1 className="text-4xl font-serif font-bold leading-[1.1] text-foreground mb-6">
         Who are you connecting with?
       </h1>
 
-      {/* Form fields */}
-      <div className="flex-1 space-y-6">
-        {/* Your name, shown to your partner on their invite */}
-        <div className="space-y-2">
-          <Label
-            htmlFor="creatorName"
-            className="text-xs font-medium tracking-widest text-muted-foreground uppercase"
-          >
-            Your Name
-          </Label>
-          <Input
-            id="creatorName"
-            type="text"
-            placeholder="How your partner knows you"
-            value={formData.creatorName ?? ""}
-            onChange={(e) => setFieldValue("creatorName", e.target.value)}
-          />
-        </div>
+      <div className="flex-1 space-y-4">
+        <Dyad you={formData.creatorName ?? ""} partner={formData.partnerName} />
 
-        {/* Past partners */}
-        {pastPartners.length > 0 && (
+        <div className={cn(PANEL, "space-y-6")}>
+          {/* Your name, shown to your partner on their invite */}
           <div className="space-y-2">
-            <p className="text-xs font-medium tracking-widest text-muted-foreground uppercase">
-              Talk with someone again
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {pastPartners.map((partner) => (
+            <Label htmlFor="creatorName" className={EYEBROW}>
+              Your Name
+            </Label>
+            <Input
+              id="creatorName"
+              type="text"
+              placeholder="How your partner knows you"
+              value={formData.creatorName ?? ""}
+              onChange={(e) => setFieldValue("creatorName", e.target.value)}
+              className={FIELD}
+            />
+          </div>
+
+          {/* Past partners */}
+          {pastPartners.length > 0 && (
+            <div className="space-y-2">
+              <p className={EYEBROW}>Talk with someone again</p>
+              <div className="flex flex-wrap gap-2">
+                {pastPartners.map((partner) => (
+                  <Button
+                    key={partner.id}
+                    type="button"
+                    size="sm"
+                    variant={formData.partnerChoice === partner.id ? "default" : "outline"}
+                    onClick={() => pickPartner(partner)}
+                    aria-pressed={formData.partnerChoice === partner.id}
+                    className={CHIP}
+                  >
+                    {partner.name}
+                  </Button>
+                ))}
                 <Button
-                  key={partner.id}
                   type="button"
                   size="sm"
-                  variant={formData.partnerChoice === partner.id ? "default" : "outline"}
-                  onClick={() => pickPartner(partner)}
-                  aria-pressed={formData.partnerChoice === partner.id}
+                  variant={formData.partnerChoice === "new" ? "default" : "outline"}
+                  onClick={() => {
+                    setFieldValue("partnerChoice", "new");
+                    if (picked) setFieldValue("partnerName", "");
+                  }}
+                  aria-pressed={formData.partnerChoice === "new"}
+                  className={CHIP}
                 >
-                  {partner.name}
+                  Someone new
                 </Button>
-              ))}
-              <Button
-                type="button"
-                size="sm"
-                variant={formData.partnerChoice === "new" ? "default" : "outline"}
-                onClick={() => {
-                  setFieldValue("partnerChoice", "new");
-                  if (picked) setFieldValue("partnerName", "");
-                }}
-                aria-pressed={formData.partnerChoice === "new"}
-              >
-                Someone new
-              </Button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Partner's Name */}
-        <div className="space-y-2">
-          <Label
-            htmlFor="partnerName"
-            className="text-xs font-medium tracking-widest text-muted-foreground uppercase"
-          >
-            Partner&apos;s Name
-          </Label>
-          <Input
-            id="partnerName"
-            type="text"
-            placeholder="e.g. David Miller"
-            value={formData.partnerName}
-            onChange={(e) => setFieldValue("partnerName", e.target.value)}
-            className={partnerNameError ? "border-destructive" : ""}
-            aria-invalid={!!partnerNameError}
-            aria-describedby={partnerNameError ? "partnerName-error" : undefined}
-          />
-          {partnerNameError && (
-            <p
-              id="partnerName-error"
-              className="text-sm text-destructive"
-              role="alert"
-            >
-              {partnerNameError}
-            </p>
-          )}
-          {picked && (
-            <p className="text-xs text-muted-foreground">
-              This talk joins your earlier talks with {picked.name}.
-            </p>
-          )}
-          {sameName && (
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>You&apos;ve talked with a {sameName.name} before. Same person?</span>
-              <Button type="button" size="sm" variant="outline" onClick={() => pickPartner(sameName)}>
-                Same person
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setFieldValue("partnerChoice", "new")}
+          {/* Partner's Name */}
+          <div className="space-y-2">
+            <Label htmlFor="partnerName" className={EYEBROW}>
+              Partner&apos;s Name
+            </Label>
+            <Input
+              id="partnerName"
+              type="text"
+              placeholder="e.g. David Miller"
+              value={formData.partnerName}
+              onChange={(e) => setFieldValue("partnerName", e.target.value)}
+              className={cn(FIELD, partnerNameError && "border-destructive")}
+              aria-invalid={!!partnerNameError}
+              aria-describedby={partnerNameError ? "partnerName-error" : undefined}
+            />
+            {partnerNameError && (
+              <p
+                id="partnerName-error"
+                className="text-sm text-destructive"
+                role="alert"
               >
-                Someone new
-              </Button>
-            </div>
-          )}
+                {partnerNameError}
+              </p>
+            )}
+            {picked && (
+              <p className="text-xs text-muted-foreground">
+                This talk joins your earlier talks with {picked.name}.
+              </p>
+            )}
+            {sameName && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>You&apos;ve talked with a {sameName.name} before. Same person?</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => pickPartner(sameName)}
+                  className={CHIP}
+                >
+                  Same person
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFieldValue("partnerChoice", "new")}
+                  className={CHIP}
+                >
+                  Someone new
+                </Button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Relationship Context */}
-        <div className="space-y-2">
-          <Label
-            htmlFor="relationshipContext"
-            className="text-xs font-medium tracking-widest text-muted-foreground uppercase"
-          >
-            Relationship Context
+        <div className={cn(PANEL, "space-y-2")}>
+          <Label htmlFor="relationshipContext" className={EYEBROW}>
+            Relationship &amp; Context
           </Label>
           <Textarea
             id="relationshipContext"
-            placeholder="Describe your dynamic (e.g. Co-founders, 3 years working together, high trust but recent friction...)"
+            placeholder="Describe your bond and any history (e.g. co-founders, three years in, high trust but recent friction)"
             value={formData.relationshipContext}
             onChange={(e) =>
               setFieldValue("relationshipContext", e.target.value)
             }
-            className={relationshipContextError ? "border-destructive" : ""}
+            className={cn(
+              "rounded-xl border-transparent bg-card font-serif text-lg md:text-lg shadow-none placeholder:font-serif placeholder:text-muted-foreground/70",
+              relationshipContextError && "border-destructive"
+            )}
             aria-invalid={!!relationshipContextError}
             aria-describedby={
               relationshipContextError ? "relationshipContext-error" : undefined
@@ -209,13 +243,14 @@ export function StepIdentity() {
       </div>
 
       {/* CTA */}
-      <div className="mt-8 pt-6 border-t border-border">
+      <div className="mt-8">
         <Button
           onClick={handleContinue}
-          className="w-full md:w-auto"
+          size="lg"
+          className="w-full rounded-xl normal-case tracking-normal text-base font-semibold shadow-md"
         >
           Continue to Setup
-          <ArrowRight className="ml-2 h-4 w-4" />
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </div>
     </div>

@@ -2,9 +2,22 @@
 
 import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { ArrowRight, ArrowLeft, Pencil } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Clock,
+  EyeOff,
+  Flag,
+  HeartHandshake,
+  Lock,
+  Pencil,
+  Timer,
+  User,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 import { PERSONA_OPTIONS } from "../persona-selector";
 import type { FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
 
@@ -130,40 +143,62 @@ function formatScheduledDate(dateString?: string): string {
   });
 }
 
+// Stitch "Final Review" styling.
+const EYEBROW = "font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground";
+const ITEM_CARD = "rounded-xl border border-border/70 bg-card shadow-card";
+
 interface SummaryRowProps {
+  icon: LucideIcon;
   label: string;
   value: string;
-  onEdit?: () => void;
+  onEdit: () => void;
   truncate?: boolean;
+  className?: string;
 }
 
-function SummaryRow({ label, value, onEdit, truncate = false }: SummaryRowProps) {
+/** One checklist item: an icon, the label and value, and a pencil. The whole row edits. */
+function SummaryRow({ icon: Icon, label, value, onEdit, truncate = false, className }: SummaryRowProps) {
   return (
-    <div className="flex items-start justify-between py-3 border-b border-border last:border-b-0">
-      <div className="flex-1 min-w-0">
-        <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
-          {label}
-        </span>
-        <span
-          className={`text-sm text-foreground ${truncate ? "line-clamp-2" : ""}`}
-        >
-          {value}
-        </span>
-      </div>
-      {onEdit && (
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onEdit}
-          className="ml-2 h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-          aria-label={`Edit ${label}`}
-        >
-          <Pencil className="h-4 w-4" />
-        </Button>
+    <button
+      type="button"
+      onClick={onEdit}
+      aria-label={`Edit ${label}: ${value}`}
+      className={cn(
+        "group flex w-full items-center justify-between gap-3 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.99]",
+        className
       )}
-    </div>
+    >
+      <span className="flex min-w-0 items-center gap-4">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground transition-colors group-hover:bg-primary/10 group-hover:text-secondary">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0">
+          <span className="mb-0.5 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            {label}
+          </span>
+          <span
+            className={cn(
+              "block font-serif text-lg font-medium text-foreground",
+              truncate && "line-clamp-2"
+            )}
+          >
+            {value}
+          </span>
+        </span>
+      </span>
+      <Pencil
+        className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-secondary"
+        aria-hidden="true"
+      />
+    </button>
   );
 }
+
+const BEHAVIORS: { key: "interruptAuthority" | "directInquiry" | "silenceDetection"; label: string }[] = [
+  { key: "interruptAuthority", label: "Interrupt Authority" },
+  { key: "directInquiry", label: "Direct Inquiry" },
+  { key: "silenceDetection", label: "Silence Detection" },
+];
 
 export function StepReview() {
   const { formData, setFieldValue } = useWizardFormData();
@@ -197,162 +232,177 @@ export function StepReview() {
     goToStep(2);
   };
 
+  const persona = PERSONA_OPTIONS.find((p) => p.id === formData.facilitator.persona);
+  const behaviors = BEHAVIORS.filter((b) => formData.facilitator[b.key]);
+  const partner = formData.partnerName || "your partner";
+
   return (
     <div className="flex flex-col h-full">
       {/* Step indicator */}
-      <div className="mb-6">
-        <span className="text-xs font-medium tracking-widest text-muted-foreground">
-          04 / REVIEW & CONFIRM
+      <div className="mb-4">
+        <span className="text-xs font-semibold uppercase tracking-wide text-secondary">
+          04 / Review &amp; Confirm
         </span>
       </div>
 
       {/* Headline */}
-      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-2">
+      <h1 className="text-3xl md:text-4xl font-serif font-medium tracking-tight text-foreground mb-2">
         Final Review
       </h1>
+      <p className="text-sm text-muted-foreground mb-8">Review session details</p>
 
-      {/* Subtitle */}
-      <p className="text-sm text-muted-foreground mb-8">
-        Review session details
-      </p>
+      <div className="flex-1 space-y-8">
+        {/* Anonymous Mode, on its own card at the top */}
+        <div className={cn(ITEM_CARD, "rounded-2xl p-5")}>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <EyeOff className="h-5 w-5 shrink-0 text-foreground" aria-hidden="true" />
+                <label htmlFor="anonymous-mode" className="font-serif text-lg font-bold text-foreground">
+                  Anonymous Mode
+                </label>
+              </div>
+              <p className="mt-1 pl-7 text-sm text-muted-foreground">
+                The facilitator and the summary call you Person A and Person B, and your names
+                aren&apos;t sent to the AI. Names you type in the goal or in files stay as written.
+              </p>
+            </div>
+            <Switch
+              id="anonymous-mode"
+              checked={switchValue("anonymousMode")}
+              onCheckedChange={(value) => setSwitch("anonymousMode", value)}
+              aria-label="Anonymous Mode"
+            />
+          </div>
+        </div>
 
-      {/* Summary Card */}
-      <Card className="flex-1 p-6">
-        <h2 className="section-header mb-2 font-sans">Configuration Checklist</h2>
-        <div className="space-y-1">
-          {/* Partner */}
+        {/* Configuration checklist: one card per item */}
+        <section aria-labelledby="checklist-title" className="space-y-3">
+          <h2 id="checklist-title" className={cn(EYEBROW, "mb-4 pl-1")}>
+            Configuration Checklist
+          </h2>
           <SummaryRow
+            icon={User}
             label="Partner"
             value={formData.partnerName}
             onEdit={handleEditIdentity}
+            className={ITEM_CARD}
           />
-
-          {/* Goal */}
           <SummaryRow
+            icon={Flag}
             label="Goal"
             value={formData.goal}
             onEdit={handleEditGoal}
             truncate
+            className={ITEM_CARD}
           />
-
-          {/* When */}
           <SummaryRow
+            icon={Clock}
             label="When"
             value={formatScheduledDate(formData.scheduledAt)}
             onEdit={handleEditGoal}
+            className={ITEM_CARD}
           />
-
-          {/* Duration */}
           <SummaryRow
+            icon={Timer}
             label="Duration"
             value={formatDuration(formData.durationMinutes)}
             onEdit={handleEditGoal}
+            className={ITEM_CARD}
           />
 
-          {/* Facilitator */}
-          <SummaryRow
-            label="Facilitator"
-            value={getPersonaDisplayName(formData.facilitator.persona)}
-            onEdit={handleEditFacilitator}
-          />
-          <p className="text-sm text-muted-foreground pb-3">
-            {PERSONA_OPTIONS.find((p) => p.id === formData.facilitator.persona)?.description}
-          </p>
-
-          {/* Facilitator Settings */}
-          <div className="pt-4 mt-2 border-t border-border">
-            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-3">
-              Facilitator Settings
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {formData.facilitator.interruptAuthority && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
-                  Interrupt Authority
-                </span>
+          {/* Facilitator, opened out: what it does and how it listens */}
+          <div className={ITEM_CARD}>
+            <SummaryRow
+              icon={HeartHandshake}
+              label="Facilitator"
+              value={getPersonaDisplayName(formData.facilitator.persona)}
+              onEdit={handleEditFacilitator}
+              className="rounded-xl"
+            />
+            <div className="space-y-4 border-t border-border/70 px-4 pb-4 pt-3">
+              {persona?.description && (
+                <p className="text-sm text-muted-foreground">{persona.description}</p>
               )}
-              {formData.facilitator.directInquiry && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
-                  Direct Inquiry
-                </span>
-              )}
-              {formData.facilitator.silenceDetection && (
-                <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border border-secondary/30 bg-secondary/10 text-secondary">
-                  Silence Detection
-                </span>
-              )}
-              {!formData.facilitator.interruptAuthority &&
-                !formData.facilitator.directInquiry &&
-                !formData.facilitator.silenceDetection && (
-                  <span className="text-xs text-muted-foreground italic">
-                    No active behaviors enabled
-                  </span>
+              <div className="flex flex-wrap gap-2">
+                {behaviors.length > 0 ? (
+                  behaviors.map((b) => (
+                    <span
+                      key={b.key}
+                      className="inline-flex items-center rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary"
+                    >
+                      {b.label}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs italic text-muted-foreground">No active behaviors enabled</span>
                 )}
+              </div>
+              <div>
+                <p className={cn(EYEBROW, "mb-1")}>Live Analysis</p>
+                {LIVE_ANALYSIS.map((item) => (
+                  <SettingSwitch
+                    key={item.key}
+                    id={`live-${item.key}`}
+                    label={item.label}
+                    description={item.description}
+                    checked={switchValue(item.key)}
+                    onChange={(value) => setSwitch(item.key, value)}
+                  />
+                ))}
+              </div>
             </div>
           </div>
+        </section>
 
-          {/* Privacy */}
-          <div className="pt-4 mt-2 border-t border-border">
-            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
-              Privacy
-            </span>
-            <SettingSwitch
-              id="anonymous-mode"
-              label="Anonymous Mode"
-              description="The facilitator and the summary call you Person A and Person B, and your names aren't sent to the AI. Names you type in the goal or in files stay as written."
-              checked={switchValue("anonymousMode")}
-              onChange={(value) => setSwitch("anonymousMode", value)}
-            />
-          </div>
-
-          {/* Live analysis */}
-          <div className="pt-4 mt-2 border-t border-border">
-            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
-              Live Analysis
-            </span>
-            {LIVE_ANALYSIS.map((item) => (
-              <SettingSwitch
-                key={item.key}
-                id={`live-${item.key}`}
-                label={item.label}
-                description={item.description}
-                checked={switchValue(item.key)}
-                onChange={(value) => setSwitch(item.key, value)}
-              />
-            ))}
-          </div>
-
-          {/* Knowledge base */}
-          <div className="pt-4 mt-2 border-t border-border">
-            <span className="text-xs font-medium tracking-widest text-muted-foreground uppercase block mb-1">
-              Knowledge Base
-            </span>
-            <p className="text-sm text-muted-foreground">
-              Once the room is set up, you can share files with {formData.partnerName || "your partner"}, like
-              a chat export or a voice memo, and keep private preparation only you see.
+        {/* Knowledge base: what each of you can add once the room exists */}
+        <section aria-labelledby="knowledge-title" className="space-y-3">
+          <h2 id="knowledge-title" className={cn(EYEBROW, "pl-1")}>
+            Knowledge Base
+          </h2>
+          <div className="rounded-xl border border-dashed border-border bg-card p-4">
+            <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Users className="h-4 w-4 text-secondary" aria-hidden="true" />
+              Shared context
+              <span className="text-xs font-normal text-muted-foreground">(visible to both)</span>
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Once the room is set up, share files with {partner}, like a chat export or a voice memo.
             </p>
           </div>
-        </div>
-      </Card>
+          <div className="rounded-xl border border-dashed border-border bg-card p-4">
+            <p className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <Lock className="h-4 w-4 text-secondary" aria-hidden="true" />
+              Private preparation
+              <span className="text-xs font-normal text-muted-foreground">(only you)</span>
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Notes and files only you see, to get ready for the talk.
+            </p>
+          </div>
+        </section>
+      </div>
 
-      {/* Navigation buttons */}
-      <div className="mt-8 pt-6 border-t border-border flex flex-col-reverse sm:flex-row gap-3">
+      {/* Navigation: the dark full-width button of the Stitch design */}
+      <div className="mt-8 flex flex-col gap-3">
+        <Button
+          onClick={handleContinue}
+          size="lg"
+          className="w-full rounded-xl bg-foreground text-background shadow-lg shadow-black/10 hover:bg-black normal-case tracking-normal text-base font-medium"
+        >
+          Continue to Meeting Link
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </Button>
         {canGoBack && (
           <Button
             variant="outline"
             onClick={handleBack}
-            className="w-full sm:w-auto"
+            className="w-full rounded-xl normal-case tracking-normal"
           >
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             Back to Calibration
           </Button>
         )}
-        <Button
-          onClick={handleContinue}
-          className="w-full sm:w-auto sm:ml-auto"
-        >
-          Continue to Meeting Link
-          <ArrowRight className="ml-2 h-4 w-4" />
-        </Button>
       </div>
     </div>
   );

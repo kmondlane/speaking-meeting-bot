@@ -2,14 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { CalendarDays, ChevronRight, Clock, Timer } from "lucide-react";
 import { cn } from "@/lib/utils";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import type { Talk } from "@/types/talk";
 import { getStatusLabel, otherPersonName, talkHref, talkTitle } from "@/types/talk";
 
@@ -19,64 +13,74 @@ interface ActiveTalkCardProps {
 }
 
 /**
- * StatusBadge displays the current talk status with appropriate styling.
+ * StatusBadge: a small tinted pill, as the Stitch "Scheduled" badge.
  */
 function StatusBadge({ status }: { status: Talk["status"] }) {
-  const isReady = status === "ready";
-  const isInProgress = status === "in_progress";
   const isPaused = status === "paused";
-
+  const isInProgress = status === "in_progress";
   return (
-    <div className="flex items-center gap-2">
-      <span
-        className={cn(
-          "h-2 w-2 rounded-full",
-          isReady && "bg-status-active",
-          isInProgress && "bg-status-active animate-pulse",
-          isPaused && "bg-status-warning"
-        )}
-      />
-      <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-        {status === "ready"
-          ? "Ready for Facilitation"
-          : status === "in_progress"
-            ? "Talk in Progress"
-            : getStatusLabel(status)}
-      </span>
-    </div>
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-bold ring-1 ring-inset",
+        isPaused
+          ? "bg-status-warning/10 text-status-warning ring-status-warning/20"
+          : "bg-primary/10 text-secondary ring-primary/20"
+      )}
+    >
+      {isInProgress && (
+        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-status-active animate-pulse" />
+      )}
+      {status === "ready"
+        ? "Ready for Facilitation"
+        : isInProgress
+          ? "Talk in Progress"
+          : getStatusLabel(status)}
+    </span>
   );
 }
 
-/**
- * ParticipantInfo shows the partner name for the talk.
- */
-function ParticipantInfo({ talk }: { talk: Talk }) {
-  // The other person, whichever side of the talk you're on
-  const partnerName = otherPersonName(talk) || "Your Partner";
+/** "Today", "Tomorrow" or a short date, and the time, for a scheduled talk. */
+function whenParts(iso?: string): { day: string; time: string } | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const now = new Date();
+  const tomorrow = new Date(now);
+  tomorrow.setDate(now.getDate() + 1);
+  const day =
+    date.toDateString() === now.toDateString()
+      ? "Today"
+      : date.toDateString() === tomorrow.toDateString()
+        ? "Tomorrow"
+        : date.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+  return { day, time: date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) };
+}
 
+/** Both people's initials, overlapping, as the Stitch card's pair of faces. */
+function PairAvatars({ talk }: { talk: Talk }) {
+  const people = talk.participants.slice(0, 2);
+  if (people.length === 0) return null;
   return (
-    <div className="flex items-center gap-3">
-      {/* Avatar placeholder */}
-      <div className="h-10 w-10 rounded-full bg-secondary/30 flex items-center justify-center">
-        <span className="text-sm font-medium text-secondary">
-          {partnerName.charAt(0).toUpperCase()}
+    <div className="flex shrink-0 -space-x-3 pt-1" aria-hidden="true">
+      {people.map((person, index) => (
+        <span
+          key={person.id}
+          className={cn(
+            "flex h-10 w-10 items-center justify-center rounded-full font-serif text-sm font-semibold ring-2 ring-card",
+            index === 0 ? "bg-[#EDE5D8] text-foreground" : "bg-primary/20 text-secondary"
+          )}
+        >
+          {person.name.trim().charAt(0).toUpperCase() || "?"}
         </span>
-      </div>
-      <div>
-        <span className="text-sm text-muted-foreground">With</span>
-        <p className="font-medium">{partnerName}</p>
-      </div>
+      ))}
     </div>
   );
 }
 
 /**
- * ActiveTalkCard displays a prominent card for active or ready talks.
- * Features:
- * - Status badge (green dot + label)
- * - Talk goal (truncated)
- * - Partner info with avatar
- * - Join/Resume CTA button
+ * ActiveTalkCard: the talk that's ready or under way, laid out as the Stitch
+ * home hub's "Upcoming" card. A status pill, the talk's name, when and how
+ * long, both people, and a link along the bottom.
  */
 export function ActiveTalkCard({
   talk,
@@ -86,7 +90,6 @@ export function ActiveTalkCard({
   const isInProgress = talk.status === "in_progress";
   const isPaused = talk.status === "paused";
 
-  // Determine CTA text
   const ctaText = isReady
     ? "Open Talk"
     : isInProgress
@@ -95,7 +98,6 @@ export function ActiveTalkCard({
         ? "Resume Talk"
         : "View Talk";
 
-  // Determine destination
   // A talk you were invited to opens through its invite link, which shows the
   // meeting link and, afterwards, the summary and follow-ups.
   const invited = talk.viewerRole === "invitee";
@@ -104,47 +106,65 @@ export function ActiveTalkCard({
     : isInProgress || isPaused
       ? `/talks/${talk.id}/live`
       : `/talks/${talk.id}`;
+  const partnerName = otherPersonName(talk);
+  const when = whenParts(talk.scheduledAt);
 
   return (
-    <Card className={cn("overflow-hidden", className)}>
-      <CardHeader className="pb-3">
-        <StatusBadge status={talk.status} />
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Talk title or goal as headline */}
-        <h3 className="font-serif text-2xl font-semibold leading-tight">
-          {talkTitle(talk)}
-        </h3>
-
-        {/* Goal preview if we have a separate title */}
-        {talk.title && talk.goal && (
-          <p className="text-muted-foreground text-sm line-clamp-2">
-            {talk.goal}
-          </p>
-        )}
-
-        {/* Partner info */}
-        <ParticipantInfo talk={talk} />
-
-        {/* Consent status for ready talks */}
-        {isReady && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span className="h-1.5 w-1.5 rounded-full bg-status-active" />
-            <span>Both participants consented</span>
+    <article
+      className={cn("relative overflow-hidden rounded-[20px] bg-card p-5 shadow-card", className)}
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="mb-3">
+            <StatusBadge status={talk.status} />
           </div>
-        )}
-      </CardContent>
-      <CardFooter className="flex flex-wrap gap-3">
-        <Button asChild className="flex-1">
-          <Link href={talkLink}>{ctaText}</Link>
-        </Button>
-        {/* Details only when the main button goes somewhere else (the live screen) */}
+          <h3 className="font-serif text-xl font-bold leading-snug">{talkTitle(talk)}</h3>
+          {talk.title && talk.goal ? (
+            <p className="mt-1 text-sm font-medium text-muted-foreground line-clamp-2">
+              {talk.goal}
+            </p>
+          ) : partnerName ? (
+            <p className="mt-1 text-sm font-medium text-muted-foreground">With {partnerName}</p>
+          ) : null}
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-bold text-foreground">
+            {when && (
+              <>
+                <span className="flex items-center gap-1.5">
+                  <CalendarDays className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+                  {when.day}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+                  {when.time}
+                </span>
+              </>
+            )}
+            <span className="flex items-center gap-1.5">
+              <Timer className="h-[18px] w-[18px] text-primary" aria-hidden="true" />
+              {talk.durationMinutes} min
+            </span>
+          </div>
+        </div>
+        <PairAvatars talk={talk} />
+      </div>
+      <div className="mt-5 flex items-center justify-end gap-4 border-t border-border pt-2">
+        {/* Details only when the main link goes somewhere else (the live screen) */}
         {!invited && talkLink !== `/talks/${talk.id}` && (
-          <Button variant="outline" asChild>
-            <Link href={`/talks/${talk.id}`}>Details</Link>
-          </Button>
+          <Link
+            href={`/talks/${talk.id}`}
+            className="inline-flex min-h-11 items-center text-sm font-bold text-muted-foreground hover:text-foreground"
+          >
+            Details
+          </Link>
         )}
-      </CardFooter>
-    </Card>
+        <Link
+          href={talkLink}
+          className="inline-flex min-h-11 items-center gap-1 rounded-md text-sm font-bold text-secondary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {ctaText}
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
   );
 }
