@@ -226,7 +226,12 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
     """Use a sign-in link: once, within 15 minutes. Makes the account on first
     use, signs this browser in, and keeps the talks this browser made. A link
     sent to confirm a new email address moves the account to it instead."""
-    from core.database import create_account, get_account_by_email, use_sign_in_token
+    from core.database import (
+        create_account,
+        get_account_by_email,
+        move_private_prep,
+        use_sign_in_token,
+    )
     from core.talk_store import talks_for_person, update_talk
 
     used = await use_sign_in_token(_hash(body.token), _now().isoformat())
@@ -252,6 +257,8 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
             if talk.owner_session_id == old_session and not talk.owner_account_id:
                 talk.owner_account_id = account_id
                 update_talk(talk.id, talk)
+        # So does private preparation written here as an invited partner.
+        await move_private_prep(f"session:{old_session}", f"account:{account_id}")
     await _fresh_session(response, account_id)
     return await _account_view(account_id, used["next"])
 
@@ -325,11 +332,11 @@ async def sign_out(response: Response):
 async def delete_my_account(client_request: Request, response: Response):
     """Delete the account and what's yours in Diadi: every talk you started
     (with its summary, notes and check-ins) and, on talks you were invited
-    to, your check-ins, your email address, your WhatsApp number and your
-    'Remember our talks'.
+    to, your private preparation, check-ins, email address, WhatsApp number
+    and 'Remember our talks'.
     Your partner keeps their side of those talks and the notes you both
     wrote. It can't be undone."""
-    from core.database import delete_account, sessions_for_account
+    from core.database import delete_account, delete_private_prep, sessions_for_account
     from core.talk_store import forget_talk, talks_for_person, update_talk
 
     session_id, account_id = _me(client_request)
@@ -364,6 +371,7 @@ async def delete_my_account(client_request: Request, response: Response):
             from app.services import whatsapp_service
 
             await whatsapp_service.safely(whatsapp_service.opt_out(talk, "invitee"))
+    await delete_private_prep(f"account:{account_id}")
     await delete_account(account_id)
     await _fresh_session(response, None)
     response.status_code = status.HTTP_204_NO_CONTENT

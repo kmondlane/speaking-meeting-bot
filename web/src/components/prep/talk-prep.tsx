@@ -277,6 +277,8 @@ export function TalkPrep({
           </CardTitle>
           <CardDescription>
             Only you see this. It isn&apos;t shared with {partnerName} or the facilitator.
+            {inviteToken &&
+              " The invite link doesn't open it: it stays in this browser, or on your account if you sign in."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">

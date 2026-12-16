@@ -86,15 +86,20 @@ async def init_db() -> None:
                 kind TEXT NOT NULL,
                 size INTEGER NOT NULL,
                 data BLOB NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                -- Who can open a private file; see private_notes.
+                author TEXT
             );
 
-            CREATE TABLE IF NOT EXISTS talk_prep_notes (
+            -- Private preparation. author is 'creator', or for the partner
+            -- 'account:<id>' or 'session:<id>': the invite link alone says
+            -- nothing about who wrote a note, since the creator has it too.
+            CREATE TABLE IF NOT EXISTS private_notes (
                 talk_id TEXT NOT NULL,
-                role TEXT NOT NULL,
+                author TEXT NOT NULL,
                 text TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
-                PRIMARY KEY (talk_id, role)
+                PRIMARY KEY (talk_id, author)
             );
 
             -- WhatsApp sync for a pair (docs/diadi-whatsapp.md). One row
@@ -138,11 +143,41 @@ async def init_db() -> None:
         columns = {row[1] for row in await cursor.fetchall()}
         if "requested_by_session" not in columns:
             await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
+        await _give_private_prep_an_author(_db)
         await _db.commit()
         logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
     except Exception as e:
         logger.error(f"Failed to initialize database at {DB_PATH}: {e}")
         raise
+
+
+async def _give_private_prep_an_author(db: aiosqlite.Connection) -> None:
+    """Move private preparation saved when only a role was recorded.
+
+    The partner's goes to the account that keeps the talk, if there is one.
+    Otherwise nothing shows who wrote it, so it keeps the author 'invitee',
+    which no caller ever has: it stays stored but nobody can open it."""
+    partner = (
+        "COALESCE((SELECT 'account:' || json_extract(t.data, '$.invitee_account_id') "
+        "FROM talks t WHERE t.id = talk_id), 'invitee')"
+    )
+    cursor = await db.execute("PRAGMA table_info(talk_files)")
+    if "author" not in {row[1] for row in await cursor.fetchall()}:
+        await db.execute("ALTER TABLE talk_files ADD COLUMN author TEXT")
+    await db.execute(
+        f"UPDATE talk_files SET author = CASE owner_role WHEN 'creator' THEN 'creator' "
+        f"ELSE {partner} END WHERE visibility = 'private' AND author IS NULL"
+    )
+    cursor = await db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'talk_prep_notes'"
+    )
+    if await cursor.fetchone():
+        await db.execute(
+            f"INSERT OR IGNORE INTO private_notes (talk_id, author, text, updated_at) "
+            f"SELECT talk_id, CASE role WHEN 'creator' THEN 'creator' ELSE {partner} END, "
+            f"text, updated_at FROM talk_prep_notes"
+        )
+        await db.execute("DROP TABLE talk_prep_notes")
 
 
 async def close_db() -> None:
@@ -448,7 +483,7 @@ async def delete_talk_from_db(talk_id: str) -> bool:
     # These rows refer to the talk, so they go first.
     await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
     await db.execute("DELETE FROM talk_files WHERE talk_id = ?", (talk_id,))
-    await db.execute("DELETE FROM talk_prep_notes WHERE talk_id = ?", (talk_id,))
+    await db.execute("DELETE FROM private_notes WHERE talk_id = ?", (talk_id,))
     cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
     await db.commit()
     return cursor.rowcount > 0
@@ -498,17 +533,20 @@ async def load_talk_summary(talk_id: str) -> Optional[str]:
 # Talk files and private preparation notes
 # =============================================================================
 
-_FILE_COLUMNS = "id, talk_id, owner_role, visibility, name, content_type, kind, size, created_at"
+_FILE_COLUMNS = (
+    "id, talk_id, owner_role, visibility, name, content_type, kind, size, created_at, author"
+)
 
 
 async def save_talk_file(row: dict, data: bytes) -> None:
     """Store a file added to a talk."""
     db = get_db()
     await db.execute(
-        f"INSERT INTO talk_files ({_FILE_COLUMNS}, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"INSERT INTO talk_files ({_FILE_COLUMNS}, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             row["id"], row["talk_id"], row["owner_role"], row["visibility"], row["name"],
-            row["content_type"], row["kind"], row["size"], row["created_at"], data,
+            row["content_type"], row["kind"], row["size"], row["created_at"],
+            row["author"], data,
         ),
     )
     await db.commit()
@@ -545,29 +583,58 @@ async def delete_talk_file(talk_id: str, file_id: str) -> bool:
     return cursor.rowcount > 0
 
 
-async def get_prep_note(talk_id: str, role: str) -> Optional[dict]:
+async def get_private_note(talk_id: str, author: str) -> Optional[dict]:
     db = get_db()
     cursor = await db.execute(
-        "SELECT text, updated_at FROM talk_prep_notes WHERE talk_id = ? AND role = ?",
-        (talk_id, role),
+        "SELECT text, updated_at FROM private_notes WHERE talk_id = ? AND author = ?",
+        (talk_id, author),
     )
     row = await cursor.fetchone()
     return dict(row) if row else None
 
 
-async def set_prep_note(talk_id: str, role: str, text: str, now: str) -> None:
+async def set_private_note(talk_id: str, author: str, text: str, now: str) -> None:
     db = get_db()
     if text:
         await db.execute(
-            "INSERT INTO talk_prep_notes (talk_id, role, text, updated_at) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(talk_id, role) DO UPDATE SET text = excluded.text, "
+            "INSERT INTO private_notes (talk_id, author, text, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(talk_id, author) DO UPDATE SET text = excluded.text, "
             "updated_at = excluded.updated_at",
-            (talk_id, role, text, now),
+            (talk_id, author, text, now),
         )
     else:
         await db.execute(
-            "DELETE FROM talk_prep_notes WHERE talk_id = ? AND role = ?", (talk_id, role)
+            "DELETE FROM private_notes WHERE talk_id = ? AND author = ?", (talk_id, author)
         )
+    await db.commit()
+
+
+async def move_private_prep(old_author: str, new_author: str) -> None:
+    """Hand private preparation on when its writer signs in. Where the new
+    author already has a note on a talk, both texts are kept in one."""
+    db = get_db()
+    await db.execute(
+        "INSERT INTO private_notes (talk_id, author, text, updated_at) "
+        "SELECT talk_id, ?, text, updated_at FROM private_notes WHERE author = ? "
+        "ON CONFLICT(talk_id, author) DO UPDATE SET "
+        "text = private_notes.text || char(10) || char(10) || excluded.text, "
+        "updated_at = MAX(private_notes.updated_at, excluded.updated_at)",
+        (new_author, old_author),
+    )
+    await db.execute("DELETE FROM private_notes WHERE author = ?", (old_author,))
+    await db.execute(
+        "UPDATE talk_files SET author = ? WHERE author = ?", (new_author, old_author)
+    )
+    await db.commit()
+
+
+async def delete_private_prep(author: str) -> None:
+    """Delete the private notes and files one person wrote as a partner."""
+    db = get_db()
+    await db.execute("DELETE FROM private_notes WHERE author = ?", (author,))
+    await db.execute(
+        "DELETE FROM talk_files WHERE author = ? AND visibility = 'private'", (author,)
+    )
     await db.commit()
 
 
