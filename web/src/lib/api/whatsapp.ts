@@ -3,7 +3,13 @@
  * and once both have, Diadi makes a WhatsApp chat for the two of them.
  */
 import { apiRequest, apiUrl } from "./client";
-import type { WhatsAppDeploymentStatus, WhatsAppLink, WhatsAppStatus } from "./types";
+import type {
+  WhatsAppChatList,
+  WhatsAppDeploymentStatus,
+  WhatsAppImportStatus,
+  WhatsAppLink,
+  WhatsAppStatus,
+} from "./types";
 
 export function getWhatsApp(talkId: string, inviteToken?: string): Promise<WhatsAppStatus> {
   return apiRequest<WhatsAppStatus>(`/talks/${encodeURIComponent(talkId)}/whatsapp`, {
@@ -52,3 +58,22 @@ export async function fetchWhatsAppQr(): Promise<Blob> {
   if (!response.ok) throw new Error(`No code to scan (${response.status})`);
   return response.blob();
 }
+
+/** Your most recent one-to-one chats, to pick who to bring in. */
+export function listWhatsAppChats(): Promise<WhatsAppChatList> {
+  return apiRequest<WhatsAppChatList>("/whatsapp/chats");
+}
+
+/** Bring in the people you picked; each becomes a partner. */
+export function importWhatsAppChats(chatIds: string[]): Promise<WhatsAppImportStatus> {
+  return apiRequest<WhatsAppImportStatus>("/whatsapp/import", {
+    method: "POST",
+    body: { chat_ids: chatIds },
+  });
+}
+
+/** How bringing your people in is going, one line per person. */
+export function getWhatsAppImport(): Promise<WhatsAppImportStatus> {
+  return apiRequest<WhatsAppImportStatus>("/whatsapp/import");
+}
+

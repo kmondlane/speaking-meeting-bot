@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Lock, MessageCircle, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -287,6 +288,12 @@ function LinkedRow({ link }: { link: WhatsAppLink }) {
           Linked to the {linkedNumber(link)}. Only the chats you choose come in, and only you see
           what Diadi makes of them.
         </p>
+        <Link
+          href="/partners/import"
+          className="mt-3 inline-flex min-h-11 items-center rounded-full bg-primary/10 px-5 text-sm font-bold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Bring in my people
+        </Link>
       </div>
     </div>
   );

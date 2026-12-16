@@ -969,5 +969,41 @@ class WhatsAppLink(BaseModel):
     name: Optional[str] = Field(None, description="WhatsApp name, owner only")
 
 
+class WhatsAppChatChoice(BaseModel):
+    """A one-to-one chat on the linked phone you could bring in."""
+
+    chat_id: str
+    name: str
+    last_at: Optional[str] = Field(None, description="Last message, ISO 8601")
+    partner_id: Optional[str] = Field(
+        None, description="Already brought in as this partner"
+    )
+
+
+class WhatsAppChatList(BaseModel):
+    chats: List[WhatsAppChatChoice]
+    max_people: int = Field(..., description="How many people you can bring in at once")
+    phone_ending: Optional[str] = Field(None, description="The linked number's last 4 digits")
+
+
+class WhatsAppImportRequest(BaseModel):
+    chat_ids: List[str] = Field(..., min_length=1, max_length=10)
+
+
+class WhatsAppImportItem(BaseModel):
+    """Bringing one person in: how far it got."""
+
+    partner_id: str
+    name: str
+    status: str = Field(..., description="'queued', 'reading', 'done' or 'failed'")
+    messages: int = Field(0, description="Messages kept so far")
+    oldest_at: Optional[str] = Field(None, description="How far back WhatsApp gave")
+    newest_at: Optional[str] = None
+
+
+class WhatsAppImportStatus(BaseModel):
+    people: List[WhatsAppImportItem]
+
+
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")

@@ -69,6 +69,29 @@ class LinkState:
 
 
 @dataclass
+class ChatSummary:
+    """A one-to-one chat on the linked phone, newest first in a listing.
+
+    chat_id is WhatsApp's id for it (123@c.us or 123@lid); last_at is the
+    last message's time, ISO 8601 in UTC, when the gateway says."""
+
+    chat_id: str
+    name: str
+    last_at: Optional[str] = None
+
+
+@dataclass
+class ChatMessage:
+    """One message from a chat: text only. Media is kept as a word in
+    brackets, like "[photo]", and never downloaded."""
+
+    message_id: str
+    from_me: bool
+    sent_at: str
+    text: str
+
+
+@dataclass
 class GroupResult:
     group_id: str
     # Numbers WhatsApp didn't add (usually the person's privacy setting).
@@ -112,6 +135,16 @@ class WhatsAppGateway:
 
     async def qr_image(self) -> bytes:
         """The QR code to link a phone, as PNG bytes, while state is scan_qr."""
+        raise NotImplementedError
+
+    async def list_chats(self, limit: int) -> List[ChatSummary]:
+        """One-to-one chats on the linked phone, most recent first. Groups,
+        broadcast lists and status updates are left out."""
+        raise NotImplementedError
+
+    async def chat_messages(self, chat_id: str, limit: int) -> List[ChatMessage]:
+        """Up to `limit` of a chat's latest messages, oldest first. A newly
+        linked phone only has part of each chat's history."""
         raise NotImplementedError
 
 
@@ -255,6 +288,89 @@ def _invite_link_from(data: Any) -> Optional[str]:
     if not re.fullmatch(r"[A-Za-z0-9_-]{6,64}", code):
         return None
     return f"https://chat.whatsapp.com/{code}"
+
+
+def _iso_from_timestamp(value: Any) -> Optional[str]:
+    """WAHA gives seconds (some engines milliseconds) since 1970."""
+    from datetime import datetime, timezone
+
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if number <= 0:
+        return None
+    if number > 1e12:
+        number /= 1000
+    return datetime.fromtimestamp(number, tz=timezone.utc).isoformat()
+
+
+def _serialized_id(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        serialized = value.get("_serialized")
+        if isinstance(serialized, str):
+            return serialized
+        user, server = value.get("user"), value.get("server")
+        if user and server:
+            return f"{user}@{server}"
+    return ""
+
+
+def is_one_to_one(chat_id: str) -> bool:
+    """A chat with one person: not a group, broadcast list or status."""
+    user, server = _id_parts(chat_id)
+    return bool(user) and server in ("c.us", "s.whatsapp.net", "lid") and user != "status"
+
+
+def _chat_from(entry: Any) -> Optional[ChatSummary]:
+    if not isinstance(entry, dict):
+        return None
+    chat_id = _serialized_id(entry.get("id"))
+    if not is_one_to_one(chat_id):
+        return None
+    name = entry.get("name") or entry.get("pushName") or ""
+    last = entry.get("lastMessage") if isinstance(entry.get("lastMessage"), dict) else {}
+    last_at = _iso_from_timestamp(
+        entry.get("conversationTimestamp") or entry.get("timestamp") or last.get("timestamp")
+    )
+    if not isinstance(name, str) or not name.strip():
+        # No saved name: show the number's last four digits, never the whole number.
+        digits = _id_parts(chat_id)[0]
+        name = f"Number ending {digits[-4:]}"
+    return ChatSummary(chat_id=chat_id, name=name.strip()[:100], last_at=last_at)
+
+
+_MEDIA_WORDS = {
+    "image": "[photo]",
+    "video": "[video]",
+    "audio": "[voice message]",
+    "ptt": "[voice message]",
+    "document": "[document]",
+    "sticker": "[sticker]",
+    "location": "[location]",
+}
+
+
+def _message_from(entry: Any) -> Optional[ChatMessage]:
+    if not isinstance(entry, dict):
+        return None
+    message_id = _serialized_id(entry.get("id"))
+    sent_at = _iso_from_timestamp(entry.get("timestamp"))
+    if not message_id or not sent_at:
+        return None
+    text = entry.get("body")
+    if not isinstance(text, str) or not text.strip():
+        if not entry.get("hasMedia") and not entry.get("type"):
+            return None
+        text = _MEDIA_WORDS.get(str(entry.get("type") or "").lower(), "[attachment]")
+    return ChatMessage(
+        message_id=message_id[:200],
+        from_me=bool(entry.get("fromMe")),
+        sent_at=sent_at,
+        text=text[:10_000],
+    )
 
 
 # WAHA's session statuses, as Diadi names them.
@@ -504,6 +620,46 @@ class WahaGateway(WhatsAppGateway):
         return phone_of_id(pn) if isinstance(pn, str) else None
 
 
+# Reading chats, for bringing people in (docs/diadi-first-run.md, step 3).
+# WAHA: GET /api/{session}/chats and /api/{session}/chats/{id}/messages,
+# both on the GOWS engine (checked 2026-12-15).
+
+
+async def _waha_list_chats(gateway: "WahaGateway", limit: int) -> List[ChatSummary]:
+    session = quote(gateway.session, safe="")
+    # Ask for more than needed: groups come out of the same list.
+    answer = await gateway._call(
+        "GET",
+        f"/api/{session}/chats?sortBy=conversationTimestamp&sortOrder=desc&limit={limit * 3}",
+        "list chats",
+    )
+    chats = []
+    for entry in answer if isinstance(answer, list) else []:
+        chat = _chat_from(entry)
+        if chat:
+            chats.append(chat)
+    return chats[:limit]
+
+
+async def _waha_chat_messages(
+    gateway: "WahaGateway", chat_id: str, limit: int
+) -> List[ChatMessage]:
+    session = quote(gateway.session, safe="")
+    answer = await gateway._call(
+        "GET",
+        f"/api/{session}/chats/{quote(chat_id, safe='')}/messages"
+        f"?limit={limit}&downloadMedia=false",
+        "read a chat",
+    )
+    messages = [m for m in (_message_from(e) for e in (answer if isinstance(answer, list) else [])) if m]
+    messages.sort(key=lambda m: m.sent_at)
+    return messages
+
+
+WahaGateway.list_chats = _waha_list_chats  # type: ignore[method-assign]
+WahaGateway.chat_messages = _waha_chat_messages  # type: ignore[method-assign]
+
+
 # ---------------------------------------------------------------------------
 # The fake, for tests
 # ---------------------------------------------------------------------------
@@ -520,6 +676,9 @@ class FakeWhatsAppGateway(WhatsAppGateway):
         self.status = status
         self.fail = False
         self.groups: Dict[str, List[str]] = {}
+        # Chats on the linked phone, newest first, and their messages.
+        self.chats: List[ChatSummary] = []
+        self.messages: Dict[str, List[ChatMessage]] = {}
 
     def _record(self, op: str, **kwargs) -> None:
         if self.fail:
@@ -587,3 +746,11 @@ class FakeWhatsAppGateway(WhatsAppGateway):
             return phone
         user, server = _id_parts(sender_id)
         return self.lids.get(user) if server == "lid" else None
+
+    async def list_chats(self, limit: int) -> List[ChatSummary]:
+        self._record("list_chats", limit=limit)
+        return [c for c in self.chats if is_one_to_one(c.chat_id)][:limit]
+
+    async def chat_messages(self, chat_id: str, limit: int) -> List[ChatMessage]:
+        self._record("chat_messages", chat_id=chat_id, limit=limit)
+        return sorted(self.messages.get(chat_id, []), key=lambda m: m.sent_at)[-limit:]

@@ -45,6 +45,7 @@ Secrets in Secret Manager:
 | `RESEND_API_KEY` | for sign-in | Nobody can sign in, and note emails are off. The rest of Diadi works without accounts. |
 | `WEBHOOK_SECRET` | recommended | A new one is made on every start, so MeetingBaas calls for bots launched before a restart are refused. |
 | `WAHA_API_KEY` | for WhatsApp | WhatsApp sync can't call WAHA. See [diadi-whatsapp.md](diadi-whatsapp.md). |
+| `DIADI_CHAT_KEY` | for bringing people in from WhatsApp | Nothing is brought in: the picker says this Diadi has no key to keep messages with. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. Not wired into the deploy yet. |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
@@ -57,6 +58,7 @@ Variables):
 | `DIADI_APP_URL` | only with a custom domain | Links point at the `run.app` address. |
 | `DIADI_MAX_ACTIVE_TALKS` | no | Cap of 10 talks at once. |
 | `WAHA_URL` | no | WhatsApp sync is off (the card is hidden). WAHA has to run somewhere always on; see [diadi-whatsapp.md](diadi-whatsapp.md). |
+| `DIADI_CHAT_IMPORT` | no | Bringing people in from WhatsApp is on. Set to `off` to switch it off; the picker and import routes then answer 404. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 

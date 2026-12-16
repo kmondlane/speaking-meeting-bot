@@ -60,6 +60,7 @@ MEETING = "https://meet.google.com/abc-defg-hij"
 GOAL = "Agree on the launch date and who does what"
 # Alice's account on the phone pass, apart from the desktop one.
 PHONE_ALICE = f"alice-phone-{RUN}@example.com"
+CHAT_KEY = base64.urlsafe_b64encode(os.urandom(32)).decode()
 WAIT = 15_000
 PIPECAT_TOKEN = "standin-pipecat-token"
 MODE = os.environ.get("E2E_ENV", "development")
@@ -112,6 +113,9 @@ class Server:
             # Alice links WhatsApp from her account page (first_run).
             # The phone pass links it again from a second account of hers.
             DIADI_WHATSAPP_OWNERS=f"alice-{RUN}@example.com,{PHONE_ALICE}",
+            # A key for the messages Alice brings in, made for this run only:
+            # production has no development key to fall back on.
+            DIADI_CHAT_KEY=CHAT_KEY,
         )
         if MODE == "production":
             env.update(
@@ -1181,6 +1185,54 @@ async def first_run(alice: Page, walk: Walk) -> None:
         finally:
             _standin_session("WORKING")
 
+    async def brings_people_in():
+        # From the linked WhatsApp row, Alice picks two of her chats. Nothing
+        # is ticked to start, groups aren't offered, and nothing is read from
+        # a chat she doesn't pick (docs/diadi-first-run.md, step 3).
+        read_before = len(waha_calls("chat_messages"))
+        await alice.goto(f"{WEB}/account")
+        await alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people").click()
+        await alice.wait_for_url("**/partners/import", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Select WhatsApp History")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Number ending 0009")).to_be_visible(timeout=WAIT)
+        chats = alice.get_by_role("list", name="Your chats")
+        await expect(chats.get_by_role("switch")).to_have_count(3, timeout=WAIT)
+        await expect(chats.get_by_text("Book club")).to_have_count(0)
+        for name in ("Dana", "Eli", "Fran"):
+            await expect(chats.get_by_role("switch", name=name)).not_to_be_checked()
+        await expect(alice.get_by_role("button", name="Pick who to bring in")).to_be_disabled()
+        await _midshot(alice, walk, "pick")
+        await chats.get_by_role("switch", name="Dana").check()
+        await chats.get_by_role("switch", name="Eli").check()
+        await expect(alice.get_by_text("2 of 10 picked")).to_be_visible()
+        await alice.get_by_role("button", name="Bring in 2 people").click()
+        await alice.wait_for_url("**/partners/import/progress", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Your people are in")).to_be_visible(timeout=WAIT)
+        steps = alice.get_by_test_id("import-step")
+        await expect(steps.filter(has_text="Dana")).to_contain_text("3 messages, back to")
+        await expect(steps.filter(has_text="Eli")).to_contain_text("1 message, back to")
+        await _midshot(alice, walk, "imported")
+        read = [c["chat_id"] for c in waha_calls("chat_messages")[read_before:]]
+        assert sorted(read) == ["15550100021@c.us", "15550100022@c.us"], read
+        await alice.get_by_role("link", name="See your people").click()
+        await alice.wait_for_url("**/partners", timeout=WAIT)
+        for name in ("Dana", "Eli"):
+            await expect(alice.get_by_role("link", name=re.compile(name))).to_be_visible(timeout=WAIT)
+
+    async def removes_imported_people():
+        # Removing someone deletes what was brought in for them.
+        for name in ("Dana", "Eli"):
+            await alice.goto(f"{WEB}/partners")
+            await alice.get_by_role("main").get_by_role("link", name=re.compile(name)).click()
+            await alice.get_by_role("button", name=f"Remove {name}").click()
+            await alice.get_by_role("button", name="Remove", exact=True).click()
+            await alice.wait_for_url("**/partners", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="No partners yet")).to_be_visible(timeout=WAIT)
+        left = await alice.evaluate(
+            "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json()).people"
+        )
+        assert left == [], left
+
     async def removes_carol():
         await alice.goto(f"{WEB}/partners/{carol['id']}")
         await alice.get_by_role("button", name="Remove Carol").click()
@@ -1196,6 +1248,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("The hub and the partners list show Carol while there are no talks", hub_and_list_show_carol)
     await walk.step("Alice removes Carol and the welcome comes back", removes_carol)
     await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)
+    await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
+    await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 
 async def desktop(pw, server: Server, report: Report) -> None:
