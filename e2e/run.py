@@ -46,6 +46,7 @@ import urllib.request
 from pathlib import Path
 
 from playwright.async_api import Page, async_playwright, expect
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -771,8 +772,27 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # The invited partner can stop the facilitator too, from the invite
         # page, and Alice then agrees to bring it back from the live page.
         await bob.goto(f"{WEB}/invite/{state['token']}")
+        pause = bob.get_by_role("button", name="Pause the facilitator")
+        await expect(pause).to_be_enabled(timeout=WAIT)
+        # The button shows as soon as the talk loads, while the account and
+        # WhatsApp parts are still loading and re-rendering the page. On the
+        # phone pass a tap in that moment once sent nothing, so wait for the
+        # page to settle, as a person would, and tie the tap to its request.
+        await bob.wait_for_load_state("networkidle")
         since = len(bot.received)
-        await bob.get_by_role("button", name="Pause the facilitator").click()
+
+        def is_pause(request) -> bool:
+            return request.method == "POST" and "/pause" in request.url
+
+        try:
+            async with bob.expect_request(is_pause, timeout=5_000):
+                await pause.click()
+        except PlaywrightTimeoutError:
+            # Still lost: tap again so the rest of the walk runs, and say so
+            # in the findings rather than hiding it.
+            walk.note("lost tap", "/invite/:id", "Pause the facilitator sent no request; tapped again")
+            async with bob.expect_request(is_pause, timeout=WAIT):
+                await pause.click()
         assert await bot.wait_for(b"pause", since, 10), "the bot never got Bob's pause"
         await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
