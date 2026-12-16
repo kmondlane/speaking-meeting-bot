@@ -65,8 +65,8 @@ opens already knowing something useful about each of them.
    - **Relationship health**: a two-person measure from talks and
      check-ins (`core/relationship_health.py`), "Too early to tell" until
      they've had talks. Chat analysis does not feed it, because it is
-     shown to both people. Whether it reads as a percentage or a status is
-     open (see "Dyad health" below).
+     shown to both people. It reads as a status word, not a percentage
+     (see "Dyad health" below).
    - **Next step**: "Start a talk with {name}" with a goal drafted from
      the unresolved topics, which the person edits.
 6. **The other person** finds out only through the person's own actions:
@@ -82,6 +82,9 @@ Three sets of designs exist. The newest is the source of truth.
   WhatsApp flow sits in the `partner_profile_david_*` folders: connect,
   pick chats, sync settings, import progress, add a partner by hand, the
   integrations hub, and the partner profile itself.
+- **Partner profile, December 2026** (`stitch_diadi_home_hub (2).zip`,
+  one screen). The newest partner profile; it replaces
+  `partner_profile_david_20` as the target for that page.
 - Stitch export, January 2026 (`stitch_diadi_home_hub.zip`): home hub,
   session setup, calibration. The app has matched it since PR 9; the
   December export repeats those screens.
@@ -109,7 +112,7 @@ Folder names are in the December 2026 zip unless marked.
 | Import progress | `partner_profile_david_14` ("Syncing your history"), `_9` ("Grounded your history...") | A ring with a percentage, three steps with ticks, "Pause Analysis" | none | `_14`'s ring and steps, with real steps: reading messages per person (and how far back WhatsApp gave), counting, analysing. "Pause" only if the import can resume; otherwise "Keep going in the background" |
 | Manage WhatsApp sync | `partner_profile_david_5` | Read/write permissions, filters for sensitive categories, keyword blacklist, sender exclusions, manual import, recent contacts with Shared/Private | none | Later, and smaller: who you've brought in, add or remove people, manual import (chat export), delete what was imported. Category filters and blacklists are not planned |
 | Add someone by hand | `partner_profile_david_15`, `_13` | Step 1: "Who are we supporting?", photo upload, name. Step 2: "Relationship Context", free text and tags (Life Partner, Co-Parent, Family, Professional, Friend) | Partners exist only through talks | Both steps; step 3 would be `onboarding_link_partner_history` (link sources for this person), which can wait for the import |
-| Partner profile | `partner_profile_david_20` (and `_22`, `_23`, `_24`, `_26`: the same page with one section opened) | Photo in a health ring, **"85% Healthy"**, name, "Connected"; **AI Insight** card with a next step and "Start Session"; **Artifacts** (All / Documents / Media / Audio); **Contact**: latest WhatsApp, Email and Calendar items; **Diadi Sessions** with outcomes ("Consensus") | `/partners/[id]`: name, health status and reasons, Remember toggle, WhatsApp card, talks list | Restyle to `_20`: WhatsApp picture, health in the ring (see "Dyad health" below), AI insight with "Start talk with {name}", artifacts from talk files and summaries, Contact with the latest WhatsApp message only, talks as "Diadi Sessions" |
+| Partner profile | **`stitch_diadi_home_hub (2).zip`** (newest). Earlier versions: `partner_profile_david_20`, `_22`, `_23`, `_24`, `_26` | Photo in a health ring, **"85% Healthy"**, name, "Connected"; **AI Insight** card with a next step and "Start Session"; **Artifacts** with a "+" button, search, **All / Shared / Private** filters, **Documents / Media / Audio / Links** tabs, a lock and "Only You" on private items; **Contact**: latest WhatsApp, Email, Calendar, and **Diadi Sessions** as a contact entry with an insight line ("Weekly Reflection — David felt heard regarding finances") | `/partners/[id]`: name, health status and reasons, Remember toggle, WhatsApp card, talks list | Restyle to the newest screen: WhatsApp picture, the health status word in the ring (decided below), AI insight with "Start talk with {name}", artifacts from talk files and summaries with Shared / Private ("Only You" for private prep files and notes), Contact with the latest WhatsApp message and a Diadi Sessions entry whose line comes from the latest talk summary. Email and Calendar are out of scope |
 | Shared files | `partner_profile_david_11` | Files per person, Shared / Private, "Visible to both" | Talk files, per talk | Later: a per-partner view of talk files |
 | Health over time | `partner_profile_david_21` | "85% Healthy", a six-month line, monthly shifts as percentages ("+5%", "-2%") | none | Later; depends on the dyad health decision |
 | AI next steps | `partner_profile_david_25` ("AI Growth Path") | A focus for the week, two recommendations with a benefit and "Start Exercise" | none | Two recommendations from the analysis and talks, each opening a talk |
@@ -120,16 +123,16 @@ Folder names are in the December 2026 zip unless marked.
 ### Dyad health: the newest designs still show a number
 
 Yes. "85% Healthy" in the ring on every partner profile (`_20`, `_22`–`_24`,
-`_26`), "85% Healthy" with monthly shifts like "+5%" and "-2%" on the
+`_26`, and the newest one in `stitch_diadi_home_hub (2).zip`), "85% Healthy" with monthly shifts like "+5%" and "-2%" on the
 health trend (`_21`), "+12% Emotional Safety" on goals (`diadi_home_hub_6`),
 and "Your conflict resolution score with David rose by 14%" and "8/10" on
 the user profile (`user_hq_profile_1`). The one place without a number is
 the conversations list (`session_setup_identity_5`), which tags people
 "Repair Needed" or "Ready to Connect".
-`docs/diadi-relationship-health.md` chose a status on purpose. **Open:
-Kris to choose** between a percentage in the ring, as drawn, or the status
-word in the same ring. Nothing before the partner profile restyle (step 4)
-depends on it.
+`docs/diadi-relationship-health.md` chose a status on purpose. **Decided
+(Kris, 2026-12-15): the status word (Steady, Needs care, Strained, Too
+early to tell) drawn in the design's ring**, not a percentage. The trend
+screen (`_21`) and goal deltas follow the same rule when they're built.
 
 ### Design copy that doesn't match what Diadi does
 
@@ -186,7 +189,8 @@ and the goal proposal. It is shown only to the person who imported the chat.
 
 ## Build order
 
-Each step adds to the e2e walk in `e2e/run.py`.
+Confirmed with Kris on 2026-12-15. The welcome and the QR step, which have
+no design, are built in the same style as the screens named. Each step adds to the e2e walk in `e2e/run.py`.
 
 1. **Partners without talks, and the welcome.** A `partners` table; hand-
    added partners in `/partners` and `/partners/{id}`; "Add someone"
@@ -213,10 +217,6 @@ Each step adds to the e2e walk in `e2e/run.py`.
 
 ## Still open
 
-- Dyad health: a percentage in the ring, as the newest designs draw it, or
-  the current status word.
-- The welcome screen and the QR step have no design: build them in the
-  same style (as above), or wait for Stitch.
 - Legal read on analysing the other person's messages, before others use it.
 - Whether "your view" may ever be shared with the partner, for example
   once they join and opt in. Off for now.
