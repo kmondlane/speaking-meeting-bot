@@ -1322,12 +1322,11 @@ async def phone(pw, report: Report) -> None:
     device["ignore_https_errors"] = LOCAL_TLS
     alice = await (await browser.new_context(**device)).new_page()
     bob = await (await browser.new_context(**device)).new_page()
-    # Alice again, signed in, for what needs an account: the rest of the
-    # phone pass stays without one.
-    member = await (await browser.new_context(**device)).new_page()
     walk.watch("alice", alice)
     walk.watch("bob", bob)
-    walk.watch("member", member)
+    # Alice again, signed in, for what needs an account. Opened only after
+    # the rest of the phone pass, which stays without one and runs as before.
+    member: Page = None  # type: ignore[assignment]
     state: dict = {}
     bot = StandinBot()
 
@@ -1369,11 +1368,6 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
-        await walk.step("Alice signs in on her phone with an emailed link", signs_in)
-        if member.url.endswith("/hub"):
-            await first_run(member, walk)
-            await walk.narrow(member, ["/hub", "/partners", "/partners/new", "/account"])
-            await walk.step("Her account page works on the phone, and she deletes the account", account_then_delete)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
         await end_and_recap(alice, walk, state, bot)
@@ -1385,6 +1379,18 @@ async def phone(pw, report: Report) -> None:
         ])
         await walk.narrow(bob, [f"/invite/{state.get('token', '')}"])
         await walk.step("Alice deletes the talk and Bob's link stops working", delete_talk)
+        member_context = await browser.new_context(**device)
+        try:
+            member = await member_context.new_page()
+            walk.watch("member", member)
+            await walk.step("Alice signs in on her phone with an emailed link", signs_in)
+            if member.url.endswith("/hub"):
+                await first_run(member, walk)
+                await walk.narrow(member, ["/hub", "/partners", "/partners/new", "/account"])
+                await walk.step("Her account page works on the phone, and she deletes the account", account_then_delete)
+        finally:
+            walk.pages.pop("member", None)
+            await member_context.close()
     except Abort:
         pass
     finally:
