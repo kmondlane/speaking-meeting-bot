@@ -185,7 +185,9 @@ minutes of each.
 3. A starts the talk. Within about a minute the facilitator asks to join the
    Meet: admit it.
 4. Check, writing down what you see:
-   - the facilitator introduces itself and speaks the goal;
+   - the facilitator introduces itself and says how to call on it;
+   - it stays quiet while you talk to each other, and answers when one of you
+     says "Diadi" (try it in both voices);
    - the live screen shows who is speaking and the speaking timers move;
    - with Silence Detection on, both stay quiet for about 15 seconds and a
      nudge appears on screen;
