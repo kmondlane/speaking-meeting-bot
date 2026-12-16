@@ -8,21 +8,31 @@
   WAHA_WEBHOOK_HMAC_KEY get in; with no key set, none do.
 - GET /whatsapp/status: whether this Diadi's WhatsApp number is linked, for
   the account page. Says nothing about anyone's number.
+- GET /whatsapp/link, POST /whatsapp/link/start, GET /whatsapp/link/qr:
+  linking a phone to this Diadi's WhatsApp session from the account page.
+  The session is one number for the whole deployment, so whoever scans the
+  code owns it: only the accounts in DIADI_WHATSAPP_OWNERS (emails) may
+  start it or see the code. Unset, any signed-in account may outside
+  production, and none may in production.
 """
 
 import json
+import os
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     TalkAccessRequest,
     WhatsAppDeploymentStatus,
     WhatsAppJoinRequest,
+    WhatsAppLink,
     WhatsAppStatus,
 )
 from app.services import whatsapp_service
-from core import whatsapp_gateway
+from core import database, whatsapp_gateway
+from core.diadi_env import client_ip, is_development
+from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
@@ -132,3 +142,96 @@ async def whatsapp_webhook(request: Request):
         logger.info("[WHATSAPP] A message from a pair's chat became a note")
     # WAHA retries anything but a 2xx, so an ignored event is still a 200.
     return {"ok": True, "outcome": outcome}
+
+
+# ---------------------------------------------------------------------------
+# Linking a phone from the account page
+# ---------------------------------------------------------------------------
+
+
+async def _may_link(client_request: Request) -> bool:
+    account_id = getattr(client_request.state, "account_id", None)
+    if not account_id:
+        return False
+    owners = {
+        e.strip().lower()
+        for e in os.getenv("DIADI_WHATSAPP_OWNERS", "").split(",")
+        if e.strip()
+    }
+    if not owners:
+        return is_development()
+    account = await database.get_account(account_id)
+    return bool(account) and str(account.get("email") or "").lower() in owners
+
+
+async def _owner_gateway(client_request: Request) -> whatsapp_gateway.WhatsAppGateway:
+    gateway = whatsapp_gateway.get_gateway()
+    if gateway is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "WhatsApp is off on this Diadi")
+    if not await _may_link(client_request):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Only this Diadi's owner can link WhatsApp"
+        )
+    return gateway
+
+
+@router.get("/whatsapp/link", response_model=WhatsAppLink)
+async def get_whatsapp_link(client_request: Request):
+    """Whether a phone is linked; to the owner, also which one."""
+    gateway = whatsapp_gateway.get_gateway()
+    if gateway is None:
+        return WhatsAppLink(state="off", can_link=False)
+    may_link = await _may_link(client_request)
+    try:
+        link = await gateway.link_state()
+    except whatsapp_gateway.WhatsAppError:
+        link = whatsapp_gateway.LinkState("unreachable")
+    if not may_link:
+        return WhatsAppLink(state=link.state, can_link=False)
+    return WhatsAppLink(
+        state=link.state,
+        can_link=True,
+        phone_ending=link.phone[-4:] if link.phone else None,
+        name=link.name,
+    )
+
+
+@router.post("/whatsapp/link/start", response_model=WhatsAppLink)
+async def start_whatsapp_link(client_request: Request):
+    """Start the session so it shows a code to scan. Does nothing if linked."""
+    gateway = await _owner_gateway(client_request)
+    enforce(
+        "whatsapp_link",
+        [
+            ("account", getattr(client_request.state, "account_id", None)),
+            ("ip", client_ip(client_request.headers, client_request.client)),
+        ],
+        default_per_hour=30,
+        message="Too many tries to link WhatsApp. Try again in an hour.",
+    )
+    link = await gateway.link_state()
+    if link.state in ("stopped", "failed"):
+        try:
+            await gateway.start_session()
+        except whatsapp_gateway.WhatsAppError:
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't start"
+            ) from None
+    return await get_whatsapp_link(client_request)
+
+
+@router.get("/whatsapp/link/qr")
+async def whatsapp_link_qr(client_request: Request):
+    """The code to scan, while the session waits for a phone."""
+    gateway = await _owner_gateway(client_request)
+    try:
+        png = await gateway.qr_image()
+    except whatsapp_gateway.WhatsAppError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "There's no code to scan right now"
+        ) from None
+    return Response(
+        png,
+        media_type="image/png",
+        headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"},
+    )

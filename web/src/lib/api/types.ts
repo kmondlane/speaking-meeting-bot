@@ -472,3 +472,14 @@ export interface WhatsAppJoinRequest {
 export interface WhatsAppDeploymentStatus {
   state: "off" | "linked" | "not_linked" | "unreachable";
 }
+
+/** This Diadi's WhatsApp link, for the account page's Integrations card. */
+export interface WhatsAppLink {
+  state: "off" | "linked" | "scan_qr" | "starting" | "stopped" | "failed" | "unreachable";
+  /** Whether this account may link a phone (this Diadi's owner). */
+  can_link: boolean;
+  /** Last 4 digits of the linked number, owner only. */
+  phone_ending: string | null;
+  /** The linked account's WhatsApp name, owner only. */
+  name: string | null;
+}

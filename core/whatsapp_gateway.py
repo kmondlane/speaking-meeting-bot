@@ -49,6 +49,24 @@ _override: Optional["WhatsAppGateway"] = None
 class WhatsAppError(Exception):
     """The gateway refused or couldn't be reached. Never carries a number."""
 
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        # The gateway's HTTP status, when it answered.
+        self.status = status
+
+
+@dataclass
+class LinkState:
+    """Whether a phone is linked to the gateway's session.
+
+    state is 'linked', 'scan_qr' (waiting for a phone to scan the code),
+    'starting', 'stopped', 'failed' or 'unreachable'. phone and name are the
+    linked account's number (digits) and WhatsApp name."""
+
+    state: str
+    phone: Optional[str] = None
+    name: Optional[str] = None
+
 
 @dataclass
 class GroupResult:
@@ -83,6 +101,17 @@ class WhatsAppGateway:
     async def phone_for(self, sender_id: str) -> Optional[str]:
         """The phone number (digits) behind a sender id: 123@c.us,
         123@s.whatsapp.net, or a WhatsApp LID (123@lid)."""
+        raise NotImplementedError
+
+    async def link_state(self) -> LinkState:
+        raise NotImplementedError
+
+    async def start_session(self) -> None:
+        """Start the session (creating it if needed), so it shows a QR code."""
+        raise NotImplementedError
+
+    async def qr_image(self) -> bytes:
+        """The QR code to link a phone, as PNG bytes, while state is scan_qr."""
         raise NotImplementedError
 
 
@@ -228,6 +257,16 @@ def _invite_link_from(data: Any) -> Optional[str]:
     return f"https://chat.whatsapp.com/{code}"
 
 
+# WAHA's session statuses, as Diadi names them.
+_WAHA_STATES = {
+    "WORKING": "linked",
+    "SCAN_QR_CODE": "scan_qr",
+    "STARTING": "starting",
+    "STOPPED": "stopped",
+    "FAILED": "failed",
+}
+
+
 class WahaGateway(WhatsAppGateway):
     """WAHA's HTTP API, authenticated with its X-Api-Key header."""
 
@@ -263,7 +302,7 @@ class WahaGateway(WhatsAppGateway):
             raise WhatsAppError(f"{what}: gateway unreachable") from None
         if response.status_code >= 300:
             logger.warning(f"[WHATSAPP] {what}: gateway answered HTTP {response.status_code}")
-            raise WhatsAppError(f"{what}: HTTP {response.status_code}")
+            raise WhatsAppError(f"{what}: HTTP {response.status_code}", response.status_code)
         if not response.content:
             return None
         try:
@@ -396,6 +435,56 @@ class WahaGateway(WhatsAppGateway):
         status = answer.get("status") if isinstance(answer, dict) else None
         return "linked" if status == "WORKING" else "not_linked"
 
+    async def link_state(self) -> LinkState:
+        try:
+            answer = await self._call(
+                "GET", f"/api/sessions/{quote(self.session, safe='')}", "read the session"
+            )
+        except WhatsAppError as exc:
+            # No such session yet: it can be started.
+            return LinkState("stopped" if exc.status == 404 else "unreachable")
+        if not isinstance(answer, dict):
+            return LinkState("unreachable")
+        state = _WAHA_STATES.get(str(answer.get("status") or "").upper(), "failed")
+        me = answer.get("me") if isinstance(answer.get("me"), dict) else {}
+        if state != "linked":
+            return LinkState(state)
+        name = me.get("pushName")
+        return LinkState(
+            state,
+            phone=phone_of_id(str(me.get("id") or "")),
+            name=name if isinstance(name, str) and name.strip() else None,
+        )
+
+    async def start_session(self) -> None:
+        path = f"/api/sessions/{quote(self.session, safe='')}/start"
+        try:
+            await self._call("POST", path, "start the session")
+        except WhatsAppError as exc:
+            if exc.status != 404:
+                raise
+            await self._call(
+                "POST", "/api/sessions", "create the session", json={"name": self.session}
+            )
+
+    async def qr_image(self) -> bytes:
+        import base64
+        import binascii
+
+        answer = await self._call(
+            "GET",
+            f"/api/{quote(self.session, safe='')}/auth/qr?format=image",
+            "get the QR code",
+        )
+        data = answer.get("data") if isinstance(answer, dict) else None
+        try:
+            png = base64.b64decode(data or "", validate=True)
+        except (binascii.Error, ValueError):
+            png = b""
+        if not png.startswith(b"\x89PNG"):
+            raise WhatsAppError("get the QR code: no picture in the answer")
+        return png
+
     async def phone_for(self, sender_id: str) -> Optional[str]:
         phone = phone_of_id(sender_id)
         if phone:
@@ -471,6 +560,26 @@ class FakeWhatsAppGateway(WhatsAppGateway):
     async def session_status(self) -> str:
         self._record("session_status")
         return self.status
+
+    # A phone to link: 'linked' (as status says) or scan_qr after start.
+    link_phone = "15550100009"
+
+    async def link_state(self) -> LinkState:
+        self._record("link_state")
+        if self.status == "linked":
+            return LinkState("linked", phone=self.link_phone, name="Kris")
+        return LinkState(self.status if self.status != "not_linked" else "stopped")
+
+    async def start_session(self) -> None:
+        self._record("start_session")
+        if self.status != "linked":
+            self.status = "scan_qr"
+
+    async def qr_image(self) -> bytes:
+        self._record("qr_image")
+        if self.status != "scan_qr":
+            raise WhatsAppError("get the QR code: HTTP 422", 422)
+        return b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
     async def phone_for(self, sender_id: str) -> Optional[str]:
         phone = phone_of_id(sender_id)
