@@ -166,7 +166,7 @@ export default function PartnerPage() {
           </section>
           )}
 
-          {data.source === "manual" && data.talk_count === 0 && <RemovePartner partner={data} />}
+          {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
         </>
       )}
     </div>
