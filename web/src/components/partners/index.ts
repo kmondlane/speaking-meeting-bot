@@ -5,3 +5,4 @@ export { HealthBadge, HealthReasons } from "./health-status";
 export { RememberToggle } from "./remember-toggle";
 export { TalkRequests } from "./talk-requests";
 export { WhatsAppChat } from "./whatsapp-chat";
+export { PartnerAvatar } from "./partner-avatar";

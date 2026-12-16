@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 # =============================================================================
@@ -618,6 +618,45 @@ class PartnerSummary(BaseModel):
     role: str = Field(
         "creator", description="Whether you started your latest talk with them or were invited"
     )
+    tags: List[str] = Field(default_factory=list, description="How you'd describe the bond")
+    source: str = Field(
+        "talk",
+        description="'talk' (known from talks only), 'manual' (you added them) "
+        "or 'whatsapp_import'",
+    )
+    has_photo: bool = Field(False, description="GET /partners/{id}/photo has a picture")
+
+
+class PartnerCreateRequest(BaseModel):
+    """Someone you add yourself, before any talk."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+    relationship_context: str = Field("", max_length=2000)
+    tags: List[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Add their name")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def _clean_tags(cls, value: List[str]) -> List[str]:
+        out: List[str] = []
+        for tag in value:
+            tag = tag.strip()[:30]
+            if tag and tag not in out:
+                out.append(tag)
+        return out
+
+
+class PartnerPhotoUpload(BaseModel):
+    """A picture for someone you added: PNG, JPEG or WebP, base64-encoded."""
+
+    data_base64: str = Field(..., min_length=1)
 
 
 class PartnerDetail(PartnerSummary):

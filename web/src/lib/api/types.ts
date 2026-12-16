@@ -229,6 +229,19 @@ export interface PartnerSummary {
   unread_follow_ups: number;
   /** Whether you started your latest talk with them or were invited. */
   role?: ParticipantRole;
+  /** How you'd describe the bond ("Family", "Friend", ...). */
+  tags: string[];
+  /** "talk" (known from talks only), "manual" (you added them) or "whatsapp_import". */
+  source: "talk" | "manual" | "whatsapp_import";
+  /** GET /partners/{id}/photo has a picture. */
+  has_photo: boolean;
+}
+
+/** Someone you add yourself, before any talk. */
+export interface PartnerCreateRequest {
+  name: string;
+  relationship_context?: string;
+  tags?: string[];
 }
 
 export interface PartnerDetail extends PartnerSummary {

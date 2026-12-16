@@ -1007,6 +1007,76 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
+# A 1x1 PNG, for a partner's picture.
+PIXEL_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+
+
+async def first_run(alice: Page, walk: Walk) -> None:
+    """A new account opens on the welcome; Alice adds someone by hand, before
+    any talk (docs/diadi-first-run.md, step 1), and removes them again."""
+    carol: dict = {}
+
+    async def welcome():
+        await alice.goto(f"{WEB}/hub")
+        await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp"))).to_be_visible()
+        await expect(alice.get_by_role("link", name="Start a talk")).to_be_visible()
+        await alice.get_by_role("link", name="Add someone yourself").click()
+        await expect(alice.get_by_role("heading", name="Who are we supporting?")).to_be_visible(timeout=WAIT)
+
+    async def adds_carol():
+        # Next without a name says so, and stays on the first step.
+        await alice.get_by_role("button", name="Next").click()
+        await expect(alice.get_by_text("Add their name.")).to_be_visible()
+        await alice.get_by_test_id("partner-photo-input").set_input_files(
+            {"name": "carol.png", "mimeType": "image/png", "buffer": PIXEL_PNG}
+        )
+        await alice.get_by_label("Their name").fill("Carol")
+        await alice.get_by_role("button", name="Next").click()
+        await expect(alice.get_by_role("heading", name="Relationship context")).to_be_visible()
+        await alice.get_by_label("Your bond with Carol").fill("My sister. We keep putting off the talk about Mum's care.")
+        await alice.get_by_role("button", name="Family").click()
+        await expect(alice.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
+        await alice.get_by_role("button", name="Add Carol").click()
+        await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+        carol["id"] = alice.url.rsplit("/", 1)[-1]
+        await expect(alice.get_by_role("heading", name="Carol", exact=True)).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_test_id("partner-photo")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Family", exact=True)).to_be_visible()
+        await expect(alice.get_by_role("heading", name="No talks with Carol yet")).to_be_visible()
+        await expect(alice.get_by_text("Too early to tell").first).to_be_visible()
+
+    async def start_talk_with_carol():
+        await alice.get_by_role("link", name="Start talk with Carol").click()
+        await expect(alice.locator("#partnerName")).to_have_value("Carol", timeout=WAIT)
+        await expect(alice.get_by_role("button", name="Carol")).to_have_attribute("aria-pressed", "true")
+        await expect(alice.get_by_text("This is your first talk with Carol.")).to_be_visible()
+
+    async def hub_and_list_show_carol():
+        await alice.goto(f"{WEB}/hub")
+        await expect(alice.get_by_role("heading", name="Your people")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Carol")).to_be_visible()
+        await alice.goto(f"{WEB}/partners")
+        await expect(alice.get_by_text("No talks yet")).to_be_visible(timeout=WAIT)
+
+    async def removes_carol():
+        await alice.goto(f"{WEB}/partners/{carol['id']}")
+        await alice.get_by_role("button", name="Remove Carol").click()
+        await alice.get_by_role("button", name="Remove", exact=True).click()
+        await alice.wait_for_url("**/partners", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="No partners yet")).to_be_visible(timeout=WAIT)
+        await alice.goto(f"{WEB}/hub")
+        await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+
+    await walk.step("A new account opens on the welcome, not an empty hub", welcome)
+    await walk.step("Alice adds Carol by hand, with a picture and a tag, before any talk", adds_carol)
+    await walk.step("Starting a talk from Carol's page picks Carol in the wizard", start_talk_with_carol)
+    await walk.step("The hub and the partners list show Carol while there are no talks", hub_and_list_show_carol)
+    await walk.step("Alice removes Carol and the welcome comes back", removes_carol)
+
+
 async def desktop(pw, server: Server, report: Report) -> None:
     walk = Walk("desktop", report)
     browser = await pw.chromium.launch()
@@ -1031,6 +1101,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
     try:
         await walk.step("Alice signs in with an emailed link", alice_signs_in, True)
+        await first_run(alice, walk)
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
@@ -1200,7 +1271,7 @@ async def phone(pw, report: Report) -> None:
         await bob_after(bob, walk, state)
         await talk_request(alice, bob, walk, state)
         await walk.narrow(alice, [
-            "/hub", "/talks/new", "/partners", "/account",
+            "/hub", "/talks/new", "/partners", "/partners/new", "/account",
             f"/talks/{state.get('next_talk_id', '')}", f"/talks/{state.get('talk_id', '')}",
         ])
         await walk.narrow(bob, [f"/invite/{state.get('token', '')}"])

@@ -116,6 +116,29 @@ async def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            -- People you added to Diadi yourself, by hand or (later) from
+            -- WhatsApp, so a partner can exist before any talk. Talks join
+            -- a row through the talk's partner_id (docs/diadi-first-run.md).
+            CREATE TABLE IF NOT EXISTS partners (
+                id TEXT PRIMARY KEY,
+                owner_session_id TEXT,
+                owner_account_id TEXT,
+                name TEXT NOT NULL,
+                relationship_context TEXT NOT NULL DEFAULT '',
+                tags TEXT NOT NULL DEFAULT '[]',
+                source TEXT NOT NULL,
+                whatsapp_chat_id TEXT,
+                photo BLOB,
+                photo_type TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_partners_session
+                ON partners(owner_session_id);
+            CREATE INDEX IF NOT EXISTS idx_partners_account
+                ON partners(owner_account_id);
+
             -- When Diadi made a WhatsApp group, for the daily cap. No ids.
             CREATE TABLE IF NOT EXISTS whatsapp_groups_made (
                 created_at TEXT NOT NULL
@@ -723,3 +746,113 @@ async def whatsapp_groups_made_since(since_iso: str) -> int:
     )
     row = await cursor.fetchone()
     return int(row[0]) if row else 0
+
+
+# =========================================================================
+# Partners you added yourself
+# =========================================================================
+
+_PARTNER_COLUMNS = (
+    "id, owner_session_id, owner_account_id, name, relationship_context, tags, "
+    "source, whatsapp_chat_id, photo_type, created_at, updated_at, "
+    "photo IS NOT NULL AS has_photo"
+)
+
+
+def _partner_row(row) -> dict:
+    import json
+
+    out = dict(row)
+    out["tags"] = json.loads(out.get("tags") or "[]")
+    out["has_photo"] = bool(out.get("has_photo"))
+    return out
+
+
+async def save_partner(row: dict) -> None:
+    """Insert or update a partner (everything but the photo)."""
+    import json
+
+    db = get_db()
+    await db.execute(
+        "INSERT INTO partners (id, owner_session_id, owner_account_id, name, "
+        "relationship_context, tags, source, whatsapp_chat_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+        "relationship_context = excluded.relationship_context, tags = excluded.tags, "
+        "whatsapp_chat_id = excluded.whatsapp_chat_id, updated_at = excluded.updated_at",
+        (
+            row["id"],
+            row.get("owner_session_id"),
+            row.get("owner_account_id"),
+            row["name"],
+            row.get("relationship_context", ""),
+            json.dumps(row.get("tags", [])),
+            row["source"],
+            row.get("whatsapp_chat_id"),
+            row["created_at"],
+            row["updated_at"],
+        ),
+    )
+    await db.commit()
+
+
+async def partners_for(session_id: Optional[str], account_id: Optional[str]) -> list[dict]:
+    """Partners this person added: from this browser, or on their account."""
+    if not session_id and not account_id:
+        return []
+    db = get_db()
+    cursor = await db.execute(
+        f"SELECT {_PARTNER_COLUMNS} FROM partners "
+        "WHERE (? IS NOT NULL AND owner_session_id = ?) "
+        "OR (? IS NOT NULL AND owner_account_id = ?) ORDER BY created_at",
+        (session_id, session_id, account_id, account_id),
+    )
+    return [_partner_row(r) for r in await cursor.fetchall()]
+
+
+async def set_partner_photo(partner_id: str, data: bytes, content_type: str, now: str) -> None:
+    db = get_db()
+    await db.execute(
+        "UPDATE partners SET photo = ?, photo_type = ?, updated_at = ? WHERE id = ?",
+        (data, content_type, now, partner_id),
+    )
+    await db.commit()
+
+
+async def get_partner_photo(partner_id: str) -> Optional[tuple[bytes, str]]:
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT photo, photo_type FROM partners WHERE id = ? AND photo IS NOT NULL",
+        (partner_id,),
+    )
+    row = await cursor.fetchone()
+    return (row[0], row[1]) if row else None
+
+
+async def delete_partner(partner_id: str) -> None:
+    db = get_db()
+    await db.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
+    await db.commit()
+
+
+async def adopt_partners(session_id: str, account_id: str) -> None:
+    """Partners this browser added before signing in move to the account."""
+    db = get_db()
+    await db.execute(
+        "UPDATE partners SET owner_account_id = ? "
+        "WHERE owner_session_id = ? AND owner_account_id IS NULL",
+        (account_id, session_id),
+    )
+    await db.commit()
+
+
+async def delete_partners_of(account_id: str, session_ids: list[str]) -> None:
+    """Every partner on the account or added from one of its browsers."""
+    db = get_db()
+    await db.execute("DELETE FROM partners WHERE owner_account_id = ?", (account_id,))
+    for session_id in session_ids:
+        await db.execute(
+            "DELETE FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL",
+            (session_id,),
+        )
+    await db.commit()

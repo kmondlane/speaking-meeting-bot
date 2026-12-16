@@ -259,6 +259,9 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
                 update_talk(talk.id, talk)
         # So does private preparation written here as an invited partner.
         await move_private_prep(f"session:{old_session}", f"account:{account_id}")
+        from core.database import adopt_partners
+
+        await adopt_partners(old_session, account_id)
     await _fresh_session(response, account_id)
     return await _account_view(account_id, used["next"])
 
@@ -372,6 +375,9 @@ async def delete_my_account(client_request: Request, response: Response):
 
             await whatsapp_service.safely(whatsapp_service.opt_out(talk, "invitee"))
     await delete_private_prep(f"account:{account_id}")
+    from core.database import delete_partners_of
+
+    await delete_partners_of(account_id, [s for s in sessions if s])
     await delete_account(account_id)
     await _fresh_session(response, None)
     response.status_code = status.HTTP_204_NO_CONTENT
