@@ -199,6 +199,16 @@ no design, are built in the same style as the screens named. Each step adds to t
 2. **Link WhatsApp from the account page.** Integrations section
    (`integration_settings`), the connect card (`_6`), the QR panel (no
    design), the linked state (`_12`). Gateway calls for status and QR.
+   *Built 2026-12-16.* The WAHA session is one number for the whole
+   deployment, so whoever scans the code owns it: only accounts listed in
+   `DIADI_WHATSAPP_OWNERS` (emails) can start linking or see the code.
+   When that's unset, any signed-in account can outside production, and
+   none can in production. Others see one line ("WhatsApp: linked"). Once
+   the owner clicks Done on the linked card, a linked number shows as one
+   "Active" row like `integration_settings`, above "Delete your account". Left
+   out for now: `_6`'s "Or manually upload a chat export" (the fallback
+   for short history, step 3) and unlinking from Diadi (unlink from the
+   phone's Linked devices).
 3. **Pick your people and import.** Gateway `list_chats` and
    `chat_messages`, the picker (`_17` with our rules), the import with
    progress (`_14`), encrypted `chat_messages` storage. Stand-ins in
@@ -220,5 +230,19 @@ no design, are built in the same style as the screens named. Each step adds to t
 - Legal read on analysing the other person's messages, before others use it.
 - Whether "your view" may ever be shared with the partner, for example
   once they join and opt in. Off for now.
-- The partner cap (10) and the 90-day window: guesses to try with Kris.
-- Encryption key handling on Cloud Run (Secret Manager) versus locally.
+- The partner cap and the history window. **Defaults, picked 2026-12-16
+  to keep building; change them freely:** at most 10 people per import,
+  and messages from the last 90 days (as far back as WhatsApp gives a
+  newly linked device, which is often less). Both are settings
+  (`DIADI_IMPORT_MAX_PEOPLE`, `DIADI_IMPORT_DAYS`).
+- Encryption key. **Default, picked 2026-12-16; change freely:** each
+  imported message's text is encrypted with AES-256-GCM (Python's
+  `cryptography`) under a key in `DIADI_MESSAGES_KEY` (32 random bytes,
+  base64). Locally it lives in the backend's `.env`; on Cloud Run it's a
+  Secret Manager secret given to the service as that variable, like the
+  other API keys. Each row records which key it was written with, so a
+  new key can take over while `DIADI_MESSAGES_KEY_OLD` still reads older
+  rows. With no key set, the import refuses to start rather than store
+  text in the clear. A lost key means imported messages can't be read
+  and have to be imported again; nothing else is affected. The database
+  backups hold only the encrypted text.

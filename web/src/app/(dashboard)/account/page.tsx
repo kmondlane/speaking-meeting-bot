@@ -5,13 +5,12 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut, Mail, Trash2 } from "lucide-react";
-import { SignInForm, devPath } from "@/components/account";
+import { SignInForm, WhatsAppIntegration, devPath } from "@/components/account";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
-import { getWhatsAppDeploymentStatus, parseError } from "@/lib/api";
+import { parseError } from "@/lib/api";
 import { changeEmail, deleteAccount, getAccount, renameAccount, signOut } from "@/lib/api/auth";
 
 /** Your account: who you're signed in as, your name, signing out, and deleting it all. */
@@ -38,6 +37,7 @@ function Account() {
       {isLoading || !data ? null : data.signed_in ? (
         <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
       ) : (
+        <>
         <Card>
           <CardHeader>
             <CardTitle className="font-serif text-xl">Sign in</CardTitle>
@@ -55,8 +55,9 @@ function Account() {
             )}
           </CardContent>
         </Card>
+        <WhatsAppIntegration />
+        </>
       )}
-      <WhatsAppLine />
     </div>
   );
 }
@@ -80,39 +81,6 @@ function SignInUnavailable() {
         instead of being emailed.
       </p>
     </div>
-  );
-}
-
-const WHATSAPP_STATE: Record<string, string> = {
-  off: "off",
-  linked: "linked",
-  not_linked: "not linked",
-  unreachable: "can't be reached right now",
-};
-
-/** Read-only: whether this Diadi's own WhatsApp number is linked. */
-function WhatsAppLine() {
-  const { data } = useQuery({
-    queryKey: ["whatsapp-deployment"],
-    queryFn: getWhatsAppDeploymentStatus,
-    retry: false,
-  });
-  if (!data) return null;
-  return (
-    <p id="whatsapp" className="flex scroll-mt-24 items-center gap-2 text-sm text-muted-foreground">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "h-2 w-2 shrink-0 rounded-full",
-          data.state === "linked"
-            ? "bg-status-active"
-            : data.state === "unreachable"
-              ? "bg-status-warning"
-              : "bg-muted-foreground/50",
-        )}
-      />
-      WhatsApp: {WHATSAPP_STATE[data.state] ?? data.state}
-    </p>
   );
 }
 
@@ -176,6 +144,9 @@ function SignedIn({ email, name }: { email: string; name: string }) {
           </Button>
         </CardContent>
       </Card>
+
+      {/* Integrations before the delete card, which stays last. */}
+      <WhatsAppIntegration />
 
       <Card>
         <CardHeader>
