@@ -33,6 +33,7 @@ Exit status is 1 if any step failed.
 
 import asyncio
 import base64
+import json
 import os
 import re
 import signal
@@ -105,6 +106,8 @@ class Server:
             PIPECAT_INTERNAL_TOKEN=PIPECAT_TOKEN,
             PORT=API.rsplit(":", 1)[-1],
             STANDIN_WAHA_PORT=WAHA_PORT,
+            # Alice links WhatsApp from her account page (first_run).
+            DIADI_WHATSAPP_OWNERS=f"alice-{RUN}@example.com",
         )
         if MODE == "production":
             env.update(
@@ -501,6 +504,16 @@ def mailed_link(to: str, subject: str, after: int = 0) -> str:
                 return found.group(0)
         time.sleep(0.5)
     raise AssertionError(f'no "{subject}" mail reached {to}')
+
+
+def _standin_session(status: str) -> None:
+    """Set the stand-in WhatsApp gateway's session status (STOPPED, WORKING...)."""
+    request = urllib.request.Request(
+        f"{WAHA}/_standin/session",
+        data=json.dumps({"status": status}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(request, timeout=5).close()
 
 
 def waha_calls(op: str) -> list:
@@ -929,14 +942,22 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         await expect(thread.get_by_text("via WhatsApp")).to_be_visible()
 
     async def account_shows_link():
+        # Alice owns this Diadi's WhatsApp: she sees which number is linked.
         await alice.goto(f"{WEB}/account")
-        await expect(alice.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+        row = alice.get_by_role("group", name="WhatsApp")
+        await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+        await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
+        # Bob doesn't: one line, no number, and no way to link.
+        await bob.goto(f"{WEB}/account")
+        await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("0009")).to_have_count(0)
+        await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
     await walk.step("Alice opts in to a WhatsApp chat with Bob and waits for him", alice_joins)
     await walk.step("Bob opts in from his invite page and Diadi makes one group of the two", bob_joins)
     await walk.step("Alice's note in Diadi reaches the WhatsApp group", alice_writes)
     await walk.step("Bob's WhatsApp message shows up in Alice's follow-ups", bob_writes_on_whatsapp)
-    await walk.step("The account page says Diadi's WhatsApp number is linked", account_shows_link)
+    await walk.step("The account page shows the linked number to its owner and only the state to Bob", account_shows_link)
 
 
 NEXT_GOAL = "Plan the March launch week together"
@@ -1013,6 +1034,14 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+async def _midshot(page: Page, walk: Walk, label: str) -> None:
+    """A screenshot partway through a step, for checking a state against its design."""
+    await page.wait_for_timeout(300)
+    await page.screenshot(
+        path=str(OUT / walk.name / f"{walk.n:02d}-mid-{label}.png"), full_page=True
+    )
+
+
 async def first_run(alice: Page, walk: Walk) -> None:
     """A new account opens on the welcome; Alice adds someone by hand, before
     any talk (docs/diadi-first-run.md, step 1), and removes them again."""
@@ -1061,6 +1090,51 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners")
         await expect(alice.get_by_text("No talks yet")).to_be_visible(timeout=WAIT)
 
+    async def links_whatsapp():
+        # The stand-in's session has no phone yet.
+        _standin_session("STOPPED")
+        try:
+            await alice.goto(f"{WEB}/hub")
+            await alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp")).click()
+            await alice.wait_for_url(re.compile(r".*/account#whatsapp$"), timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="Integrations")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="Link WhatsApp")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("What linking means")).to_be_visible()
+            # Integrations come before the delete card, which stays last.
+            above = await alice.evaluate(
+                """() => {
+                  const integrations = document.getElementById('integrations-heading');
+                  const del = Array.from(document.querySelectorAll('h3, h2, div'))
+                    .find((el) => el.textContent.trim() === 'Delete your account');
+                  return !!(integrations && del &&
+                    integrations.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING);
+                }"""
+            )
+            assert above, "Integrations should come before Delete your account"
+            await _midshot(alice, walk, "connect")
+            await alice.get_by_role("button", name="Connect phone number").click()
+            await expect(alice.get_by_role("heading", name="Scan with your phone")).to_be_visible(timeout=WAIT)
+            qr = alice.get_by_test_id("whatsapp-qr")
+            await expect(qr).to_be_visible(timeout=WAIT)
+            assert await qr.evaluate("img => img.naturalWidth") > 0, "the code to scan didn't load"
+            await expect(alice.get_by_text("Tap Link a device")).to_be_visible()
+            await _midshot(alice, walk, "scan")
+            # The phone scans the code.
+            _standin_session("WORKING")
+            await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("Linked to the number ending 0009 (Diadi).")).to_be_visible()
+            await _midshot(alice, walk, "linked")
+            # Done folds the card into one Connected Services row.
+            await alice.get_by_role("button", name="Done").click()
+            row = alice.get_by_role("group", name="WhatsApp")
+            await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+            await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
+            await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_have_count(0)
+            assert len(waha_calls("start_session")) == 1, waha_calls("start_session")
+            assert waha_calls("qr"), "Diadi never asked for the code to scan"
+        finally:
+            _standin_session("WORKING")
+
     async def removes_carol():
         await alice.goto(f"{WEB}/partners/{carol['id']}")
         await alice.get_by_role("button", name="Remove Carol").click()
@@ -1075,6 +1149,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Starting a talk from Carol's page picks Carol in the wizard", start_talk_with_carol)
     await walk.step("The hub and the partners list show Carol while there are no talks", hub_and_list_show_carol)
     await walk.step("Alice removes Carol and the welcome comes back", removes_carol)
+    await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)
 
 
 async def desktop(pw, server: Server, report: Report) -> None:

@@ -957,5 +957,17 @@ class WhatsAppStatus(BaseModel):
     other: WhatsAppPerson
 
 
+class WhatsAppLink(BaseModel):
+    """This Diadi's WhatsApp link, for the account page."""
+
+    state: str = Field(
+        ...,
+        description="'off', 'linked', 'scan_qr', 'starting', 'stopped', 'failed' or 'unreachable'",
+    )
+    can_link: bool = Field(..., description="Whether this account may link a phone")
+    phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
+    name: Optional[str] = Field(None, description="WhatsApp name, owner only")
+
+
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")

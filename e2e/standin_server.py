@@ -28,6 +28,7 @@ Run with the project's environment, for example:
         poetry run python e2e/standin_server.py
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -126,6 +127,13 @@ class _Waha(BaseHTTPRequestHandler):
     calls: list = []
     groups: dict = {}
     lock = threading.Lock()
+    # The session's WAHA status. The walk sets it (POST /_standin/session) to
+    # act out linking a phone: STOPPED, then SCAN_QR_CODE, then WORKING.
+    status = "WORKING"
+    # A real 1x1 PNG, for the code to scan.
+    qr_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
     backend = "http://127.0.0.1:7014"
 
     def _json(self, status: int, body) -> None:
@@ -159,11 +167,21 @@ class _Waha(BaseHTTPRequestHandler):
             return
         parts = path.strip("/").split("/")
         if path == "/api/sessions/default":
+            status = type(self).status
             return self._json(200, {
                 "name": "default",
-                "status": "WORKING",
-                "me": {"id": f"{DIADI_NUMBER}@c.us", "pushName": "Diadi"},
+                "status": status,
+                "me": {"id": f"{DIADI_NUMBER}@c.us", "pushName": "Diadi"}
+                if status == "WORKING" else None,
                 "engine": {"engine": "GOWS"},
+            })
+        if path == "/api/default/auth/qr":
+            if type(self).status != "SCAN_QR_CODE":
+                return self._json(422, {"message": "Session is not waiting for a scan"})
+            self._record("qr")
+            return self._json(200, {
+                "mimetype": "image/png",
+                "data": base64.b64encode(type(self).qr_png).decode(),
             })
         if parts[:3] == ["api", "default", "groups"] and len(parts) == 6 and parts[4:] == ["participants", "v2"]:
             members = self.groups.get(parts[3], [])
@@ -187,6 +205,9 @@ class _Waha(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         if path == "/_standin/incoming":
             return self._incoming(self._body())
+        if path == "/_standin/session":
+            type(self).status = self._body()["status"]
+            return self._json(200, {"status": type(self).status})
         if not self._authorised():
             return
         body = self._body()
@@ -210,6 +231,11 @@ class _Waha(BaseHTTPRequestHandler):
         if parts[:3] == ["api", "default", "groups"] and parts[4:] == ["leave"]:
             self._record("leave_group", group_id=parts[3])
             return self._json(200, {})
+        if path == "/api/sessions/default/start":
+            self._record("start_session")
+            if type(self).status in ("STOPPED", "FAILED"):
+                type(self).status = "SCAN_QR_CODE"
+            return self._json(201, {"name": "default", "status": type(self).status})
         if path == "/api/sendText":
             self._record("send_text", chat_id=body.get("chatId"), text=body.get("text"))
             return self._json(201, {"id": f"true_{body.get('chatId')}_standin"})
