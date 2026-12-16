@@ -57,6 +57,8 @@ OUT = Path(os.environ.get("E2E_OUT", "e2e-out")).resolve()
 RUN = str(int(time.time()))
 MEETING = "https://meet.google.com/abc-defg-hij"
 GOAL = "Agree on the launch date and who does what"
+# Alice's account on the phone pass, apart from the desktop one.
+PHONE_ALICE = f"alice-phone-{RUN}@example.com"
 WAIT = 15_000
 PIPECAT_TOKEN = "standin-pipecat-token"
 MODE = os.environ.get("E2E_ENV", "development")
@@ -107,7 +109,8 @@ class Server:
             PORT=API.rsplit(":", 1)[-1],
             STANDIN_WAHA_PORT=WAHA_PORT,
             # Alice links WhatsApp from her account page (first_run).
-            DIADI_WHATSAPP_OWNERS=f"alice-{RUN}@example.com",
+            # The phone pass links it again from a second account of hers.
+            DIADI_WHATSAPP_OWNERS=f"alice-{RUN}@example.com,{PHONE_ALICE}",
         )
         if MODE == "production":
             env.update(
@@ -1093,6 +1096,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     async def links_whatsapp():
         # The stand-in's session has no phone yet.
         _standin_session("STOPPED")
+        started = len(waha_calls("start_session"))
         try:
             await alice.goto(f"{WEB}/hub")
             await alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp")).click()
@@ -1130,7 +1134,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
             await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
             await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_have_count(0)
-            assert len(waha_calls("start_session")) == 1, waha_calls("start_session")
+            assert len(waha_calls("start_session")) == started + 1, waha_calls("start_session")
             assert waha_calls("qr"), "Diadi never asked for the code to scan"
         finally:
             _standin_session("WORKING")
@@ -1318,10 +1322,35 @@ async def phone(pw, report: Report) -> None:
     device["ignore_https_errors"] = LOCAL_TLS
     alice = await (await browser.new_context(**device)).new_page()
     bob = await (await browser.new_context(**device)).new_page()
+    # Alice again, signed in, for what needs an account: the rest of the
+    # phone pass stays without one.
+    member = await (await browser.new_context(**device)).new_page()
     walk.watch("alice", alice)
     walk.watch("bob", bob)
+    walk.watch("member", member)
     state: dict = {}
     bot = StandinBot()
+
+    async def signs_in():
+        await member.goto(f"{WEB}/")
+        await expect(member.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+        await member.get_by_role("link", name="Sign in to keep your talks on any device").click()
+        await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
+        await sign_in_from(member, PHONE_ALICE, "Alice")
+        await member.wait_for_url("**/hub", timeout=WAIT)
+        await expect(member.get_by_role("link", name="Account")).to_be_visible(timeout=WAIT)
+
+    async def account_then_delete():
+        await member.goto(f"{WEB}/account")
+        await expect(member.get_by_text(f"Signed in as {PHONE_ALICE}")).to_be_visible(timeout=WAIT)
+        row = member.get_by_role("group", name="WhatsApp")
+        await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+        await member.get_by_role("button", name="Delete my account").click()
+        await member.get_by_role("button", name="Delete everything").click()
+        await member.wait_for_url("**/hub", timeout=WAIT)
+        await expect(member.get_by_role("link", name="Sign in to keep your talks on any device")).to_be_visible(
+            timeout=WAIT
+        )
 
     async def nav():
         await alice.goto(f"{WEB}/hub")
@@ -1340,6 +1369,11 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
+        await walk.step("Alice signs in on her phone with an emailed link", signs_in)
+        if member.url.endswith("/hub"):
+            await first_run(member, walk)
+            await walk.narrow(member, ["/hub", "/partners", "/partners/new", "/account"])
+            await walk.step("Her account page works on the phone, and she deletes the account", account_then_delete)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
         await end_and_recap(alice, walk, state, bot)
