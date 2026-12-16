@@ -99,7 +99,7 @@ function WhatsAppLine() {
   });
   if (!data) return null;
   return (
-    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+    <p id="whatsapp" className="flex scroll-mt-24 items-center gap-2 text-sm text-muted-foreground">
       <span
         aria-hidden="true"
         className={cn(

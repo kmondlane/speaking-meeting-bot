@@ -3,11 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Users } from "lucide-react";
+import { ChevronRight, Plus, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
-import { HealthBadge } from "@/components/partners";
+import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { listPartners, parseError, shouldRetryQuery } from "@/lib/api";
 
 function formatDate(iso?: string | null): string {
@@ -16,8 +16,8 @@ function formatDate(iso?: string | null): string {
 }
 
 /**
- * PartnersPage lists everyone you've had a talk with, each with how the two
- * of you are doing as a status (not a score) and its trend.
+ * PartnersPage lists everyone you've had a talk with or added yourself, each
+ * with how the two of you are doing as a status (not a score) and its trend.
  */
 export default function PartnersPage() {
   const { data, isLoading, error, refetch } = useQuery({
@@ -28,11 +28,20 @@ export default function PartnersPage() {
 
   return (
     <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-6">
-      <header>
-        <h1 className="font-serif text-3xl font-semibold">Partners</h1>
-        <p className="text-muted-foreground mt-1">
-          How things are going with each person, from your check-ins and your talks.
-        </p>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl font-semibold">Partners</h1>
+          <p className="text-muted-foreground mt-1">
+            How things are going with each person, from your check-ins and your talks.
+          </p>
+        </div>
+        <Link
+          href="/partners/new"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Add someone
+        </Link>
       </header>
 
       {isLoading && (
@@ -51,8 +60,8 @@ export default function PartnersPage() {
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
           title="No partners yet"
-          description="Once you've had a talk, the person you talked with shows up here."
-          action={{ label: "Start a talk", href: "/talks/new" }}
+          description="Add the people you'd like to talk things through with, or start a talk and they show up here."
+          action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
 
@@ -66,6 +75,11 @@ export default function PartnersPage() {
               >
                 <Card className="hover:bg-muted/40 transition-colors">
                   <CardContent className="flex items-center gap-4 py-4">
+                    <PartnerAvatar
+                      partnerId={partner.id}
+                      name={partner.name}
+                      hasPhoto={partner.has_photo}
+                    />
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{partner.name}</span>
@@ -77,10 +91,12 @@ export default function PartnersPage() {
                         )}
                       </div>
                       <p className="text-sm text-muted-foreground truncate">
-                        {partner.relationship_context}
+                        {partner.relationship_context || partner.tags.join(" · ")}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {partner.talk_count} {partner.talk_count === 1 ? "talk" : "talks"}
+                        {partner.talk_count === 0
+                          ? "No talks yet"
+                          : `${partner.talk_count} ${partner.talk_count === 1 ? "talk" : "talks"}`}
                         {partner.last_talk_at ? ` · last on ${formatDate(partner.last_talk_at)}` : ""}
                       </p>
                     </div>

@@ -252,6 +252,9 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
             if talk.owner_session_id == old_session and not talk.owner_account_id:
                 talk.owner_account_id = account_id
                 update_talk(talk.id, talk)
+        from core.database import adopt_partners
+
+        await adopt_partners(old_session, account_id)
     await _fresh_session(response, account_id)
     return await _account_view(account_id, used["next"])
 
@@ -364,6 +367,9 @@ async def delete_my_account(client_request: Request, response: Response):
             from app.services import whatsapp_service
 
             await whatsapp_service.safely(whatsapp_service.opt_out(talk, "invitee"))
+    from core.database import delete_partners_of
+
+    await delete_partners_of(account_id, [s for s in sessions if s])
     await delete_account(account_id)
     await _fresh_session(response, None)
     response.status_code = status.HTTP_204_NO_CONTENT

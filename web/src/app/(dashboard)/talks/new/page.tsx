@@ -12,7 +12,7 @@ import {
   StepLaunch,
 } from "@/components/talk/wizard";
 import { createTalk, getTalk } from "@/lib/api/talks";
-import { listTalkRequests } from "@/lib/api/partners";
+import { getPartner, listTalkRequests } from "@/lib/api/partners";
 import type { TalkWizardFormData } from "@/components/talk/wizard/wizard-provider";
 import type { CreateTalkRequest } from "@/lib/api/types";
 import { Card } from "@/components/ui/card";
@@ -215,7 +215,9 @@ interface FromRequest {
 
 /**
  * A talk set up from an accepted request (/talks/new?from=<talk>&request=<id>)
- * starts with the partner, context, goal and chosen time filled in.
+ * starts with the partner, context, goal and chosen time filled in. One
+ * started from a partner's page (/talks/new?partner=<id>) starts with that
+ * person picked.
  */
 function useFromRequest(): FromRequest {
   const [state, setState] = useState<FromRequest>({ ready: false });
@@ -223,11 +225,32 @@ function useFromRequest(): FromRequest {
     const params = new URLSearchParams(window.location.search);
     const talkId = params.get("from");
     const requestId = params.get("request");
+    const partnerParam = params.get("partner");
+    let cancelled = false;
+    if (partnerParam && (!talkId || !requestId)) {
+      getPartner(partnerParam)
+        .then((partner) => {
+          if (cancelled) return;
+          setState({
+            ready: true,
+            initialData: {
+              partnerChoice: partner.id,
+              partnerName: partner.name,
+              relationshipContext: partner.relationship_context,
+            },
+          });
+        })
+        .catch(() => {
+          if (!cancelled) setState({ ready: true, error: "Couldn't find that person." });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
     if (!talkId || !requestId) {
       setState({ ready: true });
       return;
     }
-    let cancelled = false;
     (async () => {
       try {
         const [talk, list] = await Promise.all([getTalk(talkId), listTalkRequests(talkId)]);

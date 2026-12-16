@@ -8,7 +8,7 @@ import hmac
 import os
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     CheckIn,
@@ -28,6 +28,8 @@ from app.diadi_models import (
     HealthReasonModel,
     NotifyRequest,
     NotifyResponse,
+    PartnerCreateRequest,
+    PartnerPhotoUpload,
     PartnerDetail,
     PartnerListResponse,
     PartnerRememberResponse,
@@ -961,16 +963,28 @@ async def _choose_partner_id(
     from core.relationship_health import partner_key
 
     people = await _people(owner_session_id, account_id)
+    stored = await _stored(owner_session_id, account_id)
     if request.partner_id:
-        if request.partner_id not in people:
+        if request.partner_id not in people and request.partner_id not in stored:
             raise HTTPException(status_code=404, detail="Partner not found")
         return request.partner_id
     if not request.new_partner:
         key = partner_key(request.partner_name)
         for pid, (talks, roles) in reversed(list(people.items())):
-            if partner_key(_other_name(talks[-1], roles[talks[-1].id])) == key:
+            name = stored[pid]["name"] if pid in stored else None
+            if partner_key(name or _other_name(talks[-1], roles[talks[-1].id])) == key:
+                return pid
+        for pid, row in reversed(list(stored.items())):
+            if partner_key(row["name"]) == key:
                 return pid
     return "p_" + uuid.uuid4().hex[:16]
+
+
+async def _stored(session_id: Optional[str], account_id: Optional[str]) -> dict:
+    """Partners this person added themselves: id -> row."""
+    from core.database import partners_for
+
+    return {row["id"]: row for row in await partners_for(session_id, account_id)}
 
 
 async def _partner_groups(
@@ -1158,16 +1172,195 @@ async def get_health_by_invite_token(invite_token: str):
     return partner.health
 
 
+def _with_row(partner, row: Optional[dict]):
+    """What you told Diadi about someone wins over what a talk said."""
+    if not row:
+        return partner
+    return partner.model_copy(
+        update=dict(
+            name=row["name"],
+            relationship_context=row["relationship_context"]
+            or partner.relationship_context,
+            tags=row["tags"],
+            source=row["source"],
+            has_photo=row["has_photo"],
+        )
+    )
+
+
+def _partner_alone(row: dict, with_talks: bool):
+    """Someone you added who you haven't had a talk with yet."""
+    from core.relationship_health import not_remembered
+
+    fields = dict(
+        id=row["id"],
+        name=row["name"],
+        relationship_context=row["relationship_context"],
+        talk_count=0,
+        last_talk_at=None,
+        health=_health_model(not_remembered()),
+        tags=row["tags"],
+        source=row["source"],
+        has_photo=row["has_photo"],
+    )
+    return PartnerDetail(**fields, talks=[]) if with_talks else PartnerSummary(**fields)
+
+
 @router.get("/partners", tags=["partners"], response_model=PartnerListResponse)
 async def list_partners(client_request: Request):
-    """Everyone you've had a talk with, each with the pair's health status."""
-    people = await _people(*_me(client_request))
+    """Everyone you've had a talk with or added yourself, each with the pair's
+    health status. Most recent first: the last talk, or when you added them."""
+    me = _me(client_request)
+    people = await _people(*me)
+    stored = await _stored(*me)
     partners = [
-        await _partner(pid, talks, with_talks=False, roles=roles)
+        _with_row(await _partner(pid, talks, with_talks=False, roles=roles), stored.get(pid))
         for pid, (talks, roles) in people.items()
     ]
-    partners.sort(key=lambda p: p.last_talk_at or "", reverse=True)
+    partners += [_partner_alone(row, False) for pid, row in stored.items() if pid not in people]
+    added = {pid: row["created_at"] for pid, row in stored.items()}
+    partners.sort(key=lambda p: p.last_talk_at or added.get(p.id, ""), reverse=True)
     return PartnerListResponse(partners=partners)
+
+
+@router.post(
+    "/partners",
+    tags=["partners"],
+    response_model=PartnerSummary,
+    status_code=status.HTTP_201_CREATED,
+    responses={429: {"description": "Too many partners added"}},
+)
+async def add_partner(body: PartnerCreateRequest, client_request: Request):
+    """Add someone yourself, before any talk: their name, how you'd describe
+    the bond, and tags. Only you see what you write here."""
+    import uuid
+    from datetime import datetime, timezone
+
+    from core.database import save_partner
+
+    session_id, account_id = _me(client_request)
+    if not session_id and not account_id:
+        raise HTTPException(status_code=401, detail="No session")
+    _limit(client_request, "partner_add", 60, "You've added a lot of people. Try again later.")
+    if len(await _stored(session_id, account_id)) >= MAX_PARTNERS:
+        raise HTTPException(status_code=429, detail=f"You can add up to {MAX_PARTNERS} people")
+    now = datetime.now(timezone.utc).isoformat()
+    row = dict(
+        id="p_" + uuid.uuid4().hex[:16],
+        owner_session_id=session_id,
+        owner_account_id=account_id,
+        name=body.name,
+        relationship_context=body.relationship_context.strip(),
+        tags=body.tags,
+        source="manual",
+        created_at=now,
+        updated_at=now,
+        has_photo=False,
+    )
+    await save_partner(row)
+    return _partner_alone(row, False)
+
+
+async def _my_partner_row(partner_id: str, client_request: Request) -> dict:
+    row = (await _stored(*_me(client_request))).get(partner_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    return row
+
+
+@router.delete(
+    "/partners/{partner_id}",
+    tags=["partners"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        404: {"description": "Not someone you added"},
+        409: {"description": "You have talks with them"},
+    },
+)
+async def remove_partner(partner_id: str, client_request: Request):
+    """Remove someone you added, with what you wrote about them and their
+    picture. Someone you've had talks with stays until those talks are deleted."""
+    from core.database import delete_partner
+
+    await _my_partner_row(partner_id, client_request)
+    if partner_id in await _people(*_me(client_request)):
+        raise HTTPException(
+            status_code=409, detail="Delete your talks with them first"
+        )
+    await delete_partner(partner_id)
+
+
+@router.post(
+    "/partners/{partner_id}/photo",
+    tags=["partners"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        400: {"description": "The content isn't valid base64"},
+        404: {"description": "Not someone you added"},
+        413: {"description": "Picture too large"},
+        415: {"description": "Not a PNG, JPEG or WebP picture"},
+    },
+)
+async def set_partner_photo(
+    partner_id: str, body: PartnerPhotoUpload, client_request: Request
+):
+    """A picture for someone you added (PNG, JPEG or WebP, up to 2 MB)."""
+    import base64
+    import binascii
+    from datetime import datetime, timezone
+
+    from core.database import set_partner_photo as save_photo
+
+    await _my_partner_row(partner_id, client_request)
+    if len(body.data_base64) > (MAX_PHOTO_BYTES * 4) // 3 + 8:
+        raise HTTPException(status_code=413, detail="Choose a picture under 2 MB")
+    try:
+        data = base64.b64decode(body.data_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="The picture couldn't be read")
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Choose a picture under 2 MB")
+    content_type = _image_type(data)
+    if not content_type:
+        raise HTTPException(status_code=415, detail="Choose a PNG, JPEG or WebP picture")
+    await save_photo(partner_id, data, content_type, datetime.now(timezone.utc).isoformat())
+
+
+@router.get(
+    "/partners/{partner_id}/photo",
+    tags=["partners"],
+    responses={404: {"description": "No picture"}},
+)
+async def get_partner_photo(partner_id: str, client_request: Request):
+    """The picture of someone you added. Only you can see it."""
+    from core.database import get_partner_photo as load_photo
+
+    await _my_partner_row(partner_id, client_request)
+    found = await load_photo(partner_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="No picture")
+    data, content_type = found
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+MAX_PARTNERS = 200
+MAX_PHOTO_BYTES = 2 * 1024 * 1024
+
+
+def _image_type(data: bytes) -> Optional[str]:
+    """The picture's type, read from its first bytes, not from what the
+    browser claimed."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 @router.get(
@@ -1177,12 +1370,18 @@ async def list_partners(client_request: Request):
     responses={404: {"description": "No talks with this partner"}},
 )
 async def get_partner(partner_id: str, client_request: Request):
-    """One partner: the pair's health status, why, and your talks together."""
-    people = await _people(*_me(client_request))
-    if partner_id not in people:
-        raise HTTPException(status_code=404, detail="Partner not found")
-    talks, roles = people[partner_id]
-    return await _partner(partner_id, talks, with_talks=True, roles=roles)
+    """One partner: the pair's health status, why, and your talks together.
+    Someone you added and haven't talked with yet has no talks."""
+    me = _me(client_request)
+    people = await _people(*me)
+    stored = await _stored(*me)
+    if partner_id in people:
+        talks, roles = people[partner_id]
+        partner = await _partner(partner_id, talks, with_talks=True, roles=roles)
+        return _with_row(partner, stored.get(partner_id))
+    if partner_id in stored:
+        return _partner_alone(stored[partner_id], True)
+    raise HTTPException(status_code=404, detail="Partner not found")
 
 
 @router.delete(

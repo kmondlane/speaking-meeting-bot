@@ -1,7 +1,7 @@
 /**
  * Partners and post-talk check-ins: the pair's relationship health.
  */
-import { apiRequest } from "./client";
+import { apiRequest, apiUrl } from "./client";
 import type {
   CheckInRequest,
   CheckInResponse,
@@ -10,7 +10,9 @@ import type {
   FollowUpPostRequest,
   NotifyRequest,
   NotifyResponse,
+  PartnerCreateRequest,
   PartnerDetail,
+  PartnerSummary,
   PartnerListResponse,
   PartnerRememberResponse,
   RelationshipHealth,
@@ -41,6 +43,43 @@ export function listPartners(): Promise<PartnerListResponse> {
 
 export function getPartner(partnerId: string): Promise<PartnerDetail> {
   return apiRequest<PartnerDetail>(`/partners/${encodeURIComponent(partnerId)}`);
+}
+
+/** Add someone yourself, before any talk. */
+export function addPartner(data: PartnerCreateRequest): Promise<PartnerSummary> {
+  return apiRequest<PartnerSummary>("/partners", { method: "POST", body: data });
+}
+
+/** Remove someone you added (only while you have no talks with them). */
+export function removePartner(partnerId: string): Promise<void> {
+  return apiRequest<void>(`/partners/${encodeURIComponent(partnerId)}`, { method: "DELETE" });
+}
+
+function readAsBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",", 2)[1] ?? "");
+    reader.onerror = () => reject(reader.error ?? new Error("Couldn't read the picture"));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** A picture for someone you added: PNG, JPEG or WebP, up to 2 MB. */
+export async function setPartnerPhoto(partnerId: string, file: Blob): Promise<void> {
+  const data_base64 = await readAsBase64(file);
+  await apiRequest<void>(`/partners/${encodeURIComponent(partnerId)}/photo`, {
+    method: "POST",
+    body: { data_base64 },
+  });
+}
+
+/** Their picture, fetched with your session (only you can see it). */
+export async function fetchPartnerPhoto(partnerId: string): Promise<Blob> {
+  const response = await fetch(apiUrl(`/partners/${encodeURIComponent(partnerId)}/photo`), {
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error(`No picture (${response.status})`);
+  return response.blob();
 }
 
 /** The same status the creator sees, for the invited partner (symmetric visibility). */
