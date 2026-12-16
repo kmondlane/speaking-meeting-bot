@@ -1,5 +1,7 @@
 """Partners you add yourself, before any talk (docs/diadi-first-run.md, step 1)."""
 
+# ruff: noqa: F811  (pytest fixtures imported from the flow tests)
+
 import base64
 
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
