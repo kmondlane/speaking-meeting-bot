@@ -506,6 +506,27 @@ def mailed_link(to: str, subject: str, after: int = 0) -> str:
     raise AssertionError(f'no "{subject}" mail reached {to}')
 
 
+async def prep_seen_by(page: Page, state: dict) -> dict:
+    """The private note and the file names this browser gets for the talk,
+    asked of the real API with the browser's own cookie and the invite link.
+    The invite page stops showing preparation once a talk ends, so the API is
+    the only place left to look."""
+    return await page.evaluate(
+        """async ([id, token]) => {
+          const q = `?invite_token=${encodeURIComponent(token)}`;
+          const get = async (path) => {
+            const r = await fetch(`/api/talks/${id}/${path}${q}`, { credentials: "include" });
+            if (!r.ok) throw new Error(`${path}: ${r.status}`);
+            return r.json();
+          };
+          const note = await get("prep");
+          const files = await get("files");
+          return { note: note.text, files: files.files.map((f) => f.name) };
+        }""",
+        [state["talk_id"], state["token"]],
+    )
+
+
 def _standin_session(status: str) -> None:
     """Set the stand-in WhatsApp gateway's session status (STOPPED, WORKING...)."""
     request = urllib.request.Request(
@@ -635,6 +656,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         shared_bob = bob.get_by_test_id("shared-files")
         await expect(shared_bob.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
         note = "I want to say I'm stretched thin."
+        state["bob_note"] = note
         await bob.locator("#prep-note").fill(note)
         await bob.get_by_role("button", name="Save notes").click()
         await expect(bob.get_by_test_id("private-prep").get_by_text("Saved", exact=True)).to_be_visible(
@@ -1207,6 +1229,30 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"Kept on your account"))).to_be_visible(timeout=WAIT)
 
+        async def prep_moves_with_bob():
+            # Bob wrote his note before he had an account; signing in here
+            # moves it to his account, so he still has it (PR 14).
+            seen = await prep_seen_by(bob, state)
+            assert seen["note"] == state["bob_note"], f"Bob lost his private note on signing in: {seen}"
+            assert "WhatsApp Chat.txt" in seen["files"], seen
+            assert "my notes.md" not in seen["files"], f"Bob sees Alice's private file: {seen}"
+
+        async def link_holder_sees_no_prep():
+            # Someone Bob forwarded the invite link to opens it in their own
+            # browser: they get the talk, but neither person's private
+            # preparation (PR 14).
+            context = await browser.new_context(**size)
+            try:
+                other = await context.new_page()
+                await other.goto(f"{WEB}/invite/{state['token']}")
+                await expect(other.get_by_text("Running late on this").first).to_be_visible(timeout=WAIT)
+                seen = await prep_seen_by(other, state)
+                assert seen["note"] == "", f"the invite link opened Bob's private note: {seen}"
+                assert "my notes.md" not in seen["files"], f"the invite link opened Alice's private file: {seen}"
+                assert "WhatsApp Chat.txt" in seen["files"], seen
+            finally:
+                await context.close()
+
         async def bob_lists():
             await bob.goto(f"{WEB}/hub")
             # The hub follows the Stitch home hub design: "Talk.", a greeting, Start a New Talk.
@@ -1293,6 +1339,8 @@ async def desktop(pw, server: Server, report: Report) -> None:
             )
 
         await walk.step("Bob keeps the talk on an account from his invite page", bob_keeps)
+        await walk.step("Bob's private note moves to his account with the talk", prep_moves_with_bob)
+        await walk.step("Someone else with Bob's invite link sees neither person's private preparation", link_holder_sees_no_prep)
         await walk.step("Bob finds the talk in his own list and Alice under Partners", bob_lists)
         await walk.step("Alice sees Bob's new notes marked, and the mark clears once read", alice_marks)
         await walk.step("Alice's partner page shows how they are doing", health_page)
