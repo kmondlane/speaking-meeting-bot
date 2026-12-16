@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Loader2, Lock, MessageCircle, Search, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
 import { importWhatsAppChats, listWhatsAppChats, parseError } from "@/lib/api";
 import type { WhatsAppChatChoice } from "@/lib/api/types";
 
@@ -201,7 +202,7 @@ function ChatRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <label htmlFor={id} className="block truncate text-lg font-semibold">
+        <label id={`${id}-name`} htmlFor={id} className="block truncate text-lg font-semibold">
           {chat.name}
         </label>
         <p className="text-sm text-muted-foreground">
@@ -209,34 +210,13 @@ function ChatRow({
           {chat.last_at ? `Last message ${lastActive(chat.last_at)}` : "No recent messages"}
         </p>
       </div>
-      <input
+      <Switch
         id={id}
-        type="checkbox"
-        role="switch"
-        aria-checked={picked}
         checked={picked}
         disabled={disabled}
-        onChange={onToggle}
-        className="peer sr-only"
+        onCheckedChange={onToggle}
+        aria-labelledby={`${id}-name`}
       />
-      <span
-        aria-hidden="true"
-        onClick={disabled ? undefined : onToggle}
-        className={cn(
-          "relative flex h-8 w-14 shrink-0 cursor-pointer items-center rounded-full px-1 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
-          picked ? "bg-primary" : "bg-input",
-          disabled && "cursor-not-allowed opacity-50",
-        )}
-      >
-        <span
-          className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-full bg-background shadow transition-transform",
-            picked && "translate-x-6",
-          )}
-        >
-          {picked && <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />}
-        </span>
-      </span>
     </li>
   );
 }
