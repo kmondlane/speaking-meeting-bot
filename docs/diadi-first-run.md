@@ -73,9 +73,17 @@ opens already knowing something useful about each of them.
 
 ## Where it goes: the Diadi screens
 
-The screens in `docs/Diadi screens` (described in
-`docs/DIADI_SCREENS_DOCUMENTATION.md`) are the target. What each one needs,
-against what the app has today:
+Two sets of designs exist. The newer Stitch export
+(`stitch_diadi_home_hub.zip`, January 2026; the app has matched it since
+PR 9) has only the home hub, session setup and facilitator calibration
+screens: no partner, account or integrations screens. Those exist only in
+the older set in `docs/Diadi screens` (December 2025, described in
+`docs/DIADI_SCREENS_DOCUMENTATION.md`). Until newer partner and account
+designs exist, the plan takes **what each screen shows** from the older
+set and **how it looks** from the Stitch export: Noto Serif and Manrope,
+sage green on cream, large rounded cards, the four-tab bottom bar.
+
+What each older screen needs, against what the app has today:
 
 | Screen (folder, file) | Shows | Today | To build |
 | --- | --- | --- | --- |
