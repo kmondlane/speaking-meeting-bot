@@ -1072,6 +1072,151 @@ def test_shared_files_and_private_preparation(client):
     assert client.portal.call(list_talk_files, talk_id) == []
 
 
+def _add_private_file(browser, talk_id, name, **extra):
+    added = browser.post(f"/talks/{talk_id}/files", json={
+        "name": name, "content_type": "text/plain", "visibility": "private",
+        "data_base64": _b64(b"I might leave."), **extra})
+    assert added.status_code == 201, added.text
+    return added.json()["id"]
+
+
+def _file_names(browser, talk_id, query=""):
+    return {f["name"] for f in browser.get(f"/talks/{talk_id}/files{query}").json()["files"]}
+
+
+def test_the_invite_link_does_not_open_the_partners_private_prep(client):
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    link = f"?invite_token={token}"
+    prep, files = f"/talks/{talk_id}/prep", f"/talks/{talk_id}/files"
+    partner = TestClient(client.app)
+    partner.put(prep, json={"invite_token": token, "text": "I might leave."})
+    file_id = _add_private_file(partner, talk_id, "mine.txt", invite_token=token)
+
+    # The creator made the link, so they hold it; someone else may have been
+    # sent it. Neither can read, list, open or remove what the partner wrote.
+    for other in (client, TestClient(client.app)):
+        assert other.get(prep + link).json()["text"] == ""
+        assert _file_names(other, talk_id, link) == set()
+        assert other.get(f"{files}/{file_id}/content{link}").status_code == 404
+        assert other.delete(f"{files}/{file_id}{link}").status_code == 404
+        # Writing through the link doesn't replace it either.
+        other.put(prep, json={"invite_token": token, "text": "Not the partner"})
+        other.put(prep, json={"invite_token": token, "text": ""})
+
+    # The partner still has it all in their own browser.
+    assert partner.get(prep + link).json()["text"] == "I might leave."
+    assert partner.get(f"{files}/{file_id}/content{link}").content == b"I might leave."
+    assert partner.delete(f"{files}/{file_id}{link}").status_code == 204
+
+
+def test_private_prep_follows_the_partner_who_signs_in(client, many_links):
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    link = f"?invite_token={token}"
+    prep = f"/talks/{talk_id}/prep"
+    phone, laptop = TestClient(client.app), TestClient(client.app)
+    phone.put(prep, json={"invite_token": token, "text": "From my phone"})
+    _add_private_file(phone, talk_id, "phone.txt", invite_token=token)
+    laptop.put(prep, json={"invite_token": token, "text": "From my laptop"})
+
+    _sign_in(phone, "bob@example.com")
+    assert phone.get(prep + link).json()["text"] == "From my phone"
+    # Signing in on a second device that has its own note loses neither.
+    _sign_in(laptop, "bob@example.com")
+    for device in (phone, laptop):
+        assert device.get(prep + link).json()["text"] == "From my phone\n\nFrom my laptop"
+        assert _file_names(device, talk_id, link) == {"phone.txt"}
+    assert client.get(prep + link).json()["text"] == ""
+
+    # Signed out, that browser is like anyone else with the link.
+    phone.post("/auth/sign-out")
+    assert phone.get(prep + link).json()["text"] == ""
+
+    # Deleting the account deletes it, rather than leaving it unreachable.
+    from core.database import get_db
+
+    async def stored():
+        notes = await get_db().execute_fetchall("SELECT 1 FROM private_notes")
+        kept = await get_db().execute_fetchall("SELECT 1 FROM talk_files")
+        return len(list(notes)), len(list(kept))
+
+    assert client.portal.call(stored) == (1, 1)
+    assert laptop.delete("/auth/me").status_code == 204
+    assert client.portal.call(stored) == (0, 0)
+
+
+def test_a_sign_in_link_someone_sends_you_does_not_take_your_private_prep(client, many_links):
+    from urllib.parse import parse_qs, urlparse
+
+    talk_id = _create_talk(client)
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    prep = f"/talks/{talk_id}/prep"
+    partner, attacker = TestClient(client.app), TestClient(client.app)
+    partner.put(prep, json={"invite_token": token, "text": "I might leave."})
+    asked = attacker.post("/auth/sign-in", json={"email": "attacker@example.com"}).json()
+    sent = parse_qs(urlparse(asked["dev_link"]).query)["token"][0]
+    assert partner.post("/auth/verify", json={"token": sent}).status_code == 200
+
+    _sign_in(attacker, "attacker@example.com")
+    assert attacker.get(f"{prep}?invite_token={token}").json()["text"] == ""
+
+
+def test_private_prep_from_before_it_had_an_author_is_kept_but_not_shown_to_link_holders(
+    tmp_path, monkeypatch
+):
+    import asyncio
+    import sqlite3
+
+    from core import database
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)
+    old.executescript(
+        """
+        CREATE TABLE user_sessions (id TEXT PRIMARY KEY, created_at TEXT, last_seen_at TEXT);
+        CREATE TABLE talks (id TEXT PRIMARY KEY, owner_session_id TEXT, data TEXT,
+            created_at TEXT, updated_at TEXT);
+        CREATE TABLE talk_files (id TEXT PRIMARY KEY, talk_id TEXT, owner_role TEXT,
+            visibility TEXT, name TEXT, content_type TEXT, kind TEXT, size INTEGER,
+            data BLOB, created_at TEXT);
+        CREATE TABLE talk_prep_notes (talk_id TEXT, role TEXT, text TEXT, updated_at TEXT,
+            PRIMARY KEY (talk_id, role));
+        INSERT INTO talks VALUES ('kept', 's', '{"invitee_account_id": "a_bob"}', '', '');
+        INSERT INTO talks VALUES ('link', 's', '{"invitee_account_id": null}', '', '');
+        INSERT INTO talk_prep_notes VALUES ('kept', 'creator', 'c1', ''), ('kept', 'invitee', 'i1', ''),
+            ('link', 'creator', 'c2', ''), ('link', 'invitee', 'i2', '');
+        INSERT INTO talk_files VALUES
+            ('f1', 'kept', 'invitee', 'private', 'n', 't', 'text', 1, 'x', ''),
+            ('f2', 'link', 'invitee', 'private', 'n', 't', 'text', 1, 'x', ''),
+            ('f3', 'link', 'creator', 'private', 'n', 't', 'text', 1, 'x', ''),
+            ('f4', 'link', 'invitee', 'shared', 'n', 't', 'text', 1, 'x', '');
+        """
+    )
+    old.close()
+    monkeypatch.setattr(database, "DB_PATH", str(path))
+
+    async def upgrade_twice():
+        for _ in range(2):  # a second start changes nothing
+            await database.init_db()
+            try:
+                db = database.get_db()
+                notes = await db.execute_fetchall(
+                    "SELECT talk_id, author, text FROM private_notes"
+                )
+                files = await db.execute_fetchall("SELECT id, author FROM talk_files")
+            finally:
+                await database.close_db()
+        return {tuple(row) for row in notes}, {tuple(row) for row in files}
+
+    notes, files = asyncio.run(upgrade_twice())
+    assert notes == {
+        ("kept", "creator", "c1"), ("kept", "account:a_bob", "i1"),
+        ("link", "creator", "c2"), ("link", "invitee", "i2"),
+    }
+    assert files == {("f1", "account:a_bob"), ("f2", "invitee"), ("f3", "creator"), ("f4", None)}
+
+
 def test_anonymous_mode_and_live_analysis_switches(client):
     from core.intervention_engine import InterventionEngine
     from core.talk_store import (

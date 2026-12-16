@@ -5,6 +5,10 @@ Shared text files also reach the facilitator as background for the talk.
 Private preparation never does, and never reaches the other person, so the
 facilitator stays even-handed: it is a place to get your own thoughts in
 order, not a channel for coaching one side.
+
+The invite link makes someone the partner, but it doesn't show who wrote the
+partner's private preparation: the creator has the link too. So that also
+needs the browser or the signed-in account that wrote it.
 """
 
 import base64
@@ -24,7 +28,7 @@ from app.diadi_models import (
     TalkFileListResponse,
     TalkFileUpload,
 )
-from app.diadi_routes import _limit, _role_for
+from app.diadi_routes import _limit, _me, _role_for
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
@@ -119,8 +123,22 @@ def _info(row: dict, role: str) -> TalkFileInfo:
     )
 
 
-def _visible_to(row: dict, role: str) -> bool:
-    return row["visibility"] == "shared" or row["owner_role"] == role
+def _author(role: str, client_request: Request) -> str:
+    """Who private preparation belongs to. The creator is already known by
+    session or account; a partner may be known only by the invite link, so
+    theirs belongs to their account or, until they sign in, this browser."""
+    if role == "creator":
+        return "creator"
+    session_id, account_id = _me(client_request)
+    if account_id:
+        return f"account:{account_id}"
+    if session_id:
+        return f"session:{session_id}"
+    raise HTTPException(status_code=403, detail="Not part of this talk")
+
+
+def _visible_to(row: dict, author: str) -> bool:
+    return row["visibility"] == "shared" or row["author"] == author
 
 
 async def _talk_and_role(talk_id: str, invite_token: Optional[str], client_request: Request):
@@ -144,11 +162,12 @@ async def list_files(talk_id: str, client_request: Request, invite_token: Option
     from core.database import list_talk_files
 
     talk, role = await _talk_and_role(talk_id, invite_token, client_request)
+    author = _author(role, client_request)
     rows = await list_talk_files(talk.id)
     return TalkFileListResponse(
         talk_id=talk.id,
         role=role,
-        files=[_info(row, role) for row in rows if _visible_to(row, role)],
+        files=[_info(row, role) for row in rows if _visible_to(row, author)],
         max_bytes=MAX_FILE_BYTES,
     )
 
@@ -199,6 +218,7 @@ async def add_file(talk_id: str, body: TalkFileUpload, client_request: Request):
         "kind": kind,
         "size": len(data),
         "created_at": datetime.utcnow().isoformat(),
+        "author": _author(role, client_request) if body.visibility == "private" else None,
     }
     await save_talk_file(row, data)
     logger.info(f"Talk {talk.id}: {role} added a {body.visibility} {kind} file")
@@ -218,7 +238,7 @@ async def file_content(
 
     talk, role = await _talk_and_role(talk_id, invite_token, client_request)
     row = await get_talk_file(talk.id, file_id, with_data=True)
-    if not row or not _visible_to(row, role):
+    if not row or not _visible_to(row, _author(role, client_request)):
         raise HTTPException(status_code=404, detail="File not found")
     content_type = row["content_type"]
     if row["kind"] == "text":
@@ -252,7 +272,7 @@ async def remove_file(
 
     talk, role = await _talk_and_role(talk_id, invite_token, client_request)
     row = await get_talk_file(talk.id, file_id)
-    if not row or not _visible_to(row, role):
+    if not row or not _visible_to(row, _author(role, client_request)):
         raise HTTPException(status_code=404, detail="File not found")
     if row["owner_role"] != role:
         raise HTTPException(status_code=403, detail="Only the person who added it can remove it")
@@ -267,11 +287,12 @@ async def remove_file(
     responses={403: {"description": "Not part of this talk"}, 404: {"description": "Talk not found"}},
 )
 async def get_prep(talk_id: str, client_request: Request, invite_token: Optional[str] = None):
-    """Your private preparation note. Each person sees only their own."""
-    from core.database import get_prep_note
+    """Your private preparation note. Each person sees only their own; with
+    only the invite link, a note written elsewhere reads as empty."""
+    from core.database import get_private_note
 
     talk, role = await _talk_and_role(talk_id, invite_token, client_request)
-    row = await get_prep_note(talk.id, role)
+    row = await get_private_note(talk.id, _author(role, client_request))
     return PrepNote(
         talk_id=talk.id,
         role=role,
@@ -288,13 +309,13 @@ async def get_prep(talk_id: str, client_request: Request, invite_token: Optional
 )
 async def save_prep(talk_id: str, body: PrepNoteUpdate, client_request: Request):
     """Save your private preparation note. An empty note removes it."""
-    from core.database import set_prep_note
+    from core.database import set_private_note
 
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
     _limit(client_request, "prep_notes", 120, "Too many saves. Try again later.")
     text = body.text.strip()
     now = datetime.utcnow().isoformat()
-    await set_prep_note(talk.id, role, text, now)
+    await set_private_note(talk.id, _author(role, client_request), text, now)
     return PrepNote(talk_id=talk.id, role=role, text=text, updated_at=now if text else None)
 
 

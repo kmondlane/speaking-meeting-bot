@@ -118,7 +118,7 @@ export function StepIdentity() {
           {/* Past partners */}
           {pastPartners.length > 0 && (
             <div className="space-y-2">
-              <p className={EYEBROW}>Talk with someone again</p>
+              <p className={EYEBROW}>Your people</p>
               <div className="flex flex-wrap gap-2">
                 {pastPartners.map((partner) => (
                   <Button
@@ -176,12 +176,14 @@ export function StepIdentity() {
             )}
             {picked && (
               <p className="text-xs text-muted-foreground">
-                This talk joins your earlier talks with {picked.name}.
+                {picked.talk_count > 0
+                  ? `This talk joins your earlier talks with ${picked.name}.`
+                  : `This is your first talk with ${picked.name}.`}
               </p>
             )}
             {sameName && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>You&apos;ve talked with a {sameName.name} before. Same person?</span>
+                <span>You already have a {sameName.name} in your people. Same person?</span>
                 <Button
                   type="button"
                   size="sm"

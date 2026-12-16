@@ -2,15 +2,21 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { useParams, useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
-import { HealthBadge, HealthReasons, RememberToggle, WhatsAppChat } from "@/components/partners";
-import { getPartner, parseError, shouldRetryQuery } from "@/lib/api";
-import type { PartnerTalk } from "@/lib/api/types";
+import {
+  HealthBadge,
+  HealthReasons,
+  PartnerAvatar,
+  RememberToggle,
+  WhatsAppChat,
+} from "@/components/partners";
+import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
+import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
 
 function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -73,10 +79,32 @@ export default function PartnerPage() {
 
       {data && (
         <>
-          <header className="space-y-2">
+          <header className="flex flex-col items-center gap-3 text-center">
+            <PartnerAvatar
+              partnerId={data.id}
+              name={data.name}
+              hasPhoto={data.has_photo}
+              className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
+            />
             <h1 className="font-serif text-3xl font-semibold">{data.name}</h1>
-            <p className="text-muted-foreground">{data.relationship_context}</p>
+            {data.tags.length > 0 && (
+              <ul className="flex flex-wrap justify-center gap-2" aria-label="Tags">
+                {data.tags.map((tag) => (
+                  <li
+                    key={tag}
+                    className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-secondary"
+                  >
+                    {tag}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {data.relationship_context && (
+              <p className="max-w-prose text-muted-foreground">{data.relationship_context}</p>
+            )}
           </header>
+
+          {data.talk_count === 0 && <FirstTalk partner={data} />}
 
           <Card>
             <CardHeader>
@@ -102,16 +130,19 @@ export default function PartnerPage() {
             </CardContent>
           </Card>
 
-          <RememberToggle
-            key={String(data.you_remember)}
-            partnerId={data.id}
-            partnerName={data.name}
-            rememberedBy={data.you_remember ? ["creator"] : []}
-          />
+          {data.talk_count > 0 && (
+            <RememberToggle
+              key={String(data.you_remember)}
+              partnerId={data.id}
+              partnerName={data.name}
+              rememberedBy={data.you_remember ? ["creator"] : []}
+            />
+          )}
 
           {/* One WhatsApp chat per pair: the latest talk stands for it. */}
           {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
 
+          {data.talk_count > 0 && (
           <section className="space-y-3">
             <h2 className="font-serif text-xl font-semibold">Talks together</h2>
             <ul className="space-y-2">
@@ -133,8 +164,78 @@ export default function PartnerPage() {
               ))}
             </ul>
           </section>
+          )}
+
+          {data.source === "manual" && data.talk_count === 0 && <RemovePartner partner={data} />}
         </>
       )}
+    </div>
+  );
+}
+
+/** Someone you added and haven't talked with yet: the way to a first talk. */
+function FirstTalk({ partner }: { partner: PartnerDetail }) {
+  const firstName = partner.name.trim().split(/\s+/)[0] || partner.name;
+  return (
+    <section
+      aria-labelledby="first-talk-title"
+      className="relative overflow-hidden rounded-[24px] bg-card p-6 shadow-card md:p-8"
+    >
+      <h2 id="first-talk-title" className="font-serif text-2xl font-bold">
+        No talks with {firstName} yet
+      </h2>
+      <p className="mt-2 text-muted-foreground">
+        Start one when you&apos;re ready. Diadi invites {firstName} and keeps the talk fair for
+        both of you.
+      </p>
+      <Link
+        href={`/talks/new?partner=${encodeURIComponent(partner.id)}`}
+        className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-auto sm:px-10"
+      >
+        Start talk with {firstName}
+        <ArrowRight className="h-5 w-5" aria-hidden="true" />
+      </Link>
+    </section>
+  );
+}
+
+/** Remove someone you added, with what you wrote and their picture. */
+function RemovePartner({ partner }: { partner: PartnerDetail }) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = React.useState(false);
+  const remove = useMutation({
+    mutationFn: () => removePartner(partner.id),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["partners"] });
+      router.push("/partners");
+    },
+  });
+  if (!confirming) {
+    return (
+      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirming(true)}>
+        Remove {partner.name}
+      </Button>
+    );
+  }
+  return (
+    <div role="group" aria-label={`Remove ${partner.name}`} className="space-y-3 rounded-card border p-4">
+      <p className="text-sm">
+        Remove {partner.name} from Diadi? What you wrote about them and their picture are deleted.
+      </p>
+      {remove.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {parseError(remove.error).message}
+        </p>
+      )}
+      <div className="flex gap-2">
+        <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
+          {remove.isPending ? "Removing…" : "Remove"}
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+          Keep
+        </Button>
+      </div>
     </div>
   );
 }

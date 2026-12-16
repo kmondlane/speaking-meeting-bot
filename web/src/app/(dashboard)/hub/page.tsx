@@ -6,10 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Sprout } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountChip } from "@/components/account";
-import { ActiveTalkCard, RecentTalksList, SearchBar } from "@/components/hub";
-import { EmptyState } from "@/components/common";
+import { ActiveTalkCard, RecentTalksList, SearchBar, Welcome, YourPeople } from "@/components/hub";
 import { InlineErrorFallback } from "@/components/error";
-import { listTalks, parseError, shouldRetryQuery } from "@/lib/api";
+import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import type { Talk as ApiTalk } from "@/lib/api/types";
 import type { Talk, TalkStatus } from "@/types/talk";
@@ -73,6 +72,15 @@ export default function HubPage() {
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
 
+  // The people you've added, so a hub with no talks yet isn't empty.
+  const partnersQuery = useQuery({
+    queryKey: ["partners"],
+    queryFn: listPartners,
+    enabled: data?.length === 0,
+    retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
+  });
+  const partners = partnersQuery.data?.partners ?? [];
+
   const talks = data || [];
 
   // Find active talks (ready, in_progress, or paused)
@@ -107,8 +115,9 @@ export default function HubPage() {
       )
     : recentTalks;
 
-  // Loading state
-  if (isLoading) {
+  // Loading state (with no talks, wait for partners too, so the welcome
+  // doesn't flash for someone who has added people)
+  if (isLoading || (talks.length === 0 && partnersQuery.isLoading)) {
     return (
       <div className="p-4 sm:p-6 md:p-8">
         <div className="max-w-4xl mx-auto">
@@ -146,36 +155,27 @@ export default function HubPage() {
     );
   }
 
-  // Empty state - no talks at all
+  // A new account: no talks and nobody added yet. If partners couldn't
+  // load, the welcome still offers every way in.
+  if (talks.length === 0 && partners.length === 0) {
+    return (
+      <div className="p-4 sm:p-6 md:p-8">
+        <Welcome />
+      </div>
+    );
+  }
+
+  // People added, no talks yet: the start card and your people.
   if (talks.length === 0) {
     return (
       <div className="p-4 sm:p-6 md:p-8">
         <div className="max-w-4xl mx-auto">
           <HubHeader />
-          <div className="mt-16">
-            <EmptyState
-              icon={
-                <svg
-                  className="h-16 w-16"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={1}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-                  />
-                </svg>
-              }
-              title="Welcome to Diadi"
-              description="Start your first facilitated conversation. Diadi helps you have the conversations you've been avoiding."
-              action={{
-                label: "Start Your First Talk",
-                href: "/talks/new",
-              }}
-            />
+          <div className="mt-8">
+            <StartSessionCard />
+          </div>
+          <div className="mt-8">
+            <YourPeople partners={partners} />
           </div>
         </div>
       </div>

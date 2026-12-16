@@ -1,0 +1,112 @@
+"""Partners you add yourself, before any talk (docs/diadi-first-run.md, step 1)."""
+
+# ruff: noqa: F811  (pytest fixtures imported from the flow tests)
+
+import base64
+
+from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
+    _another_browser,
+    _create_talk,
+    _sign_in,
+    client,
+    many_links,
+)
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def _b64(data: bytes) -> dict:
+    return {"data_base64": base64.b64encode(data).decode()}
+
+
+def _add(client, **body):
+    added = client.post(
+        "/partners",
+        json={"name": "Bob", "relationship_context": "Brother", "tags": ["Family"], **body},
+    )
+    assert added.status_code == 201, added.text
+    return added.json()
+
+
+def test_a_partner_can_exist_before_any_talk(client):
+    bob = _add(client, tags=["Family", " Family ", "Friend"])
+    assert bob["talk_count"] == 0 and bob["last_talk_at"] is None
+    assert bob["source"] == "manual" and bob["tags"] == ["Family", "Friend"]
+    assert bob["health"]["status"] == "too_early"
+
+    listed = client.get("/partners").json()["partners"]
+    assert [p["id"] for p in listed] == [bob["id"]]
+    detail = client.get(f"/partners/{bob['id']}").json()
+    assert detail["talks"] == [] and detail["relationship_context"] == "Brother"
+
+    # Only the person who added them sees them.
+    stranger = _another_browser(client)
+    assert stranger.get("/partners").json()["partners"] == []
+    assert stranger.get(f"/partners/{bob['id']}").status_code == 404
+    assert stranger.delete(f"/partners/{bob['id']}").status_code == 404
+
+
+def test_a_name_is_needed(client):
+    assert client.post("/partners", json={"name": "   "}).status_code == 422
+    assert client.post("/partners", json={}).status_code == 422
+
+
+def test_a_talk_with_someone_you_added_joins_them(client):
+    bob = _add(client, name="Bob Smith")
+    talk_id = _create_talk(client, partner_name="Bobby", partner_id=bob["id"])
+    partners = client.get("/partners").json()["partners"]
+    assert len(partners) == 1
+    # What you wrote about them wins over the name typed for the talk.
+    assert partners[0]["id"] == bob["id"] and partners[0]["name"] == "Bob Smith"
+    assert partners[0]["talk_count"] == 1 and partners[0]["source"] == "manual"
+
+    # Someone you have talks with stays until those talks go.
+    assert client.delete(f"/partners/{bob['id']}").status_code == 409
+    assert client.delete(f"/talks/{talk_id}").status_code == 204
+    assert client.get(f"/partners/{bob['id']}").json()["talk_count"] == 0
+    assert client.delete(f"/partners/{bob['id']}").status_code == 204
+    assert client.get("/partners").json()["partners"] == []
+
+
+def test_typing_their_name_finds_someone_you_added(client):
+    bob = _add(client)
+    _create_talk(client, partner_name="bob")
+    partners = client.get("/partners").json()["partners"]
+    assert [(p["id"], p["talk_count"]) for p in partners] == [(bob["id"], 1)]
+
+
+def test_a_picture_for_someone_you_added(client):
+    bob = _add(client)
+    url = f"/partners/{bob['id']}/photo"
+    assert client.get(url).status_code == 404
+
+    sent = client.post(url, json=_b64(PNG))
+    assert sent.status_code == 204, sent.text
+    shown = client.get(url)
+    # The type comes from the bytes.
+    assert shown.content == PNG and shown.headers["content-type"] == "image/png"
+    assert client.get(f"/partners/{bob['id']}").json()["has_photo"] is True
+
+    fake = client.post(url, json=_b64(b"<svg/>"))
+    assert fake.status_code == 415
+    big = client.post(url, json=_b64(PNG + b"0" * 2 * 1024 * 1024))
+    assert big.status_code == 413
+    assert client.post(url, json={"data_base64": "not base64!"}).status_code == 400
+    assert _another_browser(client).get(url).status_code == 404
+
+
+def test_people_you_added_come_with_you_and_go_with_your_account(client, many_links):
+    laptop = client
+    bob = _add(laptop)
+    _sign_in(laptop, "ana@example.com", name="Ana")
+
+    phone = _another_browser(client)
+    assert phone.get("/partners").json()["partners"] == []
+    _sign_in(phone, "ana@example.com")
+    assert [p["id"] for p in phone.get("/partners").json()["partners"]] == [bob["id"]]
+    carol = _add(phone, name="Carol")
+
+    assert phone.delete("/auth/me").status_code == 204
+    assert phone.get("/partners").json()["partners"] == []
+    for partner in (bob, carol):
+        assert laptop.get(f"/partners/{partner['id']}").status_code == 404
