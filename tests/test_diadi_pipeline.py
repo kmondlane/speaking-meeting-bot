@@ -199,18 +199,21 @@ class EventProcessorsTest(unittest.IsolatedAsyncioTestCase):
         return [call.args[0].message for call in self.output.send_message.await_args_list]
 
     async def test_speech_activity_is_sent_once_per_change(self):
-        from pipecat.frames.frames import UserStartedSpeakingFrame, UserStoppedSpeakingFrame
+        from pipecat.frames.frames import (
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
+        )
         from pipecat.processors.frame_processor import FrameDirection
         from scripts.diadi_pipeline import SpeechActivityProcessor
 
         processor = SpeechActivityProcessor(self.emitter)
         processor.push_frame = AsyncMock()
-        # The user aggregator broadcasts each turn frame both ways.
+        # The user aggregator broadcasts each voice detection frame both ways.
         for frame, direction in (
-            (UserStartedSpeakingFrame(), FrameDirection.UPSTREAM),
-            (UserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM),
-            (UserStoppedSpeakingFrame(), FrameDirection.UPSTREAM),
-            (UserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM),
+            (VADUserStartedSpeakingFrame(), FrameDirection.UPSTREAM),
+            (VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM),
+            (VADUserStoppedSpeakingFrame(), FrameDirection.UPSTREAM),
+            (VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM),
         ):
             await processor.process_frame(frame, direction)
 
@@ -290,6 +293,29 @@ class EventProcessorsTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(sent[1]["data"]["level"], 0.0)
         self.assertEqual(set(sent[1]["data"]), {"level"})
         self.assertEqual(processor.push_frame.await_count, 2)
+
+
+class SpeaksOnlyWhenCalledOnTest(unittest.TestCase):
+    """The facilitator answers when called on, not on every turn."""
+
+    def test_the_model_is_asked_only_about_turns_that_call_on_it(self):
+        from app.services.talk_service import FACILITATOR_WAKE_PHRASES
+        from tests.diadi_bot_side import bot_turns_from_speech
+        from utils.wake_phrases import wake_phrases_for
+
+        said = [
+            "I think we should launch in March",
+            "Maybe we should see a mediator about this",
+            "Diadi, what have we agreed so far?",
+            "March still feels too early to me",
+        ]
+        heard = bot_turns_from_speech(
+            said, wake_phrases_for("Neutral Mediator", FACILITATOR_WAKE_PHRASES)
+        )
+
+        self.assertEqual(heard["asked"], ["Diadi, what have we agreed so far?"])
+        # Talk the facilitator stays out of still counts as speech, not silence.
+        self.assertEqual(heard["speaking"], [True, False] * len(said))
 
 
 class BuildProcessorsTest(unittest.TestCase):

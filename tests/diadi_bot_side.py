@@ -131,3 +131,73 @@ def bot_pipeline_words_through_pause() -> list:
     the bot's own words and lines the server asks it to speak, with a pause
     and a resume from the server in the middle."""
     return json.loads(_run(_RUN_PIPELINE, ""))
+
+
+_RUN_TURNS = """
+import asyncio, json, sys
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from pipecat.frames.frames import (
+    EndFrame, LLMContextFrame, TranscriptionFrame,
+    VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameProcessor
+from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
+from scripts import meetingbaas as m
+from scripts.diadi_pipeline import EventEmitter, SpeechActivityProcessor
+
+said, phrases = json.loads(sys.argv[1])
+asked = []
+
+class Model(FrameProcessor):
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMContextFrame):
+            asked.append(str(frame.context.messages[-1]["content"]))
+        await self.push_frame(frame, direction)
+
+async def run():
+    output = SimpleNamespace(send_message=AsyncMock())
+    # The bot's own start strategy for respond_mode "mentioned"; a plain
+    # timeout ends the turn, so no audio is needed.
+    user = m.LLMContextAggregatorPair(
+        m.LLMContext([]),
+        user_params=m.LLMUserAggregatorParams(
+            user_turn_strategies=m.UserTurnStrategies(
+                start=[m.WakePhraseUserTurnStartStrategy(
+                    phrases=phrases, timeout=0.5, single_activation=True,
+                )],
+                stop=[SpeechTimeoutUserTurnStopStrategy(user_speech_timeout=0.1)],
+            ),
+            empty_user_turn=None,
+        ),
+    ).user()
+    worker, runner = await m.build_pipeline_runner(
+        m.Pipeline([SpeechActivityProcessor(EventEmitter(output, "talk")), user, Model()])
+    )
+    running = asyncio.create_task(runner.run())
+    for words in said:
+        await worker.queue_frames([VADUserStartedSpeakingFrame()])
+        await asyncio.sleep(0.1)
+        await worker.queue_frames([TranscriptionFrame(words, "someone", "2026-12-15T12:00:00Z")])
+        await asyncio.sleep(0.1)
+        await worker.queue_frames([VADUserStoppedSpeakingFrame()])
+        await asyncio.sleep(1.2)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, timeout=15)
+    print(json.dumps({
+        "asked": asked,
+        "speaking": [
+            call.args[0].message["data"]["is_speaking"]
+            for call in output.send_message.await_args_list
+        ],
+    }))
+
+asyncio.run(run())
+"""
+
+
+def bot_turns_from_speech(said: list, wake_phrases: list) -> dict:
+    """What a running pipeline does with these spoken lines: which ones reach
+    the model, and the speech_activity events sent to the server."""
+    return json.loads(_run(_RUN_TURNS, json.dumps([said, wake_phrases])))

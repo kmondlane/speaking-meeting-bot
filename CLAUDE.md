@@ -219,6 +219,7 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 
 ### Intervention Engine Policy
 The intervention engine (`core/intervention_engine.py`) follows a minimal intervention philosophy:
+- The bot speaks only when called on ("Diadi", its display name, or "hey facilitator") or when this policy triggers a voice intervention. It never answers every turn or fills silences (`respond_mode="mentioned"`, set in `TalkService.start_talk`)
 - No interventions in first 3 minutes
 - No more than 1 intervention every 2 minutes
 - Visual-first delivery, voice only for severe cases

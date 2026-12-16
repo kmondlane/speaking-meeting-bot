@@ -24,8 +24,8 @@ from pipecat.frames.frames import (
     TextFrame,
     TTSSpeakFrame,
     TranscriptionFrame,
-    UserStartedSpeakingFrame,
-    UserStoppedSpeakingFrame,
+    VADUserStartedSpeakingFrame,
+    VADUserStoppedSpeakingFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
@@ -120,11 +120,14 @@ class EventEmitter:
 
 
 class SpeechActivityProcessor(FrameProcessor):
-    """Emits speech_activity events from the user turn frames.
+    """Emits speech_activity events whenever anyone in the talk speaks.
 
-    In pipecat 1.x the user aggregator owns VAD and broadcasts
-    UserStarted/StoppedSpeakingFrame both ways, so a processor placed before it
-    sees them travelling upstream. Either direction counts; state dedupes.
+    Uses the voice detector's frames, not the user turn frames: the
+    facilitator only takes a turn when it is called on, so turn frames would
+    report two people talking to each other as silence. The user aggregator
+    owns VAD and broadcasts these frames both ways, so a processor placed
+    before it sees them travelling upstream. Either direction counts; state
+    dedupes.
     """
 
     def __init__(self, emitter: EventEmitter):
@@ -135,10 +138,10 @@ class SpeechActivityProcessor(FrameProcessor):
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
-        if isinstance(frame, UserStartedSpeakingFrame) and not self._is_speaking:
+        if isinstance(frame, VADUserStartedSpeakingFrame) and not self._is_speaking:
             self._is_speaking = True
             await self._emitter.emit("speech_activity", {"is_speaking": True})
-        elif isinstance(frame, UserStoppedSpeakingFrame) and self._is_speaking:
+        elif isinstance(frame, VADUserStoppedSpeakingFrame) and self._is_speaking:
             self._is_speaking = False
             await self._emitter.emit("speech_activity", {"is_speaking": False})
 
