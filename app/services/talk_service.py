@@ -56,6 +56,13 @@ TEAMS_URL_PATTERN = re.compile(
 )
 MAX_MEETING_URL_LENGTH = 2000
 
+# The facilitator speaks only when someone calls on it or when the intervention
+# policy (core/intervention_engine.py) has it speak, never on every turn. These
+# work alongside the name the meeting shows. A bare "facilitator" or "mediator"
+# is left out: people say those about the facilitator, not to it.
+FACILITATOR_WAKE_PHRASES = ["Diadi", "Dyadi", "hey facilitator"]
+HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
+
 
 class TalkService:
     """Manages talk lifecycle and state transitions."""
@@ -379,6 +386,8 @@ class TalkService:
             f"Hello, I'm {persona_data.get('name', 'AI Facilitator')}. "
             f"I'm here to help facilitate your conversation about: {talk.goal}"
         )
+        # It stays quiet until called on, so it has to say how to do that.
+        entry_message = f"{entry_message.rstrip()} {HOW_TO_CALL_ON_IT}"
 
         # Shared text files (chat exports, notes both people added) are
         # background for the facilitator. Private preparation never is.
@@ -398,6 +407,9 @@ class TalkService:
                 "facilitator_persona": persona_name,
             },
             enable_tools=False,  # no weather/time tools in a facilitated talk
+            # Also turns off the bot's own prompts to fill a silence.
+            respond_mode="mentioned",
+            wake_phrases=FACILITATOR_WAKE_PHRASES,
         )
         # The talk's state lives in this process, so the bot must too.
         result = await launch_bot(

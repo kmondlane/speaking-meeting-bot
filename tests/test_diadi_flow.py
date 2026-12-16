@@ -127,7 +127,17 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
 
     # The bot was launched through upstream's /bots path, marked as a Diadi bot.
     assert create_bot.called and start_process.called
-    assert start_process.call_args.kwargs["persona_data"]["diadi_talk_id"] == talk_id
+    persona_data = start_process.call_args.kwargs["persona_data"]
+    assert persona_data["diadi_talk_id"] == talk_id
+
+    # It speaks only when called on or when the policy triggers: no answer to
+    # every turn, no filling silences, and it says how to call on it.
+    from utils.idle_reengagement import max_nudges_for
+
+    assert persona_data["respond_mode"] == "mentioned"
+    assert max_nudges_for(persona_data["respond_mode"], 3) == 0
+    assert "Diadi" in persona_data["wake_phrases"]
+    assert persona_data["entry_message"].endswith("just say Diadi.")
 
     with client.websocket_connect(f"/talks/{talk_id}/events") as feed:
         state = feed.receive_json()
