@@ -20,26 +20,23 @@ opens already knowing something useful about each of them.
 - **Through the WhatsApp number linked to WAHA.** On Kris's machine that
   is Kris's personal number (see "Risks").
 
-## Risks to settle before building
+## Things to keep in mind
 
-These follow from the decisions; none of them blocks writing the code, but
-each needs an answer before real people use it.
-
-1. **The other person never agreed.** Today Diadi tells a partner it
-   "doesn't use the messages to score or profile anyone", and every data
-   flow waits for both people. Importing and analysing a chat with someone
-   who hasn't joined Diadi breaks that. The design below keeps the analysis
-   private to the person who imported it and never shows it to, or about,
-   the other person, but the in-app promises have to change to match, and
-   in the EU/UK processing someone else's messages needs a lawful basis
-   (GDPR Art. 6) and a way for them to object. **Open: legal read before
-   launch outside Kris's own use.**
-2. **A personal number on WAHA.** WAHA is an unofficial WhatsApp client.
-   WhatsApp can ban a number driven this way, and the account goes with it.
-   Reading history is quieter than sending, but group creation and messages
-   to synced groups would also come from that number, under the person's
-   own name. `docs/diadi-whatsapp.md` says to use a number that is only
-   Diadi's; that advice stands for anyone but Kris testing.
+1. **The other person's messages are analysed, privately.** Kris's view:
+   mail tools analyse other people's messages all the time (Gmail sorts,
+   summarises and suggests replies to mail from people who never signed
+   up), and this is the same: the analysis serves the person who owns the
+   inbox and is never shown to the other person. The in-app wording that
+   says Diadi "doesn't use the messages to score or profile anyone" (the
+   WhatsApp card on the talk, partner and invite pages) has to change to
+   say what does happen. A privacy notice in the app covers the rest; a
+   legal read is worth having before others use it.
+2. **A personal number on WAHA.** Kris links his own number and will send
+   very few messages and never bulk ones, which keeps it close to normal
+   use. Reading history is quiet. The groups and synced messages Diadi
+   sends go out from that number under Kris's name, so they should read as
+   his. `docs/diadi-whatsapp.md` still advises a Diadi-only number for
+   anyone running Diadi for other people.
 3. **History is partial.** A newly linked device gets only part of each
    chat's history from WhatsApp (the first check on Kris's link returned
    42 messages for one chat). The import must say how far back it reached
@@ -73,6 +70,30 @@ each needs an answer before real people use it.
 6. **The other person** finds out only through the person's own actions:
    an invite to a talk, or a WhatsApp chat they opt in to. Neither message
    mentions the imported analysis.
+
+## Where it goes: the Diadi screens
+
+The screens in `docs/Diadi screens` (described in
+`docs/DIADI_SCREENS_DOCUMENTATION.md`) are the target. What each one needs,
+against what the app has today:
+
+| Screen (folder, file) | Shows | Today | To build |
+| --- | --- | --- | --- |
+| Management HQ (user profile, `192703`, `225714`) | Personal & billing, **Integrations** cards ("Active" / "Link"), AI assistants | `/account`: email, name, one line "WhatsApp: linked" | Integrations card for WhatsApp: Link (QR in the app, from WAHA's `/api/{session}/auth/qr`), Active, and "Bring in my people" |
+| Partner Perspective, desktop (partner profiles, `225626`) | Photo, role ("Co-founder partner"), **Dyad health**, **Active goal** card, **AI next step recommendations** (two cards), **Journey history**, "Start talk with David" | `/partners/[id]`: name, health status and reasons, WhatsApp card, talks list | Photo (WhatsApp picture), relationship context, active goal, two recommendations from the chat analysis and talks, journey history that includes imported chat milestones, header "Start talk with {name}" |
+| Partner profile, mobile (`232118`, `232021`) | Photo header, **AI dyad summary** quote, **Shared artifacts**, **AI recommendation: Propose goal** with "Adopt this goal", journey history | same page, stacked | AI dyad summary (from the analysis), shared artifacts (talk files and summaries), goal proposal that pre-fills a new talk |
+| Partner actions (`1815105`) | Invite, edit context, remove partner | none | Menu on the partner page; "remove" deletes the imported messages and analysis |
+| Goal evolution (`204653`) | AI suggested goal, adopt, or type one | none | Same component as the mobile goal proposal |
+| Hub (hub, `013921`, `013934`) | "Talk." session card, artifact library, recent sessions | `/hub` matches the Stitch export (PR 9) | First-run welcome in place of the empty hub; partners' suggested talks on the hub |
+
+**Dyad health.** The screens show a percentage ("92%").
+`docs/diadi-relationship-health.md` chose a status (Steady, Needs care,
+Strained) instead, on purpose. Matching the screens means either a number
+again or the status drawn in the same bar. **Open: Kris to choose.**
+
+The chat analysis feeds the AI dyad summary, the next step
+recommendations and the goal proposal. It is shown only to the person who
+imported the chat.
 
 ## How it works
 
@@ -125,7 +146,8 @@ Each step adds to the e2e walk in `e2e/run.py`.
 
 ## Still open
 
-- Legal read on analysing the other person's messages (Risk 1).
+- Dyad health as a percentage, as the screens show, or the current status.
+- Legal read on analysing the other person's messages, before others use it.
 - Whether "Your view" may ever be shared with the partner, for example
   once they join and opt in. Off for now.
 - The partner cap (10) and the 90-day window: guesses to try with Kris.
