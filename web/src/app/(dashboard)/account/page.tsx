@@ -37,6 +37,7 @@ function Account() {
       {isLoading || !data ? null : data.signed_in ? (
         <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
       ) : (
+        <>
         <Card>
           <CardHeader>
             <CardTitle className="font-serif text-xl">Sign in</CardTitle>
@@ -54,8 +55,9 @@ function Account() {
             )}
           </CardContent>
         </Card>
+        <WhatsAppIntegration />
+        </>
       )}
-      <WhatsAppIntegration />
     </div>
   );
 }
@@ -142,6 +144,9 @@ function SignedIn({ email, name }: { email: string; name: string }) {
           </Button>
         </CardContent>
       </Card>
+
+      {/* Integrations before the delete card, which stays last. */}
+      <WhatsAppIntegration />
 
       <Card>
         <CardHeader>

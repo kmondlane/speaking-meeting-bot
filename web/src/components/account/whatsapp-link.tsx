@@ -70,10 +70,21 @@ function StateLine({ link }: { link: WhatsAppLink }) {
 }
 
 function OwnerCard({ link }: { link: WhatsAppLink }) {
+  // Just linked on this page: the "linked" card (partner_profile_david_12)
+  // until the person moves on. Otherwise a linked number is one row, as in
+  // the Connected Services list (integration_settings).
+  const [justLinked, setJustLinked] = React.useState(false);
+  const previous = React.useRef(link.state);
+  React.useEffect(() => {
+    if (link.state === "linked" && previous.current !== "linked") setJustLinked(true);
+    previous.current = link.state;
+  }, [link.state]);
+
+  if (link.state === "linked" && !justLinked) return <LinkedRow link={link} />;
   return (
     <div className="rounded-[2rem] border border-border/60 bg-card p-6 text-center shadow-[0_8px_30px_rgba(0,0,0,0.06)] sm:p-8">
       {link.state === "linked" ? (
-        <Linked link={link} />
+        <Linked link={link} onDone={() => setJustLinked(false)} />
       ) : link.state === "scan_qr" ? (
         <ScanCode />
       ) : link.state === "starting" ? (
@@ -227,18 +238,57 @@ function ScanCode() {
   );
 }
 
-function Linked({ link }: { link: WhatsAppLink }) {
+function linkedNumber(link: WhatsAppLink): string {
+  return link.phone_ending
+    ? `number ending ${link.phone_ending}${link.name ? ` (${link.name})` : ""}`
+    : "your number";
+}
+
+function Linked({ link, onDone }: { link: WhatsAppLink; onDone: () => void }) {
   return (
     <>
       <WhatsAppTile done />
       <h3 className="font-serif text-2xl font-bold sm:text-3xl">WhatsApp linked</h3>
       <p className="mx-auto mt-3 max-w-sm text-base leading-relaxed text-muted-foreground">
-        {link.phone_ending
-          ? `Linked to the number ending ${link.phone_ending}${link.name ? ` (${link.name})` : ""}.`
-          : "Your number is linked."}
+        Linked to the {linkedNumber(link)}.
       </p>
       <WhatLinkingMeans />
+      <button
+        type="button"
+        onClick={onDone}
+        className="mt-8 flex min-h-14 w-full items-center justify-center rounded-full bg-primary px-6 py-4 text-lg font-bold text-primary-foreground shadow-lg transition-transform hover:scale-[1.01] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        Done
+      </button>
     </>
+  );
+}
+
+/** A linked number at rest: one row, like a Connected Services entry. */
+function LinkedRow({ link }: { link: WhatsAppLink }) {
+  return (
+    <div
+      role="group"
+      aria-label="WhatsApp"
+      className="flex items-center gap-4 rounded-[2rem] border border-border/60 bg-card p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+    >
+      <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#25D366]/15 text-[#128C4A]">
+        <MessageCircle className="h-7 w-7" aria-hidden="true" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-serif text-xl font-bold">WhatsApp</span>
+          <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+            Active
+          </span>
+        </p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Linked to the {linkedNumber(link)}. Only the chats you choose come in, and only you see
+          what Diadi makes of them.
+        </p>
+      </div>
+    </div>
   );
 }
 

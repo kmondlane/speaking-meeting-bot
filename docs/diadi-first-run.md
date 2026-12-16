@@ -203,7 +203,9 @@ no design, are built in the same style as the screens named. Each step adds to t
    deployment, so whoever scans the code owns it: only accounts listed in
    `DIADI_WHATSAPP_OWNERS` (emails) can start linking or see the code.
    When that's unset, any signed-in account can outside production, and
-   none can in production. Others see one line ("WhatsApp: linked"). Left
+   none can in production. Others see one line ("WhatsApp: linked"). Once
+   the owner clicks Done on the linked card, a linked number shows as one
+   "Active" row like `integration_settings`, above "Delete your account". Left
    out for now: `_6`'s "Or manually upload a chat export" (the fallback
    for short history, step 3) and unlinking from Diadi (unlink from the
    phone's Linked devices).

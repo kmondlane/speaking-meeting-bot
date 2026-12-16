@@ -944,8 +944,9 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
     async def account_shows_link():
         # Alice owns this Diadi's WhatsApp: she sees which number is linked.
         await alice.goto(f"{WEB}/account")
-        await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Linked to the number ending 0009 (Diadi).")).to_be_visible()
+        row = alice.get_by_role("group", name="WhatsApp")
+        await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+        await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
         # Bob doesn't: one line, no number, and no way to link.
         await bob.goto(f"{WEB}/account")
         await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
@@ -1033,6 +1034,14 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+async def _midshot(page: Page, walk: Walk, label: str) -> None:
+    """A screenshot partway through a step, for checking a state against its design."""
+    await page.wait_for_timeout(300)
+    await page.screenshot(
+        path=str(OUT / walk.name / f"{walk.n:02d}-mid-{label}.png"), full_page=True
+    )
+
+
 async def first_run(alice: Page, walk: Walk) -> None:
     """A new account opens on the welcome; Alice adds someone by hand, before
     any talk (docs/diadi-first-run.md, step 1), and removes them again."""
@@ -1091,16 +1100,36 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(alice.get_by_role("heading", name="Integrations")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_role("heading", name="Link WhatsApp")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("What linking means")).to_be_visible()
+            # Integrations come before the delete card, which stays last.
+            above = await alice.evaluate(
+                """() => {
+                  const integrations = document.getElementById('integrations-heading');
+                  const del = Array.from(document.querySelectorAll('h3, h2, div'))
+                    .find((el) => el.textContent.trim() === 'Delete your account');
+                  return !!(integrations && del &&
+                    integrations.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING);
+                }"""
+            )
+            assert above, "Integrations should come before Delete your account"
+            await _midshot(alice, walk, "connect")
             await alice.get_by_role("button", name="Connect phone number").click()
             await expect(alice.get_by_role("heading", name="Scan with your phone")).to_be_visible(timeout=WAIT)
             qr = alice.get_by_test_id("whatsapp-qr")
             await expect(qr).to_be_visible(timeout=WAIT)
             assert await qr.evaluate("img => img.naturalWidth") > 0, "the code to scan didn't load"
             await expect(alice.get_by_text("Tap Link a device")).to_be_visible()
+            await _midshot(alice, walk, "scan")
             # The phone scans the code.
             _standin_session("WORKING")
             await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("Linked to the number ending 0009 (Diadi).")).to_be_visible()
+            await _midshot(alice, walk, "linked")
+            # Done folds the card into one Connected Services row.
+            await alice.get_by_role("button", name="Done").click()
+            row = alice.get_by_role("group", name="WhatsApp")
+            await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+            await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
+            await expect(alice.get_by_role("heading", name="WhatsApp linked")).to_have_count(0)
             assert len(waha_calls("start_session")) == 1, waha_calls("start_session")
             assert waha_calls("qr"), "Diadi never asked for the code to scan"
         finally:
