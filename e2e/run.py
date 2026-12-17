@@ -1249,6 +1249,39 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Alice sets up the next talk with Bob's goal and time filled in", alice_sets_up)
 
 
+async def goals(alice: Page, walk: Walk, state: dict) -> None:
+    """The Goals hub: each talk's goal, with what was agreed to tick off, and
+    the next talk coming up (Stitch diadi_home_hub_3, _4, _6, _7)."""
+
+    async def alice_ticks_off_a_step():
+        await alice.goto(f"{WEB}/hub")
+        await alice.get_by_role("link", name="Goals").first.click()
+        await alice.wait_for_url("**/goals", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Goals", exact=True)).to_be_visible(timeout=WAIT)
+        card = alice.get_by_role("article", name=GOAL)
+        await expect(card).to_contain_text("With Bob", timeout=WAIT)
+        progress = card.get_by_test_id("goal-progress")
+        await expect(progress).to_have_text(re.compile(r"^[0-3] of 3 done$|^All 3 done$"))
+        before = await progress.inner_text()
+        step = card.get_by_role("checkbox", name="Friday check-ins")
+        was = await step.get_attribute("aria-checked")
+        await step.click()
+        await expect(step).to_have_attribute("aria-checked", "false" if was == "true" else "true", timeout=WAIT)
+        await expect(progress).not_to_have_text(before, timeout=WAIT)
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "goals")
+        # The next talk, set up from Bob's request, is coming up.
+        await alice.get_by_role("tab", name="Coming up").click()
+        await expect(alice.get_by_role("region", name="Next up")).to_contain_text(NEXT_GOAL, timeout=WAIT)
+        await expect(alice.get_by_role("article", name=GOAL)).to_have_count(0)
+        # Search narrows to what matches.
+        await alice.get_by_role("tab", name="All").click()
+        await alice.get_by_label("Search goals").fill("no such goal")
+        await expect(alice.get_by_text("No goals match.")).to_be_visible()
+
+    await walk.step("Alice ticks off what she and Bob agreed, on her Goals", alice_ticks_off_a_step)
+
+
 # ---------------------------------------------------------------------------
 # The two passes
 # ---------------------------------------------------------------------------
@@ -1784,6 +1817,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await whatsapp(alice, bob, walk, state)
         await walk.step("After a redeploy the database comes back from its backup", redeploy)
         await talk_request(alice, bob, walk, state)
+        await goals(alice, walk, state)
         await walk.step("Alice changes her email from her account page", email_change)
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
@@ -1838,6 +1872,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="Home")).to_be_visible()
         await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
     async def delete_talk():
