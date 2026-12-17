@@ -224,7 +224,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
       </div>
 
       {/* Headline */}
-      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-2">
+      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-2 text-balance">
         Invite Your Partner
       </h1>
 

@@ -367,27 +367,21 @@ export default function NewTalkPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="max-w-2xl mx-auto px-4 py-8 md:py-12">
-        {/* Page header */}
-        <div className="mb-8">
-          <h1 className="text-2xl font-serif text-foreground sr-only">
-            Create New Talk
-          </h1>
-        </div>
+      <div className="page page-default">
 
         {fromRequest.error && <ErrorAlert message={fromRequest.error} />}
 
         {/* Wizard container */}
         {ready ? (
           <WizardProvider initialData={initialData}>
-            <Card className="p-4 sm:p-6 md:p-8">
+            <Card className="border-0 bg-transparent p-0 shadow-none md:border md:bg-card md:p-8 md:shadow-card">
               <WizardProgress />
               <MobileProgress />
               <WizardContentWithSubmit onCreateTalk={handleCreateTalk} />
             </Card>
           </WizardProvider>
         ) : (
-          <Card className="p-4 sm:p-6 md:p-8">
+          <Card className="border-0 bg-transparent p-0 shadow-none md:border md:bg-card md:p-8 md:shadow-card">
             <p className="text-sm text-muted-foreground">Loading…</p>
           </Card>
         )}
