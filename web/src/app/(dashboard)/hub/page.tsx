@@ -119,8 +119,8 @@ export default function HubPage() {
   // doesn't flash for someone who has added people)
   if (isLoading || (talks.length === 0 && partnersQuery.isLoading)) {
     return (
-      <div className="p-4 sm:p-6 md:p-8">
-        <div className="max-w-4xl mx-auto">
+      <div className="page page-wide">
+        <div>
           <div className="animate-pulse space-y-6">
             <div className="h-10 bg-muted rounded-lg w-full max-w-md" />
             <div className="h-48 bg-muted rounded-card" />
@@ -139,8 +139,8 @@ export default function HubPage() {
   if (error) {
     const parsedError = parseError(error);
     return (
-      <div className="p-4 sm:p-6 md:p-8">
-        <div className="max-w-4xl mx-auto">
+      <div className="page page-wide">
+        <div>
           <HubHeader />
           <div className="mt-8">
             <InlineErrorFallback
@@ -159,7 +159,7 @@ export default function HubPage() {
   // load, the welcome still offers every way in.
   if (talks.length === 0 && partners.length === 0) {
     return (
-      <div className="p-4 sm:p-6 md:p-8">
+      <div className="page page-wide">
         <Welcome />
       </div>
     );
@@ -168,13 +168,13 @@ export default function HubPage() {
   // People added, no talks yet: the start card and your people.
   if (talks.length === 0) {
     return (
-      <div className="p-4 sm:p-6 md:p-8">
-        <div className="max-w-4xl mx-auto">
-          <HubHeader />
-          <div className="mt-8">
+      <div className="page page-wide">
+        <HubHeader />
+        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
+          <div className="min-w-0">
             <StartSessionCard />
           </div>
-          <div className="mt-8">
+          <div className="min-w-0">
             <YourPeople partners={partners} />
           </div>
         </div>
@@ -183,60 +183,61 @@ export default function HubPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 md:p-8">
-      <div className="max-w-4xl mx-auto">
-        {/* Header with title and search */}
-        <HubHeader />
+    <div className="page page-wide">
+      {/* Header with title and search */}
+      <HubHeader />
 
-        {/* Start a new session (Stitch home hub) */}
-        <div className="mt-8">
+      {/* On a laptop: starting and the live talk on the left, your talks on the right. */}
+      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
+        <div className="min-w-0 space-y-8">
+          {/* Start a new session (Stitch home hub) */}
           <StartSessionCard />
+
+          {/* Active talk card */}
+          {primaryActiveTalk && (
+            <div>
+              <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
+                Active Talk
+              </h2>
+              <ActiveTalkCard talk={primaryActiveTalk} />
+            </div>
+          )}
         </div>
 
-        {/* Desktop search bar */}
-        <div className="hidden md:block mt-6">
-          <SearchBar
-            value={searchQuery}
-            onChange={setSearchQuery}
-            className="max-w-md"
-          />
-        </div>
-
-        {/* Mobile search icon - simplified for mobile */}
-        <div className="md:hidden mt-4">
-          <SearchBar
-            value={searchQuery}
-            onChange={setSearchQuery}
-            placeholder="Search..."
-          />
-        </div>
-
-        {/* Active talk card */}
-        {primaryActiveTalk && (
-          <div className="mt-8">
-            <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
-              Active Talk
-            </h2>
-            <ActiveTalkCard talk={primaryActiveTalk} />
-          </div>
-        )}
-
-        {/* Recent talks. With an active talk and nothing else, there's
-            nothing to list, so the "No talks yet" empty state stays hidden. */}
-        {searchQuery && filteredRecentTalks.length === 0 ? (
-          <p className="mt-8 text-sm text-muted-foreground" data-testid="no-search-results">
-            No talks match &ldquo;{searchQuery}&rdquo;.
-          </p>
-        ) : (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
-          <div className="mt-8">
-            <RecentTalksList
-              talks={filteredRecentTalks}
-              limit={5}
-              showViewAll={true}
+        <div className="min-w-0">
+          {/* Desktop search bar */}
+          <div className="hidden md:block">
+            <SearchBar
+              value={searchQuery}
+              onChange={setSearchQuery}
             />
           </div>
-        )}
 
+          {/* Mobile search icon - simplified for mobile */}
+          <div className="md:hidden">
+            <SearchBar
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search..."
+            />
+          </div>
+
+          {/* Recent talks. With an active talk and nothing else, there's
+              nothing to list, so the "No talks yet" empty state stays hidden. */}
+          {searchQuery && filteredRecentTalks.length === 0 ? (
+            <p className="mt-8 text-sm text-muted-foreground" data-testid="no-search-results">
+              No talks match &ldquo;{searchQuery}&rdquo;.
+            </p>
+          ) : (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
+            <div className="mt-8">
+              <RecentTalksList
+                talks={filteredRecentTalks}
+                limit={5}
+                showViewAll={true}
+              />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -328,7 +329,8 @@ function StartSessionCard() {
       aria-labelledby="start-session-title"
       className="group relative overflow-hidden rounded-[24px] bg-card shadow-card transition-shadow hover:shadow-elevated"
     >
-      {/* The Stitch card's warm wash and soft glows. */}
+      {/* The Stitch card's warm wash and soft glows. The art stays above the
+          heading where the card is narrow: small phones and two columns. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute right-0 top-0 h-full w-2/3 bg-gradient-to-l from-[#F2EFE9] to-transparent opacity-50"
@@ -341,7 +343,7 @@ function StartSessionCard() {
         aria-hidden="true"
         className="pointer-events-none absolute -bottom-2.5 right-10 h-32 w-32 rounded-full bg-primary/10 blur-2xl"
       />
-      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-24 w-24 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32" />
+      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-20 w-20 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32 lg:h-20 lg:w-20" />
       <div className="relative flex flex-col gap-6 p-6 md:p-8">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
           <Sprout className="h-7 w-7" aria-hidden="true" />
