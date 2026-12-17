@@ -150,7 +150,7 @@ function Timeline({
                           href={entry.href}
                           className="block rounded-[1.5rem] border border-border/50 bg-muted/40 p-4 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <span className="flex items-center justify-between gap-2 text-sm font-semibold text-primary">
+                          <span className="flex items-center justify-between gap-2 text-sm font-semibold text-secondary">
                             <span className="flex items-center gap-2">
                               <MessagesSquare className="h-4 w-4" aria-hidden="true" />
                               Diadi talk
