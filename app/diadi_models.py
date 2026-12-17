@@ -1005,5 +1005,38 @@ class WhatsAppImportStatus(BaseModel):
     people: List[WhatsAppImportItem]
 
 
+class ChatHistory(BaseModel):
+    """What Diadi keeps of one person's chat with you, for their history page."""
+
+    enabled: bool = Field(..., description="Bringing chats in is on and has a key")
+    from_phone: bool = Field(
+        ..., description="They were brought in from the linked WhatsApp, which can sync again"
+    )
+    can_sync: bool = Field(..., description="You may sync again from the linked phone now")
+    status: Optional[str] = Field(None, description="'queued', 'reading', 'done' or 'failed'")
+    messages: int = 0
+    oldest_at: Optional[str] = None
+    newest_at: Optional[str] = None
+    synced_at: Optional[str] = Field(None, description="When it last finished")
+
+
+class ChatExportUpload(BaseModel):
+    """A WhatsApp "Export chat" file (.txt, or the .zip an iPhone makes)."""
+
+    name: str = Field(..., max_length=200)
+    data_base64: str
+    me: Optional[str] = Field(
+        None, max_length=200, description="Which sender in the file is you, when asked"
+    )
+    utc_offset_minutes: int = Field(
+        0, ge=-14 * 60, le=14 * 60, description="The phone's offset from UTC (London in summer: 60)"
+    )
+
+
+class ChatExportResult(BaseModel):
+    added: int = Field(..., description="Messages that weren't kept already")
+    history: ChatHistory
+
+
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")

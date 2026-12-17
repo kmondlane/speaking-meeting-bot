@@ -113,11 +113,18 @@ async def messages_for(partner_id: str) -> list[dict[str, Any]]:
         (partner_id,),
     )
     out = []
+    seen: set = set()
     for message_id, from_me, sent_at, body in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
             continue  # kept with another key
+        # The same message can arrive from the linked phone and from an
+        # export; keep it once (same minute, same side, same words).
+        same = (sent_at[:16], bool(from_me), text)
+        if same in seen:
+            continue
+        seen.add(same)
         out.append(
             {
                 "message_id": message_id,
@@ -162,6 +169,27 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
 
+async def summarise(partner_id: str, **extra: Any) -> dict[str, Any]:
+    """Record what's now kept for a partner: count and dates, once each."""
+    kept = await messages_for(partner_id)
+    fields = dict(
+        status="done",
+        messages=len(kept),
+        oldest_at=kept[0]["sent_at"] if kept else None,
+        newest_at=kept[-1]["sent_at"] if kept else None,
+        finished_at=_now(),
+        **extra,
+    )
+    db = database.get_db()
+    await db.execute(
+        "INSERT OR IGNORE INTO chat_imports (partner_id, status, messages, started_at) "
+        "VALUES (?, 'done', 0, ?)",
+        (partner_id, _now()),
+    )
+    await _set_import(partner_id, **fields)
+    return fields
+
+
 async def start_import(partner_id: str, chat_id: str) -> None:
     """Begin bringing in one chat, in the background."""
     db = database.get_db()
@@ -182,20 +210,7 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
         await _set_import(partner_id, status="reading")
         messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
         await save_messages(partner_id, messages)
-        db = database.get_db()
-        cursor = await db.execute(
-            "SELECT COUNT(*), MIN(sent_at), MAX(sent_at) FROM chat_messages WHERE partner_id = ?",
-            (partner_id,),
-        )
-        count, oldest, newest = await cursor.fetchone()
-        await _set_import(
-            partner_id,
-            status="done",
-            messages=int(count or 0),
-            oldest_at=oldest,
-            newest_at=newest,
-            finished_at=_now(),
-        )
+        await summarise(partner_id)
     except Exception as exc:  # the person sees "couldn't read", never the details
         logger.warning(f"[CHATS] Bringing in a chat failed: {type(exc).__name__}")
         try:
