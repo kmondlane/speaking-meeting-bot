@@ -72,10 +72,12 @@ jobs:
           fi
 
           # Optional Secret Manager secrets, used when they exist: Resend for
-          # sign-in emails, and a fixed MeetingBaas webhook secret (without
-          # one the server makes a new secret on every start).
+          # sign-in emails, a fixed MeetingBaas webhook secret (without one
+          # the server makes a new secret on every start), and the Fernet key
+          # that keeps chats brought in from WhatsApp (without it nothing is
+          # brought in).
           SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
-          for NAME in RESEND_API_KEY WEBHOOK_SECRET; do
+          for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY; do
             if gcloud secrets describe "$NAME" --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
               SECRETS="$SECRETS,$NAME=$NAME:latest"
             else

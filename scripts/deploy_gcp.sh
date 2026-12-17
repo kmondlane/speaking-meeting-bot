@@ -16,8 +16,9 @@ set -euo pipefail
 #        echo -n "your-key" | gcloud secrets create OPENAI_API_KEY --data-file=-
 #        echo -n "your-key" | gcloud secrets create CARTESIA_API_KEY --data-file=-
 #        echo -n "your-key" | gcloud secrets create DEEPGRAM_API_KEY --data-file=-
-#      Optional, used when present: RESEND_API_KEY (sign-in emails) and
-#      WEBHOOK_SECRET (any long random string).
+#      Optional, used when present: RESEND_API_KEY (sign-in emails),
+#      WEBHOOK_SECRET (any long random string) and DIADI_CHAT_KEY (a Fernet
+#      key for chats brought in from WhatsApp; see docs/diadi-deploy.md).
 #   6. Optional environment: DIADI_BACKUP_BUCKET, DIADI_EMAIL_FROM,
 #      DIADI_APP_URL, DIADI_MAX_ACTIVE_TALKS. See docs/diadi-deploy.md.
 #
@@ -81,7 +82,7 @@ if [ "$DEPLOY_BACKEND" = true ]; then
     ENV_VARS="${ENV_VARS},DIADI_EMAIL_FROM=${DIADI_EMAIL_FROM}"
   fi
   SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
-  for NAME in RESEND_API_KEY WEBHOOK_SECRET; do
+  for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY; do
     if gcloud secrets describe "${NAME}" >/dev/null 2>&1; then
       SECRETS="${SECRETS},${NAME}=${NAME}:latest"
     else

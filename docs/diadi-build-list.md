@@ -77,8 +77,8 @@ inside one ("hi" used to delete every message with "this" in it, for good); Sche
 a talk (#26) accepts only real Meet, Zoom and Teams hosts over https.
 
 Still open: the legal question on analysing the other person's messages (both
-`DIADI_CHAT_IMPORT` and `DIADI_CHAT_ANALYSIS` default to on); `DIADI_CHAT_KEY` isn't
-in the deploy yet; the backend doesn't check a talk's meeting link host (only the web
+`DIADI_CHAT_IMPORT` and `DIADI_CHAT_ANALYSIS` default to on); the `DIADI_CHAT_KEY` secret isn't
+created in Secret Manager yet (the deploy mounts it once it is); the backend doesn't check a talk's meeting link host (only the web
 app does); pausing the facilitator in the live room now asks to confirm first (#29),
 which is Kris's call to keep.
 
