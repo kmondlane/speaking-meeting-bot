@@ -39,6 +39,11 @@ from urllib.parse import quote
 
 from loguru import logger
 
+# Reading chats can be slow: for a few minutes after a phone is linked, WAHA
+# is busy taking in the phone's history and a chat list can take well over
+# the usual 15 seconds on a small machine.
+READ_TIMEOUT_SECONDS = 60
+
 # httpx logs every request URL at INFO. A few WAHA paths carry a phone number
 # (the LID lookup), so keep its request log quiet.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -49,10 +54,14 @@ _override: Optional["WhatsAppGateway"] = None
 class WhatsAppError(Exception):
     """The gateway refused or couldn't be reached. Never carries a number."""
 
-    def __init__(self, message: str, status: Optional[int] = None):
+    def __init__(
+        self, message: str, status: Optional[int] = None, timed_out: bool = False
+    ):
         super().__init__(message)
         # The gateway's HTTP status, when it answered.
         self.status = status
+        # It was reached but took too long (busy, e.g. syncing history).
+        self.timed_out = timed_out
 
 
 @dataclass
@@ -401,21 +410,33 @@ class WahaGateway(WhatsAppGateway):
         # Tests hand in an httpx.MockTransport.
         self.transport = transport
 
-    async def _call(self, method: str, path: str, what: str, json: Any = None) -> Any:
+    async def _call(
+        self,
+        method: str,
+        path: str,
+        what: str,
+        json: Any = None,
+        timeout: Optional[float] = None,
+    ) -> Any:
         import httpx
 
         headers = {"Accept": "application/json"}
         if self.api_key:
             headers["X-Api-Key"] = self.api_key
         try:
-            async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+            async with httpx.AsyncClient(
+                timeout=timeout or self.timeout, transport=self.transport
+            ) as client:
                 response = await client.request(
                     method, f"{self.base_url}{path}", json=json, headers=headers
                 )
         except httpx.HTTPError as exc:
             # The exception text can hold the URL; name the step only.
             logger.warning(f"[WHATSAPP] {what}: gateway unreachable ({type(exc).__name__})")
-            raise WhatsAppError(f"{what}: gateway unreachable") from None
+            raise WhatsAppError(
+                f"{what}: gateway unreachable",
+                timed_out=isinstance(exc, httpx.TimeoutException),
+            ) from None
         if response.status_code >= 300:
             logger.warning(f"[WHATSAPP] {what}: gateway answered HTTP {response.status_code}")
             raise WhatsAppError(f"{what}: HTTP {response.status_code}", response.status_code)
@@ -634,6 +655,7 @@ async def _waha_list_chats(gateway: "WahaGateway", limit: int) -> List[ChatSumma
         "GET",
         f"/api/{session}/chats?sortBy=conversationTimestamp&sortOrder=desc&limit={limit * 3}",
         "list chats",
+        timeout=READ_TIMEOUT_SECONDS,
     )
     chats = []
     for entry in answer if isinstance(answer, list) else []:
@@ -652,6 +674,7 @@ async def _waha_chat_messages(
         f"/api/{session}/chats/{quote(chat_id, safe='')}/messages"
         f"?limit={limit}&downloadMedia=false",
         "read a chat",
+        timeout=READ_TIMEOUT_SECONDS,
     )
     messages = [m for m in (_message_from(e) for e in (answer if isinstance(answer, list) else [])) if m]
     messages.sort(key=lambda m: m.sent_at)

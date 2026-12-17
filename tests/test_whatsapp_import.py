@@ -314,3 +314,54 @@ async def test_waha_messages_are_text_only_oldest_first():
         ("b", False, "Second"),
         ("c", False, "[photo]"),
     ]
+
+
+def test_while_whatsapp_is_still_taking_in_history_the_list_says_so(
+    client, phone, monkeypatch
+):
+    """Right after linking, WAHA is busy with the phone's history and the
+    chat list can time out. The picker says to try again, not that the
+    gateway is down."""
+    from core.whatsapp_gateway import WhatsAppError
+
+    async def busy(limit):
+        raise WhatsAppError("list chats: gateway unreachable", timed_out=True)
+
+    _sign_in(client, OWNER)
+    monkeypatch.setattr(phone, "list_chats", busy)
+    answer = client.get("/whatsapp/chats")
+    assert answer.status_code == 504
+    assert "still bringing in your history" in answer.json()["detail"]
+
+    async def down(limit):
+        raise WhatsAppError("list chats: gateway unreachable")
+
+    monkeypatch.setattr(phone, "list_chats", down)
+    answer = client.get("/whatsapp/chats")
+    assert answer.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_waha_chat_reads_wait_longer_and_report_a_timeout():
+    from core.whatsapp_gateway import READ_TIMEOUT_SECONDS, WhatsAppError
+
+    waits = []
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        waits.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("slow", request=request)
+
+    gateway = _waha(slow)
+    with pytest.raises(WhatsAppError) as caught:
+        await gateway.list_chats(30)
+    assert caught.value.timed_out
+    with pytest.raises(WhatsAppError):
+        await gateway.chat_messages("447700900001@c.us", 10)
+    assert waits == [READ_TIMEOUT_SECONDS, READ_TIMEOUT_SECONDS]
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    with pytest.raises(WhatsAppError) as caught:
+        await _waha(refused).list_chats(30)
+    assert not caught.value.timed_out
