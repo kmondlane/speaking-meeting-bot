@@ -1139,7 +1139,7 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_label("Meeting link").fill(MEETING)
         await _midshot(alice, walk, "schedule")
         await alice.get_by_role("button", name="Schedule talk").click()
-        await alice.wait_for_url(re.compile(r".*/talks/[0-9a-f-]+$"), timeout=WAIT)
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
         talk = await alice.evaluate(
             f"async () => (await fetch('/api/talks/{alice.url.rsplit('/', 1)[-1]}', {{credentials: 'include'}})).json()"
         )
