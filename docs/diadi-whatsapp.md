@@ -129,6 +129,14 @@ and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
 Keep WAHA's dashboard and API off the open internet, or behind its API key
 and dashboard password at the very least.
 
+Diadi's production (diadi-486721) runs WAHA on an e2-micro VM `waha` in
+us-central1-a with no public address, at `10.128.0.50:3000`. It reaches
+WhatsApp through Cloud NAT (`diadi-router`/`diadi-nat`); the backend reaches it
+through Direct VPC egress. Its startup script reads `WAHA_API_KEY` and
+`WAHA_WEBHOOK_HMAC_KEY` from Secret Manager (service account `waha-vm`) and
+keeps the session in `/var/lib/waha/sessions` on the boot disk. Dashboard and
+Swagger are off: the owner links the phone from Diadi's account page.
+
 ## Settings
 
 | Variable | Where | Default | What it does |
