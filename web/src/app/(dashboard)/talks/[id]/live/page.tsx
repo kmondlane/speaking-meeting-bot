@@ -249,7 +249,7 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
             !tone && 'bg-muted text-muted-foreground',
             tone?.label === 'calm' && 'bg-status-active/10 text-status-active',
             tone?.label === 'warming' && 'bg-status-warning/10 text-status-warning',
-            tone?.label === 'tense' && 'bg-destructive/10 text-destructive'
+            tone?.label === 'tense' && 'bg-status-error/10 text-status-error'
           )}
         >
           {tone ? TONE_TEXT[tone.label] : 'Listening'}
@@ -266,7 +266,7 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
         <div
           className={cn(
             'absolute left-0 top-0 h-full transition-all duration-500 ease-out',
-            level >= 0.7 ? 'bg-destructive' : level >= 0.35 ? 'bg-status-warning' : 'bg-status-active'
+            level >= 0.7 ? 'bg-status-error' : level >= 0.35 ? 'bg-status-warning' : 'bg-status-active'
           )}
           style={{ width: `${Math.round(level * 100)}%` }}
         />
