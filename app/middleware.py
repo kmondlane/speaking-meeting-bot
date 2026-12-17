@@ -6,6 +6,8 @@ Each visitor gets a unique session token stored in SQLite.
 
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -90,6 +92,28 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         return response
 
 
+# How stale a session's last_seen_at may get before a request refreshes it.
+# Refreshing on every request meant a SQLite write and commit for each one,
+# and the talk, invite and import pages poll every few seconds. Nothing
+# needs last_seen_at finer than this.
+TOUCH_INTERVAL = timedelta(minutes=5)
+
+
+def needs_touch(last_seen_at: Optional[str], now: datetime) -> bool:
+    """Whether a session last seen at this ISO time should be refreshed.
+
+    A missing or unreadable time is refreshed, so a bad row fixes itself."""
+    if not last_seen_at:
+        return True
+    try:
+        seen = datetime.fromisoformat(last_seen_at)
+    except ValueError:
+        return True
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    return now - seen >= TOUCH_INTERVAL
+
+
 class AnonymousSessionMiddleware(BaseHTTPMiddleware):
     """Middleware that assigns an anonymous session cookie to every visitor."""
 
@@ -118,8 +142,9 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
             # Validate the session exists in DB
             existing = await get_user_session(session_id)
             if existing:
-                # Valid session — update last_seen
-                await touch_user_session(session_id)
+                # Valid session: refresh last_seen, at most every few minutes
+                if needs_touch(existing.get("last_seen_at"), datetime.now(timezone.utc)):
+                    await touch_user_session(session_id)
                 account_id = existing.get("account_id")
             else:
                 # Cookie references a deleted/invalid session — create new
