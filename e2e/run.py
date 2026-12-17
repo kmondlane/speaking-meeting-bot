@@ -1231,8 +1231,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
         await whatsapp.get_by_role("button", name="Sync again").click()
-        await expect(whatsapp.get_by_text(re.compile("Last synced"))).to_be_visible(timeout=WAIT)
+        # "Last synced" shows from the first import too: wait for the read itself.
+        for _ in range(100):
+            if len(waha_calls("chat_messages")) > read_before:
+                break
+            await asyncio.sleep(0.1)
         assert len(waha_calls("chat_messages")) == read_before + 1
+        await expect(whatsapp.get_by_text("Last synced just now")).to_be_visible(timeout=WAIT)
+        await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
 
         await alice.get_by_role("link", name=re.compile("Add a chat export")).click()
