@@ -221,9 +221,9 @@ export function WaitingRoom({
 
         {/* Headline */}
         <div className="space-y-2">
-          <h1 className="text-2xl font-serif font-medium">
+          <h2 className="text-2xl font-serif font-medium">
             {partnerReady ? "You are Ready." : `Waiting for ${partnerName}...`}
-          </h1>
+          </h2>
           <p className="text-sm text-muted-foreground uppercase tracking-wider">
             {partnerReady ? "READY TO BEGIN" : "WAITING FOR YOUR PARTNER"}
           </p>

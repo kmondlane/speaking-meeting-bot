@@ -246,7 +246,7 @@ export function StepReview() {
       </div>
 
       {/* Headline */}
-      <h1 className="text-3xl md:text-4xl font-serif font-medium tracking-tight text-foreground mb-2">
+      <h1 className="text-3xl md:text-4xl font-serif font-medium tracking-tight text-foreground mb-2 text-balance">
         Final Review
       </h1>
       <p className="text-sm text-muted-foreground mb-8">Review session details</p>

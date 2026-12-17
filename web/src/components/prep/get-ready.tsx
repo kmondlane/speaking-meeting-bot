@@ -84,7 +84,7 @@ export function GetReady({
   const tabId = React.useId();
 
   return (
-    <div className="mx-auto max-w-2xl p-4 pb-24 md:p-8">
+    <div className="page page-default">
       <Link
         href={backHref}
         className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
