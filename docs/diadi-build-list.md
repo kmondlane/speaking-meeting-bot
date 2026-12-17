@@ -44,6 +44,7 @@ judgment call that is Kris's to make.
 | 7 | Events (`diadi_home_hub_5`) and Schedule a talk (`_8`): `/events`, `/events/new` | #26, draft, built on #25 |
 | 8 | Get ready (`session_setup_identity_11`, `_12`, `_7`, `_2`, `_4`): `/talks/<id>/prepare`, `/invite/<token>/prepare`, `POST /talks/{id}/coach/*` | #27, draft, built on #24 |
 | 9 | Your profile and settings (`user_hq_profile_1`, `_2`): `/you`, `/settings`, `GET /me/profile`, `GET/PUT /me/preferences` | #28, draft |
+| 10 | Live room restyled, no video (`session_setup_identity_9`, `_16`, `_18`, `_19`): dark room, confirmed pause, new nudge cards | #29, draft |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -57,7 +58,7 @@ the phone and export copies merged.
 8. ~~Talk setup extras~~: done, #27 (`core/talk_coach.py`, `app/coach_routes.py`,
    `web/src/components/prep/get-ready.tsx`).
 9. ~~Your profile and settings~~: done, #28 (`app/profile_routes.py`, `preferences` table).
-10. **Live room** restyled after the designs, **without video**.
+10. ~~Live room~~: done, #29 (web only: `talks/[id]/live/page.tsx`, `intervention-overlay.tsx`).
 11. **Rehearsal and role-play** (`session_setup_identity_10`, `_15`, `_17`). Diadi plays the
     partner so you can practise. Base it on what you wrote and, if imported, the
     chat (importer only). Label it clearly as a rehearsal, not the real person.
@@ -81,6 +82,11 @@ the phone and export copies merged.
   This is likely why the main checkout's `web/node_modules` was found empty.
 - An open invite tab reads new follow-up notes itself and clears its "new note"
   mark, so e2e parks Bob's tab on `about:blank` before Alice ends the talk.
+- The e2e backend restores `e2e-out/server/backup` when it starts, so a local
+  re-run used to inherit the last run's WhatsApp pairs (stand-in group ids
+  repeat) and fail from "Bob's WhatsApp message shows up" on. `run.py` now
+  clears `e2e-out/server` first (#29). Never run two e2e runs at once: they
+  share ports 7114-7116.
 - Locally (not UTC), "Alice syncs Dana again and adds an export" fails with "3
   messages added": the export applies today's UTC offset to a March message,
   so the overlap isn't deduplicated across DST. Fine on CI (UTC). This is a
