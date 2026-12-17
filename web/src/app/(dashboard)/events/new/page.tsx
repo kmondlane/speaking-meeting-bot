@@ -24,10 +24,14 @@ const ROLES: { persona: FacilitatorPersona; label: string; line: string; Icon: R
 
 function platformOf(url: string): Platform | null {
   try {
-    const host = new URL(url).hostname;
-    if (host.endsWith("meet.google.com")) return "meet";
-    if (host.endsWith("zoom.us")) return "zoom";
-    if (host.includes("teams.microsoft") || host.includes("teams.live")) return "teams";
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    // The host itself or a subdomain of it: "evilzoom.us" isn't Zoom.
+    const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
+    if (on("meet.google.com")) return "meet";
+    if (on("zoom.us")) return "zoom";
+    if (on("teams.microsoft.com") || on("teams.live.com")) return "teams";
   } catch {
     return null;
   }
@@ -126,7 +130,7 @@ export default function ScheduleTalkPage() {
           {people.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No one yet.{" "}
-              <Link href="/talks/new" className="font-semibold text-primary hover:underline">
+              <Link href="/talks/new" className="font-semibold text-foreground underline underline-offset-4">
                 Set up a talk with someone new
               </Link>
               .
@@ -141,7 +145,7 @@ export default function ScheduleTalkPage() {
                   onClick={() => setWho(p.id)}
                   className={cn(
                     "min-h-11 rounded-full px-5 text-sm font-semibold transition-colors",
-                    who === p.id ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary hover:bg-primary/20",
+                    who === p.id ? "bg-primary text-primary-foreground" : "bg-primary/10 text-secondary hover:bg-primary/20",
                   )}
                 >
                   {p.name}
