@@ -40,6 +40,7 @@ judgment call that is Kris's to make.
 | 3 | Manage sync (`_5`): words left out, forget a chat | #22, draft |
 | 4 | Partner profile at "(2)", artifacts (`_11`), contact | #23, draft |
 | 5 | Analysis: insight, growth path (`_25`), dyad summary, goal, journey (`_21`, `_27`) | #24, draft, built on #23 |
+| 6 | Goals hub (`diadi_home_hub_3`, `_4`, `_6`, `_7`): `GET /goals`, `/goals` | #25, draft |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -48,8 +49,7 @@ the phone and export copies merged.
 
 ## Still to build, in order
 5. ~~Analysis~~: done, #24 (`core/chat_analysis.py`, `app/analysis_routes.py`).
-6. **Goals hub** (`diadi_home_hub_3`, `_4`, `_6`, `_7`). No percentages: progress in
-   words, or as real counts.
+6. ~~Goals hub~~: done, #25 (`app/goals_routes.py`).
 7. **Events** (`diadi_home_hub_5`) and **schedule** (`diadi_home_hub_8`). Build them from
    real talk times and talk requests; no calendar sync.
 8. **Talk setup extras**: friction points and motivators (`session_setup_identity_11`,
