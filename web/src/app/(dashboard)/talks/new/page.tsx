@@ -367,8 +367,7 @@ export default function NewTalkPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="page max-w-2xl">
-        <h1 className="sr-only">Create New Talk</h1>
+      <div className="page page-default">
 
         {fromRequest.error && <ErrorAlert message={fromRequest.error} />}
 
