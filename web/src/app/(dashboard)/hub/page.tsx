@@ -329,7 +329,8 @@ function StartSessionCard() {
       aria-labelledby="start-session-title"
       className="group relative overflow-hidden rounded-[24px] bg-card shadow-card transition-shadow hover:shadow-elevated"
     >
-      {/* The Stitch card's warm wash and soft glows. */}
+      {/* The Stitch card's warm wash and soft glows. The art stays above the
+          heading where the card is narrow: small phones and two columns. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute right-0 top-0 h-full w-2/3 bg-gradient-to-l from-[#F2EFE9] to-transparent opacity-50"
@@ -342,7 +343,7 @@ function StartSessionCard() {
         aria-hidden="true"
         className="pointer-events-none absolute -bottom-2.5 right-10 h-32 w-32 rounded-full bg-primary/10 blur-2xl"
       />
-      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-24 w-24 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32" />
+      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-20 w-20 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32 lg:h-20 lg:w-20" />
       <div className="relative flex flex-col gap-6 p-6 md:p-8">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
           <Sprout className="h-7 w-7" aria-hidden="true" />
