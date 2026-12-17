@@ -4,6 +4,8 @@
  */
 import { apiRequest, apiUrl } from "./client";
 import type {
+  ManageSync,
+  WordsSaved,
   ChatExportResult,
   ChatHistory,
   WhatsAppChatList,
@@ -107,10 +109,30 @@ export function addChatExport(
         name: file.name,
         data_base64: file.dataBase64,
         me: file.me ?? null,
-        // The phone's offset from UTC, as the export has none: London in summer is 60.
+        // The export has no time zone: send this browser's, so each message is
+        // read with its own date's offset (a chat can run across a clock change).
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+        // Today's offset from UTC, for a zone the server doesn't know: London in summer is 60.
         utc_offset_minutes: -new Date().getTimezoneOffset(),
       },
     },
   );
+}
+
+/** The people whose chats Diadi keeps for you, and your words left out. */
+export function getManageSync(): Promise<ManageSync> {
+  return apiRequest<ManageSync>("/whatsapp/manage");
+}
+
+/** Replace the words left out; kept messages with them are deleted. */
+export function saveWordsLeftOut(words: string[]): Promise<WordsSaved> {
+  return apiRequest<WordsSaved>("/whatsapp/manage/words", { method: "PUT", body: { words } });
+}
+
+/** Delete what's kept of your chat with this person; they stay. */
+export function forgetChatHistory(partnerId: string): Promise<void> {
+  return apiRequest<void>(`/partners/${encodeURIComponent(partnerId)}/history`, {
+    method: "DELETE",
+  });
 }
 

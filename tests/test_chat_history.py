@@ -63,6 +63,34 @@ def test_who_is_me_and_the_offset():
     assert [m.from_me for m in london_summer] == [False, True, False]
 
 
+def test_each_message_gets_its_own_dates_offset_across_a_clock_change():
+    # New York: winter is UTC-5, summer UTC-4 (from 9 March 2025). An export
+    # sent in December still reads a March message in summer time.
+    export = (
+        "01/01/2025, 09:00 - Dana: Happy new year!\n"
+        "13/03/2025, 06:00 - Dana: Are we still on for Sunday?\n"
+        "02/11/2025, 01:30 - Kris: Clocks go back tonight\n"
+    )
+    parsed = whatsapp_export.parse(export.encode())
+    stamps = [
+        m.sent_at
+        for m in whatsapp_export.to_messages(parsed, "Kris", -300, "America/New_York")
+    ]
+    assert stamps == [
+        "2025-01-01T14:00:00+00:00",
+        "2025-03-13T10:00:00+00:00",
+        # 01:30 happens twice on 2 November: the later one, in winter time.
+        "2025-11-02T06:30:00+00:00",
+    ]
+
+
+def test_without_a_zone_diadi_knows_todays_offset_is_used():
+    parsed = whatsapp_export.parse(ANDROID.encode())
+    for zone in (None, "", "Not/AZone"):
+        messages = whatsapp_export.to_messages(parsed, "Kris", 60, zone)
+        assert messages[0].sent_at.startswith("2025-03-13T08:41")
+
+
 def test_not_an_export():
     with pytest.raises(whatsapp_export.ExportError):
         whatsapp_export.parse(b"Dear Dana,\nhow are you?\n")
@@ -210,6 +238,38 @@ def test_sync_again_and_an_export_overlapping_the_phone_counts_once(client, phon
     assert sent.json()["added"] == 1
     assert sent.json()["history"]["messages"] == 5
     assert sent.json()["history"]["oldest_at"].startswith("2026-02-01")
+
+
+def test_an_export_across_a_clock_change_overlaps_the_phone_once(client, phone):
+    from core.whatsapp_gateway import ChatMessage
+
+    # The phone has a summer message; the export is sent from New York in
+    # winter, when today's offset (UTC-5) is an hour off for July (UTC-4).
+    phone.messages["447700900001@c.us"].append(
+        ChatMessage("m5", False, "2026-07-01T16:00:00+00:00", "See you at the lake")
+    )
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    (ana,) = _wait_done(client)
+    assert client.get(f"/partners/{ana['partner_id']}/history").json()["messages"] == 4
+
+    export = (
+        "01/02/2026, 05:00 - Ana: An older message from before linking\n"
+        "01/03/2026, 04:00 - Kris: Morning! Coffee later?\n"
+        "01/07/2026, 12:00 - Ana: See you at the lake\n"
+    )
+    sent = client.post(
+        f"/partners/{ana['partner_id']}/history/export",
+        json={
+            "name": "c.txt",
+            "data_base64": _b64(export),
+            "utc_offset_minutes": -300,
+            "time_zone": "America/New_York",
+        },
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["added"] == 1
+    assert sent.json()["history"]["messages"] == 5
 
 
 def test_only_the_whatsapp_owner_syncs_from_the_phone(client, phone):
