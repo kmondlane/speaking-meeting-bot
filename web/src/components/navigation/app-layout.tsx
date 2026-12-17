@@ -45,7 +45,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
           // min-w-0: a wide child can't stretch the page past the screen
           "flex-1 min-w-0",
           // Add bottom padding on mobile to account for fixed nav bar
-          "pb-20 md:pb-0",
+          "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0",
           // Focus outline for skip link target
           "focus:outline-none",
           className

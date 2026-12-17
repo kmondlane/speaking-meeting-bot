@@ -58,7 +58,7 @@ export default function ImportPeoplePage() {
     );
 
   return (
-    <div className="mx-auto flex max-w-md flex-col pb-32">
+    <div className="page page-narrow flex flex-col">
       <header className="flex items-center justify-between pb-4">
         <Link
           href="/hub"
@@ -74,7 +74,7 @@ export default function ImportPeoplePage() {
       </header>
 
       <div className="flex flex-col items-center text-center">
-        <span className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-primary">
+        <span className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-secondary">
           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
           Only you see this
         </span>
@@ -105,13 +105,13 @@ export default function ImportPeoplePage() {
               <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
                 Connected account
               </p>
-              <p className="text-lg font-bold">
+              <p className="text-base font-bold sm:text-lg">
                 {data.phone_ending ? `Number ending ${data.phone_ending}` : "WhatsApp"}
               </p>
             </div>
             <Link
               href="/account#whatsapp"
-              className="text-sm font-bold uppercase tracking-wider text-primary hover:underline"
+              className="-mr-2 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-bold uppercase tracking-wider text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Change
             </Link>
@@ -132,9 +132,9 @@ export default function ImportPeoplePage() {
             />
           </label>
 
-          <div className="mt-8 flex items-baseline justify-between px-1">
-            <h2 className="font-serif text-2xl font-bold">Recent Conversations</h2>
-            <span className="text-sm text-muted-foreground" aria-live="polite">
+          <div className="mt-8 flex items-baseline justify-between gap-3 px-1">
+            <h2 className="font-serif text-xl font-bold sm:text-2xl">Recent Conversations</h2>
+            <span className="shrink-0 whitespace-nowrap text-sm text-muted-foreground" aria-live="polite">
               {newPicked} of {slotsLeft} picked
             </span>
           </div>
@@ -170,12 +170,12 @@ export default function ImportPeoplePage() {
             </p>
           )}
 
-          <div className="fixed inset-x-0 bottom-20 z-20 px-4 md:bottom-6">
+          <div className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 mt-8 md:bottom-6">
             <button
               type="button"
               disabled={picked.length === 0 || bring.isPending}
               onClick={() => bring.mutate()}
-              className="mx-auto flex min-h-14 w-full max-w-md items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {bring.isPending ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />

@@ -107,7 +107,7 @@ export default function SettingsPage() {
   });
 
   return (
-    <div className="mx-auto max-w-md space-y-5 p-4 pb-24 md:p-8">
+    <div className="page page-narrow space-y-5">
       <Link
         href="/you"
         aria-label="Back to your profile"

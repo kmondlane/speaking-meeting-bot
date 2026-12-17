@@ -100,7 +100,7 @@ export default function ScheduleTalkPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-8 p-4 pb-24 md:p-8">
+    <div className="page page-narrow flex flex-col gap-8">
       <Link
         href="/events"
         aria-label="Close"

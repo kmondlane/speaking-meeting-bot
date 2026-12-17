@@ -111,7 +111,7 @@ export default function AddPartnerPage() {
   const customTags = tags.filter((tag) => !SUGGESTED_TAGS.includes(tag));
 
   return (
-    <div className="relative mx-auto flex min-h-[calc(100vh-6rem)] w-full max-w-md flex-col overflow-x-clip px-6 pb-8">
+    <div className="relative mx-auto flex min-h-[calc(100dvh-6rem)] w-full max-w-xl flex-col overflow-x-clip px-6 pb-12 md:px-10">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-0 -z-10 h-64 w-[120%] -translate-x-1/2 rounded-b-[50%] bg-gradient-to-b from-primary/5 to-transparent blur-3xl"
@@ -121,7 +121,7 @@ export default function AddPartnerPage() {
           <Link
             href="/partners"
             aria-label="Back to partners"
-            className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="h-6 w-6" aria-hidden="true" />
           </Link>
@@ -130,7 +130,7 @@ export default function AddPartnerPage() {
             type="button"
             onClick={() => setStep(1)}
             aria-label="Back to their name"
-            className="-ml-2 flex h-10 w-10 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="h-6 w-6" aria-hidden="true" />
           </button>

@@ -18,7 +18,7 @@ export default function ArtifactsPage() {
   const { data, error, isLoading } = useQuery({ queryKey: ["artifacts"], queryFn: getAllArtifacts });
 
   return (
-    <div className="mx-auto flex max-w-md flex-col pb-16">
+    <div className="page page-default flex flex-col">
       <header className="flex items-center justify-between pb-6">
         <Link
           href="/partners"

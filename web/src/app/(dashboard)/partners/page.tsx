@@ -27,21 +27,21 @@ export default function PartnersPage() {
   });
 
   return (
-    <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-3xl font-semibold">Partners</h1>
-          <p className="text-muted-foreground mt-1">
-            How things are going with each person, from your check-ins and your talks.
-          </p>
+    <div className="page page-default space-y-6">
+      <header>
+        <div className="flex items-center justify-between gap-4">
+          <h1 className="font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
+          <Link
+            href="/partners/new"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add someone
+          </Link>
         </div>
-        <Link
-          href="/partners/new"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          Add someone
-        </Link>
+        <p className="mt-2 max-w-prose text-muted-foreground">
+          How things are going with each person, from your check-ins and your talks.
+        </p>
       </header>
 
       {isLoading && (

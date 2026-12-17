@@ -35,7 +35,7 @@ export default function PartnerHistoryPage() {
   const data = history.data;
 
   return (
-    <div className="mx-auto flex max-w-md flex-col pb-16">
+    <div className="page page-narrow flex flex-col">
       <header className="flex items-center justify-between pb-6">
         <Link
           href={`/partners/${id}`}

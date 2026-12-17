@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope, Noto_Serif } from "next/font/google";
 import "./globals.css";
 import { QueryProvider } from "@/providers/query-provider";
@@ -18,6 +18,15 @@ const manrope = Manrope({
 export const metadata: Metadata = {
   title: "Diadi",
   description: "AI-facilitated conversations for couples",
+};
+
+// viewport-fit=cover lets the bottom bar sit under the iPhone home indicator
+// and pad itself clear of it (env(safe-area-inset-bottom)).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F8F6F2",
 };
 
 export default function RootLayout({
