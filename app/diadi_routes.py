@@ -1288,6 +1288,10 @@ async def remove_partner(partner_id: str, client_request: Request):
             status_code=409, detail="Delete your talks with them first"
         )
     await delete_partner(partner_id)
+    # Stop any chat still being read for them; what it read is dropped.
+    from core import chat_store
+
+    await chat_store.purge(partner_id)
 
 
 @router.post(

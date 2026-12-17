@@ -112,20 +112,30 @@ async def messages_for(partner_id: str) -> list[dict[str, Any]]:
         "WHERE partner_id = ? ORDER BY sent_at",
         (partner_id,),
     )
-    out = []
+    # The same message can arrive from the linked phone and from an export
+    # (ids starting "x_"). Per minute, side and words, keep as many as the
+    # source with more has: "ok" sent twice stays two, but the phone's copy
+    # and the export's copy of one message are one.
+    groups: dict[tuple, dict[bool, list]] = {}
     for message_id, from_me, sent_at, body in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
             continue  # kept with another key
-        out.append(
-            {
-                "message_id": message_id,
-                "from_me": bool(from_me),
-                "sent_at": sent_at,
-                "text": text,
-            }
-        )
+        message = {
+            "message_id": message_id,
+            "from_me": bool(from_me),
+            "sent_at": sent_at,
+            "text": text,
+        }
+        same = (sent_at[:16], bool(from_me), text)
+        from_export = message_id.startswith("x_")
+        groups.setdefault(same, {True: [], False: []})[from_export].append(message)
+    out = []
+    for by_source in groups.values():
+        phone, export = by_source[False], by_source[True]
+        out.extend(phone if len(phone) >= len(export) else export)
+    out.sort(key=lambda m: m["sent_at"])
     return out
 
 
@@ -162,6 +172,60 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
 
+async def _partner_exists(partner_id: str) -> bool:
+    cursor = await database.get_db().execute(
+        "SELECT 1 FROM partners WHERE id = ?", (partner_id,)
+    )
+    return await cursor.fetchone() is not None
+
+
+async def purge(partner_id: str) -> None:
+    """Delete everything kept for a partner, and stop reading their chat."""
+    task = _tasks.pop(partner_id, None)
+    if task is not None and task is not asyncio.current_task():
+        task.cancel()
+    db = database.get_db()
+    await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
+    await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
+    await db.commit()
+
+
+async def keep(partner_id: str, messages: list[whatsapp_gateway.ChatMessage]) -> bool:
+    """Save messages and the summary, unless the partner was removed
+    meanwhile: then nothing is left behind. False when they're gone."""
+    if not await _partner_exists(partner_id):
+        await purge(partner_id)
+        return False
+    await save_messages(partner_id, messages)
+    await summarise(partner_id)
+    # Removed while saving: the removal's delete may have run before ours.
+    if not await _partner_exists(partner_id):
+        await purge(partner_id)
+        return False
+    return True
+
+
+async def summarise(partner_id: str, **extra: Any) -> dict[str, Any]:
+    """Record what's now kept for a partner: count and dates, once each."""
+    kept = await messages_for(partner_id)
+    fields = dict(
+        status="done",
+        messages=len(kept),
+        oldest_at=kept[0]["sent_at"] if kept else None,
+        newest_at=kept[-1]["sent_at"] if kept else None,
+        finished_at=_now(),
+        **extra,
+    )
+    db = database.get_db()
+    await db.execute(
+        "INSERT OR IGNORE INTO chat_imports (partner_id, status, messages, started_at) "
+        "VALUES (?, 'done', 0, ?)",
+        (partner_id, _now()),
+    )
+    await _set_import(partner_id, **fields)
+    return fields
+
+
 async def start_import(partner_id: str, chat_id: str) -> None:
     """Begin bringing in one chat, in the background."""
     db = database.get_db()
@@ -181,21 +245,7 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
             raise whatsapp_gateway.WhatsAppError("WhatsApp is off on this Diadi")
         await _set_import(partner_id, status="reading")
         messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
-        await save_messages(partner_id, messages)
-        db = database.get_db()
-        cursor = await db.execute(
-            "SELECT COUNT(*), MIN(sent_at), MAX(sent_at) FROM chat_messages WHERE partner_id = ?",
-            (partner_id,),
-        )
-        count, oldest, newest = await cursor.fetchone()
-        await _set_import(
-            partner_id,
-            status="done",
-            messages=int(count or 0),
-            oldest_at=oldest,
-            newest_at=newest,
-            finished_at=_now(),
-        )
+        await keep(partner_id, messages)
     except Exception as exc:  # the person sees "couldn't read", never the details
         logger.warning(f"[CHATS] Bringing in a chat failed: {type(exc).__name__}")
         try:
@@ -205,7 +255,8 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
         except Exception:
             pass
     finally:
-        _tasks.pop(partner_id, None)
+        if _tasks.get(partner_id) is asyncio.current_task():
+            _tasks.pop(partner_id, None)
 
 
 async def wait_for_imports() -> None:

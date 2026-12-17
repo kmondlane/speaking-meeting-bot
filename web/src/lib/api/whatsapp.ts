@@ -4,6 +4,8 @@
  */
 import { apiRequest, apiUrl } from "./client";
 import type {
+  ChatExportResult,
+  ChatHistory,
   WhatsAppChatList,
   WhatsAppDeploymentStatus,
   WhatsAppImportStatus,
@@ -75,5 +77,40 @@ export function importWhatsAppChats(chatIds: string[]): Promise<WhatsAppImportSt
 /** How bringing your people in is going, one line per person. */
 export function getWhatsAppImport(): Promise<WhatsAppImportStatus> {
   return apiRequest<WhatsAppImportStatus>("/whatsapp/import");
+}
+
+/** How much of your chat with this person Diadi keeps, and from when. */
+export function getChatHistory(partnerId: string): Promise<ChatHistory> {
+  return apiRequest<ChatHistory>(`/partners/${encodeURIComponent(partnerId)}/history`);
+}
+
+/** Read this person's chat from the linked phone again. */
+export function syncChatHistory(partnerId: string): Promise<ChatHistory> {
+  return apiRequest<ChatHistory>(`/partners/${encodeURIComponent(partnerId)}/history/sync`, {
+    method: "POST",
+  });
+}
+
+/**
+ * Add a WhatsApp chat export. When Diadi can't tell which sender is you, it
+ * answers 409 with `senders`; send again with `me`.
+ */
+export function addChatExport(
+  partnerId: string,
+  file: { name: string; dataBase64: string; me?: string },
+): Promise<ChatExportResult> {
+  return apiRequest<ChatExportResult>(
+    `/partners/${encodeURIComponent(partnerId)}/history/export`,
+    {
+      method: "POST",
+      body: {
+        name: file.name,
+        data_base64: file.dataBase64,
+        me: file.me ?? null,
+        // The phone's offset from UTC, as the export has none: London in summer is 60.
+        utc_offset_minutes: -new Date().getTimezoneOffset(),
+      },
+    },
+  );
 }
 

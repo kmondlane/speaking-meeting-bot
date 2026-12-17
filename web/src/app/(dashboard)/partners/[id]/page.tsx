@@ -139,6 +139,23 @@ export default function PartnerPage() {
             />
           )}
 
+          {data.source !== "talk" && (
+            <Link
+              href={`/partners/${data.id}/history`}
+              className="flex items-center justify-between gap-3 rounded-card border p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span>
+                <span className="block font-medium">Chat history</span>
+                <span className="block text-sm text-muted-foreground">
+                  {data.source === "whatsapp_import"
+                    ? "Sync again, or add an export for older messages"
+                    : `Add your WhatsApp chat with ${data.name}`}
+                </span>
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </Link>
+          )}
+
           {/* One WhatsApp chat per pair: the latest talk stands for it. */}
           {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
 

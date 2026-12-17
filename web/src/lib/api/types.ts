@@ -497,6 +497,8 @@ export interface WhatsAppChatChoice {
 export interface WhatsAppChatList {
   chats: WhatsAppChatChoice[];
   max_people: number;
+  /** How many more new people; picking someone already in is free. */
+  slots_left: number;
   phone_ending: string | null;
 }
 
@@ -513,5 +515,27 @@ export interface WhatsAppImportItem {
 
 export interface WhatsAppImportStatus {
   people: WhatsAppImportItem[];
+}
+
+/** What Diadi keeps of one person's chat with you. */
+export interface ChatHistory {
+  /** Bringing chats in is on and has a key. */
+  enabled: boolean;
+  /** Brought in from the linked WhatsApp, which can sync again. */
+  from_phone: boolean;
+  /** You may sync again from the linked phone now. */
+  can_sync: boolean;
+  status: "queued" | "reading" | "done" | "failed" | null;
+  messages: number;
+  oldest_at: string | null;
+  newest_at: string | null;
+  /** When it last finished. */
+  synced_at: string | null;
+}
+
+export interface ChatExportResult {
+  /** Messages that weren't kept already. */
+  added: number;
+  history: ChatHistory;
 }
 

@@ -23,6 +23,9 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
+    ChatExportResult,
+    ChatExportUpload,
+    ChatHistory,
     TalkAccessRequest,
     WhatsAppChatChoice,
     WhatsAppChatList,
@@ -282,6 +285,7 @@ async def list_whatsapp_chats(client_request: Request):
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
     known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
     return WhatsAppChatList(
+        slots_left=max(0, chat_store.MAX_PEOPLE - len(known)),
         chats=[
             WhatsAppChatChoice(
                 chat_id=c.chat_id, name=c.name, last_at=c.last_at, partner_id=known.get(c.chat_id)
@@ -322,6 +326,15 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     if any(chat_id not in offered for chat_id in picked):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
     known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
+    # Up to MAX_PEOPLE brought in at all, not per request; picking someone
+    # already in again only reads their chat again.
+    new = [chat_id for chat_id in picked if chat_id not in known]
+    if len(known) + len(new) > chat_store.MAX_PEOPLE:
+        left = max(0, chat_store.MAX_PEOPLE - len(known))
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"You can bring in {chat_store.MAX_PEOPLE} people; {left} more for now",
+        )
     now = datetime.now(timezone.utc).isoformat()
     for chat_id in picked:
         row = known.get(chat_id)
@@ -367,4 +380,136 @@ async def whatsapp_import_status(client_request: Request):
     ]
     people.sort(key=lambda p: rows[p.partner_id]["created_at"])
     return WhatsAppImportStatus(people=people)
+
+
+# ---------------------------------------------------------------------------
+# One person's chat history: sync again, or add an export for more
+# ---------------------------------------------------------------------------
+
+
+async def _history_partner(partner_id: str, client_request: Request) -> dict:
+    """Someone you added. Their history is yours alone, like the partner."""
+    from app.diadi_routes import _my_partner_row
+
+    return await _my_partner_row(partner_id, client_request)
+
+
+async def _may_sync(client_request: Request) -> bool:
+    try:
+        await _owner_gateway(client_request)
+    except HTTPException:
+        return False
+    return True
+
+
+async def _history(row: dict, client_request: Request) -> ChatHistory:
+    from core import chat_store
+
+    (record,) = await chat_store.get_imports([row["id"]]) or [None]
+    from_phone = chat_store.partner_chat_id(row) is not None
+    enabled = chat_store.import_enabled() and chat_store.ready()
+    return ChatHistory(
+        enabled=enabled,
+        from_phone=from_phone,
+        can_sync=enabled and from_phone and await _may_sync(client_request),
+        status=record["status"] if record else None,
+        messages=(record["messages"] or 0) if record else 0,
+        oldest_at=record["oldest_at"] if record else None,
+        newest_at=record["newest_at"] if record else None,
+        synced_at=record["finished_at"] if record else None,
+    )
+
+
+@router.get("/partners/{partner_id}/history", response_model=ChatHistory)
+async def partner_chat_history(partner_id: str, client_request: Request):
+    """How much of your chat with this person Diadi keeps, and from when."""
+    row = await _history_partner(partner_id, client_request)
+    return await _history(row, client_request)
+
+
+@router.post("/partners/{partner_id}/history/sync", response_model=ChatHistory, status_code=202)
+async def sync_partner_chat(partner_id: str, client_request: Request):
+    """Read this person's chat from the linked phone again."""
+    from core import chat_store
+
+    row = await _history_partner(partner_id, client_request)
+    await _importer(client_request)
+    chat_id = chat_store.partner_chat_id(row)
+    if chat_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "They weren't brought in from WhatsApp")
+    enforce(
+        "whatsapp_import",
+        [("account", client_request.state.account_id)],
+        default_per_hour=20,
+        message="Too many imports. Try again in an hour.",
+    )
+    if not chat_store.import_running(partner_id):
+        await chat_store.start_import(partner_id, chat_id)
+    return await _history(row, client_request)
+
+
+@router.post("/partners/{partner_id}/history/export", response_model=ChatExportResult)
+async def add_chat_export(partner_id: str, body: ChatExportUpload, client_request: Request):
+    """Add a WhatsApp chat export, for history from before the phone was
+    linked. Messages already kept are kept once."""
+    import base64
+    import binascii
+    import io
+    import zipfile
+
+    from fastapi.responses import JSONResponse
+
+    from core import chat_store, whatsapp_export
+
+    row = await _history_partner(partner_id, client_request)
+    if not chat_store.import_enabled():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Bringing chats in is switched off")
+    if not chat_store.ready():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "This Diadi has no key to keep messages with"
+        )
+    session_id = getattr(client_request.state, "user_session_id", None)
+    enforce(
+        "chat_export",
+        [("session", session_id or client_ip(client_request))],
+        default_per_hour=20,
+        message="Too many files. Try again in an hour.",
+    )
+    if len(body.data_base64) > (whatsapp_export.MAX_UPLOAD_BYTES * 4) // 3 + 8:
+        raise HTTPException(413, "That file is too big. Export the chat without media.")
+    try:
+        data = base64.b64decode(body.data_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "The file couldn't be read") from None
+    if data[:2] == b"PK":  # an iPhone export: a .zip with _chat.txt inside
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                texts = [i for i in archive.infolist() if i.filename.lower().endswith(".txt")]
+                if not texts or texts[0].file_size > whatsapp_export.MAX_BYTES:
+                    raise HTTPException(400, "There's no chat in that .zip")
+                data = archive.read(texts[0])
+        except zipfile.BadZipFile:
+            raise HTTPException(400, "The file couldn't be read") from None
+    try:
+        parsed = whatsapp_export.parse(data)
+    except whatsapp_export.ExportError as exc:
+        raise HTTPException(400, str(exc)) from None
+    me = whatsapp_export.who_is_me(parsed, row["name"], body.me)
+    if me is None:
+        # Ask which sender is you; the names are already the person's own file.
+        return JSONResponse(
+            status_code=409,
+            content={"detail": "Which one is you?", "senders": parsed.senders[:20]},
+        )
+    if chat_store.import_running(partner_id):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Diadi is still reading this chat")
+    before = len(await chat_store.messages_for(partner_id))
+    kept = await chat_store.keep(
+        partner_id, whatsapp_export.to_messages(parsed, me, body.utc_offset_minutes)
+    )
+    if not kept:
+        raise HTTPException(status_code=404, detail="Partner not found")
+    # New to Diadi: what the phone already brought in counts once.
+    added = len(await chat_store.messages_for(partner_id)) - before
+    return ChatExportResult(added=added, history=await _history(row, client_request))
 

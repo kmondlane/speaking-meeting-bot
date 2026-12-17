@@ -37,13 +37,24 @@ export default function ImportPeoplePage() {
   });
 
   const max = data?.max_people ?? 10;
-  const full = picked.length >= max;
+  const slotsLeft = data?.slots_left ?? max;
+  // Someone already in Diadi can be picked again (their chat is read again)
+  // without taking one of the places left.
+  const alreadyIn = new Set(
+    (data?.chats ?? []).filter((c) => c.partner_id).map((c) => c.chat_id),
+  );
+  const newPicked = picked.filter((id) => !alreadyIn.has(id)).length;
+  const full = newPicked >= slotsLeft;
   const shown = (data?.chats ?? []).filter((c) =>
     c.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const toggle = (chatId: string) =>
     setPicked((now) =>
-      now.includes(chatId) ? now.filter((id) => id !== chatId) : full ? now : [...now, chatId],
+      now.includes(chatId)
+        ? now.filter((id) => id !== chatId)
+        : full && !alreadyIn.has(chatId)
+          ? now
+          : [...now, chatId],
     );
 
   return (
@@ -124,7 +135,7 @@ export default function ImportPeoplePage() {
           <div className="mt-8 flex items-baseline justify-between px-1">
             <h2 className="font-serif text-2xl font-bold">Recent Conversations</h2>
             <span className="text-sm text-muted-foreground" aria-live="polite">
-              {picked.length} of {max} picked
+              {newPicked} of {slotsLeft} picked
             </span>
           </div>
 
@@ -139,7 +150,7 @@ export default function ImportPeoplePage() {
                   key={chat.chat_id}
                   chat={chat}
                   picked={picked.includes(chat.chat_id)}
-                  disabled={full && !picked.includes(chat.chat_id)}
+                  disabled={full && !picked.includes(chat.chat_id) && !alreadyIn.has(chat.chat_id)}
                   onToggle={() => toggle(chat.chat_id)}
                 />
               ))}
