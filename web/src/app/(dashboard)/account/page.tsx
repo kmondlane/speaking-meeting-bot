@@ -29,6 +29,14 @@ function Account() {
   return (
     <div className="mx-auto max-w-xl space-y-6 p-4 md:p-8">
       <h1 className="font-serif text-3xl font-semibold">Your account</h1>
+      <nav aria-label="You" className="flex gap-4 text-sm">
+        <Link href="/you" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+          Your profile
+        </Link>
+        <Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+          Settings
+        </Link>
+      </nav>
       {emailChanged && data?.signed_in && (
         <p role="status" className="text-sm">
           Your email is now {data.email}. Sign in with it from now on.

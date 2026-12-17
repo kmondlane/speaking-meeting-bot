@@ -6,3 +6,4 @@ export * from "./prep";
 export * from "./talks";
 export * from "./whatsapp";
 export type * from "./types";
+export * from "./profile";

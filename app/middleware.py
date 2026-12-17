@@ -47,6 +47,8 @@ def is_diadi_path(path: str) -> bool:
         or path == "/partners"
         or path.startswith("/partners/")
         or path.startswith("/auth/")
+        # Your profile and settings.
+        or path.startswith("/me/")
         # Linking this Diadi's WhatsApp, for its signed-in owner.
         or path == "/whatsapp/link"
         or path.startswith("/whatsapp/link/")

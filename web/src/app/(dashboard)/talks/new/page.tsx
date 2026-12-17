@@ -13,7 +13,12 @@ import {
 } from "@/components/talk/wizard";
 import { createTalk, getTalk } from "@/lib/api/talks";
 import { getPartner, listTalkRequests } from "@/lib/api/partners";
-import type { TalkWizardFormData } from "@/components/talk/wizard/wizard-provider";
+import {
+  DEFAULT_FACILITATOR_CONFIG,
+  type TalkWizardFormData,
+} from "@/components/talk/wizard/wizard-provider";
+import { getPreferences } from "@/lib/api/profile";
+import { useQuery } from "@tanstack/react-query";
 import type { CreateTalkRequest } from "@/lib/api/types";
 import { Card } from "@/components/ui/card";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
@@ -297,6 +302,13 @@ export default function NewTalkPage() {
   const router = useRouter();
   const fromRequest = useFromRequest();
   const from = fromRequest.from;
+  // The facilitator role chosen in Settings, if any, starts picked.
+  const preferences = useQuery({ queryKey: ["preferences"], queryFn: getPreferences, retry: false });
+  const persona = preferences.data?.facilitator;
+  const initialData: Partial<TalkWizardFormData> | undefined = persona
+    ? { ...fromRequest.initialData, facilitator: { ...DEFAULT_FACILITATOR_CONFIG, persona } }
+    : fromRequest.initialData;
+  const ready = fromRequest.ready && !preferences.isPending;
 
   // Handle talk creation
   const handleCreateTalk = useCallback(
@@ -355,8 +367,8 @@ export default function NewTalkPage() {
         {fromRequest.error && <ErrorAlert message={fromRequest.error} />}
 
         {/* Wizard container */}
-        {fromRequest.ready ? (
-          <WizardProvider initialData={fromRequest.initialData}>
+        {ready ? (
+          <WizardProvider initialData={initialData}>
             <Card className="p-4 sm:p-6 md:p-8">
               <WizardProgress />
               <MobileProgress />

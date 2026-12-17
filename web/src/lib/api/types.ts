@@ -539,3 +539,37 @@ export interface ChatExportResult {
   history: ChatHistory;
 }
 
+
+// Your profile and settings, from real counts
+export interface ProfileCounts {
+  talks_held: number;
+  minutes_talked: number;
+  people: number;
+  agreements: number;
+  follow_ups_done: number;
+  coming_up: number;
+}
+
+export interface ProfileTalk {
+  talk_id: string;
+  goal: string;
+  other_name: string;
+  status: string;
+  when: string;
+  role: "creator" | "invitee";
+  invite_token: string | null;
+}
+
+export interface Profile {
+  signed_in: boolean;
+  name: string | null;
+  email: string | null;
+  member_since: string | null;
+  counts: ProfileCounts;
+  active: ProfileTalk[];
+  recent: ProfileTalk[];
+}
+
+export interface Preferences {
+  facilitator: "neutral_mediator" | "deep_empath" | "decision_catalyst" | null;
+}
