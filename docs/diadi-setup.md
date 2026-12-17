@@ -35,6 +35,14 @@ in production).
    ngrok http 7014
    poetry run python app/main.py --local-dev
    ```
+   Or, with no ngrok account, a Cloudflare quick tunnel: run
+   `cloudflared tunnel --url http://localhost:7014`, put the printed
+   `https://...trycloudflare.com` address in `.env` as `BASE_URL`, and start
+   the backend with
+   `poetry run uvicorn app:app --reload --host 0.0.0.0 --port 7014`.
+   The backend reads `BASE_URL` again for each talk, so a new tunnel needs no
+   restart. A bot that joins but never speaks means `BASE_URL` points at a
+   dead tunnel.
 4. Web app settings: create `web/.env.local` with
    ```
    NEXT_PUBLIC_API_URL=http://localhost:7014
@@ -86,3 +94,28 @@ setting and what breaks without it, and the pre-launch checklist. In short,
 `poetry run pytest tests` runs everything offline, including whole talks with
 MeetingBaas and the bot process faked (`tests/test_diadi_flow.py`). CI also
 builds the web app from a clean checkout.
+
+`e2e/run.py` walks two people (Alice and Bob) through Diadi in real browsers
+with no meeting, no MeetingBaas and no WhatsApp: it starts its own backend
+with stand-ins for all three, on ports 7014 to 7016 (stop your own backend
+first). Build the web app the way production and CI do, forwarding `/api` to
+that backend, start it, then run the walk:
+```
+cd web
+npm ci
+NEXT_PUBLIC_API_URL=/api DIADI_BACKEND_URL=http://127.0.0.1:7014 npm run build
+DIADI_BACKEND_URL=http://127.0.0.1:7014 npm run start -- -p 3000
+# in another terminal, from the repo root
+poetry run pip install "playwright>=1.49,<2"
+poetry run playwright install chromium webkit
+poetry run python e2e/run.py
+```
+The report, with a screenshot of every step, is `e2e-out/report.md`. On
+Windows, set those variables in PowerShell (`$env:NEXT_PUBLIC_API_URL="/api"`;
+Git Bash turns `/api` into a file path), use `127.0.0.1`, not `localhost`
+(which resolves to IPv6 and misses uvicorn), run with
+`PYTHONIOENCODING=utf-8`, and give each git worktree its own `npm ci`: never
+link `node_modules` between worktrees. Never run two walks at once; they
+share their ports.
+
+Merging the open feature PRs: see [diadi-merge-guide.md](diadi-merge-guide.md).
