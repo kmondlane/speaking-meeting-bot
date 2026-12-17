@@ -67,7 +67,7 @@ function Person({ person, startOpen }: { person: PartnerArtifacts; startOpen: bo
         onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-4 text-left"
       >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 font-serif text-lg font-bold text-primary">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 font-serif text-lg font-bold text-secondary">
           {person.name.slice(0, 1).toUpperCase()}
         </span>
         <span className="min-w-0 flex-1">

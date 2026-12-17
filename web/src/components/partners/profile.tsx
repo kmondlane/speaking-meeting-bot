@@ -239,7 +239,7 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
         <h2 id="artifacts-heading" className="font-serif text-2xl font-bold">
           Artifacts
         </h2>
-        <Link href="/artifacts" className="text-sm font-bold text-primary hover:underline">
+        <Link href="/artifacts" className="text-sm font-bold text-foreground underline underline-offset-4">
           Everyone&apos;s
         </Link>
       </div>
