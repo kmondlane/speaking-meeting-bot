@@ -134,7 +134,7 @@ export default function EventsPage() {
                 setWeekStart(addDays(today, -today.getDay()));
                 setPicked(null);
               }}
-              className="min-h-11 px-2 text-sm font-semibold text-primary hover:underline"
+              className="min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 hover:text-primary"
             >
               Today
             </button>
@@ -162,7 +162,7 @@ export default function EventsPage() {
                   onClick={() => setPicked(isPicked ? null : d)}
                   className="flex w-full flex-col items-center gap-1 rounded-2xl py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className={cn("text-xs", isToday ? "font-bold text-primary" : "text-muted-foreground")}>
+                  <span className={cn("text-xs", isToday ? "font-bold text-foreground" : "text-muted-foreground")}>
                     {d.toLocaleDateString(undefined, { weekday: "short" })}
                   </span>
                   <span
