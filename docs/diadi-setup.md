@@ -118,4 +118,5 @@ Git Bash turns `/api` into a file path), use `127.0.0.1`, not `localhost`
 link `node_modules` between worktrees. Never run two walks at once; they
 share their ports.
 
-Merging the open feature PRs: see [diadi-merge-guide.md](diadi-merge-guide.md).
+Cleanups left from merging the feature PRs: see
+[diadi-follow-ups.md](diadi-follow-ups.md).
