@@ -289,7 +289,7 @@ export function TalkPrep({
                 ? `/invite/${encodeURIComponent(inviteToken)}/prepare`
                 : `/talks/${encodeURIComponent(talkId)}/prepare`
             }
-            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>
               Get ready with Diadi
