@@ -103,6 +103,49 @@ class _ChatRead:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+class _Coach:
+    """Stands in for the model helping someone get ready for a talk."""
+
+    async def create(self, **kwargs):
+        system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
+        if "where it could get hard" in system:
+            answer = {
+                "points": [
+                    {
+                        "title": "Timing",
+                        "text": "Agreeing a date can stall when one of you needs more time.",
+                        "try_saying": "Could we pick a date and agree what would make us move it?",
+                        "cites": [],
+                    }
+                ],
+                "motivators": [],
+                "watch_for": [],
+            }
+        elif "first words" in system:
+            warmer = "warmer" in user
+            answer = {
+                "lines": [
+                    {"text": "I'm glad we're doing this." if warmer else "I'd like us to find a date we both trust.",
+                     "why": "Warm start" if warmer else "Shared aim"},
+                    {"text": "Can I start with what matters to me?", "why": "Opens gently"},
+                    {"text": "I've been thinking about the launch a lot.", "why": "Honest"},
+                ]
+            }
+        else:
+            answer = {
+                "clarity": {"level": "strong", "note": "It says what happened."},
+                "directness": {"level": "fine", "note": "The ask is there."},
+                "warmth": {"level": "needs_care", "note": "It could sound like blame."},
+                "refinement": {
+                    "quote": "you don't care about my time",
+                    "instead": "I feel stretched when plans change late",
+                    "why": "It talks about how you feel, not what Bob thinks.",
+                },
+            }
+        content = json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
 class _Inbox(BaseHTTPRequestHandler):
     """Stands in for Resend: POST /emails as Resend takes it; GET /emails?to=
     lists what was sent to an address, newest last."""
@@ -398,6 +441,10 @@ def main() -> None:
     from core import chat_analysis
 
     chat_analysis.client = SimpleNamespace(chat=SimpleNamespace(completions=_ChatRead()))
+
+    from core import talk_coach
+
+    talk_coach.client = SimpleNamespace(chat=SimpleNamespace(completions=_Coach()))
 
     from app.main import create_app
 

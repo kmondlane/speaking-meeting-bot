@@ -688,6 +688,59 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shared_bob.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text("my notes.md")).to_have_count(0)
 
+    async def get_ready():
+        """Talk setup extras (session_setup_identity_11, _12, _7, _2, _4).
+        Bob wasn't brought in from WhatsApp, so nothing is read from a chat."""
+        await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Look for where it could get hard").click()
+        point = alice.get_by_role("article", name="Timing")
+        await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)
+        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("From your goal and your notes only")
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "get-ready")
+
+        await alice.get_by_role("tab", name="Opening lines").click()
+        await alice.get_by_role("button", name="Suggest opening lines").click()
+        lines = alice.get_by_role("list", name="Suggested opening lines").get_by_role("listitem")
+        await expect(lines).to_have_count(3, timeout=WAIT)
+        await lines.first.get_by_role("button", name="Add to my notes").click()
+        await expect(lines.first.get_by_role("button", name="Added to your notes")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Warmer").click()
+        await expect(alice.get_by_text("I'm glad we're doing this.")).to_be_visible(timeout=WAIT)
+
+        await alice.get_by_role("tab", name="Draft and check").click()
+        await alice.get_by_label("What you want to say").fill(
+            "Bob, it feels like you don't care about my time when plans change."
+        )
+        await alice.get_by_role("button", name="Check how it might land").click()
+        landing = alice.get_by_role("region", name="How it might land")
+        await expect(landing).to_contain_text("Needs care", timeout=WAIT)
+        await expect(landing).to_contain_text("Strong")
+        await _midshot(alice, walk, "tone-check")
+        await alice.get_by_role("button", name="Use this change").click()
+        await expect(alice.get_by_label("What you want to say")).to_have_value(
+            re.compile("I feel stretched when plans change late")
+        )
+        await alice.get_by_role("button", name="Keep in my private notes").click()
+        await expect(alice.get_by_role("button", name="Kept in your notes")).to_be_visible(timeout=WAIT)
+
+        await alice.get_by_role("link", name="Back to the talk").click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
+        note = alice.locator("#prep-note")
+        await expect(note).to_have_value(re.compile("Opening line: "), timeout=WAIT)
+        await expect(note).to_have_value(re.compile("I feel stretched when plans change late"))
+
+        # Bob gets ready from his invite page; his never reads anyone's chat.
+        await bob.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
+        await bob.wait_for_url(re.compile(r".*/invite/[^/]+/prepare$"), timeout=WAIT)
+        await expect(bob.get_by_text("For your talk with Alice")).to_be_visible(timeout=WAIT)
+        await bob.get_by_role("button", name="Look for where it could get hard").click()
+        await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
+        await bob.get_by_role("link", name="Back to the talk").click()
+        await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
+
     async def alice_starts():
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
@@ -815,6 +868,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
 
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
     await walk.step("Bob shares a chat export and keeps a private note; Alice adds a private file", prep)
+    await walk.step("Alice gets ready: where it could get hard, opening lines and a tone check", get_ready)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)

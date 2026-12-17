@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileAudio, FileImage, FileText, Lock, Paperclip, Users } from "lucide-react";
+import { ArrowRight, FileAudio, FileImage, FileText, Lock, Paperclip, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -282,6 +283,22 @@ export function TalkPrep({
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
+          <Link
+            href={
+              inviteToken
+                ? `/invite/${encodeURIComponent(inviteToken)}/prepare`
+                : `/talks/${encodeURIComponent(talkId)}/prepare`
+            }
+            className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span>
+              Get ready with Diadi
+              <span className="block text-xs font-normal text-muted-foreground">
+                Where it could get hard, opening lines, and a check on what you want to say
+              </span>
+            </span>
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </Link>
           <div className="space-y-2">
             <Label htmlFor="prep-note">Your notes</Label>
             <Textarea

@@ -1139,3 +1139,75 @@ class PartnerJourney(BaseModel):
     partner_id: str
     name: str
     points: List[JourneyPoint]
+
+
+# =============================================================================
+# Getting ready for a talk (core/talk_coach.py). Only the asker sees these.
+# =============================================================================
+
+
+class CoachAsk(BaseModel):
+    invite_token: Optional[str] = Field(None, max_length=200)
+
+
+class OpenersAsk(CoachAsk):
+    instruction: str = Field("", max_length=200)
+    previous: List[str] = Field(default_factory=list, max_length=3)
+
+
+class ToneAsk(CoachAsk):
+    draft: str = Field(..., min_length=1, max_length=2000)
+
+
+class FrictionPoint(BaseModel):
+    title: str
+    text: str
+    try_saying: str
+    cites: List[str] = Field(default_factory=list)
+
+
+class CitedText(BaseModel):
+    text: str
+    cites: List[str]
+
+
+class TalkFriction(BaseModel):
+    """status: ready, no_model or failed. uses_chat says whether your
+    WhatsApp chat with the other person was read."""
+
+    status: str
+    uses_chat: bool = False
+    messages_read: int = 0
+    points: List[FrictionPoint] = Field(default_factory=list)
+    motivators: List[CitedText] = Field(default_factory=list)
+    watch_for: List[CitedText] = Field(default_factory=list)
+    quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
+
+
+class OpeningLine(BaseModel):
+    text: str
+    why: str
+
+
+class TalkOpeners(BaseModel):
+    status: str
+    lines: List[OpeningLine] = Field(default_factory=list)
+
+
+class ToneLevel(BaseModel):
+    level: str  # strong, fine or needs_care
+    note: str
+
+
+class ToneRefinement(BaseModel):
+    quote: str
+    instead: str
+    why: str
+
+
+class ToneCheck(BaseModel):
+    status: str
+    clarity: Optional[ToneLevel] = None
+    directness: Optional[ToneLevel] = None
+    warmth: Optional[ToneLevel] = None
+    refinement: Optional[ToneRefinement] = None
