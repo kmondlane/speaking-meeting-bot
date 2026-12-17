@@ -125,6 +125,10 @@ FastAPI Server (app/main.py:7014)
 │   └── /talks/{id}/events - Real-time talk events (SSE-style)
 ├── Middleware (app/middleware.py)
 │   └── AnonymousSessionMiddleware - Cookie-based user sessions
+├── Shared helpers (app/diadi_access.py)
+│   └── me, role_for, limit, people, ... - who is asking and who they talk
+│       with. Feature route modules import these at the top; don't import
+│       underscore helpers from app/diadi_routes.py (kept only as aliases)
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
 │   └── summary_service.py - AI summary generation
