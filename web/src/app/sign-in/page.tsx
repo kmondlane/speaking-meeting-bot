@@ -18,7 +18,7 @@ import type { LinkPreviewResponse } from "@/lib/api/types";
  */
 export default function SignInPage() {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen bg-background flex items-center justify-center p-6">
       <div className="w-full max-w-sm space-y-6">
         <React.Suspense fallback={null}>
           <SignIn />
