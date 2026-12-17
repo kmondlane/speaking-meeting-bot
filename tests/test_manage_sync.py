@@ -158,3 +158,15 @@ def test_a_message_kept_twice_counts_once_when_left_out(client, phone):
     saved = client.put("/whatsapp/manage/words", json={"words": ["coffee"]})
     assert saved.json()["removed"] == 1
     assert _rows(client, "chat_messages", ana) == 2
+
+
+def test_a_word_matches_at_the_start_of_a_word_never_inside_one():
+    from core.chat_store import _left_out
+
+    assert _left_out("Can we talk about the loans?", ["loan"])
+    assert _left_out("LOAN due", ["loan"])
+    assert _left_out("(loan)", ["loan"])
+    # Two letters can't take out every message that has them inside a word.
+    assert not _left_out("I think this is which way", ["hi"])
+    assert _left_out("Hi there", ["hi"])
+    assert not _left_out("a+b", ["b+"])

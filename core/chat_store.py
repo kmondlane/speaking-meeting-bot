@@ -17,6 +17,7 @@ production, without a key, nothing is brought in.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -196,8 +197,10 @@ async def words_left_out(account_id: Optional[str]) -> list[str]:
 
 
 def _left_out(text: str, words: list[str]) -> bool:
+    """Whether a word starts any word of the text: "loan" leaves out "loans",
+    but "hi" doesn't leave out "this" or "which"."""
     lowered = text.lower()
-    return any(word in lowered for word in words)
+    return any(re.search(r"(?<!\w)" + re.escape(word), lowered) for word in words)
 
 
 async def set_words_left_out(account_id: str, words: list[str]) -> int:

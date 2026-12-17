@@ -139,8 +139,9 @@ function WordsLeftOutCard({ words, max, enabled }: { words: string[]; max: numbe
       </h2>
       <div className="mt-3 rounded-[2rem] border border-border/60 bg-card p-5">
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Messages with any of these words aren&apos;t kept. Ones kept already are deleted, and
-          that can&apos;t be undone.
+          Messages with any of these words aren&apos;t kept. A word also leaves out longer words
+          that start with it (&ldquo;loan&rdquo; leaves out &ldquo;loans&rdquo;). Ones kept
+          already are deleted, and that can&apos;t be undone.
         </p>
         {words.length > 0 && (
           <ul className="mt-4 flex flex-wrap gap-2" aria-label="Words left out">
@@ -278,7 +279,7 @@ function People({ data }: { data: ManageSync }) {
                 selected.length === data.people.length ? [] : data.people.map((p) => p.partner_id),
               )
             }
-            className="min-h-11 text-sm font-bold text-primary"
+            className="min-h-11 text-sm font-bold text-secondary"
           >
             {selected.length === data.people.length ? "Select none" : "Select all"}
           </button>
@@ -337,7 +338,7 @@ function People({ data }: { data: ManageSync }) {
                 </label>
                 <Link
                   href={`/partners/${person.partner_id}/history`}
-                  className="shrink-0 text-sm font-bold text-primary hover:underline"
+                  className="shrink-0 text-sm font-bold text-secondary hover:underline"
                   aria-label={`${person.name}'s chat history`}
                 >
                   History

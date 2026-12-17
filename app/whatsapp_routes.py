@@ -576,8 +576,9 @@ async def manage_sync(client_request: Request):
 @router.put("/whatsapp/manage/words", response_model=WordsSaved)
 async def save_words_left_out(body: WordsLeftOut, client_request: Request):
     """Messages with any of these words aren't kept: ones kept already are
-    deleted now, and new ones are skipped. Words, not phrases' meaning: a
-    word inside a longer one counts ("loan" also matches "loans")."""
+    deleted now, and new ones are skipped. A word matches at the start of a
+    longer one ("loan" also matches "loans"), never inside it ("hi" doesn't
+    match "this")."""
     from core import chat_store
 
     account_id = _signed_in(client_request)
