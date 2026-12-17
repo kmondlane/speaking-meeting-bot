@@ -33,6 +33,7 @@ Exit status is 1 if any step failed.
 
 import asyncio
 import base64
+import datetime
 import json
 import os
 import re
@@ -45,6 +46,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -1083,6 +1085,23 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+# Zones that change their clocks, for the export step (export_time_zone).
+DST_ZONES = ("America/New_York", "Australia/Sydney", "Europe/London", "America/Santiago")
+
+
+def export_time_zone(at: int = 1741860000) -> str:
+    """A zone whose offset today differs from its offset at `at` (Dana's
+    March messages in the stand-in), so the export step crosses a clock
+    change on any machine and in CI. Falls back to New York, still not UTC."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    then = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+    for name in DST_ZONES:
+        zone = pytz.timezone(name)
+        if now.astimezone(zone).utcoffset() != then.astimezone(zone).utcoffset():
+            return name
+    return DST_ZONES[0]
+
+
 async def _midshot(page: Page, walk: Walk, label: str) -> None:
     """A screenshot partway through a step, for checking a state against its design."""
     await page.wait_for_timeout(300)
@@ -1241,13 +1260,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
 
-        await alice.get_by_role("link", name=re.compile("Add a chat export")).click()
-        await alice.wait_for_url("**/history/export", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Open your chat with Dana")).to_be_visible()
-        await _midshot(alice, walk, "export-guide")
+        # The export is read in a browser set to a zone whose clocks have
+        # changed between Dana's March messages and today, whatever zone this
+        # machine or CI is in, so the overlap must line up across the change.
+        zone = export_time_zone()
+        context = await alice.context.browser.new_context(
+            viewport=alice.viewport_size,
+            ignore_https_errors=LOCAL_TLS,
+            timezone_id=zone,
+            storage_state=await alice.context.storage_state(),
+        )
+        try:
+            page = await context.new_page()
+            await page.goto(alice.url)
+            await adds_danas_export(page, zone)
+        finally:
+            await context.close()
+
+    async def adds_danas_export(page: Page, zone: str):
+        await page.get_by_role("link", name=re.compile("Add a chat export")).click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
+        await expect(page.get_by_text("Open your chat with Dana")).to_be_visible()
+        await _midshot(page, walk, "export-guide")
         # The export is in the phone's local time: this browser's.
-        local = await alice.evaluate(
+        assert await page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
+        local = await page.evaluate(
             """() => [1741860000, 1741863600].map((s) => {
                 const d = new Date(s * 1000), p = (n) => String(n).padStart(2, "0");
                 return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -1259,17 +1297,18 @@ async def first_run(alice: Page, walk: Walk) -> None:
             f"{local[0]} - Dana: Are we still on for Sunday?\n"
             f"{local[1]} - Alice: Yes! I'll bring the kids.\n"
         )
-        async with alice.expect_file_chooser() as chooser:
-            await alice.get_by_role("button", name="Got it, I have my file").click()
+        async with page.expect_file_chooser() as chooser:
+            await page.get_by_role("button", name="Got it, I have my file").click()
         await (await chooser.value).set_files(
             {"name": "WhatsApp Chat with Dana.txt", "mimeType": "text/plain", "buffer": export.encode()}
         )
-        await expect(alice.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
-        await alice.get_by_role("button", name="Back to Dana's history").click()
-        await alice.wait_for_url("**/history", timeout=WAIT)
+        await expect(page.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Dana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        whatsapp = page.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4", timeout=WAIT)
         await expect(whatsapp).to_contain_text("2025")
-        await _midshot(alice, walk, "history")
+        await _midshot(page, walk, "history")
 
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
