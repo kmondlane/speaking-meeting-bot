@@ -27,9 +27,9 @@ nothing first.
 Found with `git merge-tree` against every other open PR; #29, #31 and #32
 conflict with none of the others.
 
-The polish PRs (`feature/diadi-access-helpers`,
-`feature/diadi-session-touch`, `feature/diadi-merge-guide`) conflict with
-none of #22 to #32 and can go in at any point.
+The polish PRs, #33 (shared access helpers), #34 (fewer session writes) and
+#35 (this guide), conflict with none of #22 to #32 or each other and can go
+in at any point.
 
 ## Resolving them
 
@@ -72,4 +72,4 @@ where all of the conflicts above come from. Once the open PRs are merged
   and the `include_router` calls from that list.
 - Split `web/src/lib/api/types.ts` by feature, as `lib/api/*.ts` already is.
 - Move the remaining `from app.diadi_routes import _me, ...` imports to
-  `app/diadi_access.py` (see `feature/diadi-access-helpers`).
+  `app/diadi_access.py` (#33).
