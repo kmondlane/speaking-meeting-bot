@@ -124,7 +124,42 @@
   }
 }
 
+@layer base {
+  /* Browser surfaces in the palette, not the defaults. */
+  ::selection {
+    background-color: hsl(var(--primary) / 0.22);
+    color: hsl(var(--foreground));
+  }
+  html {
+    accent-color: hsl(var(--primary));
+    caret-color: hsl(var(--primary));
+    -webkit-tap-highlight-color: transparent;
+  }
+  a {
+    text-underline-offset: 0.2em;
+  }
+}
+
 @layer components {
+  /* Page frame. Every screen uses one of three widths and the same gutters,
+     so moving between screens doesn't jump: 24px on a phone (Stitch's px-6),
+     40px from tablet up. Pages with a fixed bottom button set their own pb-*. */
+  .page {
+    @apply mx-auto w-full px-6 pb-12 pt-6 md:px-10 md:pb-16 md:pt-10;
+  }
+  /* One task at a time: forms, guides, settings (576px). */
+  .page-narrow {
+    @apply max-w-xl;
+  }
+  /* Lists and timelines (768px). */
+  .page-default {
+    @apply max-w-3xl;
+  }
+  /* Pages that split into two columns on a laptop (1152px). */
+  .page-wide {
+    @apply max-w-6xl;
+  }
+
   /* Diadi-specific component patterns */
 
   /* Primary CTA button (dark charcoal, pill-shaped) */

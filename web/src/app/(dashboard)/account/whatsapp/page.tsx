@@ -46,7 +46,7 @@ export default function ManageSyncPage() {
   });
 
   return (
-    <div className="mx-auto flex max-w-md flex-col pb-40">
+    <div className="page page-narrow flex flex-col">
       <header className="flex items-center justify-between pb-6">
         <Link
           href="/account#whatsapp"
@@ -156,7 +156,7 @@ function WordsLeftOutCard({ words, max, enabled }: { words: string[]; max: numbe
                   aria-label={`Stop leaving out ${word}`}
                   disabled={save.isPending}
                   onClick={() => save.mutate(words.filter((w) => w !== word))}
-                  className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="relative flex h-8 w-8 items-center justify-center rounded-full after:absolute after:-inset-1.5 after:content-[''] hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -338,7 +338,7 @@ function People({ data }: { data: ManageSync }) {
                 </label>
                 <Link
                   href={`/partners/${person.partner_id}/history`}
-                  className="shrink-0 text-sm font-bold text-secondary hover:underline"
+                  className="-mr-2 inline-flex min-h-11 shrink-0 items-center rounded-full px-2 text-sm font-bold text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={`${person.name}'s chat history`}
                 >
                   History
@@ -356,11 +356,11 @@ function People({ data }: { data: ManageSync }) {
       )}
 
       {chosen.length > 0 && (
-        <div className="fixed inset-x-0 bottom-20 z-20 px-4 md:bottom-6">
+        <div className="sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 mt-8 md:bottom-6">
           <div
             role="group"
             aria-label="With the selected people"
-            className="mx-auto flex max-w-md items-center gap-2 rounded-full bg-foreground p-2 pl-6 text-background shadow-xl"
+            className="flex items-center gap-2 rounded-full bg-foreground p-2 pl-6 text-background shadow-xl"
           >
             <span className="flex-1 text-sm font-bold">{chosen.length} selected</span>
             {confirming ? (

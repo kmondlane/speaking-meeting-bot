@@ -90,7 +90,7 @@ export default function EventsPage() {
       ];
 
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-6 p-4 pb-24 md:p-8">
+    <div className="page page-default flex flex-col gap-6">
       <header className="flex items-center justify-between">
         <h1 className="font-serif text-4xl font-bold">Events</h1>
         <Link

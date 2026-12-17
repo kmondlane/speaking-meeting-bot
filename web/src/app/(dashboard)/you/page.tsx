@@ -96,7 +96,7 @@ export default function YouPage() {
   const { data, error, isLoading } = useQuery({ queryKey: ["profile"], queryFn: getProfile });
 
   return (
-    <div className="mx-auto max-w-md p-4 pb-24 md:p-8">
+    <div className="page page-narrow">
       <header className="flex items-center justify-between">
         <Link
           href="/hub"

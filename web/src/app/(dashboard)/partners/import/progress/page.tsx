@@ -30,7 +30,7 @@ export default function ImportProgressPage() {
   const percent = people.length ? Math.round((finished / people.length) * 100) : 0;
 
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center pb-16">
+    <div className="page page-narrow flex flex-col items-center">
       <header className="flex w-full items-center justify-between pb-6">
         <Link
           href="/partners/import"

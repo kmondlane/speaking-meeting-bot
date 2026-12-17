@@ -26,7 +26,7 @@ export function MobileNav({ className }: MobileNavProps) {
       className={cn(
         "fixed bottom-0 left-0 right-0 z-50 flex md:hidden",
         "border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80",
-        "safe-area-inset-bottom",
+        "pb-[env(safe-area-inset-bottom)]",
         className
       )}
     >

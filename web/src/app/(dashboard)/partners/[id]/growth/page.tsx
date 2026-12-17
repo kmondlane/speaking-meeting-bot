@@ -28,7 +28,7 @@ export default function GrowthPathPage() {
   const name = partner.data?.name ?? "them";
 
   return (
-    <div className="mx-auto flex max-w-md flex-col gap-8 p-4 pb-24 md:p-8">
+    <div className="page page-narrow flex flex-col gap-8">
       <header className="flex items-center justify-between">
         <Link
           href={`/partners/${id}`}

@@ -27,13 +27,13 @@ function Account() {
   const { data, isLoading } = useQuery({ queryKey: ["account"], queryFn: getAccount });
 
   return (
-    <div className="mx-auto max-w-xl space-y-6 p-4 md:p-8">
+    <div className="page page-narrow space-y-6">
       <h1 className="font-serif text-3xl font-semibold">Your account</h1>
-      <nav aria-label="You" className="flex gap-4 text-sm">
-        <Link href="/you" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+      <nav aria-label="You" className="-my-2 flex gap-2 text-sm">
+        <Link href="/you" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
           Your profile
         </Link>
-        <Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+        <Link href="/settings" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
           Settings
         </Link>
       </nav>
