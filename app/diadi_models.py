@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -851,6 +851,23 @@ class TalkFileInfo(BaseModel):
     mine: bool = Field(False, description="Whether the caller added it")
 
 
+class Artifact(TalkFileInfo):
+    """A talk file, on the partner page: shared with both of you, or yours."""
+
+    talk_id: str
+    talk_title: str
+
+
+class PartnerArtifacts(BaseModel):
+    partner_id: str
+    name: str
+    files: List[Artifact]
+
+
+class ArtifactsByPerson(BaseModel):
+    people: List[PartnerArtifacts]
+
+
 class TalkFileUpload(BaseModel):
     """A file to add to a talk, its content base64-encoded."""
 
@@ -1021,6 +1038,11 @@ class ChatHistory(BaseModel):
     oldest_at: Optional[str] = None
     newest_at: Optional[str] = None
     synced_at: Optional[str] = Field(None, description="When it last finished")
+    latest_text: Optional[str] = Field(
+        None, description="The latest kept message, shortened; only you see it"
+    )
+    latest_from_me: Optional[bool] = None
+    latest_at: Optional[str] = None
 
 
 class ChatExportUpload(BaseModel):
@@ -1032,7 +1054,17 @@ class ChatExportUpload(BaseModel):
         None, max_length=200, description="Which sender in the file is you, when asked"
     )
     utc_offset_minutes: int = Field(
-        0, ge=-14 * 60, le=14 * 60, description="The phone's offset from UTC (London in summer: 60)"
+        0,
+        ge=-14 * 60,
+        le=14 * 60,
+        description="The phone's offset from UTC today (London in summer: 60), "
+        "used when time_zone is missing or unknown",
+    )
+    time_zone: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The phone's time zone (\"Europe/London\"): each message is "
+        "moved to UTC with its own date's offset, across clock changes",
     )
 
 
@@ -1041,5 +1073,292 @@ class ChatExportResult(BaseModel):
     history: ChatHistory
 
 
+class ManagedPerson(BaseModel):
+    """Someone whose chat Diadi keeps, on the Manage sync page."""
+
+    partner_id: str
+    name: str
+    from_phone: bool
+    status: Optional[str] = None
+    messages: int = 0
+    oldest_at: Optional[str] = None
+    synced_at: Optional[str] = None
+
+
+class ManageSync(BaseModel):
+    """Everything kept from WhatsApp for this account, and how."""
+
+    enabled: bool = Field(..., description="Bringing chats in is on and has a key")
+    linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
+    can_sync: bool = Field(..., description="This account may read the linked phone")
+    phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
+    people: List[ManagedPerson]
+    words: List[str] = Field(..., description="Words whose messages aren't kept")
+    max_words: int
+
+
+class WordsLeftOut(BaseModel):
+    words: List[str] = Field(..., max_length=30)
+
+
+class WordsSaved(BaseModel):
+    words: List[str]
+    removed: int = Field(..., description="Kept messages deleted because of the words")
+
+
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")
+
+
+# =============================================================================
+# Your profile and settings, from real counts (app/profile_routes.py)
+# =============================================================================
+
+
+class ProfileCounts(BaseModel):
+    talks_held: int
+    minutes_talked: int
+    people: int
+    agreements: int
+    follow_ups_done: int
+    coming_up: int
+
+
+class ProfileTalk(BaseModel):
+    talk_id: str
+    goal: str
+    other_name: str
+    status: str
+    when: str
+    role: str
+    invite_token: Optional[str] = None
+
+
+class Profile(BaseModel):
+    signed_in: bool
+    name: Optional[str] = None
+    email: Optional[str] = None
+    member_since: Optional[str] = None
+    counts: ProfileCounts
+    active: List[ProfileTalk]
+    recent: List[ProfileTalk]
+
+
+class Preferences(BaseModel):
+    facilitator: Optional[FacilitatorPersona] = None
+
+
+# ---------------------------------------------------------------------------
+# Goals: what each of your talks set out to do, and what came of it
+# ---------------------------------------------------------------------------
+
+
+class GoalStep(BaseModel):
+    """An agreement or action from the talk's summary."""
+
+    id: str
+    kind: str
+    title: str
+    status: str
+
+
+class GoalItem(BaseModel):
+    """One talk's goal, with the person, where the talk is, and its follow-ups.
+
+    stage: setting_up (not started yet), live (in progress or paused),
+    follow_up (ended, with follow-ups not done), done (ended, nothing open),
+    or asked (a talk request not set up yet)."""
+
+    id: str
+    goal: str
+    partner_id: str
+    partner_name: str
+    stage: str
+    talk_status: Optional[str] = None
+    when: str
+    scheduled_at: Optional[str] = None
+    open_path: str
+    talk_id: Optional[str] = None
+    invite_token: Optional[str] = Field(
+        None, description="Only on talks you were invited to: your own link's token"
+    )
+    steps: List[GoalStep] = Field(default_factory=list)
+    steps_done: int = 0
+    asked_by_you: Optional[bool] = None
+
+
+class GoalList(BaseModel):
+    goals: List[GoalItem]
+
+
+# ---------------------------------------------------------------------------
+# What Diadi makes of a chat, for the person who brought it in
+# ---------------------------------------------------------------------------
+
+
+class CitedMessage(BaseModel):
+    """A message a point comes from, as kept now, shortened."""
+
+    from_me: bool
+    sent_at: str
+    text: str
+
+
+class AnalysisPoint(BaseModel):
+    """One point, with the ids of the messages it comes from."""
+
+    title: Optional[str] = None
+    text: Optional[str] = None
+    why: Optional[str] = None
+    goal: Optional[str] = None
+    cites: List[str]
+
+
+class ChatCounts(BaseModel):
+    """Counted from the messages, without a model."""
+
+    messages: int
+    from_you: int
+    from_them: int
+    first_at: Optional[str] = None
+    last_at: Optional[str] = None
+    you_started: int
+    they_started: int
+    your_reply_minutes: Optional[int] = None
+    their_reply_minutes: Optional[int] = None
+
+
+class ChatAnalysis(BaseModel):
+    """What Diadi makes of your chat with someone. Only you see it.
+
+    status: off, no_model, too_few, reading, ready or failed."""
+
+    status: str
+    updating: bool = False
+    current: bool = True
+    analysed_at: Optional[str] = None
+    messages_read: Optional[int] = None
+    insight: Optional[AnalysisPoint] = None
+    focus: Optional[AnalysisPoint] = None
+    next_steps: List[AnalysisPoint] = Field(default_factory=list)
+    summary: Optional[AnalysisPoint] = None
+    proposed_goal: Optional[AnalysisPoint] = None
+    moments: List[AnalysisPoint] = Field(default_factory=list)
+    counts: Optional[ChatCounts] = None
+    quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
+
+
+class JourneyPoint(BaseModel):
+    """The pair's health status as it stood after one linked talk."""
+
+    talk_id: str
+    created_at: str
+    title: str
+    status: str
+    label: str
+    open_path: str
+
+
+class PartnerJourney(BaseModel):
+    partner_id: str
+    name: str
+    points: List[JourneyPoint]
+
+
+# =============================================================================
+# Getting ready for a talk (core/talk_coach.py). Only the asker sees these.
+# =============================================================================
+
+
+class CoachAsk(BaseModel):
+    invite_token: Optional[str] = Field(None, max_length=200)
+
+
+class OpenersAsk(CoachAsk):
+    instruction: str = Field("", max_length=200)
+    previous: List[str] = Field(default_factory=list, max_length=3)
+
+
+class ToneAsk(CoachAsk):
+    draft: str = Field(..., min_length=1, max_length=2000)
+
+
+class FrictionPoint(BaseModel):
+    title: str
+    text: str
+    try_saying: str
+    cites: List[str] = Field(default_factory=list)
+
+
+class CitedText(BaseModel):
+    text: str
+    cites: List[str]
+
+
+class TalkFriction(BaseModel):
+    """status: ready, no_model or failed. uses_chat says whether your
+    WhatsApp chat with the other person was read."""
+
+    status: str
+    uses_chat: bool = False
+    messages_read: int = 0
+    points: List[FrictionPoint] = Field(default_factory=list)
+    motivators: List[CitedText] = Field(default_factory=list)
+    watch_for: List[CitedText] = Field(default_factory=list)
+    quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
+
+
+class OpeningLine(BaseModel):
+    text: str
+    why: str
+
+
+class TalkOpeners(BaseModel):
+    status: str
+    lines: List[OpeningLine] = Field(default_factory=list)
+
+
+class ToneLevel(BaseModel):
+    level: str  # strong, fine or needs_care
+    note: str
+
+
+class ToneRefinement(BaseModel):
+    quote: str
+    instead: str
+    why: str
+
+
+class ToneCheck(BaseModel):
+    status: str
+    clarity: Optional[ToneLevel] = None
+    directness: Optional[ToneLevel] = None
+    warmth: Optional[ToneLevel] = None
+    refinement: Optional[ToneRefinement] = None
+
+
+# Rehearsal (core/rehearsal.py): Diadi plays the other person. Never kept.
+
+
+class RehearsalTurn(BaseModel):
+    from_: Literal["you", "them"] = Field(..., alias="from")
+    text: str = Field(..., min_length=1, max_length=1000)
+
+    model_config = {"populate_by_name": True}
+
+
+class RehearseAsk(CoachAsk):
+    style: Literal["guarded", "pushes_back", "open", "worried"] = "open"
+    mode: Literal["opening", "hard_moment", "agreement"] = "opening"
+    guidance: Literal["off", "light", "more"] = "light"
+    turns: List[RehearsalTurn] = Field(default_factory=list, max_length=40)
+
+
+class RehearsalReply(BaseModel):
+    """status: ready, no_model or failed. uses_chat says whether your
+    WhatsApp chat with the other person shaped how Diadi plays them."""
+
+    status: str
+    uses_chat: bool = False
+    reply: Optional[str] = None
+    note: Optional[str] = None

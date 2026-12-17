@@ -17,7 +17,11 @@ from app.diadi_auth import router as diadi_auth_router
 from app.diadi_routes import router as diadi_router
 from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
+from app.profile_routes import router as profile_router
 from app.whatsapp_routes import router as whatsapp_router
+from app.goals_routes import router as goals_router
+from app.analysis_routes import router as analysis_router
+from app.coach_routes import router as coach_router
 from app.middleware import (
     AnonymousSessionMiddleware,
     RequestLoggingMiddleware,
@@ -409,6 +413,10 @@ def create_app() -> FastAPI:
     app.include_router(diadi_auth_router)
     app.include_router(diadi_websocket_router)
     app.include_router(whatsapp_router)
+    app.include_router(profile_router)
+    app.include_router(goals_router)
+    app.include_router(analysis_router)
+    app.include_router(coach_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 
