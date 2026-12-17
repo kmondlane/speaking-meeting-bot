@@ -172,6 +172,100 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
 
+MAX_WORDS = 30
+MAX_WORD_LENGTH = 40
+
+
+async def words_left_out(account_id: Optional[str]) -> list[str]:
+    """Words whose messages this account doesn't want kept."""
+    fernet = _fernet()
+    if not account_id or fernet is None:
+        return []
+    cursor = await database.get_db().execute(
+        "SELECT words FROM chat_filters WHERE account_id = ?", (account_id,)
+    )
+    row = await cursor.fetchone()
+    if not row:
+        return []
+    try:
+        import json
+
+        return list(json.loads(fernet.decrypt(bytes(row[0])).decode()))
+    except Exception:
+        return []
+
+
+def _left_out(text: str, words: list[str]) -> bool:
+    lowered = text.lower()
+    return any(word in lowered for word in words)
+
+
+async def set_words_left_out(account_id: str, words: list[str]) -> int:
+    """Save the list, and delete kept messages that contain any of the words
+    from every partner of the account. Returns how many were deleted."""
+    import json
+
+    fernet = _fernet()
+    if fernet is None:
+        raise RuntimeError("no key to keep messages with")
+    clean = list(dict.fromkeys(w.strip().lower() for w in words if w.strip()))
+    db = database.get_db()
+    if clean:
+        await db.execute(
+            "INSERT INTO chat_filters (account_id, words) VALUES (?, ?) "
+            "ON CONFLICT(account_id) DO UPDATE SET words = excluded.words",
+            (account_id, fernet.encrypt(json.dumps(clean).encode())),
+        )
+    else:
+        await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
+    await db.commit()
+    if not clean:
+        return 0
+    cursor = await db.execute(
+        "SELECT id FROM partners WHERE owner_account_id = ?", (account_id,)
+    )
+    removed = 0
+    for (partner_id,) in await cursor.fetchall():
+        rows = await db.execute(
+            "SELECT message_id, body FROM chat_messages WHERE partner_id = ?",
+            (partner_id,),
+        )
+        doomed = []
+        for message_id, body in await rows.fetchall():
+            try:
+                text = fernet.decrypt(bytes(body)).decode()
+            except Exception:
+                continue
+            if _left_out(text, clean):
+                doomed.append((partner_id, message_id))
+        if doomed:
+            # Count messages as the person sees them: one kept from both the
+            # phone and an export is one message, though two rows.
+            before = len(await messages_for(partner_id))
+            await db.executemany(
+                "DELETE FROM chat_messages WHERE partner_id = ? AND message_id = ?",
+                doomed,
+            )
+            await db.commit()
+            removed += before - len(await messages_for(partner_id))
+            if await get_imports([partner_id]):
+                await summarise(partner_id)
+    return removed
+
+
+async def forget_messages(partner_id: str) -> None:
+    """Delete what's kept of a chat, keeping the person."""
+    await purge(partner_id)
+
+
+async def _owner_account(partner_id: str) -> Optional[str]:
+    cursor = await database.get_db().execute(
+        "SELECT owner_account_id FROM partners WHERE id = ?", (partner_id,)
+    )
+    row = await cursor.fetchone()
+    return row[0] if row else None
+
+
 async def _partner_exists(partner_id: str) -> bool:
     cursor = await database.get_db().execute(
         "SELECT 1 FROM partners WHERE id = ?", (partner_id,)
@@ -196,6 +290,9 @@ async def keep(partner_id: str, messages: list[whatsapp_gateway.ChatMessage]) ->
     if not await _partner_exists(partner_id):
         await purge(partner_id)
         return False
+    words = await words_left_out(await _owner_account(partner_id))
+    if words:
+        messages = [m for m in messages if not _left_out(m.text, words)]
     await save_messages(partner_id, messages)
     await summarise(partner_id)
     # Removed while saving: the removal's delete may have run before ours.

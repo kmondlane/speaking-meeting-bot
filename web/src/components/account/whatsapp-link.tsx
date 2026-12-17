@@ -66,6 +66,9 @@ function StateLine({ link }: { link: WhatsAppLink }) {
         )}
       />
       WhatsApp: {STATE_WORDS[link.state]}
+      <Link href="/account/whatsapp" className="ml-auto font-bold text-primary hover:underline">
+        Manage sync
+      </Link>
     </p>
   );
 }
@@ -293,6 +296,12 @@ function LinkedRow({ link }: { link: WhatsAppLink }) {
           className="mt-3 inline-flex min-h-11 items-center rounded-full bg-primary/10 px-5 text-sm font-bold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Bring in my people
+        </Link>
+        <Link
+          href="/account/whatsapp"
+          className="ml-2 mt-3 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-bold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Manage sync
         </Link>
       </div>
     </div>

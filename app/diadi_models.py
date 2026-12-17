@@ -1041,5 +1041,38 @@ class ChatExportResult(BaseModel):
     history: ChatHistory
 
 
+class ManagedPerson(BaseModel):
+    """Someone whose chat Diadi keeps, on the Manage sync page."""
+
+    partner_id: str
+    name: str
+    from_phone: bool
+    status: Optional[str] = None
+    messages: int = 0
+    oldest_at: Optional[str] = None
+    synced_at: Optional[str] = None
+
+
+class ManageSync(BaseModel):
+    """Everything kept from WhatsApp for this account, and how."""
+
+    enabled: bool = Field(..., description="Bringing chats in is on and has a key")
+    linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
+    can_sync: bool = Field(..., description="This account may read the linked phone")
+    phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
+    people: List[ManagedPerson]
+    words: List[str] = Field(..., description="Words whose messages aren't kept")
+    max_words: int
+
+
+class WordsLeftOut(BaseModel):
+    words: List[str] = Field(..., max_length=30)
+
+
+class WordsSaved(BaseModel):
+    words: List[str]
+    removed: int = Field(..., description="Kept messages deleted because of the words")
+
+
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")
