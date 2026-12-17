@@ -531,12 +531,32 @@ export interface ChatHistory {
   newest_at: string | null;
   /** When it last finished. */
   synced_at: string | null;
+  /** The latest kept message, shortened; only you see it. */
+  latest_text: string | null;
+  latest_from_me: boolean | null;
+  latest_at: string | null;
 }
 
 export interface ChatExportResult {
   /** Messages that weren't kept already. */
   added: number;
   history: ChatHistory;
+}
+
+/** A talk file on the partner page: shared with both of you, or yours. */
+export interface Artifact extends TalkFileInfo {
+  talk_id: string;
+  talk_title: string;
+}
+
+export interface PartnerArtifacts {
+  partner_id: string;
+  name: string;
+  files: Artifact[];
+}
+
+export interface ArtifactsByPerson {
+  people: PartnerArtifacts[];
 }
 
 /** Someone whose chat Diadi keeps, on the Manage sync page. */

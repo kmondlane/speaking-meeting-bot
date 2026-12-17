@@ -945,6 +945,46 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
     await walk.step("Alice turns on Remember our talks", remember)
 
 
+
+async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
+    async def profile_and_artifacts():
+        # The partner profile at the newest design: health in words inside
+        # the ring, facts only in the insight card, and the talk's files.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
+        await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
+        word = alice.get_by_test_id("health-word")
+        await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
+        await expect(alice.get_by_role("main")).not_to_contain_text("%")
+        standing = alice.get_by_role("region", name="Where things stand")
+        await expect(standing).to_contain_text(re.compile(r"You had a talk today|since your last talk"))
+        await expect(standing.get_by_role("link", name="Start a talk")).to_be_visible()
+        contact = alice.get_by_role("region", name="Contact")
+        await expect(contact).to_contain_text("1 talk together")
+
+        artifacts = alice.get_by_role("region", name="Artifacts")
+        files = artifacts.get_by_role("list", name="Files")
+        await expect(files.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
+        await expect(files.get_by_role("listitem").filter(has_text="WhatsApp Chat.txt")).to_contain_text("Visible to both")
+        await expect(files.get_by_role("listitem").filter(has_text="my notes.md")).to_contain_text("Only you")
+        await artifacts.get_by_role("tab", name="Private").click()
+        await expect(files.get_by_role("listitem")).to_have_count(1)
+        await expect(files).to_contain_text("my notes.md")
+        await _midshot(alice, walk, "profile")
+
+        # Everyone's artifacts, by person: Bob's private note never shows.
+        everyones = artifacts.get_by_role("link", name="Everyone's")
+        await assert_readable(everyones)
+        await everyones.click()
+        await alice.wait_for_url("**/artifacts", timeout=WAIT)
+        bob_files = alice.get_by_role("region", name="Bob")
+        await expect(bob_files).to_contain_text("1 shared, 1 only yours", timeout=WAIT)
+        await assert_readable(bob_files.get_by_text("B", exact=True))
+        await expect(alice.get_by_role("main")).not_to_contain_text(state["bob_note"])
+
+    await walk.step("Alice's page for Bob shows health in words, where things stand and their files", profile_and_artifacts)
+
+
 async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     async def recap():
         await bob.goto(f"{WEB}/invite/{state['token']}")
@@ -977,6 +1017,7 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob answers on a follow-up", reply)
     await walk.step("Bob checks in too", check_in)
     await walk.step("Bob turns on Remember and both see the shared health status", remember_and_health)
+
 
 
 async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
@@ -1471,6 +1512,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         if MODE == "production":
             await walk.step("Alice asks to be emailed when Bob adds a note", alice_wants_note_emails)
         await bob_after(bob, walk, state)
+        await alice_sees_bobs_profile(alice, walk, state)
 
         async def alice_gets_note_email():
             link = mailed_link(alice_email, "A new note on what you agreed in Diadi")
@@ -1677,6 +1719,7 @@ async def phone(pw, report: Report) -> None:
         await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
+        await alice_sees_bobs_profile(alice, walk, state)
         await talk_request(alice, bob, walk, state)
         await walk.narrow(alice, [
             "/hub", "/talks/new", "/partners", "/partners/new", "/account",

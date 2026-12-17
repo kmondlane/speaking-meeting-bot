@@ -412,7 +412,12 @@ async def _history(row: dict, client_request: Request) -> ChatHistory:
     (record,) = await chat_store.get_imports([row["id"]]) or [None]
     from_phone = chat_store.partner_chat_id(row) is not None
     enabled = chat_store.import_enabled() and chat_store.ready()
+    kept = await chat_store.messages_for(row["id"]) if record else []
+    latest = kept[-1] if kept else None
     return ChatHistory(
+        latest_text=latest["text"][:140] if latest else None,
+        latest_from_me=latest["from_me"] if latest else None,
+        latest_at=latest["sent_at"] if latest else None,
         enabled=enabled,
         from_phone=from_phone,
         can_sync=enabled and from_phone and await _may_sync(client_request),

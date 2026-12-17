@@ -851,6 +851,23 @@ class TalkFileInfo(BaseModel):
     mine: bool = Field(False, description="Whether the caller added it")
 
 
+class Artifact(TalkFileInfo):
+    """A talk file, on the partner page: shared with both of you, or yours."""
+
+    talk_id: str
+    talk_title: str
+
+
+class PartnerArtifacts(BaseModel):
+    partner_id: str
+    name: str
+    files: List[Artifact]
+
+
+class ArtifactsByPerson(BaseModel):
+    people: List[PartnerArtifacts]
+
+
 class TalkFileUpload(BaseModel):
     """A file to add to a talk, its content base64-encoded."""
 
@@ -1021,6 +1038,11 @@ class ChatHistory(BaseModel):
     oldest_at: Optional[str] = None
     newest_at: Optional[str] = None
     synced_at: Optional[str] = Field(None, description="When it last finished")
+    latest_text: Optional[str] = Field(
+        None, description="The latest kept message, shortened; only you see it"
+    )
+    latest_from_me: Optional[bool] = None
+    latest_at: Optional[str] = None
 
 
 class ChatExportUpload(BaseModel):
