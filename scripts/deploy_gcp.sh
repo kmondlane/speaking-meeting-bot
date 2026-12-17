@@ -18,9 +18,12 @@ set -euo pipefail
 #        echo -n "your-key" | gcloud secrets create DEEPGRAM_API_KEY --data-file=-
 #      Optional, used when present: RESEND_API_KEY (sign-in emails),
 #      WEBHOOK_SECRET (any long random string) and DIADI_CHAT_KEY (a Fernet
-#      key for chats brought in from WhatsApp; see docs/diadi-deploy.md).
+#      key for chats brought in from WhatsApp; see docs/diadi-deploy.md),
+#      WAHA_API_KEY and WAHA_WEBHOOK_HMAC_KEY (WhatsApp).
 #   6. Optional environment: DIADI_BACKUP_BUCKET, DIADI_EMAIL_FROM,
-#      DIADI_APP_URL, DIADI_MAX_ACTIVE_TALKS. See docs/diadi-deploy.md.
+#      DIADI_APP_URL, DIADI_MAX_ACTIVE_TALKS, and for WhatsApp WAHA_URL,
+#      DIADI_WHATSAPP_OWNERS, DIADI_VPC_NETWORK, DIADI_VPC_SUBNET.
+#      See docs/diadi-deploy.md and docs/diadi-whatsapp.md.
 #
 # Usage:
 #   ./scripts/deploy_gcp.sh                          # Deploy both services
@@ -68,9 +71,11 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   ENV_VARS="PORT=7014,DIADI_ENV=production,BOT_API_ENABLED=false,DIADI_COOKIE_SAMESITE=lax,DIADI_TRUSTED_PROXY_HOPS=2"
   ENV_VARS="${ENV_VARS},DIADI_MAX_ACTIVE_TALKS=${DIADI_MAX_ACTIVE_TALKS:-10}"
   BACKUP_FLAGS=()
+  if [ -n "${DIADI_BACKUP_BUCKET:-}" ] || [ -n "${WAHA_URL:-}" ]; then
+    BACKUP_FLAGS+=(--execution-environment=gen2)
+  fi
   if [ -n "${DIADI_BACKUP_BUCKET:-}" ]; then
-    BACKUP_FLAGS=(
-      --execution-environment=gen2
+    BACKUP_FLAGS+=(
       --add-volume="name=diadi-data,type=cloud-storage,bucket=${DIADI_BACKUP_BUCKET}"
       --add-volume-mount="volume=diadi-data,mount-path=/mnt/diadi"
     )
@@ -81,8 +86,22 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   if [ -n "${DIADI_EMAIL_FROM:-}" ]; then
     ENV_VARS="${ENV_VARS},DIADI_EMAIL_FROM=${DIADI_EMAIL_FROM}"
   fi
+  # WhatsApp: WAHA's VM has no public address; reach it through the VPC.
+  if [ -n "${WAHA_URL:-}" ]; then
+    ENV_VARS="${ENV_VARS},WAHA_URL=${WAHA_URL}"
+    BACKUP_FLAGS+=(
+      --network="${DIADI_VPC_NETWORK:-default}"
+      --subnet="${DIADI_VPC_SUBNET:-default}"
+      --vpc-egress=private-ranges-only
+    )
+  fi
+  # Owners is a comma-separated list, so switch gcloud's separator to |.
+  ENV_VARS="^|^${ENV_VARS//,/|}"
+  if [ -n "${DIADI_WHATSAPP_OWNERS:-}" ]; then
+    ENV_VARS="${ENV_VARS}|DIADI_WHATSAPP_OWNERS=${DIADI_WHATSAPP_OWNERS}"
+  fi
   SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
-  for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY; do
+  for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY WAHA_API_KEY WAHA_WEBHOOK_HMAC_KEY; do
     if gcloud secrets describe "${NAME}" >/dev/null 2>&1; then
       SECRETS="${SECRETS},${NAME}=${NAME}:latest"
     else

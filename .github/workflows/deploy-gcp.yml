@@ -47,11 +47,20 @@ jobs:
           # running at once.
           DIADI_EMAIL_FROM: ${{ vars.DIADI_EMAIL_FROM }}
           DIADI_MAX_ACTIVE_TALKS: ${{ vars.DIADI_MAX_ACTIVE_TALKS }}
+          # Optional repository variables for WhatsApp (docs/diadi-whatsapp.md):
+          # WAHA's private address, the emails allowed to link the phone, and
+          # the VPC network and subnet WAHA's VM sits in (default: default).
+          WAHA_URL: ${{ vars.WAHA_URL }}
+          DIADI_WHATSAPP_OWNERS: ${{ vars.DIADI_WHATSAPP_OWNERS }}
+          DIADI_VPC_NETWORK: ${{ vars.DIADI_VPC_NETWORK }}
+          DIADI_VPC_SUBNET: ${{ vars.DIADI_VPC_SUBNET }}
         run: |
           BACKUP_FLAGS=()
+          if [ -n "$DIADI_BACKUP_BUCKET" ] || [ -n "$WAHA_URL" ]; then
+            BACKUP_FLAGS+=(--execution-environment=gen2)
+          fi
           if [ -n "$DIADI_BACKUP_BUCKET" ]; then
-            BACKUP_FLAGS=(
-              --execution-environment=gen2
+            BACKUP_FLAGS+=(
               --add-volume="name=diadi-data,type=cloud-storage,bucket=$DIADI_BACKUP_BUCKET"
               --add-volume-mount="volume=diadi-data,mount-path=/mnt/diadi"
             )
@@ -70,14 +79,29 @@ jobs:
           if [ -n "$DIADI_EMAIL_FROM" ]; then
             ENV_VARS="$ENV_VARS,DIADI_EMAIL_FROM=$DIADI_EMAIL_FROM"
           fi
+          # WhatsApp: WAHA runs on a VM with no public address, so the backend
+          # reaches it through the VPC (Direct VPC egress, private ranges only).
+          if [ -n "$WAHA_URL" ]; then
+            ENV_VARS="$ENV_VARS,WAHA_URL=$WAHA_URL"
+            BACKUP_FLAGS+=(
+              --network="${DIADI_VPC_NETWORK:-default}"
+              --subnet="${DIADI_VPC_SUBNET:-default}"
+              --vpc-egress=private-ranges-only
+            )
+          fi
+          # Owners is a comma-separated list, so switch gcloud's separator to |.
+          ENV_VARS="^|^${ENV_VARS//,/|}"
+          if [ -n "$DIADI_WHATSAPP_OWNERS" ]; then
+            ENV_VARS="$ENV_VARS|DIADI_WHATSAPP_OWNERS=$DIADI_WHATSAPP_OWNERS"
+          fi
 
           # Optional Secret Manager secrets, used when they exist: Resend for
           # sign-in emails, a fixed MeetingBaas webhook secret (without one
           # the server makes a new secret on every start), and the Fernet key
           # that keeps chats brought in from WhatsApp (without it nothing is
-          # brought in).
+          # brought in), and WAHA's API key and webhook signing key.
           SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,CARTESIA_API_KEY=CARTESIA_API_KEY:latest,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
-          for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY; do
+          for NAME in RESEND_API_KEY WEBHOOK_SECRET DIADI_CHAT_KEY WAHA_API_KEY WAHA_WEBHOOK_HMAC_KEY; do
             if gcloud secrets describe "$NAME" --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
               SECRETS="$SECRETS,$NAME=$NAME:latest"
             else
