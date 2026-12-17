@@ -21,6 +21,8 @@ from typing import Optional
 
 from core.whatsapp_gateway import ChatMessage
 
+# The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
+MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 MAX_BYTES = 10 * 1024 * 1024
 
 # Invisible marks WhatsApp puts around names and numbers. The left-to-right
@@ -179,11 +181,14 @@ def to_messages(
     that overlaps an earlier one, adds nothing twice."""
     shift = timedelta(minutes=max(-14 * 60, min(14 * 60, utc_offset_minutes)))
     out = []
+    repeats: dict[tuple, int] = {}
     for sender, when, body in parsed.lines:
         from_me = sender == me
         stamp = (when - shift).isoformat()
-        digest = hashlib.sha256(
-            f"{stamp[:16]}|{int(from_me)}|{body}".encode()
-        ).hexdigest()
+        # "ok" twice in one minute is two messages: number the repeats.
+        same = (stamp[:16], from_me, body)
+        repeats[same] = repeats.get(same, 0) + 1
+        key = f"{stamp[:16]}|{int(from_me)}|{body}|{repeats[same]}"
+        digest = hashlib.sha256(key.encode()).hexdigest()
         out.append(ChatMessage(f"x_{digest[:32]}", from_me, stamp, body))
     return out

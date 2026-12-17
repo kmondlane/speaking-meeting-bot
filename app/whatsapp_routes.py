@@ -285,6 +285,7 @@ async def list_whatsapp_chats(client_request: Request):
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
     known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
     return WhatsAppChatList(
+        slots_left=max(0, chat_store.MAX_PEOPLE - len(known)),
         chats=[
             WhatsAppChatChoice(
                 chat_id=c.chat_id, name=c.name, last_at=c.last_at, partner_id=known.get(c.chat_id)
@@ -325,6 +326,15 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     if any(chat_id not in offered for chat_id in picked):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
     known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
+    # Up to MAX_PEOPLE brought in at all, not per request; picking someone
+    # already in again only reads their chat again.
+    new = [chat_id for chat_id in picked if chat_id not in known]
+    if len(known) + len(new) > chat_store.MAX_PEOPLE:
+        left = max(0, chat_store.MAX_PEOPLE - len(known))
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"You can bring in {chat_store.MAX_PEOPLE} people; {left} more for now",
+        )
     now = datetime.now(timezone.utc).isoformat()
     for chat_id in picked:
         row = known.get(chat_id)
@@ -465,7 +475,7 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
         default_per_hour=20,
         message="Too many files. Try again in an hour.",
     )
-    if len(body.data_base64) > (whatsapp_export.MAX_BYTES * 4) // 3 + 8:
+    if len(body.data_base64) > (whatsapp_export.MAX_UPLOAD_BYTES * 4) // 3 + 8:
         raise HTTPException(413, "That file is too big. Export the chat without media.")
     try:
         data = base64.b64decode(body.data_base64, validate=True)
@@ -494,10 +504,12 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
     if chat_store.import_running(partner_id):
         raise HTTPException(status.HTTP_409_CONFLICT, "Diadi is still reading this chat")
     before = len(await chat_store.messages_for(partner_id))
-    await chat_store.save_messages(
+    kept = await chat_store.keep(
         partner_id, whatsapp_export.to_messages(parsed, me, body.utc_offset_minutes)
     )
+    if not kept:
+        raise HTTPException(status_code=404, detail="Partner not found")
     # New to Diadi: what the phone already brought in counts once.
-    added = (await chat_store.summarise(partner_id))["messages"] - before
+    added = len(await chat_store.messages_for(partner_id)) - before
     return ChatExportResult(added=added, history=await _history(row, client_request))
 

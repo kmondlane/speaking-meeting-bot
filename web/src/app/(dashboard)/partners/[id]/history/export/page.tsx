@@ -8,7 +8,7 @@ import { ArrowLeft, CheckCircle2, Loader2, MessageSquare, MoreVertical, Smartpho
 import { cn } from "@/lib/utils";
 import { addChatExport, ApiError, getPartner, parseError } from "@/lib/api";
 
-const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_BYTES = 6 * 1024 * 1024;
 
 /**
  * How to export a WhatsApp chat, after the Stitch "Export Guide"

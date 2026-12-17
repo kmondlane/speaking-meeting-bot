@@ -72,6 +72,11 @@ MAX_DIADI_FILE_BODY_BYTES = 6 * 1024 * 1024
 def _diadi_body_limit(method: str, path: str) -> int:
     if method == "POST" and path.startswith("/talks/") and path.rstrip("/").endswith("/files"):
         return MAX_DIADI_FILE_BODY_BYTES
+    if method == "POST" and path.startswith("/partners/") and path.endswith("/history/export"):
+        from core.whatsapp_export import MAX_UPLOAD_BYTES
+
+        # A chat export, base64 in JSON: a third bigger, plus the fields.
+        return MAX_UPLOAD_BYTES * 4 // 3 + 64 * 1024
     return MAX_DIADI_BODY_BYTES
 
 

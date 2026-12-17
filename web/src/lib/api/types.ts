@@ -497,6 +497,8 @@ export interface WhatsAppChatChoice {
 export interface WhatsAppChatList {
   chats: WhatsAppChatChoice[];
   max_people: number;
+  /** How many more new people; picking someone already in is free. */
+  slots_left: number;
   phone_ending: string | null;
 }
 

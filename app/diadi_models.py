@@ -982,7 +982,10 @@ class WhatsAppChatChoice(BaseModel):
 
 class WhatsAppChatList(BaseModel):
     chats: List[WhatsAppChatChoice]
-    max_people: int = Field(..., description="How many people you can bring in at once")
+    max_people: int = Field(..., description="How many people you can bring in at all")
+    slots_left: int = Field(
+        ..., description="How many more new people; picking someone already in is free"
+    )
     phone_ending: Optional[str] = Field(None, description="The linked number's last 4 digits")
 
 

@@ -216,3 +216,128 @@ def test_only_the_whatsapp_owner_syncs_from_the_phone(client, phone):
     _sign_in(client, "someone@example.com")
     dana = _add_dana(client)
     assert client.post(f"/partners/{dana}/history/sync").status_code == 403
+
+
+# --- From the adversarial review -------------------------------------------
+
+
+def _rows(client, table: str, partner_id: str) -> int:
+    async def count():
+        from core import database
+
+        cursor = await database.get_db().execute(
+            f"SELECT COUNT(*) FROM {table} WHERE partner_id = ?", (partner_id,)
+        )
+        return (await cursor.fetchone())[0]
+
+    return client.portal.call(count)
+
+
+def _held_import(client, phone):
+    """Start bringing Ana in with the phone's answer held back."""
+    release = {"go": False}
+    real = phone.chat_messages
+
+    async def held(chat_id, limit):
+        import asyncio
+
+        while not release["go"]:
+            await asyncio.sleep(0.01)
+        return await real(chat_id, limit)
+
+    phone.chat_messages = held
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    ana = client.get("/partners").json()["partners"][0]["id"]
+    return ana, release
+
+
+def _settle(client):
+    from core import chat_store
+
+    client.portal.call(chat_store.wait_for_imports)
+    time.sleep(0.1)
+
+
+def test_removing_someone_mid_import_leaves_nothing_behind(client, phone):
+    ana, release = _held_import(client, phone)
+    assert client.delete(f"/partners/{ana}").status_code == 204
+    release["go"] = True
+    _settle(client)
+    assert _rows(client, "chat_messages", ana) == 0
+    assert _rows(client, "chat_imports", ana) == 0
+
+
+def test_deleting_the_account_mid_import_leaves_nothing_behind(client, phone):
+    ana, release = _held_import(client, phone)
+    assert client.delete("/auth/me").status_code == 204
+    release["go"] = True
+    _settle(client)
+    assert _rows(client, "chat_messages", ana) == 0
+    assert _rows(client, "chat_imports", ana) == 0
+
+
+def test_the_same_words_twice_in_a_minute_are_two_messages(client, phone):
+    from core.whatsapp_gateway import ChatMessage
+
+    phone.messages["447700900001@c.us"] = [
+        ChatMessage("p1", True, "2026-03-01T09:00:05+00:00", "ok"),
+        ChatMessage("p2", True, "2026-03-01T09:00:40+00:00", "ok"),
+    ]
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    (ana,) = _wait_done(client)
+    assert ana["messages"] == 2
+    # An export of the same two, plus a third "ok" a minute later: three.
+    export = (
+        "01/03/2026, 09:00 - Kris: ok\n"
+        "01/03/2026, 09:00 - Kris: ok\n"
+        "01/03/2026, 09:01 - Ana: ok\n"
+    )
+    sent = client.post(
+        f"/partners/{ana['partner_id']}/history/export",
+        json={"name": "c.txt", "data_base64": _b64(export), "me": "Kris"},
+    )
+    assert sent.status_code == 200, sent.text
+    assert sent.json()["added"] == 1
+    assert sent.json()["history"]["messages"] == 3
+
+
+def test_ten_people_in_all_not_ten_at_a_time(client, phone):
+    from tests.test_whatsapp_import import _chats
+
+    phone.chats = _chats(12)
+    _sign_in(client, OWNER)
+    ids = [c.chat_id for c in phone.chats]
+    assert (
+        client.post("/whatsapp/import", json={"chat_ids": ids[:10]}).status_code == 202
+    )
+    _wait_done(client)
+    assert client.get("/whatsapp/chats").json()["slots_left"] == 0
+    refused = client.post("/whatsapp/import", json={"chat_ids": [ids[10]]})
+    assert refused.status_code == 400
+    assert "0 more" in refused.json()["detail"]
+    # Someone already in can be read again.
+    assert (
+        client.post("/whatsapp/import", json={"chat_ids": [ids[0]]}).status_code == 202
+    )
+    _wait_done(client)
+    assert len(client.get("/partners").json()["partners"]) == 10
+
+
+def test_a_real_sized_export_gets_through(client, phone):
+    _sign_in(client, "ana@example.com")
+    dana = _add_dana(client)
+    lines = [
+        f"{1 + i % 28:02d}/{1 + i // 28 % 12:02d}/2025, 10:{i % 60:02d} - "
+        f"{'Dana' if i % 2 else 'Kris'}: message number {i} " + "x" * 60
+        for i in range(12_000)
+    ]
+    text = "\n".join(lines) + "\n"
+    assert len(text) > 1024 * 1024  # well past the 256 KB form limit
+    sent = client.post(
+        f"/partners/{dana}/history/export",
+        json={"name": "WhatsApp Chat with Dana.txt", "data_base64": _b64(text)},
+    )
+    assert sent.status_code == 200, sent.text[:200]
+    assert sent.json()["history"]["messages"] == 12_000
