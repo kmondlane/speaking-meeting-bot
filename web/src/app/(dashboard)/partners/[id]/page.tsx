@@ -15,6 +15,18 @@ import {
   RememberToggle,
   WhatsAppChat,
 } from "@/components/partners";
+import {
+  ContactSection,
+  HealthRing,
+  InsightCard,
+  PartnerArtifactsSection,
+} from "@/components/partners/profile";
+import {
+  AnalysisInsightCard,
+  AnalysisLinks,
+  AnalysisState,
+  usePartnerAnalysis,
+} from "@/components/partners/analysis";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
 import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
 
@@ -80,13 +92,21 @@ export default function PartnerPage() {
       {data && (
         <>
           <header className="flex flex-col items-center gap-3 text-center">
-            <PartnerAvatar
-              partnerId={data.id}
-              name={data.name}
-              hasPhoto={data.has_photo}
-              className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
-            />
-            <h1 className="font-serif text-3xl font-semibold">{data.name}</h1>
+            <HealthRing health={data.health}>
+              <PartnerAvatar
+                partnerId={data.id}
+                name={data.name}
+                hasPhoto={data.has_photo}
+                className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
+              />
+            </HealthRing>
+            <h1 className="mt-3 font-serif text-3xl font-semibold">{data.name}</h1>
+            {data.source === "whatsapp_import" && (
+              <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+                Connected
+              </span>
+            )}
             {data.tags.length > 0 && (
               <ul className="flex flex-wrap justify-center gap-2" aria-label="Tags">
                 {data.tags.map((tag) => (
@@ -104,7 +124,7 @@ export default function PartnerPage() {
             )}
           </header>
 
-          {data.talk_count === 0 && <FirstTalk partner={data} />}
+          <Lead partner={data} />
 
           <Card>
             <CardHeader>
@@ -129,6 +149,9 @@ export default function PartnerPage() {
               <HealthReasons reasons={data.health.reasons} />
             </CardContent>
           </Card>
+
+          <ContactSection partner={data} />
+          <PartnerArtifactsSection partner={data} />
 
           {data.talk_count > 0 && (
             <RememberToggle
@@ -160,7 +183,7 @@ export default function PartnerPage() {
           {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
 
           {data.talk_count > 0 && (
-          <section className="space-y-3">
+          <section id="talks" className="scroll-mt-24 space-y-3">
             <h2 className="font-serif text-xl font-semibold">Talks together</h2>
             <ul className="space-y-2">
               {data.talks.map((talk) => (
@@ -187,6 +210,28 @@ export default function PartnerPage() {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The card under the header: the insight from your chat when Diadi has read
+ * it, otherwise what's known for certain, or the way to a first talk.
+ */
+function Lead({ partner }: { partner: PartnerDetail }) {
+  const analysis = usePartnerAnalysis(partner).data;
+  const read = analysis?.status === "ready" && analysis.insight ? analysis : undefined;
+  return (
+    <>
+      {read ? (
+        <AnalysisInsightCard partner={partner} analysis={read} />
+      ) : partner.talk_count === 0 ? (
+        <FirstTalk partner={partner} />
+      ) : (
+        <InsightCard partner={partner} />
+      )}
+      <AnalysisState partner={partner} analysis={analysis} />
+      <AnalysisLinks partner={partner} analysis={analysis} />
+    </>
   );
 }
 

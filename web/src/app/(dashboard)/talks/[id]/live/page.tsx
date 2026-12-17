@@ -32,7 +32,6 @@ import {
   ConnectionStatusBanner,
 } from '@/components/error';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import type { Talk as ApiTalk } from '@/lib/api/types';
 import type { Talk, TalkBalanceMetrics } from '@/types/talk';
@@ -209,17 +208,20 @@ function TalkHeader({
   facilitatorPaused: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between p-3 sm:p-4 border-b border-border gap-3">
-      <div className="min-w-0 flex-1">
-        <h1 className="text-base sm:text-lg font-semibold truncate">Talk with {partnerName}</h1>
-        <p className="text-xs sm:text-sm text-muted-foreground">
-          {facilitatorPaused ? 'Facilitation Paused' : 'AI Facilitation Active'}
-        </p>
-      </div>
+    <div className="flex flex-col items-center gap-3 text-center">
       <AIStatusIndicator
         status={facilitatorPaused ? 'paused' : (aiStatus as 'idle' | 'listening' | 'preparing' | 'intervening' | 'paused')}
         compact
       />
+      <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-white">Talk with {partnerName}</h1>
+      <p
+        className={cn(
+          'rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-widest',
+          facilitatorPaused ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'
+        )}
+      >
+        {facilitatorPaused ? 'Facilitation Paused' : 'AI Facilitation Active'}
+      </p>
     </div>
   );
 }
@@ -302,34 +304,18 @@ function MetricsPanel({
   onTick: () => void;
 }) {
   return (
-    <div className="space-y-3 sm:space-y-4 p-3 sm:p-4">
+    <div className="space-y-4">
       {anonymous && (
-        <p className="text-xs text-muted-foreground" data-testid="anonymous-note">
+        <p className="text-center text-xs text-white/60" data-testid="anonymous-note">
           Anonymous Mode is on. The facilitator calls you Person A and Person B.
         </p>
       )}
 
-      {/* Talk Balance */}
-      {showBalance && (
-        <Card>
-          <CardContent className="p-3 sm:p-4">
-            <TalkBalance balance={balance} />
-          </CardContent>
-        </Card>
-      )}
+      {/* Goal, where the video would be: Diadi has no video, the call is in the meeting app. */}
+      <GoalSnippet goal={goal} isOnGoal={isOnGoal} driftDurationSeconds={goalDriftSeconds} />
 
-      {/* Room tone */}
-      {showTone && (
-        <Card>
-          <CardContent className="p-3 sm:p-4">
-            <RoomTone tone={tone} />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Timer */}
-      <Card>
-        <CardContent className="p-3 sm:p-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-3xl bg-white/[0.06] p-4">
           <TalkTimer
             timeRemaining={timeRemaining}
             elapsedSeconds={elapsedSeconds}
@@ -338,15 +324,20 @@ function MetricsPanel({
             isActive
             className="w-full"
           />
-        </CardContent>
-      </Card>
+        </div>
+        {showTone && (
+          <div className="rounded-3xl bg-white/[0.06] p-4">
+            <RoomTone tone={tone} />
+          </div>
+        )}
+      </div>
 
-      {/* Goal */}
-      <GoalSnippet
-        goal={goal}
-        isOnGoal={isOnGoal}
-        driftDurationSeconds={goalDriftSeconds}
-      />
+      {/* Talk Balance */}
+      {showBalance && (
+        <div className="rounded-3xl bg-white/[0.06] p-4">
+          <TalkBalance balance={balance} />
+        </div>
+      )}
     </div>
   );
 }
@@ -363,7 +354,9 @@ function TalkControls({
   resumeRequestedBy = [],
   pausedBy = null,
   partnerName = 'your partner',
+  meetingUrl,
 }: {
+  meetingUrl?: string | null;
   onEndTalk: () => void;
   onPauseFacilitator: () => void;
   facilitatorPaused: boolean;
@@ -373,6 +366,7 @@ function TalkControls({
   pausedBy?: string | null;
   partnerName?: string;
 }) {
+  const [confirmingPause, setConfirmingPause] = useState(false);
   // The facilitator returns only when both have asked (PRD 7.6).
   const iAsked = facilitatorPaused && resumeRequestedBy.includes('creator');
   const theyAsked = facilitatorPaused && resumeRequestedBy.includes('invitee');
@@ -386,49 +380,103 @@ function TalkControls({
           ? `${partnerName} paused the facilitator. It comes back when you both agree.`
           : 'The facilitator is paused. It comes back when you both agree.';
   return (
-    <div className="p-3 sm:p-4 border-t border-border space-y-2 sm:space-y-3">
-      {/* Pause / resume. Once paused, bringing the facilitator back is the next step, so it takes the primary style. */}
-      <Button
-        variant={facilitatorPaused && !iAsked ? 'default' : 'outline'}
-        className="w-full min-h-11 md:h-11"
-        onClick={onPauseFacilitator}
-        disabled={isPausing || iAsked}
-      >
-        {isPausing ? (
-          <LoadingSpinner className="w-4 h-4" />
-        ) : facilitatorPaused ? (
-          <PlayIcon className="w-4 h-4" />
-        ) : (
-          <PauseIcon className="w-4 h-4" />
-        )}
-        {!facilitatorPaused
-          ? 'Pause Facilitation'
-          : iAsked
-            ? 'Waiting for agreement'
-            : theyAsked
-              ? 'Agree to Resume'
-              : 'Resume Facilitation'}
-      </Button>
+    <div className="px-4 pb-4 pt-2">
       {pausedNote && (
-        <p className="text-xs text-muted-foreground text-center" role="status">
+        <p className="mb-2 text-center text-xs text-white/70" role="status">
           {pausedNote}
         </p>
       )}
-
-      {/* End Talk Button */}
-      <Button
-        variant="destructive"
-        className="w-full min-h-11 md:h-11"
-        onClick={onEndTalk}
-        disabled={isEnding}
-      >
-        {isEnding ? (
-          <LoadingSpinner className="w-4 h-4" />
-        ) : (
-          <PhoneOffIcon className="w-4 h-4" />
+      <div className="mx-auto flex w-fit max-w-full items-center gap-2 rounded-full border border-white/10 bg-neutral-900/90 p-2 shadow-2xl backdrop-blur">
+        {/* Pause / resume. Pausing asks first, like the design's kill switch; bringing it back needs you both. */}
+        <button
+          type="button"
+          onClick={facilitatorPaused ? onPauseFacilitator : () => setConfirmingPause(true)}
+          disabled={isPausing || iAsked}
+          className={cn(
+            'flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60',
+            facilitatorPaused && !iAsked ? 'bg-white text-neutral-900 hover:bg-white/90' : 'text-white hover:bg-white/10'
+          )}
+        >
+          {isPausing ? (
+            <LoadingSpinner className="w-4 h-4" />
+          ) : facilitatorPaused ? (
+            <PlayIcon className="w-4 h-4" />
+          ) : (
+            <PauseIcon className="w-4 h-4" />
+          )}
+          {!facilitatorPaused
+            ? 'Pause Facilitation'
+            : iAsked
+              ? 'Waiting for agreement'
+              : theyAsked
+                ? 'Agree to Resume'
+                : 'Resume Facilitation'}
+        </button>
+        {meetingUrl && (
+          <a
+            href={meetingUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+          >
+            <ExternalLinkIcon className="w-4 h-4" />
+            Open the call
+          </a>
         )}
-        End Talk
-      </Button>
+        <span className="h-8 w-px bg-white/15" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={onEndTalk}
+          disabled={isEnding}
+          className="flex min-h-12 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-semibold text-white shadow-lg shadow-red-600/30 hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
+        >
+          {isEnding ? <LoadingSpinner className="w-4 h-4" /> : <PhoneOffIcon className="w-4 h-4" />}
+          End Talk
+        </button>
+      </div>
+
+      {confirmingPause && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="pause-ai-title"
+          aria-describedby="pause-ai-text"
+        >
+          <div className="w-full max-w-sm rounded-[2rem] bg-[#c5d3c8] p-8 text-center text-[#16211a] shadow-2xl">
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/50">
+              <PauseIcon className="h-6 w-6" />
+            </span>
+            <h2 id="pause-ai-title" className="mt-4 font-serif text-2xl font-bold uppercase tracking-wide">
+              Pause the facilitator?
+            </h2>
+            <p id="pause-ai-text" className="mt-2 text-sm text-[#16211a]/75">
+              It stops listening and won&apos;t speak or show notes. It comes back only when you and{' '}
+              {partnerName} both agree.
+            </p>
+            <div className="mt-6 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmingPause(false)}
+                className="min-h-12 rounded-2xl bg-white/60 font-medium hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmingPause(false);
+                  onPauseFacilitator();
+                }}
+                className="min-h-12 rounded-2xl bg-neutral-900 font-medium text-white hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+              >
+                Pause it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -442,6 +490,14 @@ function InfoIcon({ className }: { className?: string }) {
     <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
       <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
       <path d="M12 16v-4m0-4h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ExternalLinkIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -781,33 +837,40 @@ export default function LiveTalkPage() {
       }}
       onReturnToHub={() => router.push('/hub')}
     >
-    <div className="flex flex-col h-[calc(100vh-4rem)] md:h-screen">
+    <div className="dark live-room flex flex-col h-[calc(100vh-4rem)] md:h-screen bg-[#0e1012] text-white">
       {/* Connection Status Banner */}
       <ConnectionStatusBanner connectionState={connectionState} reconnectCount={reconnectCount} />
 
-      {/* Header */}
-      <TalkHeader
-        partnerName={partnerName}
-        aiStatus={aiStatus}
-        facilitatorPaused={facilitatorPaused}
-      />
-
-      {/* Main Content */}
       <div className="flex-1 overflow-y-auto">
-        <MetricsPanel
-          balance={balance}
-          timeRemaining={timeRemaining}
-          elapsedSeconds={elapsedSeconds}
-          durationMinutes={talk.durationMinutes}
-          goal={talk.goal}
-          isOnGoal={isOnGoal}
-          goalDriftSeconds={goalDriftSeconds}
-          onTick={incrementElapsed}
-          tone={tone}
-          showBalance={talk.facilitator.dialogueEquity ?? true}
-          showTone={talk.facilitator.sentimentAnalysis ?? true}
-          anonymous={talk.facilitator.anonymousMode ?? false}
-        />
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 sm:p-6">
+          {/* The room: no video tiles, the call itself is in the meeting app. */}
+          <section
+            aria-label="The room"
+            className="rounded-[2rem] bg-gradient-to-b from-white/[0.09] to-white/[0.02] p-5 sm:p-8 ring-1 ring-white/10"
+          >
+            <TalkHeader
+              partnerName={partnerName}
+              aiStatus={aiStatus}
+              facilitatorPaused={facilitatorPaused}
+            />
+            <div className="mt-6">
+              <MetricsPanel
+                balance={balance}
+                timeRemaining={timeRemaining}
+                elapsedSeconds={elapsedSeconds}
+                durationMinutes={talk.durationMinutes}
+                goal={talk.goal}
+                isOnGoal={isOnGoal}
+                goalDriftSeconds={goalDriftSeconds}
+                onTick={incrementElapsed}
+                tone={tone}
+                showBalance={talk.facilitator.dialogueEquity ?? true}
+                showTone={talk.facilitator.sentimentAnalysis ?? true}
+                anonymous={talk.facilitator.anonymousMode ?? false}
+              />
+            </div>
+          </section>
+        </div>
       </div>
 
       {/* Nudges from the facilitator, shown to whoever has this page open */}
@@ -823,6 +886,7 @@ export default function LiveTalkPage() {
         resumeRequestedBy={resumeRequestedBy}
         pausedBy={pausedBy}
         partnerName={partnerName}
+        meetingUrl={talk.meetingUrl}
       />
     </div>
     </WebSocketDisconnectFallback>

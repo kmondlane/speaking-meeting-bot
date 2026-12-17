@@ -1,0 +1,249 @@
+"""What Diadi makes of a chat, for the importer only (core/chat_analysis.py)."""
+
+# ruff: noqa: F811  (pytest fixtures imported from other tests)
+
+import json
+import re
+import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from core import chat_analysis
+from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
+    MEETING_URL,
+    _another_browser,
+    _create_talk,
+    _sign_in,
+    client,
+)
+from tests.test_whatsapp_import import OWNER, _wait_done, phone  # noqa: F401
+
+
+class FakeModel:
+    """Answers from the prompt, citing the short ids it was given."""
+
+    def __init__(self):
+        self.calls = []
+        self.fail = False
+        self.chat = SimpleNamespace(completions=self)
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise RuntimeError("down")
+        user = kwargs["messages"][1]["content"]
+        ids = re.findall(r"^(m\d+) ", user, re.MULTILINE)
+        answer = {
+            "insight": {"text": "You two plan things together.", "cites": ids[:2]},
+            "focus": {"title": "The move", "text": "Ana asked to talk about it.", "cites": ids[1:2]},
+            "next_steps": [
+                {"title": "Talk about the move", "why": "Ana asked.", "goal": "Decide on the move", "cites": ids[1:2]},
+                {"title": "Made up", "why": "No source.", "goal": "x", "cites": ["m99"]},
+                {"title": "Scored", "why": "You're 85% in sync.", "goal": "y", "cites": ids[:1]},
+            ],
+            "summary": {"text": "Short, friendly messages.", "cites": ids},
+            "proposed_goal": {"goal": "Decide on the move together", "why": "It keeps coming up.", "cites": ids[1:2]},
+            "moments": [{"title": "Ana asks", "text": "Ana asked to talk about the move.", "cites": ids[1:2]}],
+        }
+        content = json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+@pytest.fixture
+def model(monkeypatch):
+    fake = FakeModel()
+    monkeypatch.setattr(chat_analysis, "client", fake)
+    monkeypatch.delenv("DIADI_CHAT_ANALYSIS", raising=False)
+    yield fake
+    chat_analysis._tasks.clear()
+
+
+def _ana(client):
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    (ana,) = _wait_done(client)
+    return ana["partner_id"]
+
+
+def _ready(client, partner_id, timeout=10.0) -> dict:
+    end = time.time() + timeout
+    while time.time() < end:
+        body = client.get(f"/partners/{partner_id}/analysis").json()
+        if body["status"] in ("ready", "failed") and not body.get("updating"):
+            return body
+        time.sleep(0.05)
+    raise AssertionError(f"the read didn't finish: {body}")
+
+
+def test_the_read_cites_real_messages_and_only_those(client, phone, model):
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert body["status"] == "ready", body
+    assert body["insight"]["text"] == "You two plan things together."
+    assert body["insight"]["cites"] == ["m1", "m2"]
+    # A step citing a message that isn't there, or with a score, is dropped.
+    assert [s["title"] for s in body["next_steps"]] == ["Talk about the move"]
+    assert body["proposed_goal"]["goal"] == "Decide on the move together"
+    assert body["quotes"]["m2"] == {
+        "from_me": False,
+        "sent_at": "2026-03-02T10:00:00+00:00",
+        "text": "Can we talk about the move?",
+    }
+    counts = body["counts"]
+    assert (counts["messages"], counts["from_you"], counts["from_them"]) == (3, 2, 1)
+    # A day apart each: three conversations, two of them yours.
+    assert (counts["you_started"], counts["they_started"]) == (2, 1)
+    # The model was told the rules and given the messages as data.
+    (call,) = model.calls
+    assert "No diagnoses or labels" in call["messages"][0]["content"]
+    assert "Ana: Can we talk about the move?" in call["messages"][1]["content"]
+
+
+def test_a_read_is_kept_and_not_made_again_for_the_same_chat(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    for _ in range(3):
+        assert client.get(f"/partners/{ana}/analysis").json()["status"] == "ready"
+    assert len(model.calls) == 1
+
+
+def test_only_the_importer_sees_it(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    stranger = _another_browser(client)
+    assert stranger.get(f"/partners/{ana}/analysis").status_code == 404
+    assert stranger.post(f"/partners/{ana}/analysis/read").status_code == 404
+    assert stranger.get(f"/partners/{ana}/journey").status_code == 404
+
+
+@pytest.mark.parametrize("switch", ["DIADI_CHAT_ANALYSIS", "DIADI_CHAT_IMPORT"])
+def test_either_switch_turns_it_off(client, phone, model, monkeypatch, switch):
+    ana = _ana(client)
+    monkeypatch.setenv(switch, "off")
+    body = client.get(f"/partners/{ana}/analysis").json()
+    assert body["status"] == "off"
+    assert body["insight"] is None and body["quotes"] == {}
+    assert model.calls == []
+
+
+def test_too_few_messages_say_so(client, phone, model):
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["29384756@lid"]})
+    (ben,) = _wait_done(client)
+    body = client.get(f"/partners/{ben['partner_id']}/analysis").json()
+    assert body["status"] == "too_few"
+    assert model.calls == []
+
+
+def test_a_failed_read_says_so_and_can_be_tried_again(client, phone, model, monkeypatch):
+    model.fail = True
+    ana = _ana(client)
+    assert _ready(client, ana)["status"] == "failed"
+    model.fail = False
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    client.post(f"/partners/{ana}/analysis/read")
+    assert _ready(client, ana)["status"] == "ready"
+
+
+def test_a_changed_chat_is_read_again(client, phone, model, monkeypatch):
+    import base64
+
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    ana = _ana(client)
+    _ready(client, ana)
+    export = (
+        "02/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+        "02/03/2026, 12:05 - Kris: Great, thanks!\n"
+    )
+    added = client.post(
+        f"/partners/{ana}/history/export",
+        json={
+            "name": "chat.txt",
+            "data_base64": base64.b64encode(export.encode()).decode(),
+            "utc_offset_minutes": 0,
+        },
+    )
+    assert added.status_code == 200, added.text
+    body = _ready(client, ana)
+    assert len(model.calls) == 2
+    assert body["current"] is True
+
+
+def test_removing_the_person_deletes_the_read(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    assert client.delete(f"/partners/{ana}").status_code == 204
+
+    import sqlite3
+
+    from core import database
+
+    with sqlite3.connect(database.DB_PATH) as db:
+        left = db.execute("SELECT COUNT(*) FROM chat_analyses").fetchone()[0]
+    assert left == 0
+
+
+def test_points_whose_messages_are_gone_are_dropped():
+    result = {
+        "insight": {"text": "a", "cites": ["m1"]},
+        "focus": None,
+        "summary": {"text": "b", "cites": ["m1", "gone"]},
+        "proposed_goal": None,
+        "next_steps": [{"title": "c", "cites": ["gone"]}],
+        "moments": [{"title": "d", "cites": ["m1"]}],
+    }
+    kept = chat_analysis._still_true(result, {"m1": {}})
+    assert kept["insight"] and kept["summary"] is None
+    assert kept["next_steps"] == [] and len(kept["moments"]) == 1
+
+
+def test_counts_need_no_model():
+    messages = [
+        {"from_me": False, "sent_at": "2026-01-01T09:00:00+00:00"},
+        {"from_me": True, "sent_at": "2026-01-01T09:30:00+00:00"},
+        {"from_me": False, "sent_at": "2026-01-01T09:40:00+00:00"},
+        {"from_me": True, "sent_at": "2026-01-02T20:00:00+00:00"},
+    ]
+    out = chat_analysis.counts(messages)
+    assert out["they_started"] == 1 and out["you_started"] == 1
+    assert out["your_reply_minutes"] == 30 and out["their_reply_minutes"] == 10
+
+
+def test_the_answer_must_cite():
+    ids = {"m1": "real-1"}
+    parsed = chat_analysis.parse(
+        '```json\n{"insight": {"text": "x", "cites": ["m1", "m7"]}, "summary": {"text": "y"}}\n```',
+        ids,
+    )
+    assert parsed["insight"]["cites"] == ["real-1"]
+    assert parsed["summary"] is None
+    assert parsed["next_steps"] == [] and parsed["moments"] == []
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_the_journey_is_the_status_after_each_linked_talk(
+    _create_bot, start_process, _terminate, _leave_bot, client
+):
+    start_process.return_value = MagicMock()
+    answers = {"felt_heard": 5, "understood": 5, "progress": 4}
+    for _ in range(2):
+        talk_id = _create_talk(client)
+        token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+        client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+        assert client.post(f"/talks/{talk_id}/end").status_code == 200
+        client.post(f"/talks/{talk_id}/remember", json={"remember": True})
+        client.post(f"/talks/{talk_id}/remember", json={"remember": True, "invite_token": token})
+        client.post(f"/talks/{talk_id}/check-in", json=answers)
+        client.post(f"/talks/{talk_id}/check-in", json={**answers, "invite_token": token})
+    _create_talk(client)  # not finished: not on the journey
+
+    (partner,) = client.get("/partners").json()["partners"]
+    journey = client.get(f"/partners/{partner['id']}/journey").json()
+    assert [p["label"] for p in journey["points"]] == ["Too early to tell", "Steady"]
+    assert journey["points"][-1]["status"] == partner["health"]["status"]
+    assert all("%" not in p["label"] for p in journey["points"])

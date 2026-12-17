@@ -19,6 +19,7 @@ import {
 } from "@/components/talk/wizard/wizard-provider";
 import { getPreferences } from "@/lib/api/profile";
 import { useQuery } from "@tanstack/react-query";
+import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
 import type { CreateTalkRequest } from "@/lib/api/types";
 import { Card } from "@/components/ui/card";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
@@ -236,12 +237,22 @@ function useFromRequest(): FromRequest {
       getPartner(partnerParam)
         .then((partner) => {
           if (cancelled) return;
+          // A goal Diadi suggested from your chat, handed over off the URL.
+          let goal: string | undefined;
+          try {
+            const key = GOAL_DRAFT_KEY(partner.id);
+            goal = window.sessionStorage.getItem(key) ?? undefined;
+            window.sessionStorage.removeItem(key);
+          } catch {
+            goal = undefined;
+          }
           setState({
             ready: true,
             initialData: {
               partnerChoice: partner.id,
               partnerName: partner.name,
               relationshipContext: partner.relationship_context,
+              ...(goal ? { goal } : {}),
             },
           });
         })

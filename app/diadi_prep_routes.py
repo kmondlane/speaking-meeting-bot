@@ -350,3 +350,69 @@ async def shared_text_sources(talk_id: str) -> list[dict]:
         if len(sources) == 10:
             break
     return sources
+
+
+# ---------------------------------------------------------------------------
+# Artifacts: every talk file you can see, by the person it's with
+# ---------------------------------------------------------------------------
+
+
+async def _artifacts_of(talks, client_request: Request) -> list:
+    """Files from these talks that the caller may see: shared ones, and the
+    caller's own private ones. The same rule as GET /talks/{id}/files."""
+    from app.diadi_models import Artifact
+    from core.database import list_talk_files
+    from core.talk_store import get_talk_async
+
+    out = []
+    for summary in talks:
+        talk = await get_talk_async(summary.id)
+        if talk is None:
+            continue
+        try:
+            role = _role_for(talk, None, client_request)
+            author = _author(role, client_request)
+        except HTTPException:
+            continue
+        for row in await list_talk_files(talk.id):
+            if _visible_to(row, author):
+                out.append(
+                    Artifact(
+                        **_info(row, role).model_dump(),
+                        talk_id=talk.id,
+                        talk_title=summary.goal or summary.title or "A talk",
+                    )
+                )
+    out.sort(key=lambda a: a.created_at, reverse=True)
+    return out
+
+
+@router.get("/partners/{partner_id}/artifacts", tags=["partners"])
+async def partner_artifacts(partner_id: str, client_request: Request):
+    """The files from your talks with this person that you can see."""
+    from app.diadi_models import PartnerArtifacts
+    from app.diadi_routes import get_partner
+
+    partner = await get_partner(partner_id, client_request)
+    return PartnerArtifacts(
+        partner_id=partner.id,
+        name=partner.name,
+        files=await _artifacts_of(partner.talks, client_request),
+    )
+
+
+@router.get("/artifacts", tags=["partners"])
+async def all_artifacts(client_request: Request):
+    """Every file you can see, by the person the talk was with."""
+    from app.diadi_models import ArtifactsByPerson, PartnerArtifacts
+    from app.diadi_routes import get_partner, list_partners
+
+    people = []
+    for summary in (await list_partners(client_request)).partners:
+        if summary.talk_count == 0:
+            continue
+        partner = await get_partner(summary.id, client_request)
+        files = await _artifacts_of(partner.talks, client_request)
+        people.append(PartnerArtifacts(partner_id=partner.id, name=partner.name, files=files))
+    return ArtifactsByPerson(people=people)
+

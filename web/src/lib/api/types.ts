@@ -531,6 +531,10 @@ export interface ChatHistory {
   newest_at: string | null;
   /** When it last finished. */
   synced_at: string | null;
+  /** The latest kept message, shortened; only you see it. */
+  latest_text: string | null;
+  latest_from_me: boolean | null;
+  latest_at: string | null;
 }
 
 export interface ChatExportResult {
@@ -573,3 +577,216 @@ export interface Profile {
 export interface Preferences {
   facilitator: "neutral_mediator" | "deep_empath" | "decision_catalyst" | null;
 }
+
+// ---------------------------------------------------------------------------
+// Goals: every talk's goal, and what came of it
+// ---------------------------------------------------------------------------
+
+export interface GoalStep {
+  id: string;
+  kind: string;
+  title: string;
+  status: "open" | "done" | "needs_change" | string;
+}
+
+export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked";
+
+export interface GoalItem {
+  id: string;
+  goal: string;
+  partner_id: string;
+  partner_name: string;
+  stage: GoalStage;
+  talk_status?: string | null;
+  when: string;
+  scheduled_at?: string | null;
+  open_path: string;
+  talk_id?: string | null;
+  invite_token?: string | null;
+  steps: GoalStep[];
+  steps_done: number;
+  asked_by_you?: boolean | null;
+}
+
+export interface GoalList {
+  goals: GoalItem[];
+}
+
+/** A talk file on the partner page: shared with both of you, or yours. */
+export interface Artifact extends TalkFileInfo {
+  talk_id: string;
+  talk_title: string;
+}
+
+export interface PartnerArtifacts {
+  partner_id: string;
+  name: string;
+  files: Artifact[];
+}
+
+export interface ArtifactsByPerson {
+  people: PartnerArtifacts[];
+}
+
+
+// ---------------------------------------------------------------------------
+// What Diadi makes of a chat (only the person who brought it in sees it)
+// ---------------------------------------------------------------------------
+
+export interface CitedMessage {
+  from_me: boolean;
+  sent_at: string;
+  text: string;
+}
+
+export interface AnalysisPoint {
+  title?: string | null;
+  text?: string | null;
+  why?: string | null;
+  goal?: string | null;
+  /** Ids of the messages it comes from; their text is in `quotes`. */
+  cites: string[];
+}
+
+export interface ChatCounts {
+  messages: number;
+  from_you: number;
+  from_them: number;
+  first_at?: string | null;
+  last_at?: string | null;
+  you_started: number;
+  they_started: number;
+  your_reply_minutes?: number | null;
+  their_reply_minutes?: number | null;
+}
+
+export type ChatAnalysisStatus = "off" | "no_model" | "too_few" | "reading" | "ready" | "failed";
+
+export interface ChatAnalysis {
+  status: ChatAnalysisStatus;
+  updating: boolean;
+  current: boolean;
+  analysed_at?: string | null;
+  messages_read?: number | null;
+  insight?: AnalysisPoint | null;
+  focus?: AnalysisPoint | null;
+  next_steps: AnalysisPoint[];
+  summary?: AnalysisPoint | null;
+  proposed_goal?: AnalysisPoint | null;
+  moments: AnalysisPoint[];
+  counts?: ChatCounts | null;
+  quotes: Record<string, CitedMessage>;
+}
+
+export interface JourneyPoint {
+  talk_id: string;
+  created_at: string;
+  title: string;
+  status: HealthStatus;
+  label: string;
+  open_path: string;
+}
+
+export interface PartnerJourney {
+  partner_id: string;
+  name: string;
+  points: JourneyPoint[];
+}
+
+// Getting ready for a talk (only the asker sees these)
+export interface FrictionPoint {
+  title: string;
+  text: string;
+  try_saying: string;
+  cites: string[];
+}
+
+export interface CitedText {
+  text: string;
+  cites: string[];
+}
+
+/** status: ready, no_model or failed. */
+export interface TalkFriction {
+  status: "ready" | "no_model" | "failed";
+  uses_chat: boolean;
+  messages_read: number;
+  points: FrictionPoint[];
+  motivators: CitedText[];
+  watch_for: CitedText[];
+  quotes: Record<string, CitedMessage>;
+}
+
+export interface OpeningLine {
+  text: string;
+  why: string;
+}
+
+export interface TalkOpeners {
+  status: "ready" | "no_model" | "failed";
+  lines: OpeningLine[];
+}
+
+export type ToneLevelWord = "strong" | "fine" | "needs_care";
+
+export interface ToneLevel {
+  level: ToneLevelWord;
+  note: string;
+}
+
+export interface ToneCheck {
+  status: "ready" | "no_model" | "failed";
+  clarity: ToneLevel | null;
+  directness: ToneLevel | null;
+  warmth: ToneLevel | null;
+  refinement: { quote: string; instead: string; why: string } | null;
+}
+
+// Rehearsal: Diadi plays the other person (never kept)
+export type RehearsalStyle = "guarded" | "pushes_back" | "open" | "worried";
+export type RehearsalMode = "opening" | "hard_moment" | "agreement";
+export type RehearsalGuidance = "off" | "light" | "more";
+
+export interface RehearsalTurn {
+  from: "you" | "them";
+  text: string;
+}
+
+export interface RehearsalReply {
+  status: "ready" | "no_model" | "failed";
+  uses_chat: boolean;
+  reply: string | null;
+  note: string | null;
+}
+
+/** Someone whose chat Diadi keeps, on the Manage sync page. */
+export interface ManagedPerson {
+  partner_id: string;
+  name: string;
+  from_phone: boolean;
+  status: "queued" | "reading" | "done" | "failed" | null;
+  messages: number;
+  oldest_at: string | null;
+  synced_at: string | null;
+}
+
+/** Everything kept from WhatsApp for this account, and how. */
+export interface ManageSync {
+  enabled: boolean;
+  linked: boolean;
+  /** This account may read the linked phone. */
+  can_sync: boolean;
+  /** Last 4 digits, owner only. */
+  phone_ending: string | null;
+  people: ManagedPerson[];
+  /** Words whose messages aren't kept. */
+  words: string[];
+  max_words: number;
+}
+
+export interface WordsSaved {
+  words: string[];
+  /** Kept messages deleted because of the words. */
+  removed: number;
+}
+

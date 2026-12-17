@@ -9,6 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
+  Flag,
+  CalendarDays,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NavItem, NavItemButton } from "./nav-item";
@@ -23,6 +25,8 @@ interface SideRailProps {
 const NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Dashboard" },
   { href: "/partners", icon: Users, label: "Partners" },
+  { href: "/events", icon: CalendarDays, label: "Events" },
+  { href: "/goals", icon: Flag, label: "Goals" },
   { href: "/account", icon: UserRound, label: "Account" },
 ] as const;
 

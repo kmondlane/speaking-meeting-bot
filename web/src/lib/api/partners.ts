@@ -3,6 +3,8 @@
  */
 import { apiRequest, apiUrl } from "./client";
 import type {
+  ArtifactsByPerson,
+  PartnerArtifacts,
   CheckInRequest,
   CheckInResponse,
   FollowUp,
@@ -156,3 +158,14 @@ export function answerTalkRequest(
     { method: "POST", body: data },
   );
 }
+
+/** The files from your talks with this person that you can see. */
+export function getPartnerArtifacts(partnerId: string): Promise<PartnerArtifacts> {
+  return apiRequest<PartnerArtifacts>(`/partners/${encodeURIComponent(partnerId)}/artifacts`);
+}
+
+/** Every file you can see, by the person the talk was with. */
+export function getAllArtifacts(): Promise<ArtifactsByPerson> {
+  return apiRequest<ArtifactsByPerson>("/artifacts");
+}
+
