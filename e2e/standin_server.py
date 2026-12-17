@@ -108,6 +108,16 @@ class _Coach:
 
     async def create(self, **kwargs):
         system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
+        if "practice partner" in system:
+            opening = "hasn't started" in user
+            answer = {
+                "reply": "Honestly, I'm not sure March 3 works for me."
+                if opening
+                else "I hear you. Could we at least agree what would make us move it?",
+                "note": None if opening else "Naming what matters to you first helped; Bob can answer that.",
+            }
+            content = json.dumps(answer)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         if "where it could get hard" in system:
             answer = {
                 "points": [

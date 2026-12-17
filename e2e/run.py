@@ -36,6 +36,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -741,6 +742,35 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.get_by_role("link", name="Back to the talk").click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
 
+    async def rehearses():
+        """Rehearsal (session_setup_identity_15, _10, _17): Diadi plays Bob,
+        always labelled as a rehearsal."""
+        talk_url = alice.url
+        await alice.goto(f"{talk_url}/prepare")
+        await alice.get_by_role("link", name=re.compile("Rehearse with Diadi")).click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/rehearse$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Rehearse")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("It's a rehearsal, not Bob")).to_be_visible()
+        await alice.get_by_role("radio", name=re.compile("Pushes back")).click()
+        await alice.get_by_role("radio", name=re.compile("^More")).click()
+        await alice.get_by_role("radio", name=re.compile("A hard moment")).click()
+        await _midshot(alice, walk, "rehearsal-setup")
+        await alice.get_by_role("button", name="Start rehearsal").click()
+        lines = alice.get_by_role("list", name="Rehearsal").get_by_role("listitem")
+        await expect(lines.first).to_contain_text("Diadi as Bob", timeout=WAIT)
+        await expect(lines.first).to_contain_text("not sure March 3 works")
+        await expect(alice.get_by_test_id("rehearsal-label")).to_contain_text(
+            "A rehearsal: Diadi is playing Bob, not Bob, from your goal and your notes only."
+        )
+        await alice.get_by_label("What you say").fill("It matters to me that we pick a date today.")
+        await alice.get_by_role("button", name="Send").click()
+        await expect(alice.get_by_test_id("coaching-note")).to_contain_text("Naming what matters", timeout=WAIT)
+        await expect(alice.get_by_text("Could we at least agree what would make us move it?")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "rehearsal")
+        await alice.goto(talk_url)
+        await expect(alice.get_by_role("link", name=re.compile("Get ready with Diadi"))).to_be_visible(timeout=WAIT)
+
     async def alice_starts():
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
@@ -869,6 +899,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
     await walk.step("Bob shares a chat export and keeps a private note; Alice adds a private file", prep)
     await walk.step("Alice gets ready: where it could get hard, opening lines and a tone check", get_ready)
+    await walk.step("Alice rehearses with Diadi playing Bob, labelled as a rehearsal", rehearses)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
@@ -1478,6 +1509,9 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
 
         async def alice_wants_note_emails():
@@ -1691,6 +1725,9 @@ async def phone(pw, report: Report) -> None:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
         await alice_sees_bobs_profile(alice, walk, state)
@@ -1722,6 +1759,10 @@ async def phone(pw, report: Report) -> None:
 
 
 async def main() -> int:
+    # Start from nothing: the backend restores this backup when it starts, and
+    # a run's leftovers (stand-in WhatsApp groups reuse the same ids) would
+    # catch the next run's messages.
+    shutil.rmtree(OUT / "server", ignore_errors=True)
     (OUT / "server").mkdir(parents=True, exist_ok=True)
     report = Report()
     server = Server(OUT / "server" / "backup" / "diadi.db")

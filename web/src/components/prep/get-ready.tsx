@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Lightbulb, Lock, MessageSquareQuote, PenLine, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Lightbulb, Lock, MessageSquareQuote, PenLine, Theater, TriangleAlert } from "lucide-react";
 import {
   checkTone,
   getOpeningLines,
@@ -101,6 +101,22 @@ export function GetReady({
         Only you see this. Nothing here reaches {otherName} or the facilitator, and Diadi doesn&apos;t
         keep it unless you add it to your private notes.
       </p>
+
+      <Link
+        href={
+          inviteToken
+            ? `/invite/${encodeURIComponent(inviteToken)}/rehearse`
+            : `/talks/${encodeURIComponent(talkId)}/rehearse`
+        }
+        className="mt-5 flex min-h-14 items-center gap-3 rounded-3xl bg-[#1d1f21] px-5 py-4 text-white shadow-sm hover:bg-[#2a2d30] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Theater className="h-6 w-6 shrink-0" aria-hidden="true" />
+        <span className="flex-1">
+          <span className="block font-semibold">Rehearse with Diadi</span>
+          <span className="block text-xs text-white/70">Diadi plays {otherName} so you can practise. A rehearsal, not {otherName}.</span>
+        </span>
+        <ArrowRight className="h-5 w-5 shrink-0" aria-hidden="true" />
+      </Link>
 
       <div role="tablist" aria-label="Get ready" className="mt-6 flex gap-2 overflow-x-auto">
         {TABS.map((t) => (

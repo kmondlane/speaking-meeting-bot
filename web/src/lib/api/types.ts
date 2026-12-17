@@ -672,3 +672,20 @@ export interface ToneCheck {
   warmth: ToneLevel | null;
   refinement: { quote: string; instead: string; why: string } | null;
 }
+
+// Rehearsal: Diadi plays the other person (never kept)
+export type RehearsalStyle = "guarded" | "pushes_back" | "open" | "worried";
+export type RehearsalMode = "opening" | "hard_moment" | "agreement";
+export type RehearsalGuidance = "off" | "light" | "more";
+
+export interface RehearsalTurn {
+  from: "you" | "them";
+  text: string;
+}
+
+export interface RehearsalReply {
+  status: "ready" | "no_model" | "failed";
+  uses_chat: boolean;
+  reply: string | null;
+  note: string | null;
+}
