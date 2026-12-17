@@ -43,6 +43,7 @@ judgment call that is Kris's to make.
 | 6 | Goals hub (`diadi_home_hub_3`, `_4`, `_6`, `_7`): `GET /goals`, `/goals` | #25, draft |
 | 7 | Events (`diadi_home_hub_5`) and Schedule a talk (`_8`): `/events`, `/events/new` | #26, draft, built on #25 |
 | 8 | Get ready (`session_setup_identity_11`, `_12`, `_7`, `_2`, `_4`): `/talks/<id>/prepare`, `/invite/<token>/prepare`, `POST /talks/{id}/coach/*` | #27, draft, built on #24 |
+| 9 | Your profile and settings (`user_hq_profile_1`, `_2`): `/you`, `/settings`, `GET /me/profile`, `GET/PUT /me/preferences` | #28, draft |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -55,8 +56,7 @@ the phone and export copies merged.
 7. ~~Events and schedule~~: done, #26 (web only, reads `GET /goals`).
 8. ~~Talk setup extras~~: done, #27 (`core/talk_coach.py`, `app/coach_routes.py`,
    `web/src/components/prep/get-ready.tsx`).
-9. **Your profile and settings** (`user_hq_profile_1`, `_2`, `diadi_home_hub_1`), from
-   real counts.
+9. ~~Your profile and settings~~: done, #28 (`app/profile_routes.py`, `preferences` table).
 10. **Live room** restyled after the designs, **without video**.
 11. **Rehearsal and role-play** (`session_setup_identity_10`, `_15`, `_17`). Diadi plays the
     partner so you can practise. Base it on what you wrote and, if imported, the
@@ -75,7 +75,12 @@ the phone and export copies merged.
   `NEXT_PUBLIC_API_URL=/api` into a file path) with
   `DIADI_BACKEND_URL=http://127.0.0.1:<port>` (`localhost` resolves to IPv6 and
   misses uvicorn). Run `e2e/run.py` with `PYTHONIOENCODING=utf-8`. Give the
-  worktree its own `npm ci`; don't link the main checkout's node_modules.
+  worktree its own `npm ci`. Never junction or symlink node_modules between
+  worktrees: `next build` (standalone) moves files out of the linked folder, and
+  a recursive delete of the stray copy follows the link and empties the real one.
+  This is likely why the main checkout's `web/node_modules` was found empty.
+- An open invite tab reads new follow-up notes itself and clears its "new note"
+  mark, so e2e parks Bob's tab on `about:blank` before Alice ends the talk.
 - Locally (not UTC), "Alice syncs Dana again and adds an export" fails with "3
   messages added": the export applies today's UTC offset to a March message,
   so the overlap isn't deduplicated across DST. Fine on CI (UTC). This is a
@@ -83,6 +88,8 @@ the phone and export copies merged.
 - A second browser context in e2e (e.g. a stranger) needs
   `new_context(ignore_https_errors=LOCAL_TLS)`, or the production-containers job
   fails on the self-signed certificate.
+- Design-check FINDINGS: `text-primary` on the page background is about 4.1-4.3:1.
+  Use `text-foreground` with an underline for links that must stand out.
 - Talk ids aren't hex (e.g. `k5iUBtPzlREEmgA5SWoYLQ`): match `/talks/[A-Za-z0-9_-]+`.
 - Next's route announcer also has `role=alert`: scope alert checks, e.g.
   `page.locator("form").get_by_role("alert")`.
