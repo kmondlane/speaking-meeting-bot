@@ -573,7 +573,9 @@ class WahaGateway(WhatsAppGateway):
         )
 
     async def start_session(self) -> None:
-        path = f"/api/sessions/{quote(self.session, safe='')}/start"
+        # Restart, not start: WAHA counts a FAILED session (a code nobody
+        # scanned in time) as still running, so /start does nothing for it.
+        path = f"/api/sessions/{quote(self.session, safe='')}/restart"
         try:
             await self._call("POST", path, "start the session")
         except WhatsAppError as exc:

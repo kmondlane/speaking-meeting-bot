@@ -111,7 +111,7 @@ async def test_waha_link_state_start_and_qr():
                 "me": {"id": "15550100009@c.us", "pushName": "Kris"}
                 if status["value"] == "WORKING" else None,
             })
-        if path == "/api/sessions/default/start":
+        if path == "/api/sessions/default/restart":
             return httpx.Response(404, json={"message": "no session"})
         if path == "/api/sessions" and request.method == "POST":
             status["value"] = "SCAN_QR_CODE"
@@ -132,6 +132,32 @@ async def test_waha_link_state_start_and_qr():
     status["value"] = "WORKING"
     linked = await gateway.link_state()
     assert (linked.state, linked.phone, linked.name) == ("linked", "15550100009", "Kris")
+
+
+@pytest.mark.asyncio
+async def test_waha_failed_session_is_restarted():
+    """A code nobody scanned in time leaves WAHA's session FAILED, and WAHA's
+    /start does nothing for it ("already running"). Linking again restarts."""
+    status = {"value": "FAILED"}
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        path = request.url.path
+        if path == "/api/sessions/default":
+            return httpx.Response(200, json={"name": "default", "status": status["value"]})
+        if path == "/api/sessions/default/start":
+            return httpx.Response(201, json={"name": "default", "status": status["value"]})
+        if path == "/api/sessions/default/restart":
+            status["value"] = "SCAN_QR_CODE"
+            return httpx.Response(201, json={"name": "default"})
+        return httpx.Response(404)
+
+    gateway = _waha(handler)
+    assert (await gateway.link_state()).state == "failed"
+    await gateway.start_session()
+    assert ("POST", "/api/sessions/default/restart") in calls
+    assert (await gateway.link_state()).state == "scan_qr"
 
 
 @pytest.mark.asyncio
