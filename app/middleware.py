@@ -50,6 +50,8 @@ def is_diadi_path(path: str) -> bool:
         # Linking this Diadi's WhatsApp, for its signed-in owner.
         or path == "/whatsapp/link"
         or path.startswith("/whatsapp/link/")
+        # Bringing people in from that WhatsApp, for the same owner.
+        or path in ("/whatsapp/chats", "/whatsapp/import")
     )
 
 

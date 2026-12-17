@@ -166,7 +166,7 @@ export default function PartnerPage() {
           </section>
           )}
 
-          {data.source === "manual" && data.talk_count === 0 && <RemovePartner partner={data} />}
+          {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
         </>
       )}
     </div>
@@ -221,7 +221,10 @@ function RemovePartner({ partner }: { partner: PartnerDetail }) {
   return (
     <div role="group" aria-label={`Remove ${partner.name}`} className="space-y-3 rounded-card border p-4">
       <p className="text-sm">
-        Remove {partner.name} from Diadi? What you wrote about them and their picture are deleted.
+        Remove {partner.name} from Diadi? What you wrote about them and their picture are deleted
+        {partner.source === "whatsapp_import"
+          ? ", and so are the messages brought in from WhatsApp."
+          : "."}
       </p>
       {remove.error && (
         <p role="alert" className="text-sm text-destructive">

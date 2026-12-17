@@ -2,9 +2,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Lock, MessagesSquare, MessageCircle, UserPlus } from "lucide-react";
 import { AccountChip } from "@/components/account";
 import { PartnerAvatar } from "@/components/partners";
+import { getWhatsAppLink } from "@/lib/api";
 import type { PartnerSummary } from "@/lib/api/types";
 
 /**
@@ -14,6 +16,15 @@ import type { PartnerSummary } from "@/lib/api/types";
  * green card for the main step, and a quiet privacy note at the foot.
  */
 export function Welcome() {
+  // Once this Diadi's WhatsApp is linked, its owner goes straight to picking
+  // people; otherwise to the account page to link it first.
+  const { data: link } = useQuery({
+    queryKey: ["whatsapp-link"],
+    queryFn: getWhatsAppLink,
+    retry: false,
+  });
+  const whatsappHref =
+    link?.can_link && link.state === "linked" ? "/partners/import" : "/account#whatsapp";
   return (
     <div className="relative mx-auto flex max-w-md flex-col items-center overflow-x-clip px-2 pb-16 pt-6 text-center">
       <div
@@ -33,7 +44,7 @@ export function Welcome() {
       </div>
 
       <Link
-        href="/account#whatsapp"
+        href={whatsappHref}
         className="group relative mt-10 block w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#547d65] to-[#446652] p-8 text-white shadow-elevated transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98]"
       >
         <span

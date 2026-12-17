@@ -483,3 +483,35 @@ export interface WhatsAppLink {
   /** The linked account's WhatsApp name, owner only. */
   name: string | null;
 }
+
+/** A one-to-one chat on the linked phone you could bring in. */
+export interface WhatsAppChatChoice {
+  chat_id: string;
+  name: string;
+  /** Last message, ISO 8601. */
+  last_at: string | null;
+  /** Already brought in as this partner. */
+  partner_id: string | null;
+}
+
+export interface WhatsAppChatList {
+  chats: WhatsAppChatChoice[];
+  max_people: number;
+  phone_ending: string | null;
+}
+
+/** Bringing one person in: how far it got. */
+export interface WhatsAppImportItem {
+  partner_id: string;
+  name: string;
+  status: "queued" | "reading" | "done" | "failed";
+  messages: number;
+  /** How far back WhatsApp gave. */
+  oldest_at: string | null;
+  newest_at: string | null;
+}
+
+export interface WhatsAppImportStatus {
+  people: WhatsAppImportItem[];
+}
+

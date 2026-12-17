@@ -24,7 +24,12 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     TalkAccessRequest,
+    WhatsAppChatChoice,
+    WhatsAppChatList,
     WhatsAppDeploymentStatus,
+    WhatsAppImportItem,
+    WhatsAppImportRequest,
+    WhatsAppImportStatus,
     WhatsAppJoinRequest,
     WhatsAppLink,
     WhatsAppStatus,
@@ -235,3 +240,131 @@ async def whatsapp_link_qr(client_request: Request):
         media_type="image/png",
         headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"},
     )
+
+
+# ---------------------------------------------------------------------------
+# Bringing your people in from WhatsApp (docs/diadi-first-run.md, step 3)
+# ---------------------------------------------------------------------------
+
+
+async def _importer(client_request: Request) -> tuple[whatsapp_gateway.WhatsAppGateway, str]:
+    """Only the person who linked this Diadi's WhatsApp reads its chats."""
+    from core import chat_store
+
+    if not chat_store.import_enabled():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Bringing chats in is switched off")
+    gateway = await _owner_gateway(client_request)
+    if not chat_store.ready():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "This Diadi has no key to keep messages with"
+        )
+    return gateway, client_request.state.account_id
+
+
+async def _imported_partners(account_id: str) -> list[dict]:
+    rows = await database.partners_for(None, account_id)
+    return [r for r in rows if r.get("source") == "whatsapp_import" and r.get("whatsapp_chat_id")]
+
+
+@router.get("/whatsapp/chats", response_model=WhatsAppChatList)
+async def list_whatsapp_chats(client_request: Request):
+    """Your most recent one-to-one chats, to pick who to bring in. Groups are
+    left out, and nothing is read from a chat until you pick it."""
+    from core import chat_store
+
+    gateway, account_id = await _importer(client_request)
+    link = await gateway.link_state()
+    if link.state != "linked":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Link WhatsApp first")
+    try:
+        chats = await gateway.list_chats(chat_store.CHATS_TO_OFFER)
+    except whatsapp_gateway.WhatsAppError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
+    known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
+    return WhatsAppChatList(
+        chats=[
+            WhatsAppChatChoice(
+                chat_id=c.chat_id, name=c.name, last_at=c.last_at, partner_id=known.get(c.chat_id)
+            )
+            for c in chats
+        ],
+        max_people=chat_store.MAX_PEOPLE,
+        phone_ending=link.phone[-4:] if link.phone else None,
+    )
+
+
+@router.post("/whatsapp/import", response_model=WhatsAppImportStatus, status_code=202)
+async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Request):
+    """Bring in the people you picked: each becomes a partner, and both sides
+    of the chat are read and kept, encrypted, for you alone."""
+    import uuid
+    from datetime import datetime, timezone
+
+    from core import chat_store
+
+    gateway, account_id = await _importer(client_request)
+    enforce(
+        "whatsapp_import",
+        [("account", account_id)],
+        default_per_hour=20,
+        message="Too many imports. Try again in an hour.",
+    )
+    picked = list(dict.fromkeys(body.chat_ids))
+    if len(picked) > chat_store.MAX_PEOPLE:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Pick up to {chat_store.MAX_PEOPLE} people"
+        )
+    try:
+        offered = {c.chat_id: c for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
+    except whatsapp_gateway.WhatsAppError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
+    # Only chats Diadi offered: never a number typed in, and never a group.
+    if any(chat_id not in offered for chat_id in picked):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
+    known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
+    now = datetime.now(timezone.utc).isoformat()
+    for chat_id in picked:
+        row = known.get(chat_id)
+        if row is None:
+            row = dict(
+                id="p_" + uuid.uuid4().hex[:16],
+                owner_session_id=None,
+                owner_account_id=account_id,
+                name=offered[chat_id].name,
+                relationship_context="",
+                tags=[],
+                source="whatsapp_import",
+                whatsapp_chat_id=chat_id,
+                created_at=now,
+                updated_at=now,
+            )
+            await database.save_partner(row)
+        if not chat_store.import_running(row["id"]):
+            await chat_store.start_import(row["id"], chat_id)
+    return await whatsapp_import_status(client_request)
+
+
+@router.get("/whatsapp/import", response_model=WhatsAppImportStatus)
+async def whatsapp_import_status(client_request: Request):
+    """How bringing your people in is going, one line per person."""
+    from core import chat_store
+
+    account_id = getattr(client_request.state, "account_id", None)
+    if not account_id:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first")
+    rows = {r["id"]: r for r in await _imported_partners(account_id)}
+    imports = await chat_store.get_imports(list(rows))
+    people = [
+        WhatsAppImportItem(
+            partner_id=i["partner_id"],
+            name=rows[i["partner_id"]]["name"],
+            status=i["status"],
+            messages=i["messages"] or 0,
+            oldest_at=i["oldest_at"],
+            newest_at=i["newest_at"],
+        )
+        for i in imports
+    ]
+    people.sort(key=lambda p: rows[p.partner_id]["created_at"])
+    return WhatsAppImportStatus(people=people)
+

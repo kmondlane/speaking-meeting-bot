@@ -212,7 +212,10 @@ no design, are built in the same style as the screens named. Each step adds to t
 3. **Pick your people and import.** Gateway `list_chats` and
    `chat_messages`, the picker (`_17` with our rules), the import with
    progress (`_14`), encrypted `chat_messages` storage. Stand-ins in
-   `e2e/standin_server.py`.
+   `e2e/standin_server.py`. Built as `/partners/import` and
+   `/partners/import/progress` (`core/chat_store.py`). Picture and message
+   count per chat, and the 90-day window, wait for the gateway to give them
+   cheaply; the list shows the 30 most recent one-to-one chats instead.
 4. **Partner profile to `_20`.** Photo, health ring, Contact with the
    latest WhatsApp message, artifacts, sessions; counts-based "your view"
    (no model). Needs the dyad health decision.

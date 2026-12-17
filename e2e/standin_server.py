@@ -116,6 +116,26 @@ WAHA_HMAC = "standin-waha-hmac"
 DIADI_NUMBER = "15550100009"  # 555-01xx numbers are set aside for fiction
 
 
+# The linked phone's chats, for bringing people in (the e2e walk only). Most
+# recent first, as WAHA lists them; the group must never be offered.
+STANDIN_CHATS = [
+    {"id": "15550100021@c.us", "name": "Dana", "conversationTimestamp": 1765900000},
+    {"id": "120363000000009999@g.us", "name": "Book club", "conversationTimestamp": 1765890000},
+    {"id": "15550100022@c.us", "name": "Eli", "conversationTimestamp": 1765800000},
+    {"id": "15550100023@c.us", "name": "Fran", "conversationTimestamp": 1765700000},
+]
+STANDIN_MESSAGES = {
+    "15550100021@c.us": [
+        {"id": "d1", "timestamp": 1741860000, "fromMe": False, "body": "Are we still on for Sunday?"},
+        {"id": "d2", "timestamp": 1741863600, "fromMe": True, "body": "Yes! I'll bring the kids."},
+        {"id": "d3", "timestamp": 1765900000, "fromMe": False, "body": "", "hasMedia": True, "type": "image"},
+    ],
+    "15550100022@c.us": [
+        {"id": "e1", "timestamp": 1765800000, "fromMe": True, "body": "Can we talk about the rota?"},
+    ],
+}
+
+
 def _lid(phone: str) -> str:
     return "77" + phone[-9:]
 
@@ -191,6 +211,12 @@ class _Waha(BaseHTTPRequestHandler):
         if parts[:3] == ["api", "default", "groups"] and len(parts) == 5 and parts[4] == "invite-code":
             self._record("invite_code", group_id=parts[3])
             return self._json(200, "StandinInvite123")
+        if path == "/api/default/chats":
+            self._record("list_chats")
+            return self._json(200, STANDIN_CHATS)
+        if parts[:3] == ["api", "default", "chats"] and len(parts) == 5 and parts[4] == "messages":
+            self._record("chat_messages", chat_id=parts[3])
+            return self._json(200, STANDIN_MESSAGES.get(parts[3], []))
         if parts[:4] == ["api", "default", "lids", "pn"] and len(parts) == 5:
             return self._json(200, {"lid": f"{_lid(parts[4])}@lid", "pn": f"{parts[4]}@c.us"})
         if parts[:3] == ["api", "default", "lids"] and len(parts) == 4 and parts[3].endswith("@lid"):
