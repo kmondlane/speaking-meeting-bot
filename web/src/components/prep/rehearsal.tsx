@@ -162,7 +162,7 @@ export function Rehearsal({
 
   if (phase === "setup") {
     return (
-      <div className="mx-auto max-w-md space-y-8 p-4 pb-24 md:p-8">
+      <div className="page page-narrow space-y-8">
         <div>
           <Link
             href={backHref}

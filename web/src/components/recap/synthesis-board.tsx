@@ -115,9 +115,9 @@ function SynthesisBoardHeader({
         )}
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="section-header text-secondary text-xs">
+            <h1 className="section-header text-secondary text-xs">
               RECAP 1 / SYNTHESIS BOARD
-            </span>
+            </h1>
             <span className="inline-flex items-center rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary whitespace-nowrap">
               RECAP MODE
             </span>
@@ -185,7 +185,14 @@ function TalkMetrics({
   className,
 }: TalkMetricsProps) {
   return (
-    <div className={cn('grid grid-cols-3', className)}>
+    <div
+      className={cn(
+        // One row, with the middle column as wide as its long label; stacked
+        // on phones too narrow for that.
+        'grid gap-y-4 min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:grid-cols-3',
+        className
+      )}
+    >
       {/* Duration */}
       <div className="px-1 text-center">
         <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">DURATION</p>
@@ -193,7 +200,7 @@ function TalkMetrics({
       </div>
 
       {/* Interventions */}
-      <div className="border-x border-border px-1 text-center">
+      <div className="border-border px-2 text-center min-[375px]:border-x">
         <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">INTERVENTIONS</p>
         <p className="text-xl sm:text-2xl font-semibold tabular-nums">{interventionCount}</p>
       </div>
@@ -202,7 +209,7 @@ function TalkMetrics({
       <div className="px-1 text-center">
         <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">BALANCE</p>
         <div className="flex flex-col items-center">
-          <p className="text-base sm:text-lg font-semibold tabular-nums">
+          <p className="whitespace-nowrap text-[0.9375rem] font-semibold tabular-nums sm:text-lg">
             {balance.participantA.percentage}% / {balance.participantB.percentage}%
           </p>
           <span

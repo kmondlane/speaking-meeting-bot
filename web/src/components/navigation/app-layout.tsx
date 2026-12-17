@@ -36,7 +36,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
   const focus = /^\/talks\/[^/]+\/live/.test(pathname);
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className={cn("flex min-h-screen bg-background", focus && "max-md:min-h-[100dvh]")}>
       {/* Skip link for keyboard navigation */}
       <SkipLink />
 
