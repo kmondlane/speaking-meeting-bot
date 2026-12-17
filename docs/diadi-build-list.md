@@ -39,6 +39,7 @@ judgment call that is Kris's to make.
 | 2 | Per-person chat history, WhatsApp export guide | #21, merged |
 | 3 | Manage sync (`_5`): words left out, forget a chat | #22, draft |
 | 4 | Partner profile at "(2)", artifacts (`_11`), contact | #23, draft |
+| 5 | Analysis: insight, growth path (`_25`), dyad summary, goal, journey (`_21`, `_27`) | #24, draft, built on #23 |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -46,15 +47,7 @@ parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
 the phone and export copies merged.
 
 ## Still to build, in order
-5. **Analysis** (`partner_profile_david_25` growth path, `_27` dyad summary, proposed
-   goal and history, `_21` health trend **in words**). An LLM reads
-   `chat_store.messages_for` for the importer only.
-   - Every point cites where it comes from.
-   - It has an off switch, both `DIADI_CHAT_IMPORT` and an analysis switch of its own.
-   - Flag the legal question.
-   - Cache results; never show the other person.
-   - Replace the profile's "Where things stand" facts card with the insight once it
-     exists, keeping the facts as fallback.
+5. ~~Analysis~~: done, #24 (`core/chat_analysis.py`, `app/analysis_routes.py`).
 6. **Goals hub** (`diadi_home_hub_3`, `_4`, `_6`, `_7`). No percentages: progress in
    words, or as real counts.
 7. **Events** (`diadi_home_hub_5`) and **schedule** (`diadi_home_hub_8`). Build them from
@@ -72,6 +65,22 @@ the phone and export copies merged.
 - Video tiles, in-app chat and picture-in-picture (`session_setup_identity_9`, `_16`, `_18`).
 - Gmail and Calendar integrations (`partner_profile_david_1`, `_2`, `_7`, `_8`, `_16`, `_18`).
 - Breakthrough (`partner_profile_david_22`).
+
+## Notes from building
+- CI runs only on PRs into `main`. A group that needs an unmerged group branches
+  from that group's branch but still targets `main`, and says so at the top of
+  the PR. #24 is built this way on #23.
+- E2E on Windows: build the web app from PowerShell (Git Bash turns
+  `NEXT_PUBLIC_API_URL=/api` into a file path) with
+  `DIADI_BACKEND_URL=http://127.0.0.1:<port>` (`localhost` resolves to IPv6 and
+  misses uvicorn). Run `e2e/run.py` with `PYTHONIOENCODING=utf-8`. Give the
+  worktree its own `npm ci`; don't link the main checkout's node_modules.
+- Locally (not UTC), "Alice syncs Dana again and adds an export" fails with "3
+  messages added": the export applies today's UTC offset to a March message,
+  so the overlap isn't deduplicated across DST. Fine on CI (UTC). This is a
+  group 2 bug that still needs fixing.
+- `pytest` on Windows: a plugin that sets `signal.SIGALRM = signal.SIGTERM` and
+  a no-op `signal.alarm`, loaded with `-p`.
 
 ## How the work is done
 - Branch off fresh `origin/main` in a worktree under the session scratchpad, named
