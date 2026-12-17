@@ -1282,6 +1282,56 @@ async def goals(alice: Page, walk: Walk, state: dict) -> None:
     await walk.step("Alice ticks off what she and Bob agreed, on her Goals", alice_ticks_off_a_step)
 
 
+async def events(alice: Page, walk: Walk, state: dict) -> None:
+    """Events and scheduling, from Alice's own talks (Stitch diadi_home_hub_5,
+    _8). No calendar sync: only talks with a time."""
+
+    async def alice_sees_the_next_talk():
+        await alice.get_by_role("link", name="Events").first.click()
+        await alice.wait_for_url("**/events", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Events", exact=True)).to_be_visible(timeout=WAIT)
+        later = alice.get_by_role("region", name="Later")
+        card = later.get_by_role("article", name=f"{NEXT_GOAL} with Bob")
+        await expect(card.get_by_test_id("event-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
+        await expect(card.get_by_role("link", name="Open talk")).to_be_visible()
+
+    async def alice_schedules_a_talk():
+        await alice.get_by_role("link", name="Schedule a talk").click()
+        await expect(alice.get_by_role("heading", name="Schedule a talk")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Schedule talk").click()
+        await expect(alice.locator("form").get_by_role("alert")).to_have_text("Add a topic.")
+        await alice.get_by_label("Topic").fill("Weekly check-in")
+        await alice.get_by_role("button", name="Bob", exact=True).click()
+        tomorrow = await alice.evaluate(
+            """() => { const d = new Date(); d.setDate(d.getDate() + 1);
+                 const p = (n) => String(n).padStart(2, "0");
+                 return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }"""
+        )
+        await alice.get_by_label("Date").fill(tomorrow)
+        await alice.get_by_label("Time").fill("18:30")
+        await alice.get_by_role("button", name=re.compile("Empathetic")).click()
+        await alice.get_by_label("Meeting link").fill("https://example.com/call")
+        await alice.get_by_role("button", name="Schedule talk").click()
+        await expect(alice.locator("form").get_by_role("alert")).to_contain_text("Google Meet, Zoom or Teams")
+        await alice.get_by_label("Meeting link").fill(MEETING)
+        await _midshot(alice, walk, "schedule")
+        await alice.get_by_role("button", name="Schedule talk").click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
+        talk = await alice.evaluate(
+            f"async () => (await fetch('/api/talks/{alice.url.rsplit('/', 1)[-1]}', {{credentials: 'include'}})).json()"
+        )
+        assert talk["goal"] == "Weekly check-in", talk
+        assert talk["facilitator"]["persona"] == "deep_empath", talk["facilitator"]
+        assert talk["scheduled_at"], talk
+        await alice.goto(f"{WEB}/events")
+        card = alice.get_by_role("article", name="Weekly check-in with Bob")
+        await expect(card.get_by_test_id("event-when")).to_contain_text("Tomorrow, 6:30", timeout=WAIT)
+        await _midshot(alice, walk, "events")
+
+    await walk.step("Alice's Events show the next talk at its agreed time", alice_sees_the_next_talk)
+    await walk.step("Alice schedules a talk with Bob for tomorrow", alice_schedules_a_talk)
+
+
 # ---------------------------------------------------------------------------
 # The two passes
 # ---------------------------------------------------------------------------
@@ -1818,6 +1868,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("After a redeploy the database comes back from its backup", redeploy)
         await talk_request(alice, bob, walk, state)
         await goals(alice, walk, state)
+        await events(alice, walk, state)
         await walk.step("Alice changes her email from her account page", email_change)
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
@@ -1873,6 +1924,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Events")).to_be_visible()
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
     async def delete_talk():
