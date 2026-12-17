@@ -178,6 +178,13 @@ async def init_db() -> None:
                 attempted_at TEXT
             );
 
+            -- Words whose messages an account doesn't want kept, as one
+            -- encrypted JSON list (core/chat_store.py).
+            CREATE TABLE IF NOT EXISTS chat_filters (
+                account_id TEXT PRIMARY KEY,
+                words BLOB NOT NULL
+            );
+
             -- When Diadi made a WhatsApp group, for the daily cap. No ids.
             CREATE TABLE IF NOT EXISTS whatsapp_groups_made (
                 created_at TEXT NOT NULL
@@ -463,6 +470,7 @@ async def delete_account(account_id: str) -> None:
     await db.execute(
         "UPDATE user_sessions SET account_id = NULL WHERE account_id = ?", (account_id,)
     )
+    await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
     await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
     await db.commit()
 

@@ -350,7 +350,7 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
         <span
           className={cn(
             "font-semibold",
-            level.level === "needs_care" ? "text-amber-600 dark:text-amber-400" : "text-primary",
+            level.level === "needs_care" ? "text-amber-700 dark:text-amber-400" : "text-primary",
           )}
         >
           {LEVEL_WORDS[level.level]}
@@ -441,7 +441,7 @@ function Draft({ talkId, otherName, inviteToken }: { talkId: string; otherName: 
           </section>
           {result.refinement && (
             <section aria-label="A suggested change" className="rounded-3xl border bg-muted/40 p-5">
-              <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-primary">
+              <h3 className="flex items-center gap-2 text-sm font-bold uppercase tracking-widest text-secondary">
                 <MessageSquareQuote className="h-4 w-4" aria-hidden="true" />
                 A suggested change
               </h3>
