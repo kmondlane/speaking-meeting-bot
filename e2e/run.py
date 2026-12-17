@@ -274,8 +274,8 @@ def shown(locator):
 
 
 
-AUDIT_JS = r"""
-async (phone) => {
+# Colors and contrast, shared by AUDIT_JS and CONTRAST_JS.
+_COLOR_JS = r"""
   // Measure settled colors, not a hover or step change halfway through its transition.
   const moving = document.getAnimations().filter((a) => a instanceof CSSTransition);
   await Promise.race([
@@ -317,6 +317,23 @@ async (phone) => {
     for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
     return { bg, opacity };
   };
+  // [ratio, needed] for an element's own text on what's behind it (WCAG AA).
+  const contrastOf = (el) => {
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    const b = background(el);
+    if (!fg || !b) return null;
+    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
+    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    return [ratio(text, b.bg), size >= 24 || (bold && size >= 18.66) ? 3 : 4.5];
+  };
+"""
+
+AUDIT_JS = (
+    r"""
+async (phone) => {"""
+    + _COLOR_JS
+    + r"""
   const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 50);
   const out = { contrast: [], targets: [] };
   for (const el of document.querySelectorAll("body *")) {
@@ -324,14 +341,9 @@ async (phone) => {
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
     if (!own || !shown(el)) continue;
     if (el.closest("[aria-hidden='true'],[disabled],[aria-disabled='true']")) continue;
-    const cs = getComputedStyle(el);
-    const fg = parse(cs.color);
-    const b = background(el);
-    if (!fg || !b) continue;
-    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
-    const r = ratio(text, b.bg);
-    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
-    const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+    const measured = contrastOf(el);
+    if (!measured) continue;
+    const [r, need] = measured;
     if (r < need) out.contrast.push(`${r.toFixed(1)}:1 (needs ${need}) "${el.innerText.trim().replace(/\s+/g, " ").slice(0, 40)}"`);
   }
   if (phone) {
@@ -348,6 +360,29 @@ async (phone) => {
   return out;
 }
 """
+)
+
+# The contrast of one element's text, for steps that must not let a finding
+# through (the audit above only reports).
+CONTRAST_JS = (
+    r"""
+async (el) => {"""
+    + _COLOR_JS
+    + r"""
+  const measured = contrastOf(el);
+  return measured && { ratio: measured[0], need: measured[1], text: el.innerText.trim() };
+}
+"""
+)
+
+
+async def assert_readable(locator) -> None:
+    """Fail if the element's text is below WCAG AA contrast (4.5:1, or 3:1 when large)."""
+    found = await locator.evaluate(CONTRAST_JS)
+    assert found, "couldn't measure the contrast"
+    assert found["ratio"] >= found["need"], (
+        f"{found['ratio']:.1f}:1 (needs {found['need']}) {found['text']!r}"
+    )
 
 
 class Walk:
@@ -999,6 +1034,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         # Bob doesn't: one line, no number, and no way to link.
         await bob.goto(f"{WEB}/account")
         await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+        await assert_readable(bob.get_by_role("link", name="Manage sync"))
         await expect(bob.get_by_text("0009")).to_have_count(0)
         await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
@@ -1274,7 +1310,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
     async def manages_sync():
         # Manage sync (Stitch _5): leave a word out, forget one chat.
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Manage sync").click()
+        manage = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Manage sync")
+        await assert_readable(manage)
+        await manage.click()
         await alice.wait_for_url("**/account/whatsapp", timeout=WAIT)
         await expect(alice.get_by_role("region", name="Linked phone")).to_contain_text("Number ending 0009", timeout=WAIT)
         kept = alice.get_by_role("list", name="Chats Diadi keeps")

@@ -66,7 +66,10 @@ function StateLine({ link }: { link: WhatsAppLink }) {
         )}
       />
       WhatsApp: {STATE_WORDS[link.state]}
-      <Link href="/account/whatsapp" className="ml-auto font-bold text-primary hover:underline">
+      <Link
+        href="/account/whatsapp"
+        className="ml-auto font-bold text-foreground underline underline-offset-4"
+      >
         Manage sync
       </Link>
     </p>
