@@ -1043,3 +1043,46 @@ class ChatExportResult(BaseModel):
 
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")
+
+
+# ---------------------------------------------------------------------------
+# Goals: what each of your talks set out to do, and what came of it
+# ---------------------------------------------------------------------------
+
+
+class GoalStep(BaseModel):
+    """An agreement or action from the talk's summary."""
+
+    id: str
+    kind: str
+    title: str
+    status: str
+
+
+class GoalItem(BaseModel):
+    """One talk's goal, with the person, where the talk is, and its follow-ups.
+
+    stage: setting_up (not started yet), live (in progress or paused),
+    follow_up (ended, with follow-ups not done), done (ended, nothing open),
+    or asked (a talk request not set up yet)."""
+
+    id: str
+    goal: str
+    partner_id: str
+    partner_name: str
+    stage: str
+    talk_status: Optional[str] = None
+    when: str
+    scheduled_at: Optional[str] = None
+    open_path: str
+    talk_id: Optional[str] = None
+    invite_token: Optional[str] = Field(
+        None, description="Only on talks you were invited to: your own link's token"
+    )
+    steps: List[GoalStep] = Field(default_factory=list)
+    steps_done: int = 0
+    asked_by_you: Optional[bool] = None
+
+
+class GoalList(BaseModel):
+    goals: List[GoalItem]

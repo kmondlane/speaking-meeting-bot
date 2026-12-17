@@ -539,3 +539,37 @@ export interface ChatExportResult {
   history: ChatHistory;
 }
 
+
+// ---------------------------------------------------------------------------
+// Goals: every talk's goal, and what came of it
+// ---------------------------------------------------------------------------
+
+export interface GoalStep {
+  id: string;
+  kind: string;
+  title: string;
+  status: "open" | "done" | "needs_change" | string;
+}
+
+export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked";
+
+export interface GoalItem {
+  id: string;
+  goal: string;
+  partner_id: string;
+  partner_name: string;
+  stage: GoalStage;
+  talk_status?: string | null;
+  when: string;
+  scheduled_at?: string | null;
+  open_path: string;
+  talk_id?: string | null;
+  invite_token?: string | null;
+  steps: GoalStep[];
+  steps_done: number;
+  asked_by_you?: boolean | null;
+}
+
+export interface GoalList {
+  goals: GoalItem[];
+}

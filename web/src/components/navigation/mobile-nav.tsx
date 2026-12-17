@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Users, Plus, UserRound } from "lucide-react";
+import { Flag, Home, Users, Plus, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface MobileNavProps {
@@ -14,6 +14,7 @@ const MOBILE_NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Home" },
   { href: "/partners", icon: Users, label: "Partners" },
   { href: "/account", icon: UserRound, label: "Account" },
+  { href: "/goals", icon: Flag, label: "Goals" },
 ] as const;
 
 export function MobileNav({ className }: MobileNavProps) {
@@ -57,6 +58,14 @@ export function MobileNav({ className }: MobileNavProps) {
           icon={MOBILE_NAV_ITEMS[1].icon}
           label={MOBILE_NAV_ITEMS[1].label}
           isActive={pathname.startsWith(MOBILE_NAV_ITEMS[1].href)}
+        />
+
+        {/* Goals button */}
+        <MobileNavItem
+          href={MOBILE_NAV_ITEMS[3].href}
+          icon={MOBILE_NAV_ITEMS[3].icon}
+          label={MOBILE_NAV_ITEMS[3].label}
+          isActive={pathname.startsWith(MOBILE_NAV_ITEMS[3].href)}
         />
 
         {/* Account button */}
