@@ -559,3 +559,67 @@ export interface ArtifactsByPerson {
   people: PartnerArtifacts[];
 }
 
+
+// ---------------------------------------------------------------------------
+// What Diadi makes of a chat (only the person who brought it in sees it)
+// ---------------------------------------------------------------------------
+
+export interface CitedMessage {
+  from_me: boolean;
+  sent_at: string;
+  text: string;
+}
+
+export interface AnalysisPoint {
+  title?: string | null;
+  text?: string | null;
+  why?: string | null;
+  goal?: string | null;
+  /** Ids of the messages it comes from; their text is in `quotes`. */
+  cites: string[];
+}
+
+export interface ChatCounts {
+  messages: number;
+  from_you: number;
+  from_them: number;
+  first_at?: string | null;
+  last_at?: string | null;
+  you_started: number;
+  they_started: number;
+  your_reply_minutes?: number | null;
+  their_reply_minutes?: number | null;
+}
+
+export type ChatAnalysisStatus = "off" | "no_model" | "too_few" | "reading" | "ready" | "failed";
+
+export interface ChatAnalysis {
+  status: ChatAnalysisStatus;
+  updating: boolean;
+  current: boolean;
+  analysed_at?: string | null;
+  messages_read?: number | null;
+  insight?: AnalysisPoint | null;
+  focus?: AnalysisPoint | null;
+  next_steps: AnalysisPoint[];
+  summary?: AnalysisPoint | null;
+  proposed_goal?: AnalysisPoint | null;
+  moments: AnalysisPoint[];
+  counts?: ChatCounts | null;
+  quotes: Record<string, CitedMessage>;
+}
+
+export interface JourneyPoint {
+  talk_id: string;
+  created_at: string;
+  title: string;
+  status: HealthStatus;
+  label: string;
+  open_path: string;
+}
+
+export interface PartnerJourney {
+  partner_id: string;
+  name: string;
+  points: JourneyPoint[];
+}

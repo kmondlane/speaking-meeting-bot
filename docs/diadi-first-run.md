@@ -223,6 +223,14 @@ no design, are built in the same style as the screens named. Each step adds to t
    proposed goal you can adopt, journey history (`_27`); each point cites
    the messages it came from. "Start talk with {name}" with the goal filled
    in.
+   *Built 2026-12-17* (`core/chat_analysis.py`): one model call per read,
+   kept encrypted under a fingerprint of what it read, read again when the
+   chat changes (at most every ten minutes). Points citing a message that
+   isn't there, or giving a score, are dropped; so are points whose
+   messages are later deleted. Counts (messages, who starts, usual reply
+   time) are computed without the model. The journey shows the health
+   status after each linked talk, in words. `DIADI_CHAT_ANALYSIS=off`
+   switches the read off on its own.
 6. **Keep it current, and let people take it back.** Ongoing sync through
    the webhook; remove a partner, delete everything imported, retention,
    and the privacy wording on the WhatsApp card, invite page, account page

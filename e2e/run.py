@@ -1309,6 +1309,58 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp).to_contain_text("2025")
         await _midshot(alice, walk, "history")
 
+    async def reads_danas_chat_for_alice_alone():
+        # Diadi reads the chat for Alice, cites the messages each point comes
+        # from, and turns a suggested goal into a talk (Stitch _25, _21, _27).
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+        dana_id = alice.url.rsplit("/", 1)[-1]
+        insight = alice.get_by_role("region", name="Insight")
+        await expect(insight).to_contain_text("Plans with the kids come up most between you.", timeout=WAIT)
+        await expect(insight).to_contain_text("Only you see this")
+        await insight.get_by_role("button", name=re.compile(r"From 2 messages")).click()
+        # The stand-in cites the first and the last message it read: Dana's photo is last.
+        await expect(insight.get_by_role("list", name="Where this comes from")).to_contain_text("[photo]")
+        await _midshot(alice, walk, "insight")
+
+        await alice.get_by_role("link", name=re.compile("Growth path")).click()
+        await expect(alice.get_by_role("heading", name="Growth path")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("article", name="Fix a regular Sunday")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("You make plans together, often about the kids.")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "growth-path")
+
+        await alice.get_by_role("button", name="Adopt this goal").click()
+        await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
+        await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        if not await alice.locator("#creatorName").input_value():
+            await alice.locator("#creatorName").fill("Alice")
+        if not await alice.locator("#relationshipContext").input_value():
+            await alice.locator("#relationshipContext").fill("My cousin")
+        await alice.get_by_role("button", name="Continue to Setup").click()
+        await expect(alice.locator("#goal")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
+        assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
+
+        await alice.goto(f"{WEB}/partners/{dana_id}/journey")
+        await expect(alice.get_by_role("heading", name="Journey")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Once you and Dana have talks")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_test_id("moment")).to_contain_text("Sunday plans")
+        await expect(alice.get_by_role("region", name="Your chat, counted")).to_contain_text("1 from you")
+        await _midshot(alice, walk, "journey")
+
+        # Nobody else can ask for it: another browser, without Alice's session.
+        other = await alice.context.browser.new_context()
+        try:
+            stranger = await other.new_page()
+            await stranger.goto(f"{WEB}/hub")
+            status = await stranger.evaluate(
+                f"async () => (await fetch('/api/partners/{dana_id}/analysis')).status"
+            )
+            assert status == 404, status
+        finally:
+            await other.close()
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli"):
@@ -1340,6 +1392,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
+    await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 
