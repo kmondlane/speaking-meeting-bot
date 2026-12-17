@@ -345,6 +345,11 @@ class _Waha(BaseHTTPRequestHandler):
             self._record("leave_group", group_id=parts[3])
             return self._json(200, {})
         if path == "/api/sessions/default/start":
+            # Like WAHA: a FAILED session counts as running, so this does nothing.
+            if type(self).status == "STOPPED":
+                type(self).status = "SCAN_QR_CODE"
+            return self._json(201, {"name": "default", "status": type(self).status})
+        if path == "/api/sessions/default/restart":
             self._record("start_session")
             if type(self).status in ("STOPPED", "FAILED"):
                 type(self).status = "SCAN_QR_CODE"
