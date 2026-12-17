@@ -185,24 +185,24 @@ function TalkMetrics({
   className,
 }: TalkMetricsProps) {
   return (
-    <div className={cn('grid grid-cols-1 sm:grid-cols-3 gap-4', className)}>
+    <div className={cn('grid grid-cols-3', className)}>
       {/* Duration */}
-      <div className="text-center py-2 sm:py-0">
-        <p className="section-header mb-1">DURATION</p>
-        <p className="text-xl sm:text-2xl font-semibold">{formatDuration(durationMinutes)}</p>
+      <div className="px-1 text-center">
+        <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">DURATION</p>
+        <p className="text-xl sm:text-2xl font-semibold tabular-nums">{formatDuration(durationMinutes)}</p>
       </div>
 
       {/* Interventions */}
-      <div className="text-center py-2 sm:py-0 border-t sm:border-t-0 sm:border-l sm:border-r border-border">
-        <p className="section-header mb-1">INTERVENTIONS</p>
-        <p className="text-xl sm:text-2xl font-semibold">{interventionCount}</p>
+      <div className="border-x border-border px-1 text-center">
+        <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">INTERVENTIONS</p>
+        <p className="text-xl sm:text-2xl font-semibold tabular-nums">{interventionCount}</p>
       </div>
 
       {/* Balance */}
-      <div className="text-center py-2 sm:py-0 border-t sm:border-t-0">
-        <p className="section-header mb-1">BALANCE</p>
+      <div className="px-1 text-center">
+        <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">BALANCE</p>
         <div className="flex flex-col items-center">
-          <p className="text-base sm:text-lg font-semibold">
+          <p className="text-base sm:text-lg font-semibold tabular-nums">
             {balance.participantA.percentage}% / {balance.participantB.percentage}%
           </p>
           <span
@@ -303,9 +303,9 @@ export function SynthesisBoardSkeleton() {
       {/* Metrics skeleton */}
       <Card>
         <CardContent className="pt-6">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-3 gap-4">
             {[1, 2, 3].map((i) => (
-              <div key={i} className="flex flex-col items-center gap-2 py-2 sm:py-0">
+              <div key={i} className="flex flex-col items-center gap-2">
                 <div className="h-3 w-20 animate-pulse rounded bg-muted" />
                 <div className="h-7 sm:h-8 w-16 animate-pulse rounded bg-muted" />
               </div>

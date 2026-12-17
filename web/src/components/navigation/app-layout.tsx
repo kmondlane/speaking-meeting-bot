@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { SideRail } from "./side-rail";
 import { MobileNav } from "./mobile-nav";
@@ -29,6 +30,11 @@ interface AppLayoutProps {
  * - Proper landmark roles via semantic HTML
  */
 export function AppLayout({ children, className }: AppLayoutProps) {
+  // The live room is focus mode on a phone: its own controls sit at the
+  // bottom, so the app's bottom bar steps aside.
+  const pathname = usePathname() ?? "";
+  const focus = /^\/talks\/[^/]+\/live/.test(pathname);
+
   return (
     <div className="flex min-h-screen bg-background">
       {/* Skip link for keyboard navigation */}
@@ -45,7 +51,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
           // min-w-0: a wide child can't stretch the page past the screen
           "flex-1 min-w-0",
           // Add bottom padding on mobile to account for fixed nav bar
-          "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0",
+          focus ? "pb-0" : "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0",
           // Focus outline for skip link target
           "focus:outline-none",
           className
@@ -55,7 +61,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
       </main>
 
       {/* Mobile bottom nav - hidden on desktop */}
-      <MobileNav />
+      {!focus && <MobileNav />}
     </div>
   );
 }
