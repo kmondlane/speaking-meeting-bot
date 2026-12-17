@@ -175,7 +175,7 @@ export default function ImportPeoplePage() {
               type="button"
               disabled={picked.length === 0 || bring.isPending}
               onClick={() => bring.mutate()}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {bring.isPending ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
