@@ -135,7 +135,7 @@ function WhatsAppCard({
           <p className="text-sm text-muted-foreground">{syncLine(history)}</p>
         </div>
         {(history.from_phone || kept) && (
-          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-primary">
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-secondary">
             {history.from_phone ? "Connected" : "From export"}
           </span>
         )}
