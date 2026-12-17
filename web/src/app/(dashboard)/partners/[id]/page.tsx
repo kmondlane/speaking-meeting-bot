@@ -75,7 +75,7 @@ export default function PartnerPage() {
   const latestTalk = data?.talks.find((talk) => talk.status !== "archived");
 
   return (
-    <div className="p-4 md:p-8 max-w-3xl mx-auto space-y-6">
+    <div className="page page-wide space-y-6">
       <Button asChild variant="ghost" size="sm">
         <Link href="/partners">
           <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -90,124 +90,129 @@ export default function PartnerPage() {
       )}
 
       {data && (
-        <>
-          <header className="flex flex-col items-center gap-3 text-center">
-            <HealthRing health={data.health}>
-              <PartnerAvatar
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
+          {/* On a laptop: who they are and how you two are doing on the left, the rest on the right. */}
+          <div className="min-w-0 space-y-6">
+            <header className="flex flex-col items-center gap-3 text-center">
+              <HealthRing health={data.health}>
+                <PartnerAvatar
+                  partnerId={data.id}
+                  name={data.name}
+                  hasPhoto={data.has_photo}
+                  className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
+                />
+              </HealthRing>
+              <h1 className="mt-3 font-serif text-3xl font-semibold">{data.name}</h1>
+              {data.source === "whatsapp_import" && (
+                <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+                  Connected
+                </span>
+              )}
+              {data.tags.length > 0 && (
+                <ul className="flex flex-wrap justify-center gap-2" aria-label="Tags">
+                  {data.tags.map((tag) => (
+                    <li
+                      key={tag}
+                      className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-secondary"
+                    >
+                      {tag}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {data.relationship_context && (
+                <p className="max-w-prose text-muted-foreground">{data.relationship_context}</p>
+              )}
+            </header>
+
+            <Lead partner={data} />
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
+                  How you two are doing
+                  <HealthBadge health={data.health} />
+                </CardTitle>
+                <CardDescription>
+                  {data.remembered_talks > 0 ? (
+                    <>
+                      From your last {data.health.talks_considered}{" "}
+                      {data.health.talks_considered === 1 ? "linked talk" : "linked talks"}: how
+                      you each felt afterwards, how evenly you shared the talking, and whether you
+                      reached agreements.
+                    </>
+                  ) : (
+                    <>Diadi looks only at talks you&apos;ve both agreed it can link.</>
+                  )}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <HealthReasons reasons={data.health.reasons} />
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="min-w-0 space-y-6">
+            <ContactSection partner={data} />
+            <PartnerArtifactsSection partner={data} />
+
+            {data.talk_count > 0 && (
+              <RememberToggle
+                key={String(data.you_remember)}
                 partnerId={data.id}
-                name={data.name}
-                hasPhoto={data.has_photo}
-                className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
+                partnerName={data.name}
+                rememberedBy={data.you_remember ? ["creator"] : []}
               />
-            </HealthRing>
-            <h1 className="mt-3 font-serif text-3xl font-semibold">{data.name}</h1>
-            {data.source === "whatsapp_import" && (
-              <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
-                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
-                Connected
-              </span>
             )}
-            {data.tags.length > 0 && (
-              <ul className="flex flex-wrap justify-center gap-2" aria-label="Tags">
-                {data.tags.map((tag) => (
-                  <li
-                    key={tag}
-                    className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-secondary"
-                  >
-                    {tag}
+
+            {data.source !== "talk" && (
+              <Link
+                href={`/partners/${data.id}/history`}
+                className="flex items-center justify-between gap-3 rounded-card border p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span>
+                  <span className="block font-medium">Chat history</span>
+                  <span className="block text-sm text-muted-foreground">
+                    {data.source === "whatsapp_import"
+                      ? "Sync again, or add an export for older messages"
+                      : `Add your WhatsApp chat with ${data.name}`}
+                  </span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            )}
+
+            {/* One WhatsApp chat per pair: the latest talk stands for it. */}
+            {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
+
+            {data.talk_count > 0 && (
+            <section id="talks" className="scroll-mt-24 space-y-3">
+              <h2 className="font-serif text-xl font-semibold">Talks together</h2>
+              <ul className="space-y-2">
+                {data.talks.map((talk) => (
+                  <li key={talk.id}>
+                    <Link
+                      href={talk.open_path || `/talks/${talk.id}`}
+                      className="block rounded-card border p-4 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="flex items-baseline justify-between gap-3">
+                        <span className="font-medium truncate">{talk.goal || talk.title}</span>
+                        <span className="text-xs text-muted-foreground shrink-0">
+                          {formatDate(talk.created_at)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-muted-foreground mt-1">{talkFacts(talk)}</p>
+                    </Link>
                   </li>
                 ))}
               </ul>
+            </section>
             )}
-            {data.relationship_context && (
-              <p className="max-w-prose text-muted-foreground">{data.relationship_context}</p>
-            )}
-          </header>
 
-          <Lead partner={data} />
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
-                How you two are doing
-                <HealthBadge health={data.health} />
-              </CardTitle>
-              <CardDescription>
-                {data.remembered_talks > 0 ? (
-                  <>
-                    From your last {data.health.talks_considered}{" "}
-                    {data.health.talks_considered === 1 ? "linked talk" : "linked talks"}: how
-                    you each felt afterwards, how evenly you shared the talking, and whether you
-                    reached agreements.
-                  </>
-                ) : (
-                  <>Diadi looks only at talks you&apos;ve both agreed it can link.</>
-                )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <HealthReasons reasons={data.health.reasons} />
-            </CardContent>
-          </Card>
-
-          <ContactSection partner={data} />
-          <PartnerArtifactsSection partner={data} />
-
-          {data.talk_count > 0 && (
-            <RememberToggle
-              key={String(data.you_remember)}
-              partnerId={data.id}
-              partnerName={data.name}
-              rememberedBy={data.you_remember ? ["creator"] : []}
-            />
-          )}
-
-          {data.source !== "talk" && (
-            <Link
-              href={`/partners/${data.id}/history`}
-              className="flex items-center justify-between gap-3 rounded-card border p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span>
-                <span className="block font-medium">Chat history</span>
-                <span className="block text-sm text-muted-foreground">
-                  {data.source === "whatsapp_import"
-                    ? "Sync again, or add an export for older messages"
-                    : `Add your WhatsApp chat with ${data.name}`}
-                </span>
-              </span>
-              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-            </Link>
-          )}
-
-          {/* One WhatsApp chat per pair: the latest talk stands for it. */}
-          {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
-
-          {data.talk_count > 0 && (
-          <section id="talks" className="scroll-mt-24 space-y-3">
-            <h2 className="font-serif text-xl font-semibold">Talks together</h2>
-            <ul className="space-y-2">
-              {data.talks.map((talk) => (
-                <li key={talk.id}>
-                  <Link
-                    href={talk.open_path || `/talks/${talk.id}`}
-                    className="block rounded-card border p-4 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <div className="flex items-baseline justify-between gap-3">
-                      <span className="font-medium truncate">{talk.goal || talk.title}</span>
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        {formatDate(talk.created_at)}
-                      </span>
-                    </div>
-                    <p className="text-sm text-muted-foreground mt-1">{talkFacts(talk)}</p>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-          )}
-
-          {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
-        </>
+            {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
+          </div>
+        </div>
       )}
     </div>
   );
