@@ -29,7 +29,7 @@ function Account() {
   return (
     <div className="page page-narrow space-y-6">
       <h1 className="font-serif text-3xl font-semibold">Your account</h1>
-      <nav aria-label="You" className="-my-2 flex gap-2 text-sm">
+      <nav aria-label="You" className="-my-2 -ml-1 flex gap-2 text-sm">
         <Link href="/you" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
           Your profile
         </Link>

@@ -285,7 +285,12 @@ async def list_whatsapp_chats(client_request: Request):
         raise HTTPException(status.HTTP_409_CONFLICT, "Link WhatsApp first")
     try:
         chats = await gateway.list_chats(chat_store.CHATS_TO_OFFER)
-    except whatsapp_gateway.WhatsAppError:
+    except whatsapp_gateway.WhatsAppError as exc:
+        if exc.timed_out:
+            raise HTTPException(
+                status.HTTP_504_GATEWAY_TIMEOUT,
+                "WhatsApp is still bringing in your history. Try again in a minute.",
+            ) from None
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
     known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
     return WhatsAppChatList(
