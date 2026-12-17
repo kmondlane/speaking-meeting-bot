@@ -13,7 +13,9 @@
 'use client';
 
 import { useEffect, useCallback, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, endTalk, pauseTalk, resumeTalk, logError } from '@/lib/api';
 import { useTalkEvents } from '@/hooks/use-talk-events';
@@ -247,7 +249,7 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
             !tone && 'bg-muted text-muted-foreground',
             tone?.label === 'calm' && 'bg-status-active/10 text-status-active',
             tone?.label === 'warming' && 'bg-status-warning/10 text-status-warning',
-            tone?.label === 'tense' && 'bg-destructive/10 text-destructive'
+            tone?.label === 'tense' && 'bg-status-error/10 text-status-error'
           )}
         >
           {tone ? TONE_TEXT[tone.label] : 'Listening'}
@@ -264,7 +266,7 @@ function RoomTone({ tone }: { tone: ToneUpdateData | null }) {
         <div
           className={cn(
             'absolute left-0 top-0 h-full transition-all duration-500 ease-out',
-            level >= 0.7 ? 'bg-destructive' : level >= 0.35 ? 'bg-status-warning' : 'bg-status-active'
+            level >= 0.7 ? 'bg-status-error' : level >= 0.35 ? 'bg-status-warning' : 'bg-status-active'
           )}
           style={{ width: `${Math.round(level * 100)}%` }}
         />
@@ -380,20 +382,20 @@ function TalkControls({
           ? `${partnerName} paused the facilitator. It comes back when you both agree.`
           : 'The facilitator is paused. It comes back when you both agree.';
   return (
-    <div className="px-4 pb-4 pt-2">
+    <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
       {pausedNote && (
         <p className="mb-2 text-center text-xs text-white/70" role="status">
           {pausedNote}
         </p>
       )}
-      <div className="mx-auto flex w-fit max-w-full items-center gap-2 rounded-full border border-white/10 bg-neutral-900/90 p-2 shadow-2xl backdrop-blur">
+      <div className="mx-auto flex w-full max-w-md items-stretch gap-1 rounded-[1.75rem] border border-white/10 bg-neutral-900/90 p-1.5 shadow-2xl backdrop-blur sm:w-fit sm:max-w-full sm:items-center sm:gap-2 sm:rounded-full sm:p-2">
         {/* Pause / resume. Pausing asks first, like the design's kill switch; bringing it back needs you both. */}
         <button
           type="button"
           onClick={facilitatorPaused ? onPauseFacilitator : () => setConfirmingPause(true)}
           disabled={isPausing || iAsked}
           className={cn(
-            'flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60',
+            'flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-[1.25rem] px-2 text-center text-xs font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60 sm:min-h-12 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:text-sm',
             facilitatorPaused && !iAsked ? 'bg-white text-neutral-900 hover:bg-white/90' : 'text-white hover:bg-white/10'
           )}
         >
@@ -417,18 +419,18 @@ function TalkControls({
             href={meetingUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-12 items-center gap-2 rounded-full px-4 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+            className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-[1.25rem] px-2 text-center text-xs font-medium leading-tight text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:min-h-12 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:text-sm"
           >
             <ExternalLinkIcon className="w-4 h-4" />
             Open the call
           </a>
         )}
-        <span className="h-8 w-px bg-white/15" aria-hidden="true" />
+        <span className="hidden h-8 w-px bg-white/15 sm:block" aria-hidden="true" />
         <button
           type="button"
           onClick={onEndTalk}
           disabled={isEnding}
-          className="flex min-h-12 items-center gap-2 rounded-full bg-red-600 px-5 text-sm font-semibold text-white shadow-lg shadow-red-600/30 hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
+          className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-[1.25rem] bg-red-600 px-2 text-center text-xs font-semibold leading-tight text-white shadow-lg shadow-red-600/30 hover:bg-red-700 sm:min-h-12 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
         >
           {isEnding ? <LoadingSpinner className="w-4 h-4" /> : <PhoneOffIcon className="w-4 h-4" />}
           End Talk
@@ -837,12 +839,20 @@ export default function LiveTalkPage() {
       }}
       onReturnToHub={() => router.push('/hub')}
     >
-    <div className="dark live-room flex flex-col h-[calc(100vh-4rem)] md:h-screen bg-[#0e1012] text-white">
+    <div className="dark live-room flex h-[100dvh] flex-col bg-[#0e1012] text-white md:h-screen">
       {/* Connection Status Banner */}
       <ConnectionStatusBanner connectionState={connectionState} reconnectCount={reconnectCount} />
 
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 sm:p-6">
+        {/* Phones have no app bar in here, so this is the way out that leaves the talk running. */}
+        <Link
+          href="/hub"
+          className="ml-2 mt-2 inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-medium text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 md:hidden"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Home
+        </Link>
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 max-md:pt-1 sm:p-6 md:min-h-full md:justify-center">
           {/* The room: no video tiles, the call itself is in the meeting app. */}
           <section
             aria-label="The room"

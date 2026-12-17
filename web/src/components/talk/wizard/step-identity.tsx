@@ -92,7 +92,7 @@ export function StepIdentity() {
       </div>
 
       {/* Headline */}
-      <h1 className="text-4xl font-serif font-bold leading-[1.1] text-foreground mb-6">
+      <h1 className="text-4xl font-serif font-bold leading-[1.1] text-foreground mb-6 text-balance">
         Who are you connecting with?
       </h1>
 

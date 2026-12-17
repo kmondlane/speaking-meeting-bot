@@ -160,7 +160,7 @@ function createReadinessItems(
  */
 function TalkDetailSkeleton() {
   return (
-    <div className="p-4 space-y-4 animate-pulse">
+    <div className="page page-default space-y-4 animate-pulse">
       <div className="h-8 w-48 bg-muted rounded" />
       <div className="h-4 w-32 bg-muted rounded" />
       <div className="h-48 bg-muted rounded-card" />
@@ -215,9 +215,9 @@ function PreTalkView({
   const readinessItems = createReadinessItems(partner.hasConsented, talk.platform, talk.meetingUrl);
 
   return (
-    <div className="p-4">
-      <h1 className="text-2xl font-serif mb-1">Talk Setup</h1>
-      <p className="text-muted-foreground mb-6">
+    <div className="page page-default">
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Setup</h1>
+      <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
           ? 'Ready to begin facilitation'
           : 'Waiting for your partner to join'}
@@ -238,9 +238,10 @@ function PreTalkView({
         goal={talk.goal}
         onStartSession={canStart ? onStartTalk : undefined}
         isStarting={isStarting}
+        className="max-w-none"
       />
 
-      <div className="mt-6 max-w-2xl space-y-6">
+      <div className="mt-6 space-y-6">
         <TalkPrep talkId={talk.id} partnerName={partner.name} />
         <WhatsAppChat talkId={talk.id} />
       </div>
@@ -295,7 +296,7 @@ function PostTalkView({
 
   // Loading skeleton for lazy-loaded recap components
   const RecapSkeleton = () => (
-    <div className="p-4 space-y-6 max-w-4xl mx-auto animate-pulse">
+    <div className="page page-wide space-y-6 animate-pulse">
       <div className="h-48 bg-muted rounded-card" />
       <div className="h-32 bg-muted rounded-card" />
       <div className="h-24 bg-muted rounded-card" />
@@ -307,7 +308,7 @@ function PostTalkView({
   if (summaryLoading) {
     return (
       <Suspense fallback={<RecapSkeleton />}>
-        <div className="p-4 space-y-6 max-w-4xl mx-auto">
+        <div className="page page-wide space-y-6">
           <SynthesisBoardSkeleton />
           <KeyAgreementsSkeleton />
           <ActionItemsSkeleton />
@@ -320,8 +321,8 @@ function PostTalkView({
   // Error state for summary
   if (summaryError && !summary) {
     return (
-      <div className="p-4 space-y-4">
-        <h1 className="text-2xl font-serif mb-1">Talk Complete</h1>
+      <div className="page page-default space-y-4">
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Complete</h1>
         <p className="text-muted-foreground mb-6">
           Your talk with {partner.name} has ended.
         </p>
@@ -357,8 +358,8 @@ function PostTalkView({
   // No summary available yet (fallback view)
   if (!summary) {
     return (
-      <div className="p-4 space-y-4">
-        <h1 className="text-2xl font-serif mb-1">Talk Complete</h1>
+      <div className="page page-default space-y-4">
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Complete</h1>
         <p className="text-muted-foreground mb-6">
           Your talk with {partner.name} has ended.
         </p>
@@ -398,7 +399,7 @@ function PostTalkView({
   // Full recap view with summary - wrap in Suspense for lazy-loaded components
   return (
     <Suspense fallback={<RecapSkeleton />}>
-      <div className="p-4 space-y-6 max-w-4xl mx-auto pb-8">
+      <div className="page page-wide space-y-6">
         {/* Synthesis Board - Main summary section */}
         <SynthesisBoard
           summary={summary}
@@ -409,21 +410,28 @@ function PostTalkView({
           onDownload={handleDownload}
         />
 
-        {/* Key Agreements Section */}
-        <KeyAgreements agreements={summary.keyAgreements} />
+        {/* On a laptop: what was agreed on the left, what happens next on the right. */}
+        <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+          <div className="min-w-0 space-y-6">
+            {/* Key Agreements Section */}
+            <KeyAgreements agreements={summary.keyAgreements} />
 
-        {/* Action Items Section */}
-        <Card>
-          <CardContent className="pt-6">
-            <ActionItems items={summary.actionItems} />
-          </CardContent>
-        </Card>
+            {/* Action Items Section */}
+            <Card>
+              <CardContent className="pt-6">
+                <ActionItems items={summary.actionItems} />
+              </CardContent>
+            </Card>
+          </div>
 
-        {/* Follow-ups, check-in and "Remember our talks": feed the Partners page */}
-        <AfterTalk talkId={talk.id} partnerName={partner.name} rememberedBy={talk.rememberedBy ?? []} />
+          {/* Follow-ups, check-in and "Remember our talks": feed the Partners page */}
+          <div className="min-w-0 space-y-6">
+            <AfterTalk talkId={talk.id} partnerName={partner.name} rememberedBy={talk.rememberedBy ?? []} />
+          </div>
+        </div>
 
         {/* Return to Hub button */}
-        <div className="pt-4">
+        <div className="mx-auto max-w-sm pt-4">
           <Button
             variant="outline"
             className="w-full"

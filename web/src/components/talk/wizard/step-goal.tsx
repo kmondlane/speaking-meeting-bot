@@ -60,7 +60,7 @@ export function StepGoal() {
       </div>
 
       {/* Headline */}
-      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-8">
+      <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-8 text-balance">
         What do you want to accomplish?
       </h1>
 
