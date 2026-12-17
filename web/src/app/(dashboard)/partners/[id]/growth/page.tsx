@@ -74,7 +74,7 @@ function Path({ partner }: { partner: PartnerDetail }) {
             <h2 id="focus-heading" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Focus for now
             </h2>
-            <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-secondary">
               From your messages
             </span>
           </div>

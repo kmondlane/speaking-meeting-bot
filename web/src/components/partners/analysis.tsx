@@ -74,7 +74,7 @@ export function Sources({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex min-h-11 items-center gap-1 text-xs font-bold uppercase tracking-widest text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-h-11 items-center gap-1 text-xs font-bold uppercase tracking-widest text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         From {quotes.length} {quotes.length === 1 ? "message" : "messages"}
         <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
@@ -135,7 +135,7 @@ export function AnalysisState({ partner, analysis }: { partner: PartnerDetail; a
           type="button"
           onClick={() => again.mutate()}
           disabled={again.isPending}
-          className="inline-flex min-h-11 items-center gap-1 font-bold text-primary hover:underline"
+          className="inline-flex min-h-11 items-center gap-1 font-bold text-secondary hover:underline"
         >
           <RefreshCw className="h-4 w-4" aria-hidden="true" />
           Try again
