@@ -509,7 +509,10 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
         raise HTTPException(status.HTTP_409_CONFLICT, "Diadi is still reading this chat")
     before = len(await chat_store.messages_for(partner_id))
     kept = await chat_store.keep(
-        partner_id, whatsapp_export.to_messages(parsed, me, body.utc_offset_minutes)
+        partner_id,
+        whatsapp_export.to_messages(
+            parsed, me, body.utc_offset_minutes, body.time_zone
+        ),
     )
     if not kept:
         raise HTTPException(status_code=404, detail="Partner not found")

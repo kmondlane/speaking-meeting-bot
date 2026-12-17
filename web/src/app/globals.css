@@ -95,6 +95,15 @@
   }
 }
 
+/* The live room is dark (after the live designs): status colours light
+   enough to read on it. */
+.live-room {
+  --status-active: 145 40% 62%;
+  --status-warning: 36 90% 62%;
+  --status-error: 0 85% 72%;
+  --status-info: 214 85% 72%;
+}
+
 @layer base {
   * {
     @apply border-border;

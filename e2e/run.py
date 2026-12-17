@@ -33,9 +33,11 @@ Exit status is 1 if any step failed.
 
 import asyncio
 import base64
+import datetime
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -45,6 +47,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -766,6 +769,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("70%").first).to_be_visible()
+        await _midshot(alice, walk, "live-room")
         # Speaking timer from the same durations.
         await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
         if state.get("anonymous"):
@@ -797,7 +801,16 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # Either person stops the facilitator at once; it comes back only when
         # both agree (PRD 7.6). Alice pauses and asks; Bob agrees.
         since = len(bot.received)
+        # Pausing asks first (session_setup_identity_21); Cancel leaves it on.
         await alice.get_by_role("button", name="Pause Facilitation").click()
+        confirm = alice.get_by_role("alertdialog", name="Pause the facilitator?")
+        await expect(confirm).to_contain_text("both agree", timeout=WAIT)
+        await _midshot(alice, walk, "pause-confirm")
+        await confirm.get_by_role("button", name="Cancel").click()
+        await expect(confirm).to_have_count(0)
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
+        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await confirm.get_by_role("button", name="Pause it").click()
         await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
         since = len(bot.received)
@@ -877,10 +890,13 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
             await expect(dialog).to_be_visible(timeout=WAIT)
             if "tension" in (await dialog.inner_text()).lower():
                 break
-            await dialog.get_by_role("button", name="Continue").first.click()
+            await dialog.get_by_role("button", name=re.compile("^(Continue|Got it|Skip)$")).first.click()
             await alice.wait_for_timeout(500)
         await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        await dialog.get_by_role("button", name="Continue").first.click()
+        # The tension card (session_setup_identity_19) offers a breath or "We're okay".
+        await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
+        await _midshot(alice, walk, "tension-card")
+        await dialog.get_by_role("button", name="We're okay").click()
 
     await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
 
@@ -1119,6 +1135,23 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+# Zones that change their clocks, for the export step (export_time_zone).
+DST_ZONES = ("America/New_York", "Australia/Sydney", "Europe/London", "America/Santiago")
+
+
+def export_time_zone(at: int = 1741860000) -> str:
+    """A zone whose offset today differs from its offset at `at` (Dana's
+    March messages in the stand-in), so the export step crosses a clock
+    change on any machine and in CI. Falls back to New York, still not UTC."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    then = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+    for name in DST_ZONES:
+        zone = pytz.timezone(name)
+        if now.astimezone(zone).utcoffset() != then.astimezone(zone).utcoffset():
+            return name
+    return DST_ZONES[0]
+
+
 async def _midshot(page: Page, walk: Walk, label: str) -> None:
     """A screenshot partway through a step, for checking a state against its design."""
     await page.wait_for_timeout(300)
@@ -1227,7 +1260,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # a chat she doesn't pick (docs/diadi-first-run.md, step 3).
         read_before = len(waha_calls("chat_messages"))
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people").click()
+        bring_in = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people")
+        await assert_readable(bring_in)
+        await bring_in.click()
         await alice.wait_for_url("**/partners/import", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Select WhatsApp History")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Number ending 0009")).to_be_visible(timeout=WAIT)
@@ -1264,6 +1299,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name=re.compile("Sync history with"))).to_contain_text("Dana")
         whatsapp = alice.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_text("Connected")).to_be_visible(timeout=WAIT)
+        await assert_readable(whatsapp.get_by_text("Connected"))
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
         await whatsapp.get_by_role("button", name="Sync again").click()
@@ -1277,13 +1313,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
 
-        await alice.get_by_role("link", name=re.compile("Add a chat export")).click()
-        await alice.wait_for_url("**/history/export", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Open your chat with Dana")).to_be_visible()
-        await _midshot(alice, walk, "export-guide")
+        # The export is read in a browser set to a zone whose clocks have
+        # changed between Dana's March messages and today, whatever zone this
+        # machine or CI is in, so the overlap must line up across the change.
+        zone = export_time_zone()
+        context = await alice.context.browser.new_context(
+            viewport=alice.viewport_size,
+            ignore_https_errors=LOCAL_TLS,
+            timezone_id=zone,
+            storage_state=await alice.context.storage_state(),
+        )
+        try:
+            page = await context.new_page()
+            await page.goto(alice.url)
+            await adds_danas_export(page, zone)
+        finally:
+            await context.close()
+
+    async def adds_danas_export(page: Page, zone: str):
+        await page.get_by_role("link", name=re.compile("Add a chat export")).click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
+        await expect(page.get_by_text("Open your chat with Dana")).to_be_visible()
+        await _midshot(page, walk, "export-guide")
         # The export is in the phone's local time: this browser's.
-        local = await alice.evaluate(
+        assert await page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
+        local = await page.evaluate(
             """() => [1741860000, 1741863600].map((s) => {
                 const d = new Date(s * 1000), p = (n) => String(n).padStart(2, "0");
                 return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -1295,17 +1350,18 @@ async def first_run(alice: Page, walk: Walk) -> None:
             f"{local[0]} - Dana: Are we still on for Sunday?\n"
             f"{local[1]} - Alice: Yes! I'll bring the kids.\n"
         )
-        async with alice.expect_file_chooser() as chooser:
-            await alice.get_by_role("button", name="Got it, I have my file").click()
+        async with page.expect_file_chooser() as chooser:
+            await page.get_by_role("button", name="Got it, I have my file").click()
         await (await chooser.value).set_files(
             {"name": "WhatsApp Chat with Dana.txt", "mimeType": "text/plain", "buffer": export.encode()}
         )
-        await expect(alice.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
-        await alice.get_by_role("button", name="Back to Dana's history").click()
-        await alice.wait_for_url("**/history", timeout=WAIT)
+        await expect(page.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Dana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        whatsapp = page.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4", timeout=WAIT)
         await expect(whatsapp).to_contain_text("2025")
-        await _midshot(alice, walk, "history")
+        await _midshot(page, walk, "history")
 
     async def manages_sync():
         # Manage sync (Stitch _5): leave a word out, forget one chat.
@@ -1401,6 +1457,9 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
 
         async def alice_wants_note_emails():
@@ -1613,6 +1672,9 @@ async def phone(pw, report: Report) -> None:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
         await talk_request(alice, bob, walk, state)
@@ -1643,6 +1705,10 @@ async def phone(pw, report: Report) -> None:
 
 
 async def main() -> int:
+    # Start from nothing: the backend restores this backup when it starts, and
+    # a run's leftovers (stand-in WhatsApp groups reuse the same ids) would
+    # catch the next run's messages.
+    shutil.rmtree(OUT / "server", ignore_errors=True)
     (OUT / "server").mkdir(parents=True, exist_ok=True)
     report = Report()
     server = Server(OUT / "server" / "backup" / "diadi.db")

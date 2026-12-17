@@ -109,7 +109,10 @@ export function addChatExport(
         name: file.name,
         data_base64: file.dataBase64,
         me: file.me ?? null,
-        // The phone's offset from UTC, as the export has none: London in summer is 60.
+        // The export has no time zone: send this browser's, so each message is
+        // read with its own date's offset (a chat can run across a clock change).
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || null,
+        // Today's offset from UTC, for a zone the server doesn't know: London in summer is 60.
         utc_offset_minutes: -new Date().getTimezoneOffset(),
       },
     },

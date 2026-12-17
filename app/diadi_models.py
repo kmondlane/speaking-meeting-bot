@@ -1032,7 +1032,17 @@ class ChatExportUpload(BaseModel):
         None, max_length=200, description="Which sender in the file is you, when asked"
     )
     utc_offset_minutes: int = Field(
-        0, ge=-14 * 60, le=14 * 60, description="The phone's offset from UTC (London in summer: 60)"
+        0,
+        ge=-14 * 60,
+        le=14 * 60,
+        description="The phone's offset from UTC today (London in summer: 60), "
+        "used when time_zone is missing or unknown",
+    )
+    time_zone: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The phone's time zone (\"Europe/London\"): each message is "
+        "moved to UTC with its own date's offset, across clock changes",
     )
 
 
