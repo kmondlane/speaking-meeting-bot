@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, Lightbulb, Lock, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getPartnerAnalysis, parseError, readPartnerChatAgain } from "@/lib/api";
-import type { AnalysisPoint, ChatAnalysis, PartnerDetail } from "@/lib/api/types";
+import type { ChatAnalysis, CitedMessage, PartnerDetail } from "@/lib/api/types";
 
 /**
  * What Diadi makes of your chat with someone: only the person who brought the
@@ -55,8 +55,8 @@ export function Sources({
   name,
   className,
 }: {
-  point: AnalysisPoint;
-  analysis: ChatAnalysis;
+  point: { cites: string[] };
+  analysis: { quotes: Record<string, CitedMessage> };
   name: string;
   className?: string;
 }) {

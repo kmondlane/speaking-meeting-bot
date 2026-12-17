@@ -624,6 +624,55 @@ export interface PartnerJourney {
   points: JourneyPoint[];
 }
 
+// Getting ready for a talk (only the asker sees these)
+export interface FrictionPoint {
+  title: string;
+  text: string;
+  try_saying: string;
+  cites: string[];
+}
+
+export interface CitedText {
+  text: string;
+  cites: string[];
+}
+
+/** status: ready, no_model or failed. */
+export interface TalkFriction {
+  status: "ready" | "no_model" | "failed";
+  uses_chat: boolean;
+  messages_read: number;
+  points: FrictionPoint[];
+  motivators: CitedText[];
+  watch_for: CitedText[];
+  quotes: Record<string, CitedMessage>;
+}
+
+export interface OpeningLine {
+  text: string;
+  why: string;
+}
+
+export interface TalkOpeners {
+  status: "ready" | "no_model" | "failed";
+  lines: OpeningLine[];
+}
+
+export type ToneLevelWord = "strong" | "fine" | "needs_care";
+
+export interface ToneLevel {
+  level: ToneLevelWord;
+  note: string;
+}
+
+export interface ToneCheck {
+  status: "ready" | "no_model" | "failed";
+  clarity: ToneLevel | null;
+  directness: ToneLevel | null;
+  warmth: ToneLevel | null;
+  refinement: { quote: string; instead: string; why: string } | null;
+}
+
 /** Someone whose chat Diadi keeps, on the Manage sync page. */
 export interface ManagedPerson {
   partner_id: string;
