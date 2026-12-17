@@ -124,7 +124,7 @@ export default function InvitePage() {
   // Error state - invalid or expired token
   if (error || !talk) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="text-center space-y-4 max-w-md">
           <div className="mx-auto w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
             <AlertCircle className="h-6 w-6 text-destructive" />
@@ -149,8 +149,14 @@ export default function InvitePage() {
   if (talk.status === "ended") {
     const creator = talk.participants.find((p) => p.role === "creator");
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="w-full max-w-md space-y-4">
+      <div className="min-h-screen bg-background">
+        <div className="page page-narrow space-y-4">
+          <header className="pb-2">
+            <h1 className="font-serif text-3xl font-semibold">
+              Your talk with {creator?.name || "your partner"}
+            </h1>
+            {talk.goal && <p className="mt-1 text-muted-foreground">{talk.goal}</p>}
+          </header>
           <AfterTalk
             talkId={talk.id}
             partnerName={creator?.name || "Your partner"}
@@ -172,7 +178,7 @@ export default function InvitePage() {
     ((talk.status === "in_progress" || talk.status === "paused") && !partnerAccepted)
   ) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="text-center space-y-4 max-w-md">
           <div className="mx-auto w-12 h-12 rounded-full bg-status-warning/10 flex items-center justify-center">
             <AlertCircle className="h-6 w-6 text-status-warning" />
@@ -197,9 +203,9 @@ export default function InvitePage() {
   const invitee = talk.participants.find((p) => p.role === "invitee");
   if (consentResult === "accepted" || invitee?.consented) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
-        <div className="w-full max-w-md space-y-4">
-          <div className="text-center space-y-4">
+      <div className="min-h-screen bg-background">
+        <div className="page page-narrow space-y-4">
+          <div className="text-center space-y-4 pb-2">
             <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
               <CheckCircle2 className="h-6 w-6 text-status-active" />
             </div>
@@ -254,7 +260,7 @@ export default function InvitePage() {
   // Consent declined state
   if (consentResult === "declined") {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
         <div className="text-center space-y-4 max-w-md">
           <h1 className="font-serif text-2xl font-semibold">
             Invitation Declined
@@ -277,7 +283,7 @@ export default function InvitePage() {
       {/* Mobile Layout */}
       <div className="md:hidden flex flex-col min-h-screen">
         {/* Header */}
-        <header className="flex flex-col items-center pt-12 pb-8 px-4 text-center">
+        <header className="flex flex-col items-center pt-12 pb-8 px-6 text-center">
           <div className="w-12 h-12 rounded-full bg-secondary/10 flex items-center justify-center mb-4">
             <Mail className="h-6 w-6 text-secondary" />
           </div>
@@ -290,7 +296,7 @@ export default function InvitePage() {
         </header>
 
         {/* Content */}
-        <main className="flex-1 px-4 pb-8 flex flex-col items-center">
+        <main className="flex-1 px-6 pb-[max(2rem,env(safe-area-inset-bottom))] flex flex-col items-center">
           <ConsentForm
             inviterName={getCreatorName()}
             goal={talk.goal}

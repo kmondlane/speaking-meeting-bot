@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 /** Shown in place of a page that crashed, instead of a blank screen. */
 export default function PageError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
+    <div className="min-h-screen bg-background flex items-center justify-center p-6">
       <div className="text-center space-y-4 max-w-md">
         <div className="mx-auto w-12 h-12 rounded-full bg-destructive/10 flex items-center justify-center">
           <AlertCircle className="h-6 w-6 text-destructive" aria-hidden="true" />
