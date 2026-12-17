@@ -779,6 +779,35 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.get_by_role("link", name="Back to the talk").click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
 
+    async def rehearses():
+        """Rehearsal (session_setup_identity_15, _10, _17): Diadi plays Bob,
+        always labelled as a rehearsal."""
+        talk_url = alice.url
+        await alice.goto(f"{talk_url}/prepare")
+        await alice.get_by_role("link", name=re.compile("Rehearse with Diadi")).click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/rehearse$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Rehearse")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("It's a rehearsal, not Bob")).to_be_visible()
+        await alice.get_by_role("radio", name=re.compile("Pushes back")).click()
+        await alice.get_by_role("radio", name=re.compile("^More")).click()
+        await alice.get_by_role("radio", name=re.compile("A hard moment")).click()
+        await _midshot(alice, walk, "rehearsal-setup")
+        await alice.get_by_role("button", name="Start rehearsal").click()
+        lines = alice.get_by_role("list", name="Rehearsal").get_by_role("listitem")
+        await expect(lines.first).to_contain_text("Diadi as Bob", timeout=WAIT)
+        await expect(lines.first).to_contain_text("not sure March 3 works")
+        await expect(alice.get_by_test_id("rehearsal-label")).to_contain_text(
+            "A rehearsal: Diadi is playing Bob, not Bob, from your goal and your notes only."
+        )
+        await alice.get_by_label("What you say").fill("It matters to me that we pick a date today.")
+        await alice.get_by_role("button", name="Send").click()
+        await expect(alice.get_by_test_id("coaching-note")).to_contain_text("Naming what matters", timeout=WAIT)
+        await expect(alice.get_by_text("Could we at least agree what would make us move it?")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "rehearsal")
+        await alice.goto(talk_url)
+        await expect(alice.get_by_role("link", name=re.compile("Get ready with Diadi"))).to_be_visible(timeout=WAIT)
+
     async def alice_starts():
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
@@ -917,6 +946,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
     await walk.step("Bob shares a chat export and keeps a private note; Alice adds a private file", prep)
     await walk.step("Alice gets ready: where it could get hard, opening lines and a tone check", get_ready)
+    await walk.step("Alice rehearses with Diadi playing Bob, labelled as a rehearsal", rehearses)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)

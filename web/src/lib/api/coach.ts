@@ -3,7 +3,16 @@
  * tone check on a draft. Only the asker sees the answers; nothing is kept.
  */
 import { apiRequest } from "./client";
-import type { TalkFriction, TalkOpeners, ToneCheck } from "./types";
+import type {
+  RehearsalGuidance,
+  RehearsalMode,
+  RehearsalReply,
+  RehearsalStyle,
+  RehearsalTurn,
+  TalkFriction,
+  TalkOpeners,
+  ToneCheck,
+} from "./types";
 
 function coachPath(talkId: string, what: string): string {
   return `/talks/${encodeURIComponent(talkId)}/coach/${what}`;
@@ -34,5 +43,28 @@ export function checkTone(talkId: string, draft: string, inviteToken?: string): 
   return apiRequest<ToneCheck>(coachPath(talkId, "tone"), {
     method: "POST",
     body: { invite_token: inviteToken, draft },
+  });
+}
+
+/** Diadi, playing the other person, says its next line. */
+export function rehearse(
+  talkId: string,
+  options: {
+    inviteToken?: string;
+    style: RehearsalStyle;
+    mode: RehearsalMode;
+    guidance: RehearsalGuidance;
+    turns: RehearsalTurn[];
+  },
+): Promise<RehearsalReply> {
+  return apiRequest<RehearsalReply>(`/talks/${encodeURIComponent(talkId)}/rehearse`, {
+    method: "POST",
+    body: {
+      invite_token: options.inviteToken,
+      style: options.style,
+      mode: options.mode,
+      guidance: options.guidance,
+      turns: options.turns,
+    },
   });
 }

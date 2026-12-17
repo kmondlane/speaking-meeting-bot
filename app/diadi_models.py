@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -1254,3 +1254,30 @@ class ToneCheck(BaseModel):
     directness: Optional[ToneLevel] = None
     warmth: Optional[ToneLevel] = None
     refinement: Optional[ToneRefinement] = None
+
+
+# Rehearsal (core/rehearsal.py): Diadi plays the other person. Never kept.
+
+
+class RehearsalTurn(BaseModel):
+    from_: Literal["you", "them"] = Field(..., alias="from")
+    text: str = Field(..., min_length=1, max_length=1000)
+
+    model_config = {"populate_by_name": True}
+
+
+class RehearseAsk(CoachAsk):
+    style: Literal["guarded", "pushes_back", "open", "worried"] = "open"
+    mode: Literal["opening", "hard_moment", "agreement"] = "opening"
+    guidance: Literal["off", "light", "more"] = "light"
+    turns: List[RehearsalTurn] = Field(default_factory=list, max_length=40)
+
+
+class RehearsalReply(BaseModel):
+    """status: ready, no_model or failed. uses_chat says whether your
+    WhatsApp chat with the other person shaped how Diadi plays them."""
+
+    status: str
+    uses_chat: bool = False
+    reply: Optional[str] = None
+    note: Optional[str] = None

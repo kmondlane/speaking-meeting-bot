@@ -18,12 +18,14 @@ from fastapi import APIRouter, Request
 from app.diadi_models import (
     CoachAsk,
     OpenersAsk,
+    RehearsalReply,
+    RehearseAsk,
     TalkFriction,
     TalkOpeners,
     ToneAsk,
     ToneCheck,
 )
-from core import chat_analysis, chat_store, talk_coach
+from core import chat_analysis, chat_store, rehearsal, talk_coach
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
@@ -127,3 +129,35 @@ async def talk_tone(talk_id: str, body: ToneAsk, client_request: Request):
         logger.warning(f"[COACH] Tone check failed: {type(exc).__name__}")
         return ToneCheck(status="failed")
     return ToneCheck(status="ready", **result)
+
+
+@router.post("/talks/{talk_id}/rehearse", response_model=RehearsalReply)
+async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
+    """Diadi plays the other person for practice: their next line, and a
+    note on yours. A rehearsal, not the person; nothing is kept."""
+    from app.diadi_prep_routes import _author, _talk_and_role
+    from app.diadi_routes import _limit, _other_name
+    from core.database import get_private_note
+
+    talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
+    _limit(client_request, "rehearsal", 150, "That's a lot of practice for one hour. Try again soon.")
+    if not talk_coach.model_available():
+        return RehearsalReply(status="no_model")
+    row = await get_private_note(talk.id, _author(role, client_request))
+    messages = await _chat_for(talk, role, client_request)
+    try:
+        result = await rehearsal.reply(
+            goal=talk.goal,
+            other=_other_name(talk, role),
+            context=_context(talk),
+            note=row["text"] if row else "",
+            style=body.style,
+            mode=body.mode,
+            guidance=body.guidance,
+            turns=[{"from": t.from_, "text": t.text} for t in body.turns],
+            messages=messages,
+        )
+    except Exception as exc:
+        logger.warning(f"[REHEARSAL] Reply failed: {type(exc).__name__}")
+        return RehearsalReply(status="failed")
+    return RehearsalReply(status="ready", uses_chat=bool(messages), **result)
