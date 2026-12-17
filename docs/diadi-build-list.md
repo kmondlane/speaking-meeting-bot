@@ -45,6 +45,7 @@ judgment call that is Kris's to make.
 | 8 | Get ready (`session_setup_identity_11`, `_12`, `_7`, `_2`, `_4`): `/talks/<id>/prepare`, `/invite/<token>/prepare`, `POST /talks/{id}/coach/*` | #27, draft, built on #24 |
 | 9 | Your profile and settings (`user_hq_profile_1`, `_2`): `/you`, `/settings`, `GET /me/profile`, `GET/PUT /me/preferences` | #28, draft |
 | 10 | Live room restyled, no video (`session_setup_identity_9`, `_16`, `_18`, `_19`): dark room, confirmed pause, new nudge cards | #29, draft |
+| 11 | Rehearsal (`session_setup_identity_10`, `_15`, `_17`): `/talks/<id>/rehearse`, `/invite/<token>/rehearse`, `POST /talks/{id}/rehearse` | #30, draft, built on #27 |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -59,9 +60,9 @@ the phone and export copies merged.
    `web/src/components/prep/get-ready.tsx`).
 9. ~~Your profile and settings~~: done, #28 (`app/profile_routes.py`, `preferences` table).
 10. ~~Live room~~: done, #29 (web only: `talks/[id]/live/page.tsx`, `intervention-overlay.tsx`).
-11. **Rehearsal and role-play** (`session_setup_identity_10`, `_15`, `_17`). Diadi plays the
-    partner so you can practise. Base it on what you wrote and, if imported, the
-    chat (importer only). Label it clearly as a rehearsal, not the real person.
+11. ~~Rehearsal and role-play~~: done, #30 (`core/rehearsal.py`, `web/src/components/prep/rehearsal.tsx`).
+
+Every group is built. What's left is review and merging (in stack order: #23 → #24 → #27 → #30, and #25 → #26), the group 2 DST bug, and the contrast findings on `/account` ("Bring in my people"), `/artifacts` and the partner page.
 
 ## Skipped (they don't make sense for Diadi)
 - Video tiles, in-app chat and picture-in-picture (`session_setup_identity_9`, `_16`, `_18`).
