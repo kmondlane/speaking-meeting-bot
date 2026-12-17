@@ -41,6 +41,7 @@ judgment call that is Kris's to make.
 | 4 | Partner profile at "(2)", artifacts (`_11`), contact | #23, draft |
 | 5 | Analysis: insight, growth path (`_25`), dyad summary, goal, journey (`_21`, `_27`) | #24, draft, built on #23 |
 | 6 | Goals hub (`diadi_home_hub_3`, `_4`, `_6`, `_7`): `GET /goals`, `/goals` | #25, draft |
+| 7 | Events (`diadi_home_hub_5`) and Schedule a talk (`_8`): `/events`, `/events/new` | #26, draft, built on #25 |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -50,8 +51,7 @@ the phone and export copies merged.
 ## Still to build, in order
 5. ~~Analysis~~: done, #24 (`core/chat_analysis.py`, `app/analysis_routes.py`).
 6. ~~Goals hub~~: done, #25 (`app/goals_routes.py`).
-7. **Events** (`diadi_home_hub_5`) and **schedule** (`diadi_home_hub_8`). Build them from
-   real talk times and talk requests; no calendar sync.
+7. ~~Events and schedule~~: done, #26 (web only, reads `GET /goals`).
 8. **Talk setup extras**: friction points and motivators (`session_setup_identity_11`,
    `_12`), opening lines (`_7`), drafting with a tone check (`_2`, `_4`).
 9. **Your profile and settings** (`user_hq_profile_1`, `_2`, `diadi_home_hub_1`), from
@@ -79,6 +79,11 @@ the phone and export copies merged.
   messages added": the export applies today's UTC offset to a March message,
   so the overlap isn't deduplicated across DST. Fine on CI (UTC). This is a
   group 2 bug that still needs fixing.
+- A second browser context in e2e (e.g. a stranger) needs
+  `new_context(ignore_https_errors=LOCAL_TLS)`, or the production-containers job
+  fails on the self-signed certificate.
+- Next's route announcer also has `role=alert`: scope alert checks, e.g.
+  `page.locator("form").get_by_role("alert")`.
 - `pytest` on Windows: a plugin that sets `signal.SIGALRM = signal.SIGTERM` and
   a no-op `signal.alarm`, loaded with `-p`.
 
