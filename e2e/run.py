@@ -1350,7 +1350,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "journey")
 
         # Nobody else can ask for it: another browser, without Alice's session.
-        other = await alice.context.browser.new_context()
+        other = await alice.context.browser.new_context(ignore_https_errors=LOCAL_TLS)
         try:
             stranger = await other.new_page()
             await stranger.goto(f"{WEB}/hub")
