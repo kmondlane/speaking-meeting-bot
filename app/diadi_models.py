@@ -1108,3 +1108,77 @@ class WordsSaved(BaseModel):
 
 class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")
+
+
+# ---------------------------------------------------------------------------
+# What Diadi makes of a chat, for the person who brought it in
+# ---------------------------------------------------------------------------
+
+
+class CitedMessage(BaseModel):
+    """A message a point comes from, as kept now, shortened."""
+
+    from_me: bool
+    sent_at: str
+    text: str
+
+
+class AnalysisPoint(BaseModel):
+    """One point, with the ids of the messages it comes from."""
+
+    title: Optional[str] = None
+    text: Optional[str] = None
+    why: Optional[str] = None
+    goal: Optional[str] = None
+    cites: List[str]
+
+
+class ChatCounts(BaseModel):
+    """Counted from the messages, without a model."""
+
+    messages: int
+    from_you: int
+    from_them: int
+    first_at: Optional[str] = None
+    last_at: Optional[str] = None
+    you_started: int
+    they_started: int
+    your_reply_minutes: Optional[int] = None
+    their_reply_minutes: Optional[int] = None
+
+
+class ChatAnalysis(BaseModel):
+    """What Diadi makes of your chat with someone. Only you see it.
+
+    status: off, no_model, too_few, reading, ready or failed."""
+
+    status: str
+    updating: bool = False
+    current: bool = True
+    analysed_at: Optional[str] = None
+    messages_read: Optional[int] = None
+    insight: Optional[AnalysisPoint] = None
+    focus: Optional[AnalysisPoint] = None
+    next_steps: List[AnalysisPoint] = Field(default_factory=list)
+    summary: Optional[AnalysisPoint] = None
+    proposed_goal: Optional[AnalysisPoint] = None
+    moments: List[AnalysisPoint] = Field(default_factory=list)
+    counts: Optional[ChatCounts] = None
+    quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
+
+
+class JourneyPoint(BaseModel):
+    """The pair's health status as it stood after one linked talk."""
+
+    talk_id: str
+    created_at: str
+    title: str
+    status: str
+    label: str
+    open_path: str
+
+
+class PartnerJourney(BaseModel):
+    partner_id: str
+    name: str
+    points: List[JourneyPoint]

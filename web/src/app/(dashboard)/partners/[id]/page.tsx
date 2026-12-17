@@ -21,6 +21,12 @@ import {
   InsightCard,
   PartnerArtifactsSection,
 } from "@/components/partners/profile";
+import {
+  AnalysisInsightCard,
+  AnalysisLinks,
+  AnalysisState,
+  usePartnerAnalysis,
+} from "@/components/partners/analysis";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
 import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
 
@@ -118,7 +124,7 @@ export default function PartnerPage() {
             )}
           </header>
 
-          {data.talk_count === 0 ? <FirstTalk partner={data} /> : <InsightCard partner={data} />}
+          <Lead partner={data} />
 
           <Card>
             <CardHeader>
@@ -204,6 +210,28 @@ export default function PartnerPage() {
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The card under the header: the insight from your chat when Diadi has read
+ * it, otherwise what's known for certain, or the way to a first talk.
+ */
+function Lead({ partner }: { partner: PartnerDetail }) {
+  const analysis = usePartnerAnalysis(partner).data;
+  const read = analysis?.status === "ready" && analysis.insight ? analysis : undefined;
+  return (
+    <>
+      {read ? (
+        <AnalysisInsightCard partner={partner} analysis={read} />
+      ) : partner.talk_count === 0 ? (
+        <FirstTalk partner={partner} />
+      ) : (
+        <InsightCard partner={partner} />
+      )}
+      <AnalysisState partner={partner} analysis={analysis} />
+      <AnalysisLinks partner={partner} analysis={analysis} />
+    </>
   );
 }
 

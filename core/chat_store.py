@@ -285,6 +285,10 @@ async def purge(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
     await db.commit()
+    # What was made of the chat goes with it.
+    from core import chat_analysis
+
+    await chat_analysis.forget(partner_id)
 
 
 async def keep(partner_id: str, messages: list[whatsapp_gateway.ChatMessage]) -> bool:

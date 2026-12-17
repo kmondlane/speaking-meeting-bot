@@ -59,6 +59,8 @@ Variables):
 | `DIADI_MAX_ACTIVE_TALKS` | no | Cap of 10 talks at once. |
 | `WAHA_URL` | no | WhatsApp sync is off (the card is hidden). WAHA has to run somewhere always on; see [diadi-whatsapp.md](diadi-whatsapp.md). |
 | `DIADI_CHAT_IMPORT` | no | Bringing people in from WhatsApp is on. Set to `off` to switch it off; the picker and import routes then answer 404. |
+| `DIADI_CHAT_ANALYSIS` | no | Diadi reads the chats people bring in and shows them (only them) an insight, next steps, a summary, a goal and the moments that mattered, each citing its messages. Set to `off` to switch only this off; `DIADI_CHAT_IMPORT=off` switches it off too. Needs `OPENAI_API_KEY`. The legal read on analysing the other person's messages is still open. |
+| `DIADI_ANALYSIS_MODEL` | no | `gpt-4o`. The OpenAI model that reads chats. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 
