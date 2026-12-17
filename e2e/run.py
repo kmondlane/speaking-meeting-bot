@@ -37,6 +37,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -768,6 +769,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("70%").first).to_be_visible()
+        await _midshot(alice, walk, "live-room")
         # Speaking timer from the same durations.
         await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
         if state.get("anonymous"):
@@ -799,7 +801,16 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # Either person stops the facilitator at once; it comes back only when
         # both agree (PRD 7.6). Alice pauses and asks; Bob agrees.
         since = len(bot.received)
+        # Pausing asks first (session_setup_identity_21); Cancel leaves it on.
         await alice.get_by_role("button", name="Pause Facilitation").click()
+        confirm = alice.get_by_role("alertdialog", name="Pause the facilitator?")
+        await expect(confirm).to_contain_text("both agree", timeout=WAIT)
+        await _midshot(alice, walk, "pause-confirm")
+        await confirm.get_by_role("button", name="Cancel").click()
+        await expect(confirm).to_have_count(0)
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
+        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await confirm.get_by_role("button", name="Pause it").click()
         await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
         since = len(bot.received)
@@ -879,10 +890,13 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
             await expect(dialog).to_be_visible(timeout=WAIT)
             if "tension" in (await dialog.inner_text()).lower():
                 break
-            await dialog.get_by_role("button", name="Continue").first.click()
+            await dialog.get_by_role("button", name=re.compile("^(Continue|Got it|Skip)$")).first.click()
             await alice.wait_for_timeout(500)
         await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        await dialog.get_by_role("button", name="Continue").first.click()
+        # The tension card (session_setup_identity_19) offers a breath or "We're okay".
+        await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
+        await _midshot(alice, walk, "tension-card")
+        await dialog.get_by_role("button", name="We're okay").click()
 
     await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
 
@@ -1410,6 +1424,9 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
 
         async def alice_wants_note_emails():
@@ -1622,6 +1639,9 @@ async def phone(pw, report: Report) -> None:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
         await talk_request(alice, bob, walk, state)
@@ -1652,6 +1672,10 @@ async def phone(pw, report: Report) -> None:
 
 
 async def main() -> int:
+    # Start from nothing: the backend restores this backup when it starts, and
+    # a run's leftovers (stand-in WhatsApp groups reuse the same ids) would
+    # catch the next run's messages.
+    shutil.rmtree(OUT / "server", ignore_errors=True)
     (OUT / "server").mkdir(parents=True, exist_ok=True)
     report = Report()
     server = Server(OUT / "server" / "backup" / "diadi.db")
