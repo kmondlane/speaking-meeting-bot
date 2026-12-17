@@ -23,6 +23,10 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
+    ManagedPerson,
+    ManageSync,
+    WordsLeftOut,
+    WordsSaved,
     ChatExportResult,
     ChatExportUpload,
     ChatHistory,
@@ -515,4 +519,87 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
     # New to Diadi: what the phone already brought in counts once.
     added = len(await chat_store.messages_for(partner_id)) - before
     return ChatExportResult(added=added, history=await _history(row, client_request))
+
+
+# ---------------------------------------------------------------------------
+# Manage sync: everything kept, sync or forget, words to leave out
+# ---------------------------------------------------------------------------
+
+
+def _signed_in(client_request: Request) -> str:
+    account_id = getattr(client_request.state, "account_id", None)
+    if not account_id:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first")
+    return account_id
+
+
+@router.get("/whatsapp/manage", response_model=ManageSync)
+async def manage_sync(client_request: Request):
+    """The people whose chats Diadi keeps for you, and your words left out."""
+    from core import chat_store
+
+    account_id = _signed_in(client_request)
+    rows = {r["id"]: r for r in await database.partners_for(None, account_id)}
+    imports = await chat_store.get_imports(list(rows))
+    can_sync = await _may_sync(client_request)
+    linked, phone_ending = False, None
+    gateway = whatsapp_gateway.get_gateway()
+    if gateway is not None:
+        link = await gateway.link_state()
+        linked = link.state == "linked"
+        if can_sync and link.phone:
+            phone_ending = link.phone[-4:]
+    people = [
+        ManagedPerson(
+            partner_id=i["partner_id"],
+            name=rows[i["partner_id"]]["name"],
+            from_phone=chat_store.partner_chat_id(rows[i["partner_id"]]) is not None,
+            status=i["status"],
+            messages=i["messages"] or 0,
+            oldest_at=i["oldest_at"],
+            synced_at=i["finished_at"],
+        )
+        for i in imports
+    ]
+    people.sort(key=lambda p: p.name.lower())
+    return ManageSync(
+        enabled=chat_store.import_enabled() and chat_store.ready(),
+        linked=linked,
+        can_sync=can_sync and linked,
+        phone_ending=phone_ending,
+        people=people,
+        words=await chat_store.words_left_out(account_id),
+        max_words=chat_store.MAX_WORDS,
+    )
+
+
+@router.put("/whatsapp/manage/words", response_model=WordsSaved)
+async def save_words_left_out(body: WordsLeftOut, client_request: Request):
+    """Messages with any of these words aren't kept: ones kept already are
+    deleted now, and new ones are skipped. A word matches at the start of a
+    longer one ("loan" also matches "loans"), never inside it ("hi" doesn't
+    match "this")."""
+    from core import chat_store
+
+    account_id = _signed_in(client_request)
+    if not chat_store.ready():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "This Diadi has no key to keep messages with"
+        )
+    if any(len(w.strip()) > chat_store.MAX_WORD_LENGTH for w in body.words):
+        raise HTTPException(400, f"Words can be up to {chat_store.MAX_WORD_LENGTH} letters")
+    if any(len(w.strip()) == 1 for w in body.words):
+        raise HTTPException(400, "Use words of at least two letters")
+    removed = await chat_store.set_words_left_out(account_id, body.words)
+    return WordsSaved(words=await chat_store.words_left_out(account_id), removed=removed)
+
+
+@router.delete("/partners/{partner_id}/history", status_code=204)
+async def forget_partner_chat(partner_id: str, client_request: Request):
+    """Delete what's kept of your chat with this person; they stay."""
+    from core import chat_store
+
+    await _history_partner(partner_id, client_request)
+    await chat_store.forget_messages(partner_id)
+    return Response(status_code=204)
 

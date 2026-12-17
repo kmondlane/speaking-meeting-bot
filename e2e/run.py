@@ -1050,6 +1050,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         # Bob doesn't: one line, no number, and no way to link.
         await bob.goto(f"{WEB}/account")
         await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+        await assert_readable(bob.get_by_role("link", name="Manage sync"))
         await expect(bob.get_by_text("0009")).to_have_count(0)
         await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
@@ -1362,6 +1363,37 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp).to_contain_text("2025")
         await _midshot(page, walk, "history")
 
+    async def manages_sync():
+        # Manage sync (Stitch _5): leave a word out, forget one chat.
+        await alice.goto(f"{WEB}/account")
+        manage = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Manage sync")
+        await assert_readable(manage)
+        await manage.click()
+        await alice.wait_for_url("**/account/whatsapp", timeout=WAIT)
+        await expect(alice.get_by_role("region", name="Linked phone")).to_contain_text("Number ending 0009", timeout=WAIT)
+        kept = alice.get_by_role("list", name="Chats Diadi keeps")
+        await expect(kept.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("4 messages, from your phone")
+        await expect(kept.get_by_role("listitem").filter(has_text="Eli")).to_contain_text("1 message, from your phone")
+
+        await alice.get_by_label("A word to leave out").fill("Kids")
+        await alice.get_by_role("button", name="Add word").click()
+        await alice.get_by_role("group", name="Confirm").get_by_role("button", name="Leave it out").click()
+        await expect(alice.get_by_role("status")).to_contain_text("1 kept message was deleted", timeout=WAIT)
+        await expect(alice.get_by_role("list", name="Words left out")).to_contain_text("kids")
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("3 messages", timeout=WAIT)
+        await _midshot(alice, walk, "manage-sync")
+
+        await kept.get_by_role("checkbox", name=re.compile("Eli")).check()
+        bar = alice.get_by_role("group", name="With the selected people")
+        await bar.get_by_role("button", name="Delete messages").click()
+        await bar.get_by_role("button", name="Delete for good").click()
+        await expect(kept.get_by_role("listitem")).to_have_count(1, timeout=WAIT)
+        await expect(kept).not_to_contain_text("Eli")
+        # Eli stays someone Alice knows; only the chat is gone.
+        await alice.goto(f"{WEB}/partners")
+        await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli"):
@@ -1393,6 +1425,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
+    await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

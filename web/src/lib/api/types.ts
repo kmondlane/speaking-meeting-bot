@@ -539,3 +539,34 @@ export interface ChatExportResult {
   history: ChatHistory;
 }
 
+/** Someone whose chat Diadi keeps, on the Manage sync page. */
+export interface ManagedPerson {
+  partner_id: string;
+  name: string;
+  from_phone: boolean;
+  status: "queued" | "reading" | "done" | "failed" | null;
+  messages: number;
+  oldest_at: string | null;
+  synced_at: string | null;
+}
+
+/** Everything kept from WhatsApp for this account, and how. */
+export interface ManageSync {
+  enabled: boolean;
+  linked: boolean;
+  /** This account may read the linked phone. */
+  can_sync: boolean;
+  /** Last 4 digits, owner only. */
+  phone_ending: string | null;
+  people: ManagedPerson[];
+  /** Words whose messages aren't kept. */
+  words: string[];
+  max_words: number;
+}
+
+export interface WordsSaved {
+  words: string[];
+  /** Kept messages deleted because of the words. */
+  removed: number;
+}
+
