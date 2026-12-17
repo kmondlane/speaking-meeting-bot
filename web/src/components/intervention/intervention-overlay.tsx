@@ -239,35 +239,6 @@ function InterventionIcon({
 // =============================================================================
 
 /**
- * Type badge showing intervention category
- */
-function InterventionBadge({
-  type,
-  priority,
-  className,
-}: {
-  type: InterventionType;
-  priority: InterventionPriority;
-  className?: string;
-}) {
-  const styles = getPriorityStyles(priority);
-  const label = getInterventionLabel(type);
-
-  return (
-    <div
-      className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider',
-        styles.badge,
-        className
-      )}
-    >
-      <InterventionIcon type={type} className="w-3 h-3" />
-      {label}
-    </div>
-  );
-}
-
-/**
  * Progress bar for auto-dismiss countdown
  */
 function AutoDismissProgress({
@@ -299,36 +270,6 @@ function AutoDismissProgress({
   );
 }
 
-/**
- * Agent avatar icon for intervention header
- */
-function AgentAvatar({ className }: { className?: string }) {
-  return (
-    <div
-      className={cn(
-        'rounded-full bg-white/10 flex items-center justify-center shrink-0',
-        className || 'w-12 h-12'
-      )}
-    >
-      <svg
-        className="w-1/2 h-1/2 text-white"
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        {/* Diadi agent icon - stylized "D" or abstract facilitator */}
-        <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
-        <path
-          d="M8 8h4a4 4 0 010 8H8V8z"
-          stroke="currentColor"
-          strokeWidth="2"
-          fill="none"
-        />
-      </svg>
-    </div>
-  );
-}
-
 // =============================================================================
 // Intervention Card Component
 // =============================================================================
@@ -347,50 +288,36 @@ function InterventionCard({
   onAcknowledge,
   onDismiss,
 }: InterventionCardProps) {
-  const styles = getPriorityStyles(intervention.priority);
+  // After the live designs (session_setup_identity_19, _20): a sage card for
+  // gentle notes, a warm one with an amber mark when tension rises.
+  const warm = intervention.type === 'escalation' || intervention.priority === 'critical';
 
-  // Get CTA text based on intervention type
-  const getCtaText = (): string => {
-    switch (intervention.type) {
-      case 'icebreaker':
-        return "I'LL START";
-      case 'escalation':
-        return 'PAUSE TALK';
-      case 'silence':
-        return 'CONTINUE';
-      case 'balance':
-        return 'UNDERSTOOD';
-      case 'goal_drift':
-        return 'REFOCUS';
-      case 'time_warning':
-        return 'GOT IT';
-      default:
-        return 'ACKNOWLEDGE';
-    }
+  const TITLES: Partial<Record<InterventionType, string>> = {
+    icebreaker: 'Getting started',
+    escalation: 'Rising tension',
+    silence: 'A quiet moment',
+    balance: 'Making room',
+    goal_drift: 'Back to the goal',
+    time_warning: 'Time check',
   };
-
-  // Get secondary action text
-  const getSecondaryText = (): string | null => {
-    switch (intervention.type) {
-      case 'escalation':
-        return 'CONTINUE';
-      default:
-        return null;
-    }
+  const CTA: Partial<Record<InterventionType, string>> = {
+    icebreaker: "I'll start",
+    escalation: "Let's take a breath",
+    silence: 'Continue',
+    balance: 'Got it',
+    goal_drift: 'Refocus',
+    time_warning: 'Got it',
   };
-
-  const secondaryText = getSecondaryText();
+  const title = TITLES[intervention.type] ?? 'A note';
+  // Tension always offers "We're okay"; other critical notes can't be skipped.
+  const secondary = intervention.type === 'escalation' ? "We're okay" : intervention.priority === 'critical' ? null : 'Skip';
 
   return (
     <div
       className={cn(
-        'relative overflow-hidden rounded-card border-2',
-        styles.bg,
-        styles.border,
-        'backdrop-blur-lg shadow-elevated',
-        'transform transition-all duration-300',
-        // Animation for critical priority
-        intervention.priority === 'critical' && 'animate-pulse'
+        'relative overflow-hidden rounded-[2rem] p-6 sm:p-8 text-center shadow-2xl ring-1',
+        warm ? 'bg-[#f1ede6] text-neutral-900 ring-white/40' : 'bg-[#c5d3c8]/95 text-[#16211a] ring-white/30',
+        'backdrop-blur-xl transform transition-all duration-300'
       )}
     >
       {/* Auto-dismiss progress bar */}
@@ -398,62 +325,47 @@ function InterventionCard({
         <AutoDismissProgress duration={intervention.autoDismissMs} />
       )}
 
-      {/* Content */}
-      <div className={cn('p-4 sm:p-6', styles.text)}>
-        {/* Header with avatar and badge */}
-        <div className="flex items-start gap-3 sm:gap-4 mb-3 sm:mb-4">
-          <AgentAvatar className="w-10 h-10 sm:w-12 sm:h-12" />
-          <div className="flex-1 min-w-0">
-            <InterventionBadge
-              type={intervention.type}
-              priority={intervention.priority}
-            />
-            {intervention.targetParticipant && (
-              <p className="text-xs mt-1 opacity-70 truncate">
-                For: {intervention.targetParticipant}
-              </p>
-            )}
-          </div>
-        </div>
+      <span
+        className={cn(
+          'mx-auto flex h-16 w-16 items-center justify-center rounded-full',
+          warm ? 'bg-amber-100 text-amber-600 ring-4 ring-amber-50' : 'bg-[#1d2b22] text-white'
+        )}
+      >
+        <InterventionIcon type={intervention.type} className="h-7 w-7" />
+      </span>
+      <h2 className="mt-4 font-serif text-2xl sm:text-3xl font-bold uppercase tracking-wide">{title}</h2>
+      {intervention.targetParticipant && (
+        <p className="mt-1 text-xs opacity-70 truncate">For: {intervention.targetParticipant}</p>
+      )}
 
-        {/* Message */}
-        <p id="intervention-message" className="text-base sm:text-lg font-serif italic leading-relaxed mb-4 sm:mb-6">
-          &ldquo;{intervention.message}&rdquo;
-        </p>
+      {/* Message */}
+      <p id="intervention-message" className="mt-4 text-base sm:text-lg leading-relaxed opacity-90">
+        {intervention.message}
+      </p>
 
-        {/* Actions - stack on mobile */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-3">
-          <button
-            onClick={onAcknowledge}
-            className={cn(
-              'flex-1 py-2.5 sm:py-3 px-4 sm:px-6 rounded-button font-semibold text-sm uppercase tracking-wider',
-              'transition-all duration-200',
-              intervention.priority === 'critical' || intervention.priority === 'high'
-                ? 'bg-white text-foreground hover:bg-white/90'
-                : 'bg-primary text-primary-foreground hover:bg-primary/90'
-            )}
-          >
-            {getCtaText()}
-          </button>
-          {secondaryText && (
-            <button
-              onClick={onDismiss}
-              className={cn(
-                'py-2.5 sm:py-3 px-4 sm:px-6 rounded-button font-medium text-sm uppercase tracking-wider',
-                'border-2 border-white/30 hover:bg-white/10',
-                'transition-all duration-200'
-              )}
-            >
-              {secondaryText}
-            </button>
+      <div className={cn('mt-6 grid gap-3', secondary && !warm && 'grid-cols-2')}>
+        <button
+          type="button"
+          onClick={onAcknowledge}
+          className={cn(
+            'min-h-12 rounded-2xl px-5 font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900',
+            warm ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-neutral-900 text-white hover:bg-neutral-800'
           )}
-        </div>
-
-        {/* AI attribution badge */}
-        <p className="text-[10px] uppercase tracking-wider opacity-50 mt-3 sm:mt-4 text-center">
-          AI Intervention Active
-        </p>
+        >
+          {CTA[intervention.type] ?? 'Got it'}
+        </button>
+        {secondary && (
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="min-h-12 rounded-2xl bg-white/60 px-5 font-medium hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+          >
+            {secondary}
+          </button>
+        )}
       </div>
+
+      <p className="mt-4 text-[10px] uppercase tracking-widest opacity-50">From your facilitator</p>
     </div>
   );
 }

@@ -9,6 +9,8 @@ engine. Only the calls that leave the server are replaced:
 - The Pipecat bot process (speech-to-text, the voice, the model that
   talks). The browser test plays the bot over the real /pipecat websocket.
 - OpenAI, for the summary: a fixed answer in the shape the real one has.
+  And for reading an imported chat (core/chat_analysis.py): an answer that
+  cites the messages it was given, by the ids in the prompt.
 - Email: in development nothing is sent and the sign-in link comes back to
   the page, which is the app's own behaviour without an email provider. With
   STANDIN_EMAIL_PORT set (the production run), the app sends real Resend API
@@ -66,6 +68,91 @@ SUMMARY = {
 class _Completions:
     async def create(self, **_kwargs):
         content = json.dumps(SUMMARY)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+class _ChatRead:
+    """Stands in for the model reading a chat: cites the first and last
+    messages it was given, so the citations point at real messages."""
+
+    async def create(self, **kwargs):
+        import re
+
+        ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
+        first, last = ids[:1], ids[-1:]
+        answer = {
+            "insight": {"text": "Plans with the kids come up most between you.", "cites": first + last},
+            "focus": {"title": "Sunday plans", "text": "Agree the next family Sunday early.", "cites": last},
+            "next_steps": [
+                {
+                    "title": "Fix a regular Sunday",
+                    "why": "Sundays keep coming up, and settling one saves the back and forth.",
+                    "goal": "Agree on a regular Sunday together",
+                    "cites": last,
+                }
+            ],
+            "summary": {"text": "You make plans together, often about the kids.", "cites": first + last},
+            "proposed_goal": {
+                "goal": "Agree on a regular Sunday together",
+                "why": "It keeps coming up.",
+                "cites": last,
+            },
+            "moments": [{"title": "Sunday plans", "text": "Dana checked Sunday was still on.", "cites": last}],
+        }
+        content = json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+class _Coach:
+    """Stands in for the model helping someone get ready for a talk."""
+
+    async def create(self, **kwargs):
+        system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
+        if "practice partner" in system:
+            opening = "hasn't started" in user
+            answer = {
+                "reply": "Honestly, I'm not sure March 3 works for me."
+                if opening
+                else "I hear you. Could we at least agree what would make us move it?",
+                "note": None if opening else "Naming what matters to you first helped; Bob can answer that.",
+            }
+            content = json.dumps(answer)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+        if "where it could get hard" in system:
+            answer = {
+                "points": [
+                    {
+                        "title": "Timing",
+                        "text": "Agreeing a date can stall when one of you needs more time.",
+                        "try_saying": "Could we pick a date and agree what would make us move it?",
+                        "cites": [],
+                    }
+                ],
+                "motivators": [],
+                "watch_for": [],
+            }
+        elif "first words" in system:
+            warmer = "warmer" in user
+            answer = {
+                "lines": [
+                    {"text": "I'm glad we're doing this." if warmer else "I'd like us to find a date we both trust.",
+                     "why": "Warm start" if warmer else "Shared aim"},
+                    {"text": "Can I start with what matters to me?", "why": "Opens gently"},
+                    {"text": "I've been thinking about the launch a lot.", "why": "Honest"},
+                ]
+            }
+        else:
+            answer = {
+                "clarity": {"level": "strong", "note": "It says what happened."},
+                "directness": {"level": "fine", "note": "The ask is there."},
+                "warmth": {"level": "needs_care", "note": "It could sound like blame."},
+                "refinement": {
+                    "quote": "you don't care about my time",
+                    "instead": "I feel stretched when plans change late",
+                    "why": "It talks about how you feel, not what Bob thinks.",
+                },
+            }
+        content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
@@ -360,6 +447,14 @@ def main() -> None:
     from app.services.summary_service import summary_service
 
     summary_service.client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
+
+    from core import chat_analysis
+
+    chat_analysis.client = SimpleNamespace(chat=SimpleNamespace(completions=_ChatRead()))
+
+    from core import talk_coach
+
+    talk_coach.client = SimpleNamespace(chat=SimpleNamespace(completions=_Coach()))
 
     from app.main import create_app
 

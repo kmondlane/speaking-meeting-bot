@@ -33,9 +33,11 @@ Exit status is 1 if any step failed.
 
 import asyncio
 import base64
+import datetime
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -45,6 +47,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -274,8 +277,8 @@ def shown(locator):
 
 
 
-AUDIT_JS = r"""
-async (phone) => {
+# Colors and contrast, shared by AUDIT_JS and CONTRAST_JS.
+_COLOR_JS = r"""
   // Measure settled colors, not a hover or step change halfway through its transition.
   const moving = document.getAnimations().filter((a) => a instanceof CSSTransition);
   await Promise.race([
@@ -317,6 +320,23 @@ async (phone) => {
     for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
     return { bg, opacity };
   };
+  // [ratio, needed] for an element's own text on what's behind it (WCAG AA).
+  const contrastOf = (el) => {
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    const b = background(el);
+    if (!fg || !b) return null;
+    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
+    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    return [ratio(text, b.bg), size >= 24 || (bold && size >= 18.66) ? 3 : 4.5];
+  };
+"""
+
+AUDIT_JS = (
+    r"""
+async (phone) => {"""
+    + _COLOR_JS
+    + r"""
   const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 50);
   const out = { contrast: [], targets: [] };
   for (const el of document.querySelectorAll("body *")) {
@@ -324,14 +344,9 @@ async (phone) => {
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
     if (!own || !shown(el)) continue;
     if (el.closest("[aria-hidden='true'],[disabled],[aria-disabled='true']")) continue;
-    const cs = getComputedStyle(el);
-    const fg = parse(cs.color);
-    const b = background(el);
-    if (!fg || !b) continue;
-    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
-    const r = ratio(text, b.bg);
-    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
-    const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+    const measured = contrastOf(el);
+    if (!measured) continue;
+    const [r, need] = measured;
     if (r < need) out.contrast.push(`${r.toFixed(1)}:1 (needs ${need}) "${el.innerText.trim().replace(/\s+/g, " ").slice(0, 40)}"`);
   }
   if (phone) {
@@ -348,6 +363,29 @@ async (phone) => {
   return out;
 }
 """
+)
+
+# The contrast of one element's text, for steps that must not let a finding
+# through (the audit above only reports).
+CONTRAST_JS = (
+    r"""
+async (el) => {"""
+    + _COLOR_JS
+    + r"""
+  const measured = contrastOf(el);
+  return measured && { ratio: measured[0], need: measured[1], text: el.innerText.trim() };
+}
+"""
+)
+
+
+async def assert_readable(locator) -> None:
+    """Fail if the element's text is below WCAG AA contrast (4.5:1, or 3:1 when large)."""
+    found = await locator.evaluate(CONTRAST_JS)
+    assert found, "couldn't measure the contrast"
+    assert found["ratio"] >= found["need"], (
+        f"{found['ratio']:.1f}:1 (needs {found['need']}) {found['text']!r}"
+    )
 
 
 class Walk:
@@ -688,6 +726,88 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shared_bob.get_by_text("WhatsApp Chat.txt")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text("my notes.md")).to_have_count(0)
 
+    async def get_ready():
+        """Talk setup extras (session_setup_identity_11, _12, _7, _2, _4).
+        Bob wasn't brought in from WhatsApp, so nothing is read from a chat."""
+        await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Look for where it could get hard").click()
+        point = alice.get_by_role("article", name="Timing")
+        await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)
+        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("From your goal and your notes only")
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "get-ready")
+
+        await alice.get_by_role("tab", name="Opening lines").click()
+        await alice.get_by_role("button", name="Suggest opening lines").click()
+        lines = alice.get_by_role("list", name="Suggested opening lines").get_by_role("listitem")
+        await expect(lines).to_have_count(3, timeout=WAIT)
+        await lines.first.get_by_role("button", name="Add to my notes").click()
+        await expect(lines.first.get_by_role("button", name="Added to your notes")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Warmer").click()
+        await expect(alice.get_by_text("I'm glad we're doing this.")).to_be_visible(timeout=WAIT)
+
+        await alice.get_by_role("tab", name="Draft and check").click()
+        await alice.get_by_label("What you want to say").fill(
+            "Bob, it feels like you don't care about my time when plans change."
+        )
+        await alice.get_by_role("button", name="Check how it might land").click()
+        landing = alice.get_by_role("region", name="How it might land")
+        await expect(landing).to_contain_text("Needs care", timeout=WAIT)
+        await expect(landing).to_contain_text("Strong")
+        await _midshot(alice, walk, "tone-check")
+        await alice.get_by_role("button", name="Use this change").click()
+        await expect(alice.get_by_label("What you want to say")).to_have_value(
+            re.compile("I feel stretched when plans change late")
+        )
+        await alice.get_by_role("button", name="Keep in my private notes").click()
+        await expect(alice.get_by_role("button", name="Kept in your notes")).to_be_visible(timeout=WAIT)
+
+        await alice.get_by_role("link", name="Back to the talk").click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
+        note = alice.locator("#prep-note")
+        await expect(note).to_have_value(re.compile("Opening line: "), timeout=WAIT)
+        await expect(note).to_have_value(re.compile("I feel stretched when plans change late"))
+
+        # Bob gets ready from his invite page; his never reads anyone's chat.
+        await bob.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
+        await bob.wait_for_url(re.compile(r".*/invite/[^/]+/prepare$"), timeout=WAIT)
+        await expect(bob.get_by_text("For your talk with Alice")).to_be_visible(timeout=WAIT)
+        await bob.get_by_role("button", name="Look for where it could get hard").click()
+        await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
+        await bob.get_by_role("link", name="Back to the talk").click()
+        await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
+
+    async def rehearses():
+        """Rehearsal (session_setup_identity_15, _10, _17): Diadi plays Bob,
+        always labelled as a rehearsal."""
+        talk_url = alice.url
+        await alice.goto(f"{talk_url}/prepare")
+        await alice.get_by_role("link", name=re.compile("Rehearse with Diadi")).click()
+        await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/rehearse$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Rehearse")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("It's a rehearsal, not Bob")).to_be_visible()
+        await alice.get_by_role("radio", name=re.compile("Pushes back")).click()
+        await alice.get_by_role("radio", name=re.compile("^More")).click()
+        await alice.get_by_role("radio", name=re.compile("A hard moment")).click()
+        await _midshot(alice, walk, "rehearsal-setup")
+        await alice.get_by_role("button", name="Start rehearsal").click()
+        lines = alice.get_by_role("list", name="Rehearsal").get_by_role("listitem")
+        await expect(lines.first).to_contain_text("Diadi as Bob", timeout=WAIT)
+        await expect(lines.first).to_contain_text("not sure March 3 works")
+        await expect(alice.get_by_test_id("rehearsal-label")).to_contain_text(
+            "A rehearsal: Diadi is playing Bob, not Bob, from your goal and your notes only."
+        )
+        await alice.get_by_label("What you say").fill("It matters to me that we pick a date today.")
+        await alice.get_by_role("button", name="Send").click()
+        await expect(alice.get_by_test_id("coaching-note")).to_contain_text("Naming what matters", timeout=WAIT)
+        await expect(alice.get_by_text("Could we at least agree what would make us move it?")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "rehearsal")
+        await alice.goto(talk_url)
+        await expect(alice.get_by_role("link", name=re.compile("Get ready with Diadi"))).to_be_visible(timeout=WAIT)
+
     async def alice_starts():
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
@@ -731,6 +851,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("70%").first).to_be_visible()
+        await _midshot(alice, walk, "live-room")
         # Speaking timer from the same durations.
         await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
         if state.get("anonymous"):
@@ -762,7 +883,16 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # Either person stops the facilitator at once; it comes back only when
         # both agree (PRD 7.6). Alice pauses and asks; Bob agrees.
         since = len(bot.received)
+        # Pausing asks first (session_setup_identity_21); Cancel leaves it on.
         await alice.get_by_role("button", name="Pause Facilitation").click()
+        confirm = alice.get_by_role("alertdialog", name="Pause the facilitator?")
+        await expect(confirm).to_contain_text("both agree", timeout=WAIT)
+        await _midshot(alice, walk, "pause-confirm")
+        await confirm.get_by_role("button", name="Cancel").click()
+        await expect(confirm).to_have_count(0)
+        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
+        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await confirm.get_by_role("button", name="Pause it").click()
         await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
         since = len(bot.received)
@@ -815,6 +945,8 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
 
     await walk.step("Bob opens the invite and accepts", bob_accepts, True)
     await walk.step("Bob shares a chat export and keeps a private note; Alice adds a private file", prep)
+    await walk.step("Alice gets ready: where it could get hard, opening lines and a tone check", get_ready)
+    await walk.step("Alice rehearses with Diadi playing Bob, labelled as a rehearsal", rehearses)
     await walk.step("Alice sees Bob is ready and starts the talk", alice_starts, True)
     await walk.step("Bob's invite page gives him the meeting link during the talk", bob_during)
     await walk.step("The bot joins and Alice sees its status and the talk balance", bot_talks)
@@ -842,10 +974,13 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
             await expect(dialog).to_be_visible(timeout=WAIT)
             if "tension" in (await dialog.inner_text()).lower():
                 break
-            await dialog.get_by_role("button", name="Continue").first.click()
+            await dialog.get_by_role("button", name=re.compile("^(Continue|Got it|Skip)$")).first.click()
             await alice.wait_for_timeout(500)
         await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        await dialog.get_by_role("button", name="Continue").first.click()
+        # The tension card (session_setup_identity_19) offers a breath or "We're okay".
+        await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
+        await _midshot(alice, walk, "tension-card")
+        await dialog.get_by_role("button", name="We're okay").click()
 
     await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
 
@@ -894,6 +1029,46 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
     await walk.step("Alice turns on Remember our talks", remember)
 
 
+
+async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
+    async def profile_and_artifacts():
+        # The partner profile at the newest design: health in words inside
+        # the ring, facts only in the insight card, and the talk's files.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
+        await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
+        word = alice.get_by_test_id("health-word")
+        await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
+        await expect(alice.get_by_role("main")).not_to_contain_text("%")
+        standing = alice.get_by_role("region", name="Where things stand")
+        await expect(standing).to_contain_text(re.compile(r"You had a talk today|since your last talk"))
+        await expect(standing.get_by_role("link", name="Start a talk")).to_be_visible()
+        contact = alice.get_by_role("region", name="Contact")
+        await expect(contact).to_contain_text("1 talk together")
+
+        artifacts = alice.get_by_role("region", name="Artifacts")
+        files = artifacts.get_by_role("list", name="Files")
+        await expect(files.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
+        await expect(files.get_by_role("listitem").filter(has_text="WhatsApp Chat.txt")).to_contain_text("Visible to both")
+        await expect(files.get_by_role("listitem").filter(has_text="my notes.md")).to_contain_text("Only you")
+        await artifacts.get_by_role("tab", name="Private").click()
+        await expect(files.get_by_role("listitem")).to_have_count(1)
+        await expect(files).to_contain_text("my notes.md")
+        await _midshot(alice, walk, "profile")
+
+        # Everyone's artifacts, by person: Bob's private note never shows.
+        everyones = artifacts.get_by_role("link", name="Everyone's")
+        await assert_readable(everyones)
+        await everyones.click()
+        await alice.wait_for_url("**/artifacts", timeout=WAIT)
+        bob_files = alice.get_by_role("region", name="Bob")
+        await expect(bob_files).to_contain_text("1 shared, 1 only yours", timeout=WAIT)
+        await assert_readable(bob_files.get_by_text("B", exact=True))
+        await expect(alice.get_by_role("main")).not_to_contain_text(state["bob_note"])
+
+    await walk.step("Alice's page for Bob shows health in words, where things stand and their files", profile_and_artifacts)
+
+
 async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     async def recap():
         await bob.goto(f"{WEB}/invite/{state['token']}")
@@ -926,6 +1101,7 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob answers on a follow-up", reply)
     await walk.step("Bob checks in too", check_in)
     await walk.step("Bob turns on Remember and both see the shared health status", remember_and_health)
+
 
 
 async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
@@ -999,6 +1175,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         # Bob doesn't: one line, no number, and no way to link.
         await bob.goto(f"{WEB}/account")
         await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
+        await assert_readable(bob.get_by_role("link", name="Manage sync"))
         await expect(bob.get_by_text("0009")).to_have_count(0)
         await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
@@ -1116,6 +1293,23 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+# Zones that change their clocks, for the export step (export_time_zone).
+DST_ZONES = ("America/New_York", "Australia/Sydney", "Europe/London", "America/Santiago")
+
+
+def export_time_zone(at: int = 1741860000) -> str:
+    """A zone whose offset today differs from its offset at `at` (Dana's
+    March messages in the stand-in), so the export step crosses a clock
+    change on any machine and in CI. Falls back to New York, still not UTC."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    then = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+    for name in DST_ZONES:
+        zone = pytz.timezone(name)
+        if now.astimezone(zone).utcoffset() != then.astimezone(zone).utcoffset():
+            return name
+    return DST_ZONES[0]
+
+
 async def _midshot(page: Page, walk: Walk, label: str) -> None:
     """A screenshot partway through a step, for checking a state against its design."""
     await page.wait_for_timeout(300)
@@ -1224,7 +1418,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # a chat she doesn't pick (docs/diadi-first-run.md, step 3).
         read_before = len(waha_calls("chat_messages"))
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people").click()
+        bring_in = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people")
+        await assert_readable(bring_in)
+        await bring_in.click()
         await alice.wait_for_url("**/partners/import", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Select WhatsApp History")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Number ending 0009")).to_be_visible(timeout=WAIT)
@@ -1261,6 +1457,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name=re.compile("Sync history with"))).to_contain_text("Dana")
         whatsapp = alice.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_text("Connected")).to_be_visible(timeout=WAIT)
+        await assert_readable(whatsapp.get_by_text("Connected"))
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
         await whatsapp.get_by_role("button", name="Sync again").click()
@@ -1274,13 +1471,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
 
-        await alice.get_by_role("link", name=re.compile("Add a chat export")).click()
-        await alice.wait_for_url("**/history/export", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Open your chat with Dana")).to_be_visible()
-        await _midshot(alice, walk, "export-guide")
+        # The export is read in a browser set to a zone whose clocks have
+        # changed between Dana's March messages and today, whatever zone this
+        # machine or CI is in, so the overlap must line up across the change.
+        zone = export_time_zone()
+        context = await alice.context.browser.new_context(
+            viewport=alice.viewport_size,
+            ignore_https_errors=LOCAL_TLS,
+            timezone_id=zone,
+            storage_state=await alice.context.storage_state(),
+        )
+        try:
+            page = await context.new_page()
+            await page.goto(alice.url)
+            await adds_danas_export(page, zone)
+        finally:
+            await context.close()
+
+    async def adds_danas_export(page: Page, zone: str):
+        await page.get_by_role("link", name=re.compile("Add a chat export")).click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
+        await expect(page.get_by_text("Open your chat with Dana")).to_be_visible()
+        await _midshot(page, walk, "export-guide")
         # The export is in the phone's local time: this browser's.
-        local = await alice.evaluate(
+        assert await page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
+        local = await page.evaluate(
             """() => [1741860000, 1741863600].map((s) => {
                 const d = new Date(s * 1000), p = (n) => String(n).padStart(2, "0");
                 return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -1292,17 +1508,101 @@ async def first_run(alice: Page, walk: Walk) -> None:
             f"{local[0]} - Dana: Are we still on for Sunday?\n"
             f"{local[1]} - Alice: Yes! I'll bring the kids.\n"
         )
-        async with alice.expect_file_chooser() as chooser:
-            await alice.get_by_role("button", name="Got it, I have my file").click()
+        async with page.expect_file_chooser() as chooser:
+            await page.get_by_role("button", name="Got it, I have my file").click()
         await (await chooser.value).set_files(
             {"name": "WhatsApp Chat with Dana.txt", "mimeType": "text/plain", "buffer": export.encode()}
         )
-        await expect(alice.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
-        await alice.get_by_role("button", name="Back to Dana's history").click()
-        await alice.wait_for_url("**/history", timeout=WAIT)
+        await expect(page.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Dana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        whatsapp = page.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4", timeout=WAIT)
         await expect(whatsapp).to_contain_text("2025")
-        await _midshot(alice, walk, "history")
+        await _midshot(page, walk, "history")
+
+    async def manages_sync():
+        # Manage sync (Stitch _5): leave a word out, forget one chat.
+        await alice.goto(f"{WEB}/account")
+        manage = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Manage sync")
+        await assert_readable(manage)
+        await manage.click()
+        await alice.wait_for_url("**/account/whatsapp", timeout=WAIT)
+        await expect(alice.get_by_role("region", name="Linked phone")).to_contain_text("Number ending 0009", timeout=WAIT)
+        kept = alice.get_by_role("list", name="Chats Diadi keeps")
+        await expect(kept.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("4 messages, from your phone")
+        await expect(kept.get_by_role("listitem").filter(has_text="Eli")).to_contain_text("1 message, from your phone")
+
+        await alice.get_by_label("A word to leave out").fill("Kids")
+        await alice.get_by_role("button", name="Add word").click()
+        await alice.get_by_role("group", name="Confirm").get_by_role("button", name="Leave it out").click()
+        await expect(alice.get_by_role("status")).to_contain_text("1 kept message was deleted", timeout=WAIT)
+        await expect(alice.get_by_role("list", name="Words left out")).to_contain_text("kids")
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("3 messages", timeout=WAIT)
+        await _midshot(alice, walk, "manage-sync")
+
+        await kept.get_by_role("checkbox", name=re.compile("Eli")).check()
+        bar = alice.get_by_role("group", name="With the selected people")
+        await bar.get_by_role("button", name="Delete messages").click()
+        await bar.get_by_role("button", name="Delete for good").click()
+        await expect(kept.get_by_role("listitem")).to_have_count(1, timeout=WAIT)
+        await expect(kept).not_to_contain_text("Eli")
+        # Eli stays someone Alice knows; only the chat is gone.
+        await alice.goto(f"{WEB}/partners")
+        await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
+
+    async def reads_danas_chat_for_alice_alone():
+        # Diadi reads the chat for Alice, cites the messages each point comes
+        # from, and turns a suggested goal into a talk (Stitch _25, _21, _27).
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+        dana_id = alice.url.rsplit("/", 1)[-1]
+        insight = alice.get_by_role("region", name="Insight")
+        await expect(insight).to_contain_text("Plans with the kids come up most between you.", timeout=WAIT)
+        await expect(insight).to_contain_text("Only you see this")
+        await insight.get_by_role("button", name=re.compile(r"From 2 messages")).click()
+        # The stand-in cites the first and the last message it read: Dana's photo is last.
+        await expect(insight.get_by_role("list", name="Where this comes from")).to_contain_text("[photo]")
+        await _midshot(alice, walk, "insight")
+
+        await alice.get_by_role("link", name=re.compile("Growth path")).click()
+        await expect(alice.get_by_role("heading", name="Growth path")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("article", name="Fix a regular Sunday")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("You make plans together, often about the kids.")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "growth-path")
+
+        await alice.get_by_role("button", name="Adopt this goal").click()
+        await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
+        await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        if not await alice.locator("#creatorName").input_value():
+            await alice.locator("#creatorName").fill("Alice")
+        if not await alice.locator("#relationshipContext").input_value():
+            await alice.locator("#relationshipContext").fill("My cousin")
+        await alice.get_by_role("button", name="Continue to Setup").click()
+        await expect(alice.locator("#goal")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
+        assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
+
+        await alice.goto(f"{WEB}/partners/{dana_id}/journey")
+        await expect(alice.get_by_role("heading", name="Journey")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Once you and Dana have talks")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_test_id("moment")).to_contain_text("Sunday plans")
+        await expect(alice.get_by_role("region", name="Your chat, counted")).to_contain_text("1 from you")
+        await _midshot(alice, walk, "journey")
+
+        # Nobody else can ask for it: another browser, without Alice's session.
+        other = await alice.context.browser.new_context(ignore_https_errors=LOCAL_TLS)
+        try:
+            stranger = await other.new_page()
+            await stranger.goto(f"{WEB}/hub")
+            status = await stranger.evaluate(
+                f"async () => (await fetch('/api/partners/{dana_id}/analysis')).status"
+            )
+            assert status == 404, status
+        finally:
+            await other.close()
 
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
@@ -1335,6 +1635,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
+    await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
+    await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 
@@ -1366,6 +1668,9 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
 
         async def alice_wants_note_emails():
@@ -1377,6 +1682,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         if MODE == "production":
             await walk.step("Alice asks to be emailed when Bob adds a note", alice_wants_note_emails)
         await bob_after(bob, walk, state)
+        await alice_sees_bobs_profile(alice, walk, state)
 
         async def alice_gets_note_email():
             link = mailed_link(alice_email, "A new note on what you agreed in Diadi")
@@ -1580,8 +1886,12 @@ async def phone(pw, report: Report) -> None:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
         await make_talk(alice, walk, state, anonymous=True)
         await invite_and_start(alice, bob, walk, state, bot)
+        # Bob's open invite page would read Alice's coming note itself and clear
+        # its new-note mark before he comes back to look; park it.
+        await bob.goto("about:blank")
         await end_and_recap(alice, walk, state, bot)
         await bob_after(bob, walk, state)
+        await alice_sees_bobs_profile(alice, walk, state)
         await talk_request(alice, bob, walk, state)
         await walk.narrow(alice, [
             "/hub", "/talks/new", "/partners", "/partners/new", "/account",
@@ -1610,6 +1920,10 @@ async def phone(pw, report: Report) -> None:
 
 
 async def main() -> int:
+    # Start from nothing: the backend restores this backup when it starts, and
+    # a run's leftovers (stand-in WhatsApp groups reuse the same ids) would
+    # catch the next run's messages.
+    shutil.rmtree(OUT / "server", ignore_errors=True)
     (OUT / "server").mkdir(parents=True, exist_ok=True)
     report = Report()
     server = Server(OUT / "server" / "backup" / "diadi.db")

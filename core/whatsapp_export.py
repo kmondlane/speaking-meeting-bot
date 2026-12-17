@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+import pytz
+
 from core.whatsapp_gateway import ChatMessage
 
 # The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
@@ -91,7 +93,7 @@ def _when(date: str, time: str, ampm: Optional[str], order: str) -> Optional[dat
         hour = hour % 12 + (12 if pm else 0)
     try:
         # The export has no time zone: this is the phone's local time, moved
-        # to UTC by to_messages with the browser's offset.
+        # to UTC by to_messages with the browser's time zone.
         return datetime(year, month, day, hour, minute, second, tzinfo=timezone.utc)
     except ValueError:
         return None
@@ -171,20 +173,46 @@ def who_is_me(parsed: Parsed, partner_name: str, me: Optional[str]) -> Optional[
     return next(s for s in parsed.senders if s != matches[0])
 
 
+def _zone(name: Optional[str]) -> Optional[pytz.BaseTzInfo]:
+    """The named time zone ("Europe/London"), or None if there's no such zone."""
+    if not name:
+        return None
+    try:
+        return pytz.timezone(name)
+    except (pytz.UnknownTimeZoneError, ValueError):
+        return None
+
+
 def to_messages(
-    parsed: Parsed, me: str, utc_offset_minutes: int = 0
+    parsed: Parsed,
+    me: str,
+    utc_offset_minutes: int = 0,
+    time_zone: Optional[str] = None,
 ) -> list[ChatMessage]:
-    """Messages to keep, in UTC. `utc_offset_minutes` is the phone's offset
-    (London in summer: 60), taken from the browser that sends the file.
+    """Messages to keep, in UTC.
+
+    `time_zone` is the phone's zone ("Europe/London"), taken from the browser
+    that sends the file. Each message is moved to UTC with the offset its own
+    date had there, so a chat that runs across a clock change lines up with
+    what the linked phone gave. Without a zone Diadi knows, every message
+    gets `utc_offset_minutes` (London in summer: 60).
 
     Each id comes from its content, so sending the same export twice, or one
     that overlaps an earlier one, adds nothing twice."""
+    zone = _zone(time_zone)
     shift = timedelta(minutes=max(-14 * 60, min(14 * 60, utc_offset_minutes)))
     out = []
     repeats: dict[tuple, int] = {}
     for sender, when, body in parsed.lines:
         from_me = sender == me
-        stamp = (when - shift).isoformat()
+        if zone is not None:
+            # In the hour a clock goes back, a time happens twice; Diadi takes
+            # the later one. A time skipped when it goes forward is read with
+            # the offset from before the change.
+            local = zone.localize(when.replace(tzinfo=None), is_dst=False)
+            stamp = local.astimezone(timezone.utc).isoformat()
+        else:
+            stamp = (when - shift).isoformat()
         # "ok" twice in one minute is two messages: number the repeats.
         same = (stamp[:16], from_me, body)
         repeats[same] = repeats.get(same, 0) + 1
