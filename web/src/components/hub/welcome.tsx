@@ -26,7 +26,7 @@ export function Welcome() {
   const whatsappHref =
     link?.can_link && link.state === "linked" ? "/partners/import" : "/account#whatsapp";
   return (
-    <div className="relative mx-auto flex max-w-md flex-col items-center overflow-x-clip px-2 pb-16 pt-6 text-center">
+    <div className="relative mx-auto flex max-w-md flex-col items-center overflow-x-clip pb-4 text-center">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[420px] w-[140%] -translate-x-1/2 rounded-b-[50%] bg-gradient-to-b from-primary/10 to-transparent blur-3xl"
@@ -126,7 +126,7 @@ export function YourPeople({ partners }: { partners: PartnerSummary[] }) {
         >
           Your people
         </h2>
-        <Link href="/partners/new" className="text-sm font-semibold text-secondary hover:underline">
+        <Link href="/partners/new" className="-my-3 inline-flex min-h-11 items-center px-1 text-sm font-semibold text-secondary hover:underline">
           Add someone
         </Link>
       </div>
