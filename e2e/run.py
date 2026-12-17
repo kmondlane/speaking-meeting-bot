@@ -33,6 +33,7 @@ Exit status is 1 if any step failed.
 
 import asyncio
 import base64
+import datetime
 import json
 import os
 import re
@@ -46,6 +47,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -275,8 +277,8 @@ def shown(locator):
 
 
 
-AUDIT_JS = r"""
-async (phone) => {
+# Colors and contrast, shared by AUDIT_JS and CONTRAST_JS.
+_COLOR_JS = r"""
   // Measure settled colors, not a hover or step change halfway through its transition.
   const moving = document.getAnimations().filter((a) => a instanceof CSSTransition);
   await Promise.race([
@@ -318,6 +320,23 @@ async (phone) => {
     for (let i = layers.length - 1; i >= 0; i--) bg = over(layers[i], bg);
     return { bg, opacity };
   };
+  // [ratio, needed] for an element's own text on what's behind it (WCAG AA).
+  const contrastOf = (el) => {
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    const b = background(el);
+    if (!fg || !b) return null;
+    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
+    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
+    return [ratio(text, b.bg), size >= 24 || (bold && size >= 18.66) ? 3 : 4.5];
+  };
+"""
+
+AUDIT_JS = (
+    r"""
+async (phone) => {"""
+    + _COLOR_JS
+    + r"""
   const label = (el) => (el.getAttribute("aria-label") || el.innerText || el.value || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 50);
   const out = { contrast: [], targets: [] };
   for (const el of document.querySelectorAll("body *")) {
@@ -325,14 +344,9 @@ async (phone) => {
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
     if (!own || !shown(el)) continue;
     if (el.closest("[aria-hidden='true'],[disabled],[aria-disabled='true']")) continue;
-    const cs = getComputedStyle(el);
-    const fg = parse(cs.color);
-    const b = background(el);
-    if (!fg || !b) continue;
-    const text = over([fg[0], fg[1], fg[2], fg[3] * b.opacity], b.bg);
-    const r = ratio(text, b.bg);
-    const size = parseFloat(cs.fontSize), bold = parseInt(cs.fontWeight, 10) >= 700;
-    const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
+    const measured = contrastOf(el);
+    if (!measured) continue;
+    const [r, need] = measured;
     if (r < need) out.contrast.push(`${r.toFixed(1)}:1 (needs ${need}) "${el.innerText.trim().replace(/\s+/g, " ").slice(0, 40)}"`);
   }
   if (phone) {
@@ -349,6 +363,29 @@ async (phone) => {
   return out;
 }
 """
+)
+
+# The contrast of one element's text, for steps that must not let a finding
+# through (the audit above only reports).
+CONTRAST_JS = (
+    r"""
+async (el) => {"""
+    + _COLOR_JS
+    + r"""
+  const measured = contrastOf(el);
+  return measured && { ratio: measured[0], need: measured[1], text: el.innerText.trim() };
+}
+"""
+)
+
+
+async def assert_readable(locator) -> None:
+    """Fail if the element's text is below WCAG AA contrast (4.5:1, or 3:1 when large)."""
+    found = await locator.evaluate(CONTRAST_JS)
+    assert found, "couldn't measure the contrast"
+    assert found["ratio"] >= found["need"], (
+        f"{found['ratio']:.1f}:1 (needs {found['need']}) {found['text']!r}"
+    )
 
 
 class Walk:
@@ -1097,6 +1134,23 @@ PIXEL_PNG = base64.b64decode(
 )
 
 
+# Zones that change their clocks, for the export step (export_time_zone).
+DST_ZONES = ("America/New_York", "Australia/Sydney", "Europe/London", "America/Santiago")
+
+
+def export_time_zone(at: int = 1741860000) -> str:
+    """A zone whose offset today differs from its offset at `at` (Dana's
+    March messages in the stand-in), so the export step crosses a clock
+    change on any machine and in CI. Falls back to New York, still not UTC."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    then = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+    for name in DST_ZONES:
+        zone = pytz.timezone(name)
+        if now.astimezone(zone).utcoffset() != then.astimezone(zone).utcoffset():
+            return name
+    return DST_ZONES[0]
+
+
 async def _midshot(page: Page, walk: Walk, label: str) -> None:
     """A screenshot partway through a step, for checking a state against its design."""
     await page.wait_for_timeout(300)
@@ -1205,7 +1259,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # a chat she doesn't pick (docs/diadi-first-run.md, step 3).
         read_before = len(waha_calls("chat_messages"))
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people").click()
+        bring_in = alice.get_by_role("group", name="WhatsApp").get_by_role("link", name="Bring in my people")
+        await assert_readable(bring_in)
+        await bring_in.click()
         await alice.wait_for_url("**/partners/import", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Select WhatsApp History")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Number ending 0009")).to_be_visible(timeout=WAIT)
@@ -1242,6 +1298,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name=re.compile("Sync history with"))).to_contain_text("Dana")
         whatsapp = alice.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_text("Connected")).to_be_visible(timeout=WAIT)
+        await assert_readable(whatsapp.get_by_text("Connected"))
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
         await whatsapp.get_by_role("button", name="Sync again").click()
@@ -1255,13 +1312,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
 
-        await alice.get_by_role("link", name=re.compile("Add a chat export")).click()
-        await alice.wait_for_url("**/history/export", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Open your chat with Dana")).to_be_visible()
-        await _midshot(alice, walk, "export-guide")
+        # The export is read in a browser set to a zone whose clocks have
+        # changed between Dana's March messages and today, whatever zone this
+        # machine or CI is in, so the overlap must line up across the change.
+        zone = export_time_zone()
+        context = await alice.context.browser.new_context(
+            viewport=alice.viewport_size,
+            ignore_https_errors=LOCAL_TLS,
+            timezone_id=zone,
+            storage_state=await alice.context.storage_state(),
+        )
+        try:
+            page = await context.new_page()
+            await page.goto(alice.url)
+            await adds_danas_export(page, zone)
+        finally:
+            await context.close()
+
+    async def adds_danas_export(page: Page, zone: str):
+        await page.get_by_role("link", name=re.compile("Add a chat export")).click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_role("heading", name=re.compile("How to export"))).to_be_visible(timeout=WAIT)
+        await expect(page.get_by_text("Open your chat with Dana")).to_be_visible()
+        await _midshot(page, walk, "export-guide")
         # The export is in the phone's local time: this browser's.
-        local = await alice.evaluate(
+        assert await page.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone") == zone
+        local = await page.evaluate(
             """() => [1741860000, 1741863600].map((s) => {
                 const d = new Date(s * 1000), p = (n) => String(n).padStart(2, "0");
                 return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}, ${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -1273,17 +1349,18 @@ async def first_run(alice: Page, walk: Walk) -> None:
             f"{local[0]} - Dana: Are we still on for Sunday?\n"
             f"{local[1]} - Alice: Yes! I'll bring the kids.\n"
         )
-        async with alice.expect_file_chooser() as chooser:
-            await alice.get_by_role("button", name="Got it, I have my file").click()
+        async with page.expect_file_chooser() as chooser:
+            await page.get_by_role("button", name="Got it, I have my file").click()
         await (await chooser.value).set_files(
             {"name": "WhatsApp Chat with Dana.txt", "mimeType": "text/plain", "buffer": export.encode()}
         )
-        await expect(alice.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
-        await alice.get_by_role("button", name="Back to Dana's history").click()
-        await alice.wait_for_url("**/history", timeout=WAIT)
+        await expect(page.get_by_role("status")).to_contain_text("1 message added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Dana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        whatsapp = page.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4", timeout=WAIT)
         await expect(whatsapp).to_contain_text("2025")
-        await _midshot(alice, walk, "history")
+        await _midshot(page, walk, "history")
 
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.

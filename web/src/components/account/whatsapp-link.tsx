@@ -290,7 +290,7 @@ function LinkedRow({ link }: { link: WhatsAppLink }) {
         </p>
         <Link
           href="/partners/import"
-          className="mt-3 inline-flex min-h-11 items-center rounded-full bg-primary/10 px-5 text-sm font-bold text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="mt-3 inline-flex min-h-11 items-center rounded-full bg-primary/10 px-5 text-sm font-bold text-foreground transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           Bring in my people
         </Link>
