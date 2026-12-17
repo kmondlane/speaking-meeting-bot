@@ -62,6 +62,12 @@ async def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS preferences (
+                owner TEXT PRIMARY KEY,
+                facilitator TEXT,
+                updated_at TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS sign_in_tokens (
                 token_hash TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
@@ -472,6 +478,7 @@ async def delete_account(account_id: str) -> None:
     )
     await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
     await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+    await db.execute("DELETE FROM preferences WHERE owner = ?", (f"account:{account_id}",))
     await db.commit()
 
 
@@ -912,4 +919,24 @@ async def delete_partners_of(account_id: str, session_ids: list[str]) -> None:
             "DELETE FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL",
             (session_id,),
         )
+    await db.commit()
+
+
+async def get_preferences(owner: str) -> Optional[dict]:
+    """A person's settings, by 'account:<id>' or 'session:<id>'."""
+    cursor = await get_db().execute(
+        "SELECT facilitator, updated_at FROM preferences WHERE owner = ?", (owner,)
+    )
+    row = await cursor.fetchone()
+    return {"facilitator": row[0], "updated_at": row[1]} if row else None
+
+
+async def set_preferences(owner: str, facilitator: Optional[str], now: str) -> None:
+    db = get_db()
+    await db.execute(
+        "INSERT INTO preferences (owner, facilitator, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(owner) DO UPDATE SET facilitator = excluded.facilitator, "
+        "updated_at = excluded.updated_at",
+        (owner, facilitator, now),
+    )
     await db.commit()

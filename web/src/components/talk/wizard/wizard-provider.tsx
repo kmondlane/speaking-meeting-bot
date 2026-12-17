@@ -168,7 +168,7 @@ type WizardAction =
 // Default Values
 // =============================================================================
 
-const DEFAULT_FACILITATOR_CONFIG: FacilitatorConfig = {
+export const DEFAULT_FACILITATOR_CONFIG: FacilitatorConfig = {
   persona: "neutral_mediator",
   interruptAuthority: true,
   directInquiry: true,

@@ -1110,6 +1110,44 @@ class WhatsAppDeploymentStatus(BaseModel):
     state: str = Field(..., description="'off', 'linked', 'not_linked' or 'unreachable'")
 
 
+# =============================================================================
+# Your profile and settings, from real counts (app/profile_routes.py)
+# =============================================================================
+
+
+class ProfileCounts(BaseModel):
+    talks_held: int
+    minutes_talked: int
+    people: int
+    agreements: int
+    follow_ups_done: int
+    coming_up: int
+
+
+class ProfileTalk(BaseModel):
+    talk_id: str
+    goal: str
+    other_name: str
+    status: str
+    when: str
+    role: str
+    invite_token: Optional[str] = None
+
+
+class Profile(BaseModel):
+    signed_in: bool
+    name: Optional[str] = None
+    email: Optional[str] = None
+    member_since: Optional[str] = None
+    counts: ProfileCounts
+    active: List[ProfileTalk]
+    recent: List[ProfileTalk]
+
+
+class Preferences(BaseModel):
+    facilitator: Optional[FacilitatorPersona] = None
+
+
 # ---------------------------------------------------------------------------
 # Goals: what each of your talks set out to do, and what came of it
 # ---------------------------------------------------------------------------
