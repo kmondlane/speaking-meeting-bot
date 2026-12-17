@@ -42,6 +42,7 @@ judgment call that is Kris's to make.
 | 5 | Analysis: insight, growth path (`_25`), dyad summary, goal, journey (`_21`, `_27`) | #24, draft, built on #23 |
 | 6 | Goals hub (`diadi_home_hub_3`, `_4`, `_6`, `_7`): `GET /goals`, `/goals` | #25, draft |
 | 7 | Events (`diadi_home_hub_5`) and Schedule a talk (`_8`): `/events`, `/events/new` | #26, draft, built on #25 |
+| 8 | Get ready (`session_setup_identity_11`, `_12`, `_7`, `_2`, `_4`): `/talks/<id>/prepare`, `/invite/<token>/prepare`, `POST /talks/{id}/coach/*` | #27, draft, built on #24 |
 
 The chat store is `core/chat_store.py` (Fernet, `DIADI_CHAT_KEY`), and the export
 parser is `core/whatsapp_export.py`. Routes are in `app/whatsapp_routes.py`.
@@ -52,8 +53,8 @@ the phone and export copies merged.
 5. ~~Analysis~~: done, #24 (`core/chat_analysis.py`, `app/analysis_routes.py`).
 6. ~~Goals hub~~: done, #25 (`app/goals_routes.py`).
 7. ~~Events and schedule~~: done, #26 (web only, reads `GET /goals`).
-8. **Talk setup extras**: friction points and motivators (`session_setup_identity_11`,
-   `_12`), opening lines (`_7`), drafting with a tone check (`_2`, `_4`).
+8. ~~Talk setup extras~~: done, #27 (`core/talk_coach.py`, `app/coach_routes.py`,
+   `web/src/components/prep/get-ready.tsx`).
 9. **Your profile and settings** (`user_hq_profile_1`, `_2`, `diadi_home_hub_1`), from
    real counts.
 10. **Live room** restyled after the designs, **without video**.
@@ -82,6 +83,7 @@ the phone and export copies merged.
 - A second browser context in e2e (e.g. a stranger) needs
   `new_context(ignore_https_errors=LOCAL_TLS)`, or the production-containers job
   fails on the self-signed certificate.
+- Talk ids aren't hex (e.g. `k5iUBtPzlREEmgA5SWoYLQ`): match `/talks/[A-Za-z0-9_-]+`.
 - Next's route announcer also has `role=alert`: scope alert checks, e.g.
   `page.locator("form").get_by_role("alert")`.
 - `pytest` on Windows: a plugin that sets `signal.SIGALRM = signal.SIGTERM` and
