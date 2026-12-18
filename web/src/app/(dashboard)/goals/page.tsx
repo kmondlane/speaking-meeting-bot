@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ArrowRight, PenLine, Search, UserRound } from "lucide-react";
+import { CalendarDays, Check, ArrowRight, PenLine, Plus, Search, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InlineErrorFallback } from "@/components/error";
+import { AddGoal } from "@/components/goals/add-goal";
 import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
 import { listGoals, parseError, postFollowUp } from "@/lib/api";
 import type { GoalItem, GoalList, GoalStage, GoalStep } from "@/lib/api/types";
@@ -18,7 +19,8 @@ import type { GoalItem, GoalList, GoalStage, GoalStep } from "@/lib/api/types";
  * Build), the "+12% emotional safety" tags and the "Strategic focus" card,
  * because nothing real stands behind them. Progress is a count: "1 of 3 done".
  * For people with no open goal, Diadi proposes one from a real talk or chat
- * (components/goals/proposals.tsx), and nothing when there is none.
+ * (components/goals/proposals.tsx), and nothing when there is none. "Add
+ * goal" keeps one of your own; it doesn't plan a call.
  */
 
 type Filter = "all" | "coming" | "follow_up" | "done";
@@ -58,6 +60,8 @@ export default function GoalsPage() {
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ["goals"], queryFn: listGoals });
   const [filter, setFilter] = React.useState<Filter>("all");
   const [query, setQuery] = React.useState("");
+  const [adding, setAdding] = React.useState(false);
+  const addButton = React.useRef<HTMLButtonElement>(null);
 
   const goals = data?.goals ?? [];
   const proposals = data?.proposals ?? [];
@@ -83,9 +87,30 @@ export default function GoalsPage() {
 
   return (
     <div className="page page-default flex flex-col gap-6">
-      <header>
+      <header className="flex items-center justify-between gap-4">
         <h1 className="font-serif text-4xl font-bold">Goals</h1>
+        <button
+          ref={addButton}
+          type="button"
+          aria-expanded={adding}
+          onClick={() => setAdding((v) => !v)}
+          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-5 text-sm font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          Add goal
+        </button>
       </header>
+      {adding && (
+        <AddGoal
+          onDone={() => {
+            setAdding(false);
+            // Where the new goal shows, whatever was being looked at.
+            setFilter("all");
+            setQuery("");
+            addButton.current?.focus();
+          }}
+        />
+      )}
 
       <label className="relative block">
         <span className="sr-only">Search goals</span>
@@ -120,12 +145,12 @@ export default function GoalsPage() {
       {isLoading && <div className="h-48 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}
       {error && <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />}
 
-      {data && goals.length === 0 && proposals.length === 0 && (
+      {data && goals.length === 0 && proposals.length === 0 && !adding && (
         <div className="rounded-[2rem] border border-dashed border-border p-8 text-center">
           <p className="font-serif text-xl font-semibold">No goals yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            When your chats or calls with someone point to a goal, Diadi suggests it here. Only you see
-            it, unless you bring it into a call.
+            Add one of your own. When your chats or calls with someone point to a goal, Diadi suggests
+            it here too. Only you see your goals, unless you bring one into a call.
           </p>
           <Link
             href="/write"

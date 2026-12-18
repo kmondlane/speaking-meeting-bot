@@ -1,5 +1,6 @@
 """Goals Diadi proposes for someone you have no goal with, and what you did
-with each: accepted (as it was, or in your own words) or dismissed.
+with each: accepted (as it was, or in your own words) or dismissed. Goals you
+wrote yourself are kept in the same place (add_own).
 
 A proposal only ever comes from what really happened between you and that
 person. There are two sources, and no model is asked here:
@@ -27,6 +28,7 @@ accepted goal is the person's own, kept as text like a talk's goal.
 from __future__ import annotations
 
 import hashlib
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
@@ -37,6 +39,8 @@ QUOTE_CHARS = 240
 # Proposals made from a chat start with this; from a talk, with "t".
 CHAT = "c"
 TALK = "t"
+# A goal the person wrote themselves, from no proposal.
+OWN = "o"
 
 
 def _now() -> str:
@@ -202,6 +206,14 @@ async def mark(
             (row_id, session_id, account_id, partner_id, proposal_id, status, goal, now, now),
         )
     await db.commit()
+
+
+async def add_own(
+    session_id: Optional[str], account_id: Optional[str], partner_id: str, goal: str
+) -> None:
+    """Keep a goal the person wrote themselves, for them alone."""
+    # A random id, so nothing of the words is left once the goal is let go.
+    await mark(session_id, account_id, partner_id, OWN + uuid.uuid4().hex[:12], "saved", goal)
 
 
 async def let_go(

@@ -22,7 +22,12 @@ export function dismissGoalProposal(proposal: GoalProposal): Promise<void> {
   });
 }
 
-/** Stop keeping a goal you accepted. */
+/** Keep a goal of your own with someone. No call is planned. */
+export function addGoal(partnerId: string, goal: string): Promise<void> {
+  return apiRequest<void>("/goals/saved", { method: "POST", body: { partner_id: partnerId, goal } });
+}
+
+/** Stop keeping a goal you accepted or wrote. */
 export function removeSavedGoal(goalId: string): Promise<void> {
   return apiRequest<void>(`/goals/saved/${encodeURIComponent(goalId)}`, { method: "DELETE" });
 }

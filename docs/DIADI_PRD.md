@@ -176,6 +176,7 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 
 **Goals**
 - A goal is private to one person until they bring it into a call (8.3)
+- Add a goal of your own with someone, without planning a call
 
 ### 4.2 Alpha Stretch (P1)
 - Facilitator parameter tuning

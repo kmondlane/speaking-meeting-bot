@@ -2027,6 +2027,21 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("button", name="Remove").click()
         await expect(goal).to_have_count(0, timeout=WAIT)
 
+        # A goal of her own is only kept: no call is planned.
+        await alice.get_by_role("button", name="Add goal").click()
+        form = alice.get_by_role("region", name="Add a goal")
+        await form.get_by_label("With").select_option(label="Dana")
+        await form.get_by_label("Your goal", exact=True).fill("Cook together once a month")
+        await _midshot(alice, walk, "goals-add")
+        await form.get_by_role("button", name="Save goal").click()
+        goal = alice.get_by_role("article", name="Cook together once a month")
+        await expect(goal.get_by_test_id("goal-progress")).to_have_text("Only you see this", timeout=WAIT)
+        await expect(goal).to_contain_text("With Dana")
+        await expect(form).to_have_count(0)
+        assert alice.url.endswith("/goals"), alice.url
+        await goal.get_by_role("button", name="Remove").click()
+        await expect(goal).to_have_count(0, timeout=WAIT)
+
     async def adds_fran_by_typing():
         # Typing a name finds people on the linked WhatsApp; picking one fills
         # in the rest, from WhatsApp and Diadi's read of the chat only.

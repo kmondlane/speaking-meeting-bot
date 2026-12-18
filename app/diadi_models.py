@@ -1239,8 +1239,8 @@ class GoalItem(BaseModel):
 
     stage: setting_up (not started yet), live (in progress or paused),
     follow_up (ended, with follow-ups not done), done (ended, nothing open),
-    asked (a talk request not set up yet), or saved (a goal you kept from
-    Diadi's proposals, with no talk yet; only you see it)."""
+    asked (a talk request not set up yet), or saved (a goal you wrote, or kept
+    from Diadi's proposals, with no talk yet; only you see it)."""
 
     id: str
     goal: str
@@ -1305,6 +1305,10 @@ class ProposalAccept(BaseModel):
         if not value:
             raise ValueError("Write a goal first")
         return value
+
+
+class OwnGoal(ProposalAccept):
+    """A goal of your own with someone, in your words."""
 
 
 class ProposalDismiss(BaseModel):
