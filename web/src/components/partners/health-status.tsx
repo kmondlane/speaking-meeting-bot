@@ -42,7 +42,7 @@ export function HealthBadge({ health, className }: { health: RelationshipHealth;
       <span className={cn("h-2 w-2 rounded-full", style.dot)} aria-hidden="true" />
       {health.label}
       {trend && (
-        <span className="inline-flex items-center gap-0.5 opacity-80">
+        <span className="inline-flex items-center gap-0.5">
           <TrendIcon trend={health.trend} />
           <span className="sr-only">, </span>
           {trend}

@@ -101,18 +101,24 @@ function SignedIn({ email, name }: { email: string; name: string }) {
   const afterChange = () => {
     queryClient.invalidateQueries();
   };
+  // Leaving: nothing the account could see stays in this tab's memory for
+  // whoever uses the browser next (partners, chat panels, talks).
+  const afterLeaving = () => {
+    queryClient.removeQueries({ type: "inactive" });
+    afterChange();
+  };
   const rename = useMutation({ mutationFn: () => renameAccount(newName.trim()), onSuccess: afterChange });
   const leave = useMutation({
     mutationFn: signOut,
     onSuccess: () => {
-      afterChange();
+      afterLeaving();
       router.push("/hub");
     },
   });
   const remove = useMutation({
     mutationFn: deleteAccount,
     onSuccess: () => {
-      afterChange();
+      afterLeaving();
       router.push("/hub");
     },
   });

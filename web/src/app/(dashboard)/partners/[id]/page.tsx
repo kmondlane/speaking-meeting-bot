@@ -75,7 +75,7 @@ export default function PartnerPage() {
 
   return (
     <div className="page page-wide space-y-6">
-      <Button asChild variant="ghost" size="sm">
+      <Button asChild variant="ghost" size="sm" className="md:min-h-11">
         <Link href="/partners">
           <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
           Partners
@@ -134,7 +134,9 @@ export default function PartnerPage() {
           <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:min-w-0 lg:space-y-6">
             <div className="order-2 min-w-0 space-y-6 lg:order-none">
               <AtAGlance partner={data} />
-              <div className="grid gap-4 md:grid-cols-2">
+              {/* Two panels a row where there's room: a tablet, and a
+                  laptop wide enough for its right column to hold them. */}
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-1 min-[1400px]:grid-cols-2">
                 <ComingUpPanel partner={data} />
                 <GrowthPanel partner={data} />
                 <JourneyPanel partner={data} />
@@ -243,7 +245,13 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
         ))}
       </ul>
       {talks.length > TALKS_SHOWN && (
-        <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="md:min-h-11"
+          aria-expanded={all}
+          onClick={() => setAll((v) => !v)}
+        >
           {all ? "Show fewer" : `Show all ${talks.length} talks`}
         </Button>
       )}
@@ -291,7 +299,12 @@ function RemovePartner({ partner }: { partner: PartnerDetail }) {
   });
   if (!confirming) {
     return (
-      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setConfirming(true)}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground md:min-h-11"
+        onClick={() => setConfirming(true)}
+      >
         Remove {partner.name}
       </Button>
     );
@@ -310,10 +323,16 @@ function RemovePartner({ partner }: { partner: PartnerDetail }) {
         </p>
       )}
       <div className="flex gap-2">
-        <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
+        <Button
+          variant="destructive"
+          size="sm"
+          className="md:min-h-11"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate()}
+        >
           {remove.isPending ? "Removing…" : "Remove"}
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+        <Button variant="ghost" size="sm" className="md:min-h-11" onClick={() => setConfirming(false)}>
           Keep
         </Button>
       </div>

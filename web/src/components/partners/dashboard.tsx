@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CalendarClock, Compass, Loader2, MessageCircle, RefreshCw, Route } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getPartnerJourney, parseError, syncChatHistory } from "@/lib/api";
+import { ApiError, getPartnerJourney, parseError, syncChatHistory } from "@/lib/api";
 import type { ChatAnalysis, HealthStatus, PartnerDetail, PartnerTalk } from "@/lib/api/types";
 import { OnlyYou, usePartnerAnalysis } from "./analysis";
 import { since, usePartnerHistory } from "./profile";
@@ -75,9 +75,51 @@ function Panel({
   );
 }
 
+/** A panel's place while its answer is on the way, so the page doesn't jump. */
+function PanelLoading({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      className="h-48 animate-pulse rounded-[1.5rem] bg-muted motion-reduce:animate-none"
+    />
+  );
+}
+
+/** A panel whose answer didn't arrive: say so, and offer another try. */
+function PanelError({ what, onRetry, retrying }: { what: string; onRetry: () => void; retrying: boolean }) {
+  return (
+    <div role="alert" className="space-y-1 text-sm">
+      <p className="text-muted-foreground">Diadi couldn&apos;t load {what} just now.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={retrying}
+        className="inline-flex min-h-11 items-center gap-1.5 font-bold text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <RefreshCw className={cn("h-4 w-4", retrying && "animate-spin")} aria-hidden="true" />
+        Try again
+      </button>
+    </div>
+  );
+}
+
+/**
+ * A failed request worth showing. "Not found" isn't: that is the answer for
+ * anyone but the person who brought the chat in, and they get no panel.
+ */
+function failed(error: unknown): boolean {
+  return error != null && !(error instanceof ApiError && error.status === 404);
+}
+
+function firstNameOf(name: string): string {
+  return name.trim().split(/\s+/)[0] || name;
+}
+
 /** Counts at a glance, each from the partner or chat history APIs. */
 export function AtAGlance({ partner }: { partner: PartnerDetail }) {
-  const history = usePartnerHistory(partner).data;
+  const historyQuery = usePartnerHistory(partner);
+  const history = historyQuery.data;
   const openFollowUps = partner.talks.reduce((sum, t) => sum + t.open_follow_ups, 0);
   const items: { label: string; value: string; note?: string }[] = [
     { label: "Talks together", value: String(partner.talk_count) },
@@ -91,23 +133,44 @@ export function AtAGlance({ partner }: { partner: PartnerDetail }) {
   if (history?.enabled && history.messages > 0) {
     items.push({ label: "WhatsApp messages", value: history.messages.toLocaleString() });
   }
+  // Hold the fourth tile's place while the chat history is on its way.
+  const waiting = historyQuery.isLoading;
+  const four = items.length === 4 || waiting;
   return (
     <section aria-labelledby="glance-heading">
       <h2 id="glance-heading" className="sr-only">
         At a glance
       </h2>
-      <dl className={cn("grid grid-cols-2 gap-3", items.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3")}>
+      {/* The laptop's right column is narrow until the screen is wide:
+          two tiles a row there, as on a phone. */}
+      <dl
+        className={cn(
+          "grid grid-cols-2 gap-3",
+          four ? "sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4" : "sm:grid-cols-3",
+        )}
+      >
         {items.map((item) => (
-          <div key={item.label} className="rounded-[1.25rem] bg-card p-4 shadow-sm">
+          <div key={item.label} className="min-w-0 rounded-[1.25rem] bg-card p-4 shadow-sm">
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{item.label}</dt>
-            <dd className="mt-1 font-serif text-2xl font-semibold leading-tight" data-testid={`glance-${item.label}`}>
+            <dd
+              className="mt-1 font-serif text-xl font-semibold leading-tight [overflow-wrap:anywhere]"
+              data-testid={`glance-${item.label}`}
+            >
               {item.value}
               {item.note && (
-                <span className="ml-2 font-sans text-sm font-semibold text-secondary">{item.note}</span>
+                <span className="ml-2 whitespace-nowrap font-sans text-sm font-semibold text-secondary">
+                  {item.note}
+                </span>
               )}
             </dd>
           </div>
         ))}
+        {waiting && (
+          <div
+            aria-hidden="true"
+            className="min-h-[5.25rem] animate-pulse rounded-[1.25rem] bg-muted motion-reduce:animate-none"
+          />
+        )}
       </dl>
     </section>
   );
@@ -153,7 +216,16 @@ function upcomingLine(talk: PartnerTalk, name: string): string {
 
 /** The growth path in short: the focus and the first steps. Yours alone. */
 export function GrowthPanel({ partner }: { partner: PartnerDetail }) {
-  const analysis = usePartnerAnalysis(partner).data;
+  const query = usePartnerAnalysis(partner);
+  const analysis = query.data;
+  if (query.isLoading) return <PanelLoading label="Loading the growth path" />;
+  if (!analysis && failed(query.error)) {
+    return (
+      <Panel id="growth-heading" title="Growth path" icon={<Compass className="h-4 w-4" aria-hidden="true" />}>
+        <PanelError what="the growth path" onRetry={() => query.refetch()} retrying={query.isFetching} />
+      </Panel>
+    );
+  }
   if (analysis?.status !== "ready") return null;
   const steps = analysis.next_steps.filter((s) => s.title).slice(0, 2);
   if (!analysis.focus && steps.length === 0 && !analysis.proposed_goal) return null;
@@ -217,7 +289,13 @@ export function JourneyPanel({ partner }: { partner: PartnerDetail }) {
       more={{ href: `/partners/${partner.id}/journey`, label: "The whole journey" }}
     >
       {journey.isLoading ? (
-        <div className="h-16 animate-pulse rounded-2xl bg-muted" aria-busy="true" />
+        <div
+          role="status"
+          aria-label="Loading the journey"
+          className="h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+        />
+      ) : journey.isError ? (
+        <PanelError what="the journey" onRetry={() => journey.refetch()} retrying={journey.isFetching} />
       ) : latest ? (
         <>
           <p className="text-sm text-muted-foreground">After your last linked talk</p>
@@ -260,14 +338,48 @@ function minutes(value: number): string {
 /** Your WhatsApp history with someone: what's kept, the latest message, and sync in place. */
 export function ChatPanel({ partner }: { partner: PartnerDetail }) {
   const queryClient = useQueryClient();
-  const history = usePartnerHistory(partner).data;
+  const historyQuery = usePartnerHistory(partner);
+  const history = historyQuery.data;
   const analysis = usePartnerAnalysis(partner).data;
   const sync = useMutation({
     mutationFn: () => syncChatHistory(partner.id),
     onSuccess: (data) => queryClient.setQueryData(["chat-history", partner.id], data),
   });
-  if (partner.source === "talk" || !history || !history.enabled) return null;
-  const reading = history.status === "queued" || history.status === "reading";
+  // One sync at a time. The button's disabled state arrives a render after
+  // the tap, so a second tap in between is stopped here.
+  const syncing = React.useRef(false);
+  const reading = history?.status === "queued" || history?.status === "reading";
+  const startSync = () => {
+    if (syncing.current || sync.isPending || reading) return;
+    syncing.current = true;
+    sync.mutate(undefined, {
+      onSettled: () => {
+        syncing.current = false;
+      },
+    });
+  };
+  // When a sync finishes, what was made from the chat is out of date.
+  const wasReading = React.useRef(false);
+  React.useEffect(() => {
+    if (wasReading.current && !reading) {
+      void queryClient.invalidateQueries({ queryKey: ["analysis", partner.id] });
+    }
+    wasReading.current = reading;
+  }, [reading, partner.id, queryClient]);
+  if (partner.source === "talk") return null;
+  if (historyQuery.isLoading) return <PanelLoading label="Loading your WhatsApp history" />;
+  if (!history && failed(historyQuery.error)) {
+    return (
+      <Panel id="chat-heading" title="WhatsApp history" icon={<MessageCircle className="h-4 w-4" aria-hidden="true" />}>
+        <PanelError
+          what="your WhatsApp history"
+          onRetry={() => historyQuery.refetch()}
+          retrying={historyQuery.isFetching}
+        />
+      </Panel>
+    );
+  }
+  if (!history || !history.enabled) return null;
   const counts = analysis?.status === "ready" ? analysis.counts : null;
   return (
     <Panel
@@ -278,7 +390,7 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
     >
       {history.messages > 0 ? (
         <>
-          <div className="flex items-end justify-between gap-3">
+          <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
             <p>
               <span className="font-serif text-2xl font-semibold" data-testid="chat-kept">
                 {history.messages.toLocaleString()}
@@ -288,7 +400,7 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
               </span>
             </p>
             {history.oldest_at && (
-              <p className="text-right text-xs text-muted-foreground">
+              <p className="whitespace-nowrap text-xs text-muted-foreground">
                 Back to <span className="font-semibold text-foreground">{longDate(history.oldest_at)}</span>
               </p>
             )}
@@ -302,7 +414,7 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
               <span className="line-clamp-2">{history.latest_text}</span>
             </p>
           )}
-          {counts && <ChatCounts counts={counts} name={partner.name} />}
+          {counts && <ChatCounts counts={counts} name={firstNameOf(partner.name)} />}
         </>
       ) : (
         <p className="text-sm text-muted-foreground">No messages with {partner.name} kept yet.</p>
@@ -312,7 +424,7 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
         {history.can_sync && (
           <button
             type="button"
-            onClick={() => sync.mutate()}
+            onClick={startSync}
             disabled={sync.isPending || reading}
             className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-bold transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
@@ -352,9 +464,9 @@ function ChatCounts({ counts, name }: { counts: NonNullable<ChatAnalysis["counts
   return (
     <dl className="space-y-1 text-sm" aria-label="Your chat, counted">
       {rows.map(([term, value]) => (
-        <div key={term} className="flex justify-between gap-3">
+        <div key={term} className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-muted-foreground">{term}</dt>
-          <dd className="text-right font-semibold">{value}</dd>
+          <dd className="ml-auto min-w-0 text-right font-semibold [overflow-wrap:anywhere]">{value}</dd>
         </div>
       ))}
     </dl>
