@@ -22,7 +22,8 @@ engine. Only the calls that leave the server are replaced:
   group members as WhatsApp LIDs, as the GOWS engine often does, so the
   number lookups run too. GET /_standin/calls lists the calls; POST
   /_standin/incoming signs a message event with the webhook key and posts it
-  to the backend, as WAHA does when someone writes in the group. No real
+  to the backend, as WAHA does when someone writes in the group (or, with
+  chat_id, in a one-to-one chat, which live sync then reads again). No real
   WhatsApp service is involved.
 
 Run with the project's environment, for example:
@@ -379,9 +380,21 @@ class _Waha(BaseHTTPRequestHandler):
         self._json(404, {"message": "Not found"})
 
     def _incoming(self, ask: dict) -> None:
-        """Someone writes in a group: WAHA posts a signed "message" event."""
+        """Someone writes in a group: WAHA posts a signed "message" event.
+
+        With chat_id instead of group_id, someone writes in a one-to-one
+        chat: the message joins that chat's history, as on the phone, and
+        the event names the chat alone."""
         with self.lock:
             count = len(self.calls)
+        if ask.get("chat_id"):
+            ask = dict(ask, group_id=ask["chat_id"])
+            STANDIN_MESSAGES.setdefault(ask["chat_id"], []).append({
+                "id": f"live{count}",
+                "timestamp": int(ask.get("timestamp") or 1765900600),
+                "fromMe": bool(ask.get("from_me")),
+                "body": ask["text"],
+            })
         event = {
             "id": f"evt_standin_{count}",
             "timestamp": 1765800000000,
@@ -400,6 +413,9 @@ class _Waha(BaseHTTPRequestHandler):
             "engine": "GOWS",
             "environment": {"tier": "CORE", "engine": "GOWS"},
         }
+        if ask.get("chat_id"):
+            del event["payload"]["participant"]
+            event["payload"]["fromMe"] = bool(ask.get("from_me"))
         data = json.dumps(event).encode()
         signature = hmac.new(WAHA_HMAC.encode(), data, hashlib.sha512).hexdigest()
         request = urllib.request.Request(
