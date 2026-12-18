@@ -139,6 +139,20 @@ through Direct VPC egress. Its startup script reads `WAHA_API_KEY` and
 keeps the session in `/var/lib/waha/sessions` on the boot disk. Dashboard and
 Swagger are off: the owner links the phone from Diadi's account page.
 
+The script pins WAHA to 2026.11.1, by tag and digest, so a reboot starts the
+same version instead of whatever is newest:
+
+```
+devlikeapro/waha:latest-2026.11.1@sha256:10269d02a020472ca6ed6d58a3a7c3a67cae6a551bb45ebdfe3492077121feaf
+```
+
+To upgrade, take the new `latest-<version>` tag and its digest from
+[Docker Hub](https://hub.docker.com/r/devlikeapro/waha/tags), change both in
+`WAHA_IMAGE` in the VM's `startup-script` metadata, run
+`sudo google_metadata_script_runner startup` on the VM, and check that the
+session goes back to `WORKING`. The phone stays linked, because the session is
+on the boot disk. Update the version here too.
+
 ## Settings
 
 | Variable | Where | Default | What it does |
@@ -173,9 +187,8 @@ time (`core/live_sync.py`):
   most once every ten minutes per chat. That is one model call each time, so
   an active chat costs up to six reads an hour while it is active.
 
-**Production needs one change on the WAHA VM**: set
-`WHATSAPP_HOOK_EVENTS=message.any` in its startup script and restart WAHA.
-Until then live sync still works, through incoming messages and the sweep.
+Production's WAHA VM has been set to `WHATSAPP_HOOK_EVENTS=message.any` since
+2026-12-18.
 
 ## Where it lives
 
