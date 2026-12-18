@@ -1074,6 +1074,10 @@ class WhatsAppImportStatus(BaseModel):
         default_factory=list,
         description="Right after bringing people in: their partner ids, in the order picked",
     )
+    already_in: List[str] = Field(
+        default_factory=list,
+        description="Which of those were in Diadi before",
+    )
 
 
 class ChatHistory(BaseModel):

@@ -542,6 +542,8 @@ export interface WhatsAppImportStatus {
   people: WhatsAppImportItem[];
   /** Right after bringing people in: their partner ids, in the order picked. */
   picked?: string[];
+  /** Which of those were in Diadi before. */
+  already_in?: string[];
 }
 
 /** What Diadi keeps of one person's chat with you. */

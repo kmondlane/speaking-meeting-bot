@@ -18,6 +18,7 @@
   production, and none may in production.
 """
 
+import asyncio
 import json
 import os
 from typing import List, Optional
@@ -289,6 +290,26 @@ async def _imported_partners(account_id: str) -> list[dict]:
     return [r for r in rows if r.get("source") == "whatsapp_import" and r.get("whatsapp_chat_id")]
 
 
+# Requests, not people. People are also added one at a time, so a low number
+# here would be a cap on how many you bring in.
+IMPORTS_PER_HOUR = 120
+
+# Held while new people are saved, so two requests at once (a double tap, a
+# retry) can't both find someone missing and add them twice.
+_adding = asyncio.Lock()
+
+
+def _under_both_ids(known: dict[str, dict], other_ids: dict[str, str]) -> dict[str, dict]:
+    """The same partners, found by either of a person's WhatsApp ids: they may
+    be brought in by number and listed later under a private id."""
+    both = dict(known)
+    for chat_id, row in known.items():
+        other = other_ids.get(chat_id)
+        if other:
+            both.setdefault(other, row)
+    return both
+
+
 @router.get("/whatsapp/chats", response_model=WhatsAppChatList)
 async def list_whatsapp_chats(client_request: Request):
     """Your most recent one-to-one chats, to pick who to bring in: as many as
@@ -309,11 +330,16 @@ async def list_whatsapp_chats(client_request: Request):
                 "WhatsApp is still bringing in your history. Try again in a minute.",
             ) from None
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
-    known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
+    known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
+    if known.keys() - {c.chat_id for c in chats}:
+        known = _under_both_ids(known, await gateway.other_ids())
     return WhatsAppChatList(
         chats=[
             WhatsAppChatChoice(
-                chat_id=c.chat_id, name=c.name, last_at=c.last_at, partner_id=known.get(c.chat_id)
+                chat_id=c.chat_id,
+                name=c.name,
+                last_at=c.last_at,
+                partner_id=known[c.chat_id]["id"] if c.chat_id in known else None,
             )
             for c in chats
         ],
@@ -391,50 +417,57 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     enforce(
         "whatsapp_import",
         [("account", account_id)],
-        default_per_hour=20,
+        default_per_hour=IMPORTS_PER_HOUR,
         message="Too many imports. Try again in an hour.",
     )
     picked = list(dict.fromkeys(body.chat_ids))
-    known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
     try:
         names = {c.chat_id: c.name for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
         if any(chat_id not in names for chat_id in picked):
             # Someone found by name who isn't in a recent chat.
             for c in await gateway.list_contacts():
                 names.setdefault(c.chat_id, c.name)
-                if c.other_id in known:
-                    known.setdefault(c.chat_id, known[c.other_id])
     except whatsapp_gateway.WhatsAppError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
     # Only people Diadi offered: never a number typed in, and never a group.
     if any(chat_id not in names for chat_id in picked):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
+    other_ids = await gateway.other_ids()
     # No cap on how many people (Kris, 2026-12-18): chats are read a few at
     # a time (chat_store.READS_AT_ONCE) and the rest wait as "queued".
     # Picking someone already in again only reads their chat again.
     now = datetime.now(timezone.utc).isoformat()
-    partner_ids: List[str] = []
-    for chat_id in picked:
-        row = known.get(chat_id)
-        if row is None:
-            row = dict(
-                id="p_" + uuid.uuid4().hex[:16],
-                owner_session_id=None,
-                owner_account_id=account_id,
-                name=names[chat_id],
-                relationship_context="",
-                tags=[],
-                source="whatsapp_import",
-                whatsapp_chat_id=chat_id,
-                created_at=now,
-                updated_at=now,
-            )
-            await database.save_partner(row)
+    rows: List[dict] = []
+    already_in: List[str] = []
+    async with _adding:
+        known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
+        known = _under_both_ids(known, other_ids)
+        for chat_id in picked:
+            row = known.get(chat_id)
+            if row is not None:
+                already_in.append(row["id"])
+            else:
+                row = dict(
+                    id="p_" + uuid.uuid4().hex[:16],
+                    owner_session_id=None,
+                    owner_account_id=account_id,
+                    name=names[chat_id],
+                    relationship_context="",
+                    tags=[],
+                    source="whatsapp_import",
+                    whatsapp_chat_id=chat_id,
+                    created_at=now,
+                    updated_at=now,
+                )
+                await database.save_partner(row)
+            rows.append(row)
+    for row in rows:
         if not chat_store.import_running(row["id"]):
             await chat_store.start_import(row["id"], row["whatsapp_chat_id"])
-        partner_ids.append(row["id"])
     started = await whatsapp_import_status(client_request)
-    return started.model_copy(update={"picked": partner_ids})
+    return started.model_copy(
+        update={"picked": [r["id"] for r in rows], "already_in": already_in}
+    )
 
 
 @router.get("/whatsapp/import", response_model=WhatsAppImportStatus)
@@ -539,7 +572,7 @@ async def sync_partner_chat(partner_id: str, client_request: Request):
     enforce(
         "whatsapp_import",
         [("account", client_request.state.account_id)],
-        default_per_hour=20,
+        default_per_hour=IMPORTS_PER_HOUR,
         message="Too many imports. Try again in an hour.",
     )
     if not chat_store.import_running(partner_id):

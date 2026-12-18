@@ -49,6 +49,8 @@ export function useWhatsAppPeople(typed: string) {
     queryFn: listWhatsAppChats,
     enabled: linked,
     retry: false,
+    // Someone may have been added or removed elsewhere since.
+    refetchOnMount: "always",
   });
   // After the chats, so a small gateway isn't asked for both at once.
   const contacts = useQuery({
@@ -56,7 +58,7 @@ export function useWhatsAppPeople(typed: string) {
     queryFn: listWhatsAppContacts,
     enabled: linked && !chats.isLoading,
     retry: false,
-    staleTime: 5 * 60_000,
+    refetchOnMount: "always",
   });
 
   const everyone = React.useMemo(() => {
@@ -92,13 +94,22 @@ export function useWhatsAppPeople(typed: string) {
   return {
     state: linked && !unavailable
       ? ("linked" as const)
-      : !unavailable && link.data?.can_link && link.data.state !== "off"
-        ? ("not_linked" as const)
-        : ("off" as const),
+      : unavailable || !link.data?.can_link || link.data.state === "off"
+        ? ("off" as const)
+        : link.data.state === "unreachable"
+          ? ("unreachable" as const)
+          : ("not_linked" as const),
     people,
+    /** Nobody on the phone to offer at all, in Diadi or not. */
+    nobody: everyone.length === 0,
     loading: chats.isLoading || contacts.isLoading,
-    error: chatsError?.message ?? null,
-    retry: () => void chats.refetch(),
+    error:
+      chatsError?.message ??
+      (contacts.error ? "Your saved contacts couldn't be loaded, so only recent chats show." : null),
+    retry: () => {
+      if (chats.error) void chats.refetch();
+      if (contacts.error) void contacts.refetch();
+    },
   };
 }
 
@@ -138,6 +149,13 @@ export function WhatsAppFinder({
   onShowMore,
 }: WhatsAppFinderProps) {
   if (found.state === "off") return null;
+  if (found.state === "unreachable") {
+    return (
+      <p role="status" className="mt-8 px-1 text-sm text-muted-foreground">
+        WhatsApp can&apos;t be reached right now. You can still add them yourself.
+      </p>
+    );
+  }
   if (found.state === "not_linked") {
     return (
       <Link
@@ -229,8 +247,10 @@ export function WhatsAppFinder({
         ) : found.people.length === 0 && !found.error ? (
           <p className="mt-3">
             {searching
-              ? "Nobody by that name on your WhatsApp. You can still add them yourself."
-              : "Everyone on your WhatsApp is already in Diadi."}
+              ? "Nobody by that name in your recent chats or saved contacts. You can still add them yourself."
+              : found.nobody
+                ? "No recent chats or saved contacts on this phone yet."
+                : "Everyone in your recent chats and saved contacts is already in Diadi."}
           </p>
         ) : null}
       </div>

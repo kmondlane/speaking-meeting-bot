@@ -169,6 +169,12 @@ class WhatsAppGateway:
         WhatsApp only knows from a shared group are left out."""
         raise NotImplementedError
 
+    async def other_ids(self) -> Dict[str, str]:
+        """Each person's private id (123@lid) and number (123@c.us) that the
+        gateway knows belong together, each mapped to the other. Empty when
+        it won't say: never an error."""
+        return {}
+
     async def profile_picture(self, chat_id: str) -> Optional[bytes]:
         """Someone's WhatsApp picture, or None when they have none or it
         isn't shown to the linked phone."""
@@ -739,8 +745,19 @@ async def _waha_list_contacts(gateway: "WahaGateway") -> List[Contact]:
         timeout=READ_TIMEOUT_SECONDS,
     )
     found = [c for c in (_contact_from(e) for e in (answer if isinstance(answer, list) else [])) if c]
-    if not found:
-        return []
+    # Without the pairs, someone may show both as a chat and as a contact.
+    other = await gateway.other_ids() if found else {}
+    contacts: Dict[str, Contact] = {}
+    for contact in found:
+        contact.other_id = other.get(contact.chat_id)
+        # The same person saved under both ids is one contact.
+        if contact.chat_id not in contacts and contact.other_id not in contacts:
+            contacts[contact.chat_id] = contact
+    return sorted(contacts.values(), key=lambda c: c.name.lower())
+
+
+async def _waha_other_ids(gateway: "WahaGateway") -> Dict[str, str]:
+    session = quote(gateway.session, safe="")
     try:
         pairs = await gateway._call(
             "GET",
@@ -749,20 +766,14 @@ async def _waha_list_contacts(gateway: "WahaGateway") -> List[Contact]:
             timeout=READ_TIMEOUT_SECONDS,
         )
     except WhatsAppError:
-        pairs = None  # someone may then show both as a chat and as a contact
+        return {}
     other: Dict[str, str] = {}
     for pair in pairs if isinstance(pairs, list) else []:
         if isinstance(pair, dict):
             lid, pn = _serialized_id(pair.get("lid")), _serialized_id(pair.get("pn"))
             if lid and pn:
                 other[lid], other[pn] = pn, lid
-    contacts: Dict[str, Contact] = {}
-    for contact in found:
-        contact.other_id = other.get(contact.chat_id)
-        # The same person saved under both ids is one contact.
-        if contact.chat_id not in contacts and contact.other_id not in contacts:
-            contacts[contact.chat_id] = contact
-    return sorted(contacts.values(), key=lambda c: c.name.lower())
+    return other
 
 
 def _is_whatsapp_picture_url(url: Any) -> bool:
@@ -810,6 +821,7 @@ async def _waha_profile_picture(gateway: "WahaGateway", chat_id: str) -> Optiona
 
 
 WahaGateway.list_contacts = _waha_list_contacts  # type: ignore[method-assign]
+WahaGateway.other_ids = _waha_other_ids  # type: ignore[method-assign]
 WahaGateway.profile_picture = _waha_profile_picture  # type: ignore[method-assign]
 WahaGateway.list_chats = _waha_list_chats  # type: ignore[method-assign]
 WahaGateway.chat_messages = _waha_chat_messages  # type: ignore[method-assign]
@@ -911,6 +923,10 @@ class FakeWhatsAppGateway(WhatsAppGateway):
     async def list_contacts(self) -> List[Contact]:
         self._record("list_contacts")
         return list(self.contacts)
+
+    async def other_ids(self) -> Dict[str, str]:
+        pairs = [(c.chat_id, c.other_id) for c in self.contacts if c.other_id]
+        return {**dict(pairs), **{other: chat_id for chat_id, other in pairs}}
 
     async def profile_picture(self, chat_id: str) -> Optional[bytes]:
         self._record("profile_picture", chat_id=chat_id)

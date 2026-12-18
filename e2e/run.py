@@ -1945,7 +1945,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
     async def adds_fran_by_typing():
         # Typing a name finds people on the linked WhatsApp; picking one fills
         # in the rest, from WhatsApp and Diadi's read of the chat only.
+        ready = asyncio.Event()
+        ready.set()
+
         async def picture(route):
+            await ready.wait()
             await route.fulfill(status=200, content_type="image/png", body=PIXEL_PNG)
 
         await alice.route("**/whatsapp/picture", picture)
@@ -1978,6 +1982,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 "Fran's chat was read before Alice brought it in"
             )
             await _midshot(alice, walk, "add-picked")
+            # Not them after all: the picture goes too, and the name has the focus.
+            await alice.get_by_role("button", name="Don't use Fran from WhatsApp").click()
+            await expect(name).to_be_focused()
+            await expect(alice.get_by_role("button", name="Add a picture (optional)")).to_be_visible()
+            # Picked again and brought in before the picture has come: it is
+            # still kept, as the last check here sees.
+            ready.clear()
+            await people.get_by_role("option", name=re.compile("Last message")).click()
             await alice.get_by_role("button", name="Bring in Fran").click()
             await expect(alice.get_by_role("heading", name="Relationship context")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_test_id("prefill-status")).to_contain_text("Filled in from your WhatsApp chat", timeout=WAIT)
@@ -1986,12 +1998,18 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 "Family. We plan Sundays with the kids together."
             )
             await expect(alice.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
+            ready.set()
             await _midshot(alice, walk, "add-filled-in")
+            # Clearing what Diadi filled in clears it for good.
+            await alice.get_by_label("Your bond with Fran").fill("")
+            await alice.get_by_role("button", name="Family").click()
             await alice.get_by_role("button", name="Done").click()
             await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
             await expect(alice.get_by_role("heading", name="Fran", exact=True)).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_test_id("partner-photo").first).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("We plan Sundays with the kids together")).to_have_count(0)
         finally:
+            ready.set()
             await alice.unroute("**/whatsapp/picture")
 
     async def removes_imported_people():

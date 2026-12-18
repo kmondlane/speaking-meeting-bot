@@ -50,7 +50,9 @@ export default function AddPartnerPage() {
   const [picked, setPicked] = React.useState<WhatsAppPerson | null>(null);
   // Set once their chat is being brought in: they're in Diadi from then on.
   const [broughtIn, setBroughtIn] = React.useState<string | null>(null);
-  const [active, setActive] = React.useState(-1);
+  // Which row the arrow keys are on: the person, not the position, since the
+  // list can grow above them while contacts load.
+  const [activeId, setActiveId] = React.useState<string | null>(null);
   const [photo, setPhoto] = React.useState<Blob | null>(null);
   // Whether the picture is the one from WhatsApp, not one chosen here.
   const [photoFromWhatsApp, setPhotoFromWhatsApp] = React.useState(false);
@@ -65,11 +67,13 @@ export default function AddPartnerPage() {
   // Which person the latest picture lookup is for, so a slow one for someone
   // unpicked since is dropped; and whether a picture was chosen by hand.
   const pictureFor = React.useRef<string | null>(null);
+  const pictureLookup = React.useRef<Promise<Blob | null> | null>(null);
   const ownPhoto = React.useRef(false);
 
   const found = useWhatsAppPeople(picked ? "" : name);
   const rows = useShownCount(name);
   const shown = picked ? [] : found.people.slice(0, rows.count);
+  const active = shown.findIndex((person) => person.chatId === activeId);
 
   const { data: reading } = useQuery({
     queryKey: ["whatsapp-import"],
@@ -140,34 +144,40 @@ export default function AddPartnerPage() {
     }
     setPicked(person);
     setName(person.name);
-    setActive(-1);
+    setActiveId(null);
     setError(null);
     if (ownPhoto.current) return;
     pictureFor.current = person.chatId;
-    fetchWhatsAppPicture(person.chatId)
-      .then((picture) => {
-        if (!picture || pictureFor.current !== person.chatId || ownPhoto.current) return;
-        setPhoto(picture);
-        setPhotoFromWhatsApp(true);
-      })
-      .catch(() => {
-        // No picture: the circle still offers to add one.
-      });
+    // No picture: the circle still offers to add one.
+    const lookup = fetchWhatsAppPicture(person.chatId).catch(() => null);
+    pictureLookup.current = lookup;
+    void lookup.then((picture) => {
+      if (!picture || pictureFor.current !== person.chatId || ownPhoto.current) return;
+      setPhoto(picture);
+      setPhotoFromWhatsApp(true);
+    });
   }
 
   function unpick() {
     setPicked(null);
     pictureFor.current = null;
+    pictureLookup.current = null;
     if (!ownPhoto.current) {
       setPhoto(null);
       setPhotoFromWhatsApp(false);
     }
   }
 
+  function clearPicked() {
+    unpick();
+    // The button pressed is gone: carry on from the name.
+    nameInput.current?.focus();
+  }
+
   function typeName(value: string) {
     if (picked) unpick();
     setName(value);
-    setActive(-1);
+    setActiveId(null);
   }
 
   function nameKeys(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -176,7 +186,7 @@ export default function AddPartnerPage() {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
       const to = Math.min(Math.max(active + step, -1), shown.length - 1);
-      setActive(to);
+      setActiveId(shown[to]?.chatId ?? null);
       if (to >= 0) document.getElementById(optionId(to))?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "Enter") {
       const person = shown[active];
@@ -185,7 +195,7 @@ export default function AddPartnerPage() {
         pick(person);
       }
     } else if (event.key === "Escape") {
-      setActive(-1);
+      setActiveId(null);
     }
   }
 
@@ -198,16 +208,27 @@ export default function AddPartnerPage() {
       const id = status.picked?.[0];
       if (!id) throw new Error("Their chat couldn't be brought in. Try again.");
       queryClient.setQueryData(["whatsapp-import"], status);
-      if (photo) {
-        try {
-          await setPartnerPhoto(id, photo);
-        } catch {
-          // They're in; the picture can be tried again later.
-        }
-      }
-      void queryClient.invalidateQueries({ queryKey: ["partners"] });
       void queryClient.invalidateQueries({ queryKey: ["whatsapp-chats"] });
       void queryClient.invalidateQueries({ queryKey: ["whatsapp-contacts"] });
+      if (status.already_in?.includes(id)) {
+        // Added meanwhile, on another screen: what's there stays as it is.
+        void queryClient.invalidateQueries({ queryKey: ["partners"] });
+        router.push(`/partners/${id}`);
+        return;
+      }
+      // They're in either way; a picture that fails can be added later.
+      const keepPicture = async (picture: Blob) => {
+        await setPartnerPhoto(id, picture).catch(() => undefined);
+        void queryClient.invalidateQueries({ queryKey: ["partners"] });
+        void queryClient.invalidateQueries({ queryKey: ["partner", id] });
+      };
+      if (photo) {
+        await keepPicture(photo);
+      } else {
+        // Still being looked up: keep it when it comes, without waiting.
+        void pictureLookup.current?.then((picture) => picture && keepPicture(picture));
+      }
+      void queryClient.invalidateQueries({ queryKey: ["partners"] });
       setBroughtIn(id);
       setStep(2);
     } catch (err) {
@@ -252,9 +273,10 @@ export default function AddPartnerPage() {
     setError(null);
     if (broughtIn) {
       try {
-        // Saving makes it theirs, so Diadi doesn't guess again. With nothing
-        // here yet, the read still fills it in on their page when it's done.
-        if (context.trim() || tags.length > 0) {
+        // Saving makes it theirs, so Diadi doesn't guess again: also when
+        // they cleared what Diadi filled in. With nothing here yet, the read
+        // still fills it in on their page when it's done.
+        if (context.trim() || tags.length > 0 || fromChat) {
           await describePartner(broughtIn, { relationship_context: context.trim(), tags });
         }
         await queryClient.invalidateQueries({ queryKey: ["partners"] });
@@ -331,6 +353,7 @@ export default function AddPartnerPage() {
             <button
               type="button"
               onClick={() => fileInput.current?.click()}
+              disabled={saving}
               className="flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/30 bg-card shadow-card ring-8 ring-card/60 transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={
                 photoFromWhatsApp
@@ -391,7 +414,7 @@ export default function AddPartnerPage() {
           )}
 
           {picked ? (
-            <PickedPerson person={picked} disabled={saving} onClear={unpick} />
+            <PickedPerson person={picked} disabled={saving} onClear={clearPicked} />
           ) : (
             <WhatsAppFinder
               found={found}

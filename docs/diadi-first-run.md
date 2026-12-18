@@ -383,7 +383,11 @@ haven't been synced yet. On `/partners/new`, for this Diadi's WhatsApp owner:
   and a tag from Diadi's read of the chat. What the person types is never
   replaced. With too little to go on, the fields stay empty and say why.
 - Leaving step 2 keeps the person: they're in once their chat is coming in.
-- There is no cap on people (as above).
+- There is no cap on people (as above). Requests are limited to 120 an hour,
+  since people are also added one at a time.
+- WhatsApp may name one person by their number and by a private id. Diadi
+  asks the gateway which belong together, so nobody is added twice.
+- Clearing what Diadi filled in and pressing Done clears it for good.
 
 A contact counts only when the phone has a name saved for them. The gateway
 (GOWS) doesn't say who is a saved contact, so one whose saved name is exactly

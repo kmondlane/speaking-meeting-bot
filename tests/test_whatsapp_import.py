@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811  (pytest fixtures imported from the flow tests)
 
+import asyncio
 import time
 
 import httpx
@@ -287,6 +288,54 @@ def test_a_contact_without_a_recent_chat_can_be_brought_in(client, phone):
     }
 
 
+def test_a_contact_brought_in_is_known_when_their_chat_shows_up(client, phone):
+    """Ben is added by number; later his chat is listed under a private id."""
+    ben_chat = phone.chats.pop(2)
+    phone.contacts = [Contact("447700900002@c.us", "Ben", "29384756@lid")]
+    _sign_in(client, OWNER)
+    first = client.post("/whatsapp/import", json={"chat_ids": ["447700900002@c.us"]}).json()
+    assert first["already_in"] == []
+    _wait_done(client)
+
+    phone.chats.append(ben_chat)
+    listed = {c["name"]: c for c in client.get("/whatsapp/chats").json()["chats"]}
+    assert listed["Ben"]["partner_id"] == first["picked"][0]
+    assert listed["Ana"]["partner_id"] is None
+    again = client.post("/whatsapp/import", json={"chat_ids": ["29384756@lid"]}).json()
+    assert again["picked"] == again["already_in"] == first["picked"]
+    assert len(_wait_done(client)) == 1
+
+
+def test_adding_someone_twice_at_once_adds_them_once(client, phone):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _sign_in(client, OWNER)
+    listing = phone.list_chats
+
+    async def slow(limit):
+        await asyncio.sleep(0.3)
+        return await listing(limit)
+
+    phone.list_chats = slow
+
+    def add(_):
+        return client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+
+    with ThreadPoolExecutor(2) as pool:
+        both = [r.json() for r in pool.map(add, range(2))]
+    assert both[0]["picked"] == both[1]["picked"]
+    assert len(_wait_done(client)) == 1
+
+
+def test_people_can_be_added_one_at_a_time_without_a_cap(client, phone):
+    phone.chats = _chats(40)
+    _sign_in(client, OWNER)
+    for chat in phone.chats:
+        added = client.post("/whatsapp/import", json={"chat_ids": [chat.chat_id]})
+        assert added.status_code == 202, added.text
+    assert len(_wait_done(client)) == 40
+
+
 def test_a_picked_persons_picture(client, phone):
     phone.pictures = {
         "447700900001@c.us": b"\xff\xd8\xff" + b"0" * 20,
@@ -462,6 +511,17 @@ async def test_waha_contacts_are_saved_people_once_each():
         ("Mo", "447700900008@c.us", None),
         ("Zoe", "447700900002@c.us", None),
     ]
+
+
+@pytest.mark.asyncio
+async def test_waha_contacts_still_list_when_it_wont_pair_ids():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/default/lids":
+            return httpx.Response(500)
+        return httpx.Response(200, json=[{"id": "447700900002@c.us", "name": "Zoe"}])
+
+    assert [c.name for c in await _waha(handler).list_contacts()] == ["Zoe"]
+    assert await _waha(handler).other_ids() == {}
 
 
 @pytest.mark.asyncio
