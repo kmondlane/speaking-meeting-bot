@@ -30,7 +30,10 @@ async def _mine(partner_id: str, client_request: Request) -> dict:
 
 async def _analysis(row: dict, again: bool = False) -> ChatAnalysis:
     read = await chat_analysis.read(
-        row["id"], row["name"], row.get("relationship_context") or "", again=again
+        row["id"],
+        row["name"],
+        chat_analysis.own_words(row.get("relationship_context"), row.get("relationship_by")),
+        again=again,
     )
     result = read.pop("result", None) or {}
     return ChatAnalysis(**read, **result)

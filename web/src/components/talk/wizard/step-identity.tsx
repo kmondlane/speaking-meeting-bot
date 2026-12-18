@@ -238,6 +238,12 @@ export function StepIdentity() {
               {relationshipContextError}
             </p>
           )}
+          {picked?.relationship_suggested &&
+            formData.relationshipContext === picked.relationship_context && (
+              <p className="text-xs text-muted-foreground" data-testid="context-prefilled">
+                Filled in from your chat with {picked.name}. Edit it to fit.
+              </p>
+            )}
           <p className="text-xs text-muted-foreground">
             {formData.relationshipContext.length}/500 characters
           </p>

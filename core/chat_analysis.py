@@ -3,7 +3,9 @@
 The person who brought a chat in gets a short read of it: one insight, a
 focus and two next steps (Stitch partner_profile_david_25), a summary of
 the two of them, a goal they could adopt, and the moments that mattered
-(_27). The other person never sees any of it, nor that it exists.
+(_27), and a guess at who they are to each other, which fills in the
+partner's empty relationship fields for the person to check and edit. The
+other person never sees any of it, nor that it exists.
 
 The legal question about analysing the other person's messages is still
 open (docs/diadi-first-run.md, "Still open"). Two switches turn this off:
@@ -42,7 +44,9 @@ from loguru import logger
 
 from core import chat_store, database
 
-VERSION = 1
+VERSION = 2
+# How the bond can be tagged, as on the "Add someone" screen.
+RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Friend")
 # The most recent messages the model reads, and at most this many characters.
 MAX_MESSAGES = 400
 MAX_CHARS = 40_000
@@ -200,7 +204,12 @@ SHAPE = (
     '  "proposed_goal": {"goal": a goal for a talk together, in the reader\'s words '
     '(under 15 words), "why": one sentence, "cites": [ids]} or null,\n'
     '  "moments": up to 6 of {"title": a few words, "text": one sentence on what happened, '
-    '"cites": [ids]}, the moments that mattered, oldest first.\n'
+    '"cites": [ids]}, the moments that mattered, oldest first,\n'
+    '  "relationship": {"tag": one of "Life Partner", "Co-Parent", "Family", "Professional", '
+    '"Friend", or null when none fits, "context": one short sentence, as the reader would '
+    'write it, on who this person is to them (like "My sister. We plan family Sundays '
+    'together."), "cites": [ids]} or null. Only when the messages make it plain; never a '
+    'guess from a name. This is how they are related, not a label about the person.\n'
 )
 
 
@@ -277,7 +286,18 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "summary": _point(data.get("summary"), ids, {"text": 700}),
         "proposed_goal": _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
+        "relationship": _relationship(data.get("relationship"), ids),
     }
+
+
+def _relationship(item: Any, ids: dict[str, str]) -> Optional[dict[str, Any]]:
+    """A cited guess at the bond: one sentence, and a tag only from the list."""
+    point = _point(item, ids, {"context": 200})
+    if point is None:
+        return None
+    tag = item.get("tag")
+    point["tag"] = tag if tag in RELATIONSHIP_TAGS else None
+    return point
 
 
 async def _ask(user: str) -> str:
@@ -375,6 +395,12 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             body=fernet.encrypt(json.dumps(result).encode()),
             analysed_at=_now(),
         )
+        guess = result.get("relationship")
+        if guess:
+            # Fills in the relationship only where the person wrote nothing.
+            await database.suggest_partner_relationship(
+                partner_id, guess["context"], [guess["tag"]] if guess["tag"] else [], _now()
+            )
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # the person sees "couldn't read", never the details
@@ -409,11 +435,18 @@ async def start(partner_id: str) -> None:
     the person to open the partner. Does nothing when the read is switched
     off, there is no model, the chat didn't change, or a read is running."""
     cursor = await database.get_db().execute(
-        "SELECT name, relationship_context FROM partners WHERE id = ?", (partner_id,)
+        "SELECT name, relationship_context, relationship_by FROM partners WHERE id = ?",
+        (partner_id,),
     )
     row = await cursor.fetchone()
     if row:
-        await read(partner_id, row[0], row[1] or "", now=True)
+        await read(partner_id, row[0], own_words(row[1], row[2]), now=True)
+
+
+def own_words(context: Optional[str], by: Optional[str]) -> str:
+    """The relationship as the person described it. A guess Diadi filled in
+    isn't their description, so it is never handed back to the model."""
+    return "" if by == "diadi" else (context or "")
 
 
 async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional[str]:
@@ -504,6 +537,8 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
         out[key] = result.get(key) if ok(result.get(key)) else None
     for key in ("next_steps", "moments"):
         out[key] = [p for p in result.get(key) or [] if ok(p)]
+    # The guess at the bond lives on the partner once filled in, not here.
+    out.pop("relationship", None)
     return out
 
 

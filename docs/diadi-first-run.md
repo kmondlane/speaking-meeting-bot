@@ -234,6 +234,16 @@ no design, are built in the same style as the screens named. Each step adds to t
    time) are computed without the model. The journey shows the health
    status after each linked talk, in words. `DIADI_CHAT_ANALYSIS=off`
    switches the read off on its own.
+   *Pre-filled, 2026-12-18:* the same read also guesses how the two are
+   related (one cited sentence and at most one tag from the list on the
+   add-a-person page) and fills it in where the person wrote nothing. The
+   partner page says it was filled in from the chat, with "Looks right" and
+   "Edit"; once saved it is theirs and Diadi never guesses again. A guess
+   is never handed back to the model as the person's own description, and
+   forgetting the chat removes a guess nobody checked. The talk wizard
+   starts with that relationship and the proposed goal filled in, saying
+   where each came from; the goal is the one thing here the other person
+   will see, and the wizard says so.
 6. **Keep it current, and let people take it back.** Ongoing sync through
    the webhook; remove a partner, delete everything imported, retention,
    and the privacy wording on the WhatsApp card, invite page, account page

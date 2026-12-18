@@ -27,6 +27,7 @@ class FakeModel:
     def __init__(self):
         self.calls = []
         self.fail = False
+        self.relationship = {"tag": "Family", "context": "My sister. We plan around the move."}
         self.chat = SimpleNamespace(completions=self)
 
     async def create(self, **kwargs):
@@ -46,6 +47,7 @@ class FakeModel:
             "summary": {"text": "Short, friendly messages.", "cites": ids},
             "proposed_goal": {"goal": "Decide on the move together", "why": "It keeps coming up.", "cites": ids[1:2]},
             "moments": [{"title": "Ana asks", "text": "Ana asked to talk about the move.", "cites": ids[1:2]}],
+            "relationship": self.relationship and {**self.relationship, "cites": ids[:1]},
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -306,3 +308,98 @@ def test_the_journey_is_the_status_after_each_linked_talk(
     assert [p["label"] for p in journey["points"]] == ["Too early to tell", "Steady"]
     assert journey["points"][-1]["status"] == partner["health"]["status"]
     assert all("%" not in p["label"] for p in journey["points"])
+
+
+# --- The relationship, filled in for the person to edit ---
+
+
+def test_the_relationship_is_filled_in_from_the_chat_for_the_person_to_edit(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    partner = client.get(f"/partners/{ana}").json()
+    assert partner["relationship_context"] == "My sister. We plan around the move."
+    assert partner["tags"] == ["Family"]
+    assert partner["relationship_suggested"] is True
+    # The list on the home screen says the same.
+    (listed,) = [p for p in client.get("/partners").json()["partners"] if p["id"] == ana]
+    assert listed["tags"] == ["Family"] and listed["relationship_suggested"] is True
+
+    # Their own words replace the guess, and it stops being called one.
+    saved = client.put(
+        f"/partners/{ana}/relationship",
+        json={"relationship_context": " My older sister. ", "tags": ["Family", "Co-Parent", "Family"]},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["relationship_context"] == "My older sister."
+    assert saved.json()["tags"] == ["Family", "Co-Parent"]
+    assert saved.json()["relationship_suggested"] is False
+
+
+def test_a_guess_never_replaces_what_the_person_wrote(client, phone, model, monkeypatch):
+    import base64
+
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    ana = _ana(client)
+    _ready(client, ana)
+    client.put(f"/partners/{ana}/relationship", json={"relationship_context": "", "tags": []})
+    # Even emptied on purpose, a later read leaves it alone.
+    model.relationship = {"tag": "Friend", "context": "An old friend."}
+    export = (
+        "02/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+        "02/03/2026, 12:05 - Kris: Great, thanks!\n"
+    )
+    added = client.post(
+        f"/partners/{ana}/history/export",
+        json={
+            "name": "chat.txt",
+            "data_base64": base64.b64encode(export.encode()).decode(),
+            "utc_offset_minutes": 0,
+        },
+    )
+    assert added.status_code == 200, added.text
+    _ready(client, ana)
+    assert len(model.calls) == 2
+    partner = client.get(f"/partners/{ana}").json()
+    assert partner["relationship_context"] == "" and partner["tags"] == []
+    assert partner["relationship_suggested"] is False
+
+
+def test_a_relationship_needs_a_real_message_and_a_tag_from_the_list():
+    ids = {"m1": "real-1"}
+    ok = chat_analysis._relationship(
+        {"tag": "Soulmate", "context": "We talk every day.", "cites": ["m1"]}, ids
+    )
+    assert ok["context"] == "We talk every day." and ok["tag"] is None
+    assert chat_analysis._relationship({"tag": "Family", "context": "x", "cites": ["m9"]}, ids) is None
+    assert chat_analysis._relationship(None, ids) is None
+    # A score is still never shown, here as anywhere.
+    scored = {"tag": "Friend", "context": "You are 90% close.", "cites": ["m1"]}
+    assert chat_analysis._relationship(scored, ids) is None
+
+
+def test_no_guess_when_the_chat_does_not_say(client, phone, model):
+    model.relationship = None
+    ana = _ana(client)
+    _ready(client, ana)
+    partner = client.get(f"/partners/{ana}").json()
+    assert partner["relationship_context"] == "" and partner["tags"] == []
+    assert partner["relationship_suggested"] is False
+
+
+def test_forgetting_the_chat_takes_an_unchecked_guess_with_it(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    assert client.get(f"/partners/{ana}").json()["relationship_suggested"] is True
+    assert client.delete(f"/partners/{ana}/history").status_code == 204
+    partner = client.get(f"/partners/{ana}").json()
+    assert partner["relationship_context"] == "" and partner["tags"] == []
+    assert partner["relationship_suggested"] is False
+
+
+def test_only_the_person_who_added_them_can_describe_them(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    other = _another_browser(client)
+    _sign_in(other, "stranger@example.com")
+    refused = other.put(f"/partners/{ana}/relationship", json={"relationship_context": "Mine", "tags": []})
+    assert refused.status_code == 404

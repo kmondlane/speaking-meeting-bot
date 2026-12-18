@@ -304,6 +304,8 @@ async def purge(partner_id: str) -> None:
     from core import chat_analysis
 
     await chat_analysis.forget(partner_id)
+    # So does a relationship Diadi guessed from it and nobody checked.
+    await database.clear_suggested_relationship(partner_id, _now())
 
 
 async def keep(partner_id: str, messages: list[whatsapp_gateway.ChatMessage]) -> bool:

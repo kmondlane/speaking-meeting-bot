@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getPartnerAnalysis } from "@/lib/api";
 import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,6 +39,22 @@ export function StepGoal() {
   const goalError = getFieldError("goal");
   const durationError = getFieldError("durationMinutes");
   const scheduledAtError = getFieldError("scheduledAt");
+
+  // A goal Diadi's read of your chat proposed is filled in once for you to
+  // edit, when you haven't written one. Clearing it leaves it cleared.
+  const { data: read } = useQuery({
+    queryKey: ["analysis", formData.partnerChoice],
+    queryFn: () => getPartnerAnalysis(formData.partnerChoice as string),
+    enabled: !!formData.partnerChoice,
+    retry: false,
+  });
+  const suggested = read?.status === "ready" ? read.proposed_goal?.goal : undefined;
+  const offered = useRef(false);
+  useEffect(() => {
+    if (!suggested || offered.current) return;
+    offered.current = true;
+    if (!formData.goal.trim()) setFieldValue("goal", suggested.slice(0, 200));
+  }, [suggested, formData.goal, setFieldValue]);
 
   const handleContinue = () => {
     nextStep();
@@ -87,6 +106,11 @@ export function StepGoal() {
           {goalError && (
             <p id="goal-error" className="text-sm text-destructive" role="alert">
               {goalError}
+            </p>
+          )}
+          {suggested && formData.goal === suggested.slice(0, 200) && (
+            <p className="text-xs text-muted-foreground" data-testid="goal-prefilled">
+              Suggested from your chat. They&apos;ll see this goal, so edit it to fit.
             </p>
           )}
           <p

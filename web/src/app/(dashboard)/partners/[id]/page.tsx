@@ -15,6 +15,7 @@ import {
   RememberToggle,
   WhatsAppChat,
 } from "@/components/partners";
+import { Relationship } from "@/components/partners/relationship";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
 import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
 import {
@@ -111,21 +112,7 @@ export default function PartnerPage() {
                   Connected
                 </span>
               )}
-              {data.tags.length > 0 && (
-                <ul className="flex flex-wrap justify-center gap-2" aria-label="Tags">
-                  {data.tags.map((tag) => (
-                    <li
-                      key={tag}
-                      className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-wide text-secondary"
-                    >
-                      {tag}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {data.relationship_context && (
-                <p className="max-w-prose text-muted-foreground">{data.relationship_context}</p>
-              )}
+              <Relationship partner={data} />
             </header>
 
             <Lead partner={data} />
