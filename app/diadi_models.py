@@ -1265,6 +1265,26 @@ class ChatGlanceStep(BaseModel):
     goal: str
 
 
+class ChatGlanceSuggestion(BaseModel):
+    id: str
+    kind: str
+    reason: str
+
+
+class MessageSuggestion(BaseModel):
+    """A message Diadi suggests the person send next. Only they see it, and
+    only they can send it."""
+
+    id: str
+    kind: str = Field(
+        ..., description="reply, thanks, follow_through, reach_out, repair or ask_talk"
+    )
+    reason: str = Field(..., description="What was said and when; never a guess at feelings")
+    draft: str
+    goal: Optional[str] = Field(None, description="For repair and ask_talk: a goal for the talk")
+    cites: List[str]
+
+
 class ChatGlance(BaseModel):
     """One person's kept read in a line, for the home screen. Only you see it."""
 
@@ -1276,6 +1296,9 @@ class ChatGlance(BaseModel):
     )
     insight: Optional[str] = None
     next_step: Optional[ChatGlanceStep] = None
+    suggestion: Optional[ChatGlanceSuggestion] = Field(
+        None, description="The first message Diadi suggests sending, without its draft"
+    )
     messages: int = 0
     newest_at: Optional[str] = Field(None, description="Your last kept message")
 
@@ -1302,6 +1325,56 @@ class ChatAnalysis(BaseModel):
     moments: List[AnalysisPoint] = Field(default_factory=list)
     counts: Optional[ChatCounts] = None
     quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
+    suggestions: List[MessageSuggestion] = Field(
+        default_factory=list, description="Messages to send next, most useful first"
+    )
+    drafts: bool = Field(False, description="Suggested messages are on for this Diadi")
+    heated: bool = Field(False, description="The last exchange is an argument still going")
+    safety: bool = Field(
+        False, description="The chat shows someone may be at risk: Diadi suggests nothing"
+    )
+    wrote_since: bool = Field(
+        False, description="You've written since the read, so its suggestions are put away"
+    )
+    muted: bool = Field(False, description="You asked Diadi not to suggest messages here")
+
+
+class SuggestionMark(BaseModel):
+    action: Literal["copied", "opened", "dismissed"]
+    why: Optional[Literal["wrong", "not_now", "not_diadis_business"]] = None
+    kind: Optional[str] = Field(None, max_length=32)
+
+
+class SuggestionsMuted(BaseModel):
+    muted: bool
+
+
+class DraftAsk(BaseModel):
+    about: str = Field(..., min_length=1, max_length=600)
+
+
+class MessageDraft(BaseModel):
+    text: str
+    why: str
+
+
+class BetterLive(BaseModel):
+    reason: str
+    goal: str
+
+
+class MessageDrafts(BaseModel):
+    """Messages saying what you asked to say. status: ready, no_model,
+    failed, or help (your words or the chat show someone may be at risk)."""
+
+    status: str
+    uses_chat: bool = False
+    drafts: List[MessageDraft] = Field(default_factory=list)
+    live: Optional[BetterLive] = None
+
+
+class MessageCheckAsk(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1500)
 
 
 class JourneyPoint(BaseModel):

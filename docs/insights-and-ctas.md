@@ -15,6 +15,19 @@ concrete enough to build and are open as draft PRs:
 | #49 | The relationship and the talk goal are filled in from the chat, to edit |
 | #50 | Home leads with your people and how each pair is doing; talks sit to the side |
 
+**Decided 2026-12-18.** Kris read this page and answered its two largest
+questions: "Change the rule so you can do async private coaching. Then
+everything that follows from that should be added in. Then replace the New
+talk buttons to be both call and write. Live sync should be going all the
+time." So option 1 below is chosen and written into the PRD (section 2.1),
+and three more pieces are built on top of #50:
+
+| What | Where |
+|---|---|
+| Chats stay current by themselves (webhook and a sweep) | `core/live_sync.py` |
+| Suggested messages, the Write screen, a tone check, "Next with" on the person's page, the message action on home | `core/chat_analysis.py`, `core/message_drafts.py`, `/write` |
+| The navigation's "New Talk" button is two: Call and Write | `components/navigation` |
+
 Everything below that isn't marked *built* is a recommendation, not code.
 
 ## The short version
@@ -99,7 +112,10 @@ Next:
   has tagged or talked with, so home doesn't nag about every contact.
 - **Replace "Plan a first talk"** as the default action for a new person
   with a message suggestion once those exist. A first talk is rarely the
-  right first step with someone you just imported.
+  right first step with someone you just imported. *Built:* when Diadi has
+  a message to suggest, the card's action is that message ("Reply to
+  Dana"), with "Call instead" beside it, and people with something to
+  answer come before the rest.
 
 ### Partners list
 
@@ -116,6 +132,8 @@ growth path, journey, history, counts, all at once.
 - **Lead with one card: "Next with Dana".** The single best action (reply
   to an open question, send a thank-you, follow up on an agreement, or
   have a talk), why, and the source. Everything else sits below it.
+  *Built* for messages: the card shows the first suggestion, its reason,
+  its sources and its draft, with "Write it" and "Call instead".
 - **Explain "Too early to tell"** by saying what would change it: "After
   one talk and a check-in from each of you, Diadi can say how you two are
   doing." Right now it reads as a dead end for anyone who hasn't had a
@@ -242,7 +260,10 @@ words is private coaching by any plain reading. The chat read (the
 insight, the growth path) already leans on that line; message drafts cross
 it.
 
-Three ways to resolve it, for Kris to choose:
+**Kris chose option 1 on 2026-12-18.** The rule is rewritten in the PRD
+(section 2.1) and the strategy doc, and the "must not" list above is
+enforced in the prompt and again in code (`_draft_rules` in
+`core/chat_analysis.py`). The three options, as they were put:
 
 1. **Change the rule on purpose.** Say that helping one person show up
    better (reply, thank, follow through, propose a talk) is allowed, and
@@ -261,6 +282,10 @@ other person's messages more directly than a summary does. It should be
 answered before this is built, not after.
 
 ### How to build it, in order
+
+All four steps are built (2026-12-18). Step 2 and step 3 shipped together:
+a suggestion is the finding (the reason, cited) and the draft in one card.
+`DIADI_MESSAGE_DRAFTS=off` turns the drafts off and leaves the read.
 
 1. **Keep chats current.** Receive new messages through the WhatsApp
    webhook for people already brought in, and re-read on a short delay
@@ -292,13 +317,20 @@ Dismissals matter most. A suggestion dismissed as "not right" should be
 asked why in one tap (wrong, not now, not Diadi's business), and the last
 answer should make Diadi quieter for that person.
 
+*Built:* "Not this" asks why in one tap; "not Diadi's business" stops
+suggestions for that person until they ask for them again. Copies, opens
+in WhatsApp and dismissals are counted per suggestion
+(`GET /chats/suggestion-counts`); nothing else on this list is measured
+yet.
+
 ## Open questions for Kris
 
-1. Message drafts and the "no private coaching" rule: option 1, 2 or 3
-   above?
-2. Navigation: the round button in the middle still says "New Talk". If
+1. ~~Message drafts and the "no private coaching" rule: option 1, 2 or 3
+   above?~~ Answered 2026-12-18: option 1.
+2. ~~Navigation: the round button in the middle still says "New Talk". If
    talks are no longer the centre, should it become "Add someone", a menu
-   (message, talk, add), or go?
+   (message, talk, add), or go?~~ Answered 2026-12-18: two buttons, Call
+   and Write.
 3. Should the other person ever learn that Diadi read the chat? Today they
    are not told unless invited to a talk. This is part of the legal
    question, and it also bears on trust if they join later and find out.

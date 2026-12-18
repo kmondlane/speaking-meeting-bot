@@ -1,0 +1,46 @@
+/**
+ * Writing to someone between talks, with Diadi's help. Only you see any of
+ * it, and Diadi never sends anything: you send from your own WhatsApp.
+ */
+import { apiRequest } from "./client";
+import type { DismissWhy, MessageDrafts, SuggestionKind, ToneCheck } from "./types";
+
+function partnerPath(partnerId: string, rest: string): string {
+  return `/partners/${encodeURIComponent(partnerId)}/${rest}`;
+}
+
+/** Put what you want to say into a message you could send. Nothing is kept. */
+export function draftMessage(partnerId: string, about: string): Promise<MessageDrafts> {
+  return apiRequest<MessageDrafts>(partnerPath(partnerId, "write/draft"), {
+    method: "POST",
+    body: { about },
+  });
+}
+
+/** How a message you wrote might land. Nothing is kept. */
+export function checkMessage(partnerId: string, text: string): Promise<ToneCheck> {
+  return apiRequest<ToneCheck>(partnerPath(partnerId, "write/check"), {
+    method: "POST",
+    body: { text },
+  });
+}
+
+/** What you did with a suggested message. */
+export function markSuggestion(
+  partnerId: string,
+  suggestionId: string,
+  mark: { action: "copied" | "opened" | "dismissed"; why?: DismissWhy; kind?: SuggestionKind },
+): Promise<void> {
+  return apiRequest<void>(
+    partnerPath(partnerId, `suggestions/${encodeURIComponent(suggestionId)}/mark`),
+    { method: "POST", body: mark },
+  );
+}
+
+/** Stop, or start again, suggesting messages for this person. */
+export function muteSuggestions(partnerId: string, muted: boolean): Promise<{ muted: boolean }> {
+  return apiRequest<{ muted: boolean }>(partnerPath(partnerId, "suggestions/muted"), {
+    method: "PUT",
+    body: { muted },
+  });
+}

@@ -7,6 +7,18 @@ the two of them, a goal they could adopt, and the moments that mattered
 partner's empty relationship fields for the person to check and edit. The
 other person never sees any of it, nor that it exists.
 
+It also suggests what to write next: up to three short messages the person
+could send (answer something left open, say thanks, follow through, reach
+out, mend a tense moment, or ask to talk), each with its reason and the
+messages it rests on. Helping one person show up better is allowed since
+2026-12-18 (docs/DIADI_PRD.md, section 2); helping one person win is not.
+Diadi never sends anything: the person copies a draft and sends it
+themselves. The limits are in the prompt and again in code (_draft_rules):
+no drafts from a handful of messages, none that argue a disagreement by
+text, none when a chat shows someone at risk, and a "reply" only to
+something still unanswered. DIADI_MESSAGE_DRAFTS=off turns drafts off and
+leaves the rest of the read.
+
 The legal question about analysing the other person's messages is still
 open (docs/diadi-first-run.md, "Still open"). Two switches turn this off:
 DIADI_CHAT_IMPORT=off turns off bringing chats in at all, and
@@ -46,7 +58,15 @@ from loguru import logger
 
 from core import chat_store, database
 
-VERSION = 2
+VERSION = 3
+# The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
+SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
+# When the last exchange is an argument, only these: text is for mending and
+# for asking to talk, not for working the disagreement out.
+CALM_KINDS = ("repair", "ask_talk")
+# Fewer messages than this and Diadi suggests nothing to write.
+MIN_DRAFT_MESSAGES = 6
+MAX_SUGGESTIONS = 3
 # How the bond can be tagged, as on the "Add someone" screen.
 RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Friend")
 # The most recent messages the model reads, and at most this many characters.
@@ -87,6 +107,12 @@ def analysis_enabled() -> bool:
     """Both switches on. Off unless bringing chats in is on."""
     own = os.getenv("DIADI_CHAT_ANALYSIS", "on").strip().lower()
     return chat_store.import_enabled() and own not in ("off", "0", "false", "no")
+
+
+def drafts_enabled() -> bool:
+    """Suggested messages are on: the read is on and their own switch isn't off."""
+    own = os.getenv("DIADI_MESSAGE_DRAFTS", "on").strip().lower()
+    return analysis_enabled() and own not in ("off", "0", "false", "no")
 
 
 def model_available() -> bool:
@@ -172,7 +198,8 @@ def _window(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def fingerprint(window: list[dict[str, Any]], name: str, context: str) -> str:
-    digest = hashlib.sha256(f"{VERSION}\n{name}\n{context}\n".encode())
+    drafts = "drafts" if drafts_enabled() else "no drafts"
+    digest = hashlib.sha256(f"{VERSION}\n{drafts}\n{name}\n{context}\n".encode())
     for message in window:
         digest.update(message["message_id"].encode() + b"\n")
     return digest.hexdigest()
@@ -217,6 +244,40 @@ SHAPE = (
 )
 
 
+DRAFTS_SHAPE = (
+    '  "suggestions": up to 3 messages the reader could send next, the most useful '
+    'first, each {"kind": one of "reply" (the other person asked something or asked for '
+    'something, and the reader has not answered), "thanks" (the other person did '
+    'something specific the reader has not acknowledged), "follow_through" (the reader '
+    'said they would do something: a message saying it is done, or where it stands), '
+    '"reach_out" (the last message is weeks old: a hello tied to something real in the '
+    'messages), "repair" (the last exchange was tense: a short message that owns the '
+    "reader's part or names the moment, and offers to talk it through out loud), "
+    '"ask_talk" (a disagreement or a decision is open: a short message asking for a time '
+    'to talk), "reason": one sentence saying what was said and when, "draft": the '
+    'message itself, "goal": for "repair" and "ask_talk" a goal for that talk in the '
+    "reader's words (under 15 words), otherwise null, \"cites\": [ids]}. An empty list "
+    "when nothing is open.\n"
+    '  "heated": true when the most recent exchange is an argument still going, '
+    "otherwise false,\n"
+    '  "safety": true when any message shows someone afraid of the other, threatened, '
+    "controlled, hurt, or thinking of harming themselves, otherwise false.\n"
+    "Rules for suggestions:\n"
+    "- A draft helps the reader show up well: answer, thank, follow through, reach out, "
+    "or ask to talk. Never to win, to test the other person, to get a reaction, to make "
+    "them feel guilty or jealous, or to manage them.\n"
+    "- Write as the reader writes in these messages: their language, their usual length "
+    "and warmth, their words. No therapy vocabulary. No emoji unless the reader uses "
+    "them. Under 50 words.\n"
+    "- Honest and plain. Claim nothing the messages don't show. Where the draft needs "
+    "something only the reader knows, leave a gap in square brackets, like [day].\n"
+    "- The reason says what was written, never how anyone feels.\n"
+    '- Never argue a disagreement in a draft. When "heated" is true, the only kinds '
+    'allowed are "repair" and "ask_talk".\n'
+    '- When "safety" is true, return no suggestions.\n'
+)
+
+
 def build_prompt(
     window: list[dict[str, Any]], name: str, context: str
 ) -> tuple[str, dict[str, str]]:
@@ -234,6 +295,7 @@ def build_prompt(
         + (f"How the reader describes the relationship: {context.strip()}\n" if context.strip() else "")
         + "\n"
         + SHAPE
+        + (DRAFTS_SHAPE if drafts_enabled() else "")
         + "\nMessages, oldest first:\n"
         + "\n".join(lines)
     )
@@ -291,7 +353,58 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "proposed_goal": _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
         "relationship": _relationship(data.get("relationship"), ids),
+        "suggestions": _suggestions(data.get("suggestions"), ids),
+        "heated": data.get("heated") is True,
+        "safety": data.get("safety") is True,
     }
+
+
+def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
+    """Cited messages to send next, of a kind Diadi allows."""
+    out: list[dict[str, Any]] = []
+    for item in items if isinstance(items, list) else []:
+        point = _point(item, ids, {"reason": 300, "draft": 700})
+        if point is None or item.get("kind") not in SUGGESTION_KINDS:
+            continue
+        kind = item["kind"]
+        goal = _text(item.get("goal"), 200) if kind in CALM_KINDS else None
+        point["kind"] = kind
+        point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
+        mark = hashlib.sha256((kind + "\n" + "\n".join(point["cites"])).encode())
+        point["id"] = mark.hexdigest()[:12]
+        if all(point["id"] != other["id"] for other in out):
+            out.append(point)
+    return out[:MAX_SUGGESTIONS]
+
+
+def _draft_rules(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
+    """The limits on suggested messages, kept in code whatever the model
+    answered: none when someone may be at risk, none from a handful of
+    messages, no arguing by text, and nothing about a question the reader
+    already wrote back after."""
+    result["read_until"] = window[-1]["sent_at"] if window else None
+    suggestions = result.get("suggestions") or []
+    if result.get("safety") or len(window) < MIN_DRAFT_MESSAGES or not drafts_enabled():
+        result["suggestions"] = []
+        return
+    by_id = {m["message_id"]: m for m in window}
+    mine = [m["sent_at"] for m in window if m["from_me"]]
+    last_mine = max(mine) if mine else None
+    kept = []
+    for suggestion in suggestions:
+        cited = [by_id[c] for c in suggestion["cites"] if c in by_id]
+        theirs = [m["sent_at"] for m in cited if not m["from_me"]]
+        kind = suggestion["kind"]
+        if result.get("heated") and kind not in CALM_KINDS:
+            continue
+        if kind in ("reply", "thanks") and not theirs:
+            continue
+        if kind == "reply" and last_mine and last_mine > max(theirs):
+            continue
+        if kind == "follow_through" and not any(m["from_me"] for m in cited):
+            continue
+        kept.append(suggestion)
+    result["suggestions"] = kept
 
 
 def _relationship(item: Any, ids: dict[str, str]) -> Optional[dict[str, Any]]:
@@ -369,6 +482,8 @@ async def forget(partner_id: str) -> None:
             task.cancel()
     db = database.get_db()
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
+    # What the person said about its suggestions goes with the read.
+    await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
     await db.commit()
 
 
@@ -382,6 +497,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         async with _reading_gate():
             answer = await _ask(user)
         result = parse(answer, ids)
+        _draft_rules(result, window)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -531,7 +647,7 @@ async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[st
     never opens the messages; a point citing a message that is no longer
     kept is left out, as everywhere."""
     where = await state(partner_id, imported)
-    out: dict[str, Any] = {"read": where, "insight": None, "next_step": None}
+    out: dict[str, Any] = {"read": where, "insight": None, "next_step": None, "suggestion": None}
     if where not in ("ready", "reading", "waiting"):
         return out
     stored = await _stored(partner_id)
@@ -542,6 +658,17 @@ async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[st
         "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
     )
     kept = _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    # Who wrote and when is kept in the clear, so this opens no message.
+    cursor = await database.get_db().execute(
+        "SELECT 1 FROM chat_messages WHERE partner_id = ? AND from_me = 1 AND sent_at > ? "
+        "LIMIT 1",
+        (partner_id, result.get("read_until") or "9"),
+    )
+    wrote = await cursor.fetchone() is not None
+    suggestions = (await _shown_suggestions(partner_id, kept, wrote))["suggestions"]
+    if suggestions:
+        first = suggestions[0]
+        out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
     if kept.get("insight"):
         out["insight"] = kept["insight"]["text"]
     if kept.get("next_steps"):
@@ -594,8 +721,43 @@ async def read(
         "updating": running(partner_id),
         "current": not changed,
         "analysed_at": stored["analysed_at"],
-        "result": _still_true(result, by_id),
+        "result": {
+            **(shown := _still_true(result, by_id)),
+            **await _shown_suggestions(partner_id, shown, _wrote_since(result, messages)),
+        },
         "quotes": _quotes(result, by_id),
+    }
+
+
+def _wrote_since(result: dict[str, Any], messages: list[dict[str, Any]]) -> bool:
+    """Whether the reader has written since this read was made."""
+    until = result.get("read_until")
+    return bool(until) and any(m["from_me"] and m["sent_at"] > until for m in messages)
+
+
+async def _shown_suggestions(
+    partner_id: str, kept: dict[str, Any], wrote: bool
+) -> dict[str, Any]:
+    """The suggestions to show now. None once the reader has written since
+    the read (they may have sent one; Diadi can't know, and says only that
+    they wrote), none while they are muted for this person, and never one
+    that was dismissed."""
+    from core import message_drafts
+
+    marks = await message_drafts.marks_for(partner_id)
+    muted = message_drafts.MUTED in marks
+    suggestions = [
+        s
+        for s in kept.get("suggestions") or []
+        if marks.get(s["id"], {}).get("action") != "dismissed"
+    ]
+    if wrote or muted or not drafts_enabled():
+        suggestions = []
+    return {
+        "suggestions": suggestions,
+        "wrote_since": wrote and bool(kept.get("suggestions")),
+        "muted": muted,
+        "drafts": drafts_enabled(),
     }
 
 
@@ -608,8 +770,10 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out = dict(result)
     for key in ("insight", "focus", "summary", "proposed_goal"):
         out[key] = result.get(key) if ok(result.get(key)) else None
-    for key in ("next_steps", "moments"):
+    for key in ("next_steps", "moments", "suggestions"):
         out[key] = [p for p in result.get(key) or [] if ok(p)]
+    out["heated"] = bool(result.get("heated"))
+    out["safety"] = bool(result.get("safety"))
     # The guess at the bond lives on the partner once filled in, not here.
     out.pop("relationship", None)
     return out
@@ -621,7 +785,7 @@ def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str
     for key in ("insight", "focus", "summary", "proposed_goal"):
         if result.get(key):
             cited.update(result[key]["cites"])
-    for key in ("next_steps", "moments"):
+    for key in ("next_steps", "moments", "suggestions"):
         for point in result.get(key) or []:
             cited.update(point["cites"])
     return {

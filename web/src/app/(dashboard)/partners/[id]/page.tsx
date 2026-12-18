@@ -18,6 +18,7 @@ import {
 import { Relationship } from "@/components/partners/relationship";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
 import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
+import { NextWith, SuggestionsState, writePath } from "@/components/write/suggestions";
 import {
   AtAGlance,
   ChatPanel,
@@ -184,14 +185,28 @@ export default function PartnerPage() {
 }
 
 /**
- * The card under the header: the insight from your chat when Diadi has read
- * it, otherwise what's known for certain, or the way to a first talk.
+ * The cards under the header. First the one best thing to do next with this
+ * person, when Diadi has a message to suggest; then the insight from your
+ * chat when Diadi has read it, otherwise what's known for certain, or the
+ * way to a first talk. Someone you added can always be written to.
  */
 function Lead({ partner }: { partner: PartnerDetail }) {
   const analysis = usePartnerAnalysis(partner).data;
   const read = analysis?.status === "ready" && analysis.insight ? analysis : undefined;
+  const suggests = analysis?.status === "ready" && analysis.suggestions.length > 0;
   return (
     <>
+      {analysis && suggests && <NextWith partner={partner} analysis={analysis} />}
+      {analysis && !suggests && <SuggestionsState partner={partner} analysis={analysis} />}
+      {partner.source !== "talk" && !suggests && (
+        <Link
+          href={writePath(partner.id)}
+          className="flex min-h-12 items-center justify-between gap-2 rounded-full border border-border bg-card px-6 text-base font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          Write to {partner.name.trim().split(/\s+/)[0] || partner.name}
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </Link>
+      )}
       {read ? (
         <AnalysisInsightCard partner={partner} analysis={read} />
       ) : partner.talk_count === 0 ? (

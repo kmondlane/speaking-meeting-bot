@@ -22,6 +22,7 @@ from app.whatsapp_routes import router as whatsapp_router
 from app.goals_routes import router as goals_router
 from app.analysis_routes import router as analysis_router
 from app.coach_routes import router as coach_router
+from app.write_routes import router as write_router
 from app.middleware import (
     AnonymousSessionMiddleware,
     RequestLoggingMiddleware,
@@ -427,6 +428,7 @@ def create_app() -> FastAPI:
     app.include_router(goals_router)
     app.include_router(analysis_router)
     app.include_router(coach_router)
+    app.include_router(write_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 

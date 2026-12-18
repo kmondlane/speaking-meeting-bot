@@ -10,7 +10,8 @@ engine. Only the calls that leave the server are replaced:
   talks). The browser test plays the bot over the real /pipecat websocket.
 - OpenAI, for the summary: a fixed answer in the shape the real one has.
   And for reading an imported chat (core/chat_analysis.py): an answer that
-  cites the messages it was given, by the ids in the prompt.
+  cites the messages it was given, by the ids in the prompt. And for
+  drafting and checking a message (core/message_drafts.py).
 - Email: in development nothing is sent and the sign-in link comes back to
   the page, which is the app's own behaviour without an email provider. With
   STANDIN_EMAIL_PORT set (the production run), the app sends real Resend API
@@ -107,6 +108,19 @@ class _ChatRead:
                 "context": "Family. We plan Sundays with the kids together.",
                 "cites": first,
             },
+            # Messages to send next. The read drops them for a chat of fewer
+            # than six messages, as the walk's chats are.
+            "suggestions": [
+                {
+                    "kind": "reply",
+                    "reason": "Dana asked if Sunday is still on, and there's no reply yet.",
+                    "draft": "Yes, still on for Sunday! We'll bring the kids.",
+                    "goal": None,
+                    "cites": last,
+                }
+            ],
+            "heated": False,
+            "safety": False,
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -117,6 +131,28 @@ class _Coach:
 
     async def create(self, **kwargs):
         system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
+        if "write a WhatsApp message" in system:
+            # Drafting what someone wants to say (core/message_drafts.py).
+            hard = "wrong" in user.lower()
+            answer = {
+                "drafts": [
+                    {"text": "Could we find a time to talk it through this week?", "why": "Asks to talk"}
+                ]
+                if hard
+                else [
+                    {"text": "I can't make Sunday after all. Could we do Saturday instead?", "why": "Plain"},
+                    {"text": "Sunday's off for me, sorry! Is Saturday any good?", "why": "Lighter"},
+                ],
+                "live": {
+                    "reason": "A disagreement is easier to work out out loud than by text.",
+                    "goal": "Hear each other out and agree what to do",
+                }
+                if hard
+                else None,
+                "safety": False,
+            }
+            content = json.dumps(answer)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         if "practice partner" in system:
             opening = "hasn't started" in user
             answer = {

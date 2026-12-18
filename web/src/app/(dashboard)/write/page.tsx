@@ -1,0 +1,651 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Copy,
+  Lock,
+  MessageCircle,
+  PenLine,
+  Phone,
+  Sparkles,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { EmptyState } from "@/components/common";
+import { InlineErrorFallback } from "@/components/error";
+import { PartnerAvatar } from "@/components/partners";
+import { Sources, usePartnerAnalysis, useStartTalkWithGoal } from "@/components/partners/analysis";
+import {
+  Dismiss,
+  KindTag,
+  SuggestionsState,
+  YouSend,
+  firstNameOf,
+  suggestionAction,
+  writePath,
+} from "@/components/write/suggestions";
+import {
+  checkMessage,
+  draftMessage,
+  getChatGlances,
+  getPartner,
+  listPartners,
+  markSuggestion,
+  parseError,
+  shouldRetryQuery,
+} from "@/lib/api";
+import type {
+  ChatAnalysis,
+  ChatGlance,
+  MessageSuggestion,
+  PartnerDetail,
+  PartnerSummary,
+  ToneLevel,
+  ToneLevelWord,
+} from "@/lib/api/types";
+
+const NO_MODEL = "Diadi can't write suggestions on this server right now.";
+const FAILED = "Diadi couldn't do that just now. Try again in a moment.";
+const MAX_MESSAGE = 1500;
+
+/**
+ * Write: the other half of the navigation's two buttons (Call and Write).
+ * Pick someone, then find the words with Diadi's help: what it suggests from
+ * your chat, a draft of what you want to say, and a check on how a message
+ * might land. Diadi never sends anything; you send it from your own
+ * WhatsApp. Only you see any of it.
+ */
+export default function WritePage() {
+  return (
+    <React.Suspense fallback={null}>
+      <Write />
+    </React.Suspense>
+  );
+}
+
+function Write() {
+  const params = useSearchParams();
+  const partnerId = params.get("partner");
+  if (partnerId) return <WriteTo partnerId={partnerId} suggestionId={params.get("s")} />;
+  return <PickSomeone />;
+}
+
+// ---------------------------------------------------------------------------
+// Who to write to
+// ---------------------------------------------------------------------------
+
+function PickSomeone() {
+  const partners = useQuery({
+    queryKey: ["partners"],
+    queryFn: listPartners,
+    retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
+  });
+  const people = (partners.data?.partners ?? []).filter((partner) => partner.source !== "talk");
+  const fromTalks = (partners.data?.partners ?? []).length - people.length;
+  const glancesQuery = useQuery({
+    queryKey: ["chat-glances"],
+    queryFn: getChatGlances,
+    enabled: people.length > 0,
+    retry: false,
+  });
+  const glances: Record<string, ChatGlance> = Object.fromEntries(
+    (glancesQuery.data?.people ?? []).map((glance) => [glance.partner_id, glance]),
+  );
+  // People Diadi has something for come first.
+  const ordered = people
+    .map((partner, index) => ({ partner, index }))
+    .sort(
+      (a, b) =>
+        Number(Boolean(glances[b.partner.id]?.suggestion)) -
+          Number(Boolean(glances[a.partner.id]?.suggestion)) || a.index - b.index,
+    )
+    .map(({ partner }) => partner);
+
+  return (
+    <div className="page page-default space-y-6">
+      <header>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Write</h1>
+        <p className="mt-2 max-w-prose text-muted-foreground">
+          Who do you want to write to? Diadi helps you find the words. You send the message
+          yourself, from your own WhatsApp.
+        </p>
+      </header>
+
+      {partners.isLoading && (
+        <div className="space-y-3" aria-busy="true">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-20 animate-pulse rounded-card bg-muted" />
+          ))}
+        </div>
+      )}
+      {partners.error && (
+        <InlineErrorFallback
+          message={parseError(partners.error).message}
+          onRetry={() => partners.refetch()}
+        />
+      )}
+
+      {partners.data && people.length === 0 && (
+        <EmptyState
+          icon={<PenLine className="h-8 w-8" aria-hidden="true" />}
+          title="Nobody to write to yet"
+          description="Add someone, or bring your people in from WhatsApp, and Diadi can help you write to them."
+          action={{ label: "Add someone", href: "/partners/new" }}
+        />
+      )}
+
+      {ordered.length > 0 && (
+        <ul className="space-y-3" aria-label="Your people">
+          {ordered.map((partner) => (
+            <PersonRow key={partner.id} partner={partner} glance={glances[partner.id]} />
+          ))}
+        </ul>
+      )}
+
+      {fromTalks > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {fromTalks === 1 ? "One person you know" : `${fromTalks} people you know`} only from a
+          talk {fromTalks === 1 ? "isn't" : "aren't"} listed: write to them in that talk&apos;s
+          follow-ups, which you both see.
+        </p>
+      )}
+
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Only you see what Diadi suggests. It never sends anything for you.
+      </p>
+    </div>
+  );
+}
+
+function PersonRow({ partner, glance }: { partner: PartnerSummary; glance?: ChatGlance }) {
+  const suggestion = glance?.suggestion;
+  return (
+    <li>
+      <Link
+        href={writePath(partner.id, suggestion?.id)}
+        data-testid={`write-to-${partner.name}`}
+        className="flex items-center gap-4 rounded-[24px] bg-card p-4 shadow-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        <PartnerAvatar
+          partnerId={partner.id}
+          name={partner.name}
+          hasPhoto={partner.has_photo}
+          className="h-12 w-12 shrink-0 text-lg"
+        />
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="truncate font-serif text-lg font-semibold">{partner.name}</span>
+            {suggestion && <KindTag kind={suggestion.kind} />}
+          </span>
+          <span className="mt-0.5 block text-sm text-muted-foreground">
+            {suggestion ? suggestion.reason : "Start from your own words"}
+          </span>
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Writing to one person
+// ---------------------------------------------------------------------------
+
+function WriteTo({ partnerId, suggestionId }: { partnerId: string; suggestionId: string | null }) {
+  const partner = useQuery({
+    queryKey: ["partners", partnerId],
+    queryFn: () => getPartner(partnerId),
+    retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
+  });
+  return (
+    <div className="page page-default space-y-6">
+      <Button asChild variant="ghost" size="sm" className="md:min-h-11">
+        <Link href="/write">
+          <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
+          Write
+        </Link>
+      </Button>
+      {partner.isLoading && <div className="h-48 animate-pulse rounded-card bg-muted" aria-busy="true" />}
+      {partner.error && (
+        <InlineErrorFallback
+          message={parseError(partner.error).message}
+          onRetry={() => partner.refetch()}
+        />
+      )}
+      {partner.data &&
+        (partner.data.source === "talk" ? (
+          <FromATalk partner={partner.data} />
+        ) : (
+          <Composer partner={partner.data} suggestionId={suggestionId} />
+        ))}
+    </div>
+  );
+}
+
+/** Someone known only from talks: the shared follow-ups are where to write. */
+function FromATalk({ partner }: { partner: PartnerDetail }) {
+  return (
+    <section className="rounded-[24px] bg-card p-6 shadow-card">
+      <h1 className="font-serif text-2xl font-semibold">Write to {partner.name}</h1>
+      <p className="mt-2 text-muted-foreground">
+        You know {firstNameOf(partner.name)} from a talk. Write to them in that talk&apos;s
+        follow-ups, which you both see.
+      </p>
+      <Link
+        href={`/partners/${partner.id}`}
+        className="mt-4 inline-flex min-h-11 items-center gap-1.5 font-semibold text-secondary hover:underline"
+      >
+        Open {firstNameOf(partner.name)}&apos;s page
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
+    </section>
+  );
+}
+
+function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
+  const first = firstNameOf(partner.name);
+  const analysis = usePartnerAnalysis(partner).data;
+  const startTalk = useStartTalkWithGoal(partner.id);
+  const [text, setText] = React.useState("");
+  // The suggestion the message started from, so copying it can be counted.
+  const [from, setFrom] = React.useState<MessageSuggestion | null>(null);
+  const [copied, setCopied] = React.useState(false);
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  const check = useMutation({ mutationFn: (message: string) => checkMessage(partner.id, message) });
+
+  const edit = (next: string) => {
+    setText(next);
+    setCopied(false);
+    check.reset();
+  };
+  const use = (draft: string, suggestion: MessageSuggestion | null) => {
+    edit(draft);
+    setFrom(suggestion);
+    box.current?.focus();
+    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  // Arriving from a suggestion ("Write it" on the person's page or home):
+  // start with its draft, once.
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (started.current || !suggestionId || analysis?.status !== "ready") return;
+    started.current = true;
+    const picked = analysis.suggestions.find((s) => s.id === suggestionId);
+    if (picked) {
+      setText(picked.draft);
+      setFrom(picked);
+    }
+  }, [analysis, suggestionId]);
+
+  const mark = (action: "copied" | "opened") => {
+    if (from) markSuggestion(partner.id, from.id, { action, kind: from.kind }).catch(() => undefined);
+  };
+  const copy = () =>
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        mark("copied");
+      },
+      () => undefined,
+    );
+
+  const applyChange = () => {
+    const change = check.data?.refinement;
+    if (!change) return;
+    const quote = change.quote.replace(/^["'“”.…\s]+|["'“”.…\s]+$/g, "");
+    const flat = text.includes(quote) ? text : text.split(/\s+/).join(" ");
+    edit(flat.replace(quote, change.instead));
+  };
+
+  const ready = analysis?.status === "ready" ? analysis : undefined;
+  const empty = !text.trim();
+
+  return (
+    <>
+      <header className="flex items-center gap-4">
+        <PartnerAvatar
+          partnerId={partner.id}
+          name={partner.name}
+          hasPhoto={partner.has_photo}
+          className="h-16 w-16 shrink-0 text-2xl shadow-card ring-2 ring-card"
+        />
+        <div className="min-w-0">
+          <h1 className="font-serif text-3xl font-semibold">Write to {first}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Diadi helps you find the words. You send the message yourself.
+          </p>
+        </div>
+      </header>
+
+      {ready && <Suggested partner={partner} analysis={ready} picked={from?.id} onUse={use} />}
+      {analysis?.status === "reading" && (
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+          Diadi is reading your chat with {first}…
+        </p>
+      )}
+
+      <YourWay partner={partner} onUse={(draft) => use(draft, null)} onCall={startTalk} />
+
+      <section
+        aria-labelledby="your-message-title"
+        className="rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+      >
+        <Label htmlFor="your-message" id="your-message-title" className="font-serif text-xl font-semibold">
+          Your message
+        </Label>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Change anything. It should sound like you.
+        </p>
+        <Textarea
+          id="your-message"
+          ref={box}
+          rows={5}
+          maxLength={MAX_MESSAGE}
+          value={text}
+          onChange={(event) => edit(event.target.value)}
+          placeholder={`What you'll send to ${first}`}
+          className="mt-3 font-serif text-lg md:text-lg"
+        />
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <a
+            href={empty ? undefined : `https://wa.me/?text=${encodeURIComponent(text)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={empty}
+            onClick={(event) => {
+              if (empty) event.preventDefault();
+              else mark("opened");
+            }}
+            className={cn(
+              "inline-flex min-h-12 items-center gap-2 rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              empty && "pointer-events-none opacity-50",
+            )}
+          >
+            <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            Open in WhatsApp
+          </a>
+          <Button type="button" variant="outline" className="min-h-12 rounded-full px-5" disabled={empty} onClick={copy}>
+            {copied ? (
+              <Check className="mr-2 h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
+            )}
+            {copied ? "Copied" : "Copy"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="min-h-12 rounded-full px-4"
+            disabled={empty || check.isPending}
+            onClick={() => check.mutate(text)}
+          >
+            <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+            {check.isPending ? "Checking…" : "How might this land?"}
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">
+          WhatsApp opens with the message written; you choose {first}&apos;s chat and press send.
+        </p>
+
+        {check.isError && (
+          <p role="alert" className="mt-3 text-sm text-destructive">
+            {parseError(check.error).message}
+          </p>
+        )}
+        {check.data && check.data.status !== "ready" && (
+          <p role="status" className="mt-3 text-sm text-muted-foreground">
+            {check.data.status === "no_model" ? NO_MODEL : FAILED}
+          </p>
+        )}
+        {check.data?.status === "ready" && (
+          <div aria-label="How it might land" role="group" className="mt-4 rounded-3xl bg-muted/50 p-5" data-testid="message-check">
+            <h3 className="text-sm font-bold uppercase tracking-widest">How it might land</h3>
+            <dl className="mt-2 divide-y divide-border">
+              <Level label="Clarity" level={check.data.clarity} />
+              <Level label="Directness" level={check.data.directness} />
+              <Level label="Warmth" level={check.data.warmth} />
+            </dl>
+            {check.data.refinement && (
+              <div className="mt-3 rounded-2xl bg-card p-4 text-sm">
+                <p>
+                  Instead of <span className="font-semibold">&ldquo;{check.data.refinement.quote}&rdquo;</span>,
+                  try <span className="font-semibold">&ldquo;{check.data.refinement.instead}&rdquo;</span>.
+                </p>
+                <p className="mt-1 text-muted-foreground">{check.data.refinement.why}</p>
+                <button
+                  type="button"
+                  onClick={applyChange}
+                  className="mt-2 inline-flex min-h-11 items-center font-bold text-secondary hover:underline"
+                >
+                  Use this wording
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        <YouSend name={partner.name} className="mt-4" />
+      </section>
+    </>
+  );
+}
+
+const LEVEL_WORDS: Record<ToneLevelWord, string> = {
+  strong: "Strong",
+  fine: "Fine",
+  needs_care: "Needs care",
+};
+
+function Level({ label, level }: { label: string; level: ToneLevel | null }) {
+  if (!level) return null;
+  return (
+    <div className="flex flex-col gap-0.5 py-2">
+      <dt className="flex items-baseline justify-between gap-3 text-sm">
+        {label}
+        <span
+          className={cn(
+            "font-semibold",
+            level.level === "needs_care" ? "text-amber-700 dark:text-amber-400" : "text-primary",
+          )}
+        >
+          {LEVEL_WORDS[level.level]}
+        </span>
+      </dt>
+      <dd className="text-xs text-muted-foreground">{level.note}</dd>
+    </div>
+  );
+}
+
+/** What Diadi suggests from your chat, each with its reason and its sources. */
+function Suggested({
+  partner,
+  analysis,
+  picked,
+  onUse,
+}: {
+  partner: PartnerDetail;
+  analysis: ChatAnalysis;
+  picked?: string;
+  onUse: (draft: string, suggestion: MessageSuggestion) => void;
+}) {
+  const startTalk = useStartTalkWithGoal(partner.id);
+  const first = firstNameOf(partner.name);
+  if (analysis.suggestions.length === 0) {
+    return <SuggestionsState partner={partner} analysis={analysis} />;
+  }
+  return (
+    <section aria-labelledby="suggested-title" className="space-y-3">
+      <h2
+        id="suggested-title"
+        className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
+      >
+        Diadi suggests
+      </h2>
+      {analysis.heated && (
+        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
+          Your last messages with {first} are tense. Working that out by text tends to make it
+          worse, so Diadi only suggests ways to mend it or to talk.
+        </p>
+      )}
+      <ul className="space-y-3">
+        {analysis.suggestions.map((suggestion) => (
+          <li
+            key={suggestion.id}
+            data-testid="suggestion"
+            className={cn(
+              "rounded-[24px] bg-card p-5 shadow-card",
+              picked === suggestion.id && "ring-2 ring-primary/40",
+            )}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <KindTag kind={suggestion.kind} />
+              <h3 className="font-serif text-lg font-semibold">
+                {suggestionAction(suggestion.kind, partner.name)}
+              </h3>
+            </div>
+            <p className="mt-2 text-sm leading-relaxed">{suggestion.reason}</p>
+            <Sources point={suggestion} analysis={analysis} name={partner.name} />
+            <blockquote className="mt-2 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
+              {suggestion.draft}
+            </blockquote>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onUse(suggestion.draft, suggestion)}
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <PenLine className="h-4 w-4" aria-hidden="true" />
+                Use this
+              </button>
+              {(suggestion.kind === "ask_talk" || suggestion.kind === "repair") && (
+                <button
+                  type="button"
+                  onClick={() => startTalk(suggestion.goal ?? null)}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Phone className="h-4 w-4" aria-hidden="true" />
+                  Plan the call
+                </button>
+              )}
+              <Dismiss partnerId={partner.id} suggestion={suggestion} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Say what you want to say; Diadi puts it in a message. Nothing is kept. */
+function YourWay({
+  partner,
+  onUse,
+  onCall,
+}: {
+  partner: PartnerDetail;
+  onUse: (draft: string) => void;
+  onCall: (goal?: string | null) => void;
+}) {
+  const first = firstNameOf(partner.name);
+  const [about, setAbout] = React.useState("");
+  const draft = useMutation({ mutationFn: (words: string) => draftMessage(partner.id, words) });
+  const result = draft.data;
+  return (
+    <section aria-labelledby="your-way-title" className="rounded-[24px] bg-card p-5 shadow-card">
+      <Label htmlFor="write-about" id="your-way-title" className="font-serif text-lg font-semibold">
+        Or say it your way
+      </Label>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Tell Diadi what you want to say to {first}, in any words. It drafts a message you can edit.
+      </p>
+      <Textarea
+        id="write-about"
+        rows={2}
+        maxLength={600}
+        value={about}
+        onChange={(event) => setAbout(event.target.value)}
+        placeholder="I can't make Sunday, and I want to suggest another day"
+        className="mt-3 min-h-[72px] md:text-base"
+      />
+      <Button
+        type="button"
+        className="mt-3 min-h-11 rounded-full px-5"
+        disabled={!about.trim() || draft.isPending}
+        onClick={() => draft.mutate(about.trim())}
+      >
+        <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+        {draft.isPending ? "Drafting…" : "Draft it"}
+      </Button>
+      {draft.isError && (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          {parseError(draft.error).message}
+        </p>
+      )}
+      {result && (result.status === "no_model" || result.status === "failed") && (
+        <p role="status" className="mt-3 text-sm text-muted-foreground">
+          {result.status === "no_model" ? NO_MODEL : FAILED}
+        </p>
+      )}
+      {result?.status === "help" && (
+        <p className="mt-3 rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-help">
+          This sounds hard, and it isn&apos;t something Diadi should draft a message for. If you
+          ever feel unsafe with someone, talk to a person you trust or a local support line. Diadi
+          is not a crisis service.
+        </p>
+      )}
+      {result?.status === "ready" && (
+        <div className="mt-4 space-y-3" data-testid="drafts">
+          {result.live && (
+            <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm">
+              <p className="font-semibold">This one goes better out loud.</p>
+              <p className="mt-0.5">{result.live.reason}</p>
+              <button
+                type="button"
+                onClick={() => onCall(result.live?.goal)}
+                className="mt-1 inline-flex min-h-11 items-center gap-1.5 font-bold text-secondary hover:underline"
+              >
+                <Phone className="h-4 w-4" aria-hidden="true" />
+                Plan a call with {first}
+              </button>
+            </div>
+          )}
+          {result.drafts.length === 0 && !result.live && (
+            <p className="text-sm text-muted-foreground">
+              Diadi had nothing to suggest for that. Try saying a little more.
+            </p>
+          )}
+          {result.drafts.map((item) => (
+            <div key={item.text} className="rounded-2xl border border-border/60 p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{item.why}</p>
+              <p className="mt-1 font-serif text-base leading-snug">{item.text}</p>
+              <button
+                type="button"
+                onClick={() => onUse(item.text)}
+                className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <PenLine className="h-4 w-4" aria-hidden="true" />
+                Use this
+              </button>
+            </div>
+          ))}
+          <p className="text-xs text-muted-foreground">
+            {result.uses_chat
+              ? `Diadi read your latest messages with ${first} to sound like you. Nothing you asked here is kept.`
+              : "Written from your words alone. Nothing you asked here is kept."}
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}

@@ -24,6 +24,14 @@ judgment call that is Kris's to make.
 - **Analysis of the other person's messages is visible only to the importer**, behind
   `DIADI_CHAT_IMPORT` (off switch). **The legal question is still open**: flag it in
   every PR that touches chat content, and keep it easy to switch off.
+- **Private coaching for one person is allowed** (changed 2026-12-18; the PRD
+  said "no private coaching to one party"): Diadi may help one person show up
+  better (reply, thank, follow through, reach out, mend, ask to talk) and never
+  helps one person win. It drafts and never sends. Limits: PRD section 2.1.
+- **Chats stay current by themselves** (2026-12-18): live sync is always on
+  (`core/live_sync.py`); `DIADI_LIVE_SYNC=off` to stop it.
+- **The navigation has two buttons, Call and Write**, where "New Talk" was
+  (2026-12-18).
 - **The WhatsApp QR code is on the account page's Integrations card.**
 - **Replace untrue privacy lines** with what's true. The plan's wording: "Diadi keeps the
   messages of the people you bring in, encrypted on its server, and analyses them for

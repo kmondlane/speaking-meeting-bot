@@ -205,7 +205,7 @@ A successful AI facilitator speaks as little as possible while achieving relatio
 
 | Anti-Feature | Why Not |
 |--------------|---------|
-| Private coaching to one party | Violates symmetric trust; creates asymmetry |
+| Coaching one person to win | Violates symmetric trust; creates asymmetry. Until 2026-12-18 this row ruled out all private coaching; helping one person show up better between talks (reply, thank, follow through, ask to talk) is now allowed, with the limits in the PRD, section 2.1 |
 | Manipulation or persuasion tools | Conflicts with Respectful value |
 | Detailed emotion recognition | Too invasive; error-prone; ethical concerns |
 | Recording without both-party consent | Violates Safe and Respectful |
@@ -896,7 +896,7 @@ Tier 4: SAFETY (crisis only)
 |-------------|----------------|-----------|
 | **Explicit dual consent** | Both parties actively tap "I consent" before AI observes | No hidden third party |
 | **Visible AI presence** | Constant indicator showing AI is active | Transparency builds trust |
-| **Symmetric access** | Both see identical information always | No asymmetric advantage |
+| **Symmetric access** | In a talk and in everything made from one, both see identical information. Private coaching between talks (PRD 2.1) is for one person and never feeds what both see | No asymmetric advantage in the room |
 | **Instant disable** | Either can say "pause" or tap kill switch | Autonomy preserved |
 | **Data minimization** | Default: session-only, no storage | Privacy-first; earn trust before asking for data |
 | **Transparency report** | Users can see exactly what data exists | No hidden collection |
@@ -1141,7 +1141,7 @@ SESSION END
 |------|----------|------------|
 | **AI fails to detect abuse** | Facilitates conversation that becomes harmful | Conservative escalation triggers; offer exit; provide resources; don't pretend to be therapy |
 | **Trust breach** | Data leak or unauthorized access | E2E encryption; minimal storage; security-first architecture |
-| **Weaponization** | One party uses against another | Symmetric visibility; cannot hide AI presence; no private reports |
+| **Weaponization** | One party uses against another | Symmetric visibility in talks; cannot hide AI presence; no reports about one person given to the other; private coaching drafts only what helps someone show up, never tactics (PRD 2.1) |
 | **AI takes sides** | Intervention perceived as favoring one party | Strict neutrality in templates; never comment on who is "right" |
 
 ### 11.3 Competitive Risks

@@ -280,12 +280,13 @@ def _level(item: Any) -> Optional[dict[str, str]]:
     return {"level": item["level"], "note": note} if note else None
 
 
-async def tone(*, draft: str, other: str) -> dict[str, Any]:
+async def tone(*, draft: str, other: str, system: str = TONE_SYSTEM) -> dict[str, Any]:
     """How a draft might land, in words, and one suggested change, quoted
-    from the draft itself."""
+    from the draft itself. `system` sets the scene: something to say in a
+    talk, or a message to send (core/message_drafts.py)."""
     draft = draft.strip()[:MAX_DRAFT_CHARS]
     user = TONE_SHAPE + f"\nTalk:\nThe other person is {other}.\nThe draft:\n{draft}"
-    data = await _ask(TONE_SYSTEM, user, max_tokens=700)
+    data = await _ask(system, user, max_tokens=700)
     result: dict[str, Any] = {
         k: _level(data.get(k)) for k in ("clarity", "directness", "warmth")
     }
