@@ -15,18 +15,15 @@ import {
   RememberToggle,
   WhatsAppChat,
 } from "@/components/partners";
+import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
+import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
 import {
-  ContactSection,
-  HealthRing,
-  InsightCard,
-  PartnerArtifactsSection,
-} from "@/components/partners/profile";
-import {
-  AnalysisInsightCard,
-  AnalysisLinks,
-  AnalysisState,
-  usePartnerAnalysis,
-} from "@/components/partners/analysis";
+  AtAGlance,
+  ChatPanel,
+  ComingUpPanel,
+  GrowthPanel,
+  JourneyPanel,
+} from "@/components/partners/dashboard";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
 import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
 
@@ -61,8 +58,10 @@ function talkFacts(talk: PartnerTalk): string {
 }
 
 /**
- * PartnerPage shows how a pair is doing: the status, why, its trend, and
- * the talks it comes from.
+ * PartnerPage is a dashboard of how a pair is doing: the status and why on
+ * the left; on the right, counts at a glance and a panel for each thing that
+ * used to be its own page (growth path, journey, chat history, the next
+ * talk's preparation), each opening onto the full page for detail.
  */
 export default function PartnerPage() {
   const params = useParams<{ id: string }>();
@@ -90,9 +89,12 @@ export default function PartnerPage() {
       )}
 
       {data && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
-          {/* On a laptop: who they are and how you two are doing on the left, the rest on the right. */}
-          <div className="min-w-0 space-y-6">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
+          {/* On a laptop: who they are and how you two are doing on the left,
+              the dashboard on the right. On a phone the right column opens
+              up (display: contents) so the order is: who, lead card, the
+              dashboard at a glance, how you two are doing, then the rest. */}
+          <div className="order-1 min-w-0 space-y-6 lg:order-none lg:col-start-1 lg:row-start-1">
             <header className="flex flex-col items-center gap-3 text-center">
               <HealthRing health={data.health}>
                 <PartnerAvatar
@@ -127,7 +129,41 @@ export default function PartnerPage() {
             </header>
 
             <Lead partner={data} />
+          </div>
 
+          <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:min-w-0 lg:space-y-6">
+            <div className="order-2 min-w-0 space-y-6 lg:order-none">
+              <AtAGlance partner={data} />
+              <div className="grid gap-4 md:grid-cols-2">
+                <ComingUpPanel partner={data} />
+                <GrowthPanel partner={data} />
+                <JourneyPanel partner={data} />
+                <ChatPanel partner={data} />
+              </div>
+            </div>
+
+            <div className="order-4 min-w-0 space-y-6 lg:order-none">
+              {data.talk_count > 0 && <TalksTogether talks={data.talks} />}
+
+              <PartnerArtifactsSection partner={data} />
+
+              {data.talk_count > 0 && (
+                <RememberToggle
+                  key={String(data.you_remember)}
+                  partnerId={data.id}
+                  partnerName={data.name}
+                  rememberedBy={data.you_remember ? ["creator"] : []}
+                />
+              )}
+
+              {/* One WhatsApp chat per pair: the latest talk stands for it. */}
+              {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
+
+              {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
+            </div>
+          </div>
+
+          <div className="order-3 min-w-0 lg:order-none lg:col-start-1 lg:row-start-2">
             <Card>
               <CardHeader>
                 <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
@@ -152,66 +188,6 @@ export default function PartnerPage() {
               </CardContent>
             </Card>
           </div>
-
-          <div className="min-w-0 space-y-6">
-            <ContactSection partner={data} />
-            <PartnerArtifactsSection partner={data} />
-
-            {data.talk_count > 0 && (
-              <RememberToggle
-                key={String(data.you_remember)}
-                partnerId={data.id}
-                partnerName={data.name}
-                rememberedBy={data.you_remember ? ["creator"] : []}
-              />
-            )}
-
-            {data.source !== "talk" && (
-              <Link
-                href={`/partners/${data.id}/history`}
-                className="flex items-center justify-between gap-3 rounded-card border p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>
-                  <span className="block font-medium">Chat history</span>
-                  <span className="block text-sm text-muted-foreground">
-                    {data.source === "whatsapp_import"
-                      ? "Sync again, or add an export for older messages"
-                      : `Add your WhatsApp chat with ${data.name}`}
-                  </span>
-                </span>
-                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </Link>
-            )}
-
-            {/* One WhatsApp chat per pair: the latest talk stands for it. */}
-            {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
-
-            {data.talk_count > 0 && (
-            <section id="talks" className="scroll-mt-24 space-y-3">
-              <h2 className="font-serif text-xl font-semibold">Talks together</h2>
-              <ul className="space-y-2">
-                {data.talks.map((talk) => (
-                  <li key={talk.id}>
-                    <Link
-                      href={talk.open_path || `/talks/${talk.id}`}
-                      className="block rounded-card border p-4 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="font-medium truncate">{talk.goal || talk.title}</span>
-                        <span className="text-xs text-muted-foreground shrink-0">
-                          {formatDate(talk.created_at)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-muted-foreground mt-1">{talkFacts(talk)}</p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            )}
-
-            {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
-          </div>
         </div>
       )}
     </div>
@@ -235,8 +211,43 @@ function Lead({ partner }: { partner: PartnerDetail }) {
         <InsightCard partner={partner} />
       )}
       <AnalysisState partner={partner} analysis={analysis} />
-      <AnalysisLinks partner={partner} analysis={analysis} />
     </>
+  );
+}
+
+const TALKS_SHOWN = 3;
+
+/** The latest talks with their facts; the rest a tap away on the same page. */
+function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
+  const [all, setAll] = React.useState(false);
+  const shown = all ? talks : talks.slice(0, TALKS_SHOWN);
+  return (
+    <section id="talks" aria-labelledby="talks-heading" className="scroll-mt-24 space-y-3">
+      <h2 id="talks-heading" className="font-serif text-xl font-semibold">
+        Talks together
+      </h2>
+      <ul className="space-y-2">
+        {shown.map((talk) => (
+          <li key={talk.id}>
+            <Link
+              href={talk.open_path || `/talks/${talk.id}`}
+              className="block rounded-card border bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="truncate font-medium">{talk.goal || talk.title}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{formatDate(talk.created_at)}</span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">{talkFacts(talk)}</p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {talks.length > TALKS_SHOWN && (
+        <Button variant="ghost" size="sm" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? "Show fewer" : `Show all ${talks.length} talks`}
+        </Button>
+      )}
+    </section>
   );
 }
 

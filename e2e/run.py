@@ -1032,8 +1032,9 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
 
 async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
     async def profile_and_artifacts():
-        # The partner profile at the newest design: health in words inside
-        # the ring, facts only in the insight card, and the talk's files.
+        # The partner profile as a dashboard: health in words inside the
+        # ring, facts only in the insight card, counts at a glance, the
+        # journey in short, and the talk's files.
         await alice.goto(f"{WEB}/partners")
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
@@ -1043,8 +1044,14 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         standing = alice.get_by_role("region", name="Where things stand")
         await expect(standing).to_contain_text(re.compile(r"You had a talk today|since your last talk"))
         await expect(standing.get_by_role("link", name="Start a talk")).to_be_visible()
-        contact = alice.get_by_role("region", name="Contact")
-        await expect(contact).to_contain_text("1 talk together")
+        await expect(alice.get_by_test_id("glance-Talks together")).to_have_text("1")
+        await expect(alice.get_by_test_id("glance-Last talk")).to_have_text(re.compile(r"^(just now|\d+ min ago)$"))
+        journey = alice.get_by_role("region", name="Journey")
+        await expect(journey).to_be_visible(timeout=WAIT)
+        await expect(journey.get_by_role("link", name="The whole journey")).to_be_visible()
+        # Bob is known only from talks: no chat of Alice's to show or read.
+        await expect(alice.get_by_role("region", name="WhatsApp history")).to_have_count(0)
+        await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
 
         artifacts = alice.get_by_role("region", name="Artifacts")
         files = artifacts.get_by_role("list", name="Files")
@@ -1536,7 +1543,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Dana's history: what the phone gave, then an export for older
         # messages. The two overlap; the overlap counts once.
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
-        await alice.get_by_role("link", name=re.compile("Chat history")).click()
+        # The profile shows the history in short before the full page.
+        chat = alice.get_by_role("region", name="WhatsApp history")
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("3", timeout=WAIT)
+        await expect(chat.get_by_role("button", name="Sync again")).to_be_visible()
+        await chat.get_by_role("link", name=re.compile("Chat history")).click()
         await alice.wait_for_url("**/history", timeout=WAIT)
         await expect(alice.get_by_role("heading", name=re.compile("Sync history with"))).to_contain_text("Dana")
         whatsapp = alice.get_by_role("region", name="WhatsApp")
@@ -1651,7 +1662,19 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(insight.get_by_role("list", name="Where this comes from")).to_contain_text("[photo]")
         await _midshot(alice, walk, "insight")
 
-        await alice.get_by_role("link", name=re.compile("Growth path")).click()
+        # The dashboard shows the growth path, journey and chat counts in
+        # short, from the same read, for Alice alone.
+        growth = alice.get_by_role("region", name="Growth path")
+        await expect(growth).to_contain_text("Sunday plans", timeout=WAIT)
+        await expect(growth.get_by_role("list", name="Next steps")).to_contain_text("Fix a regular Sunday")
+        await expect(growth).to_contain_text("Only you see this")
+        await expect(alice.get_by_role("region", name="Journey")).to_contain_text("1 moment")
+        await expect(
+            alice.get_by_role("region", name="WhatsApp history").get_by_label("Your chat, counted")
+        ).to_contain_text("Who starts")
+        assert "%" not in await alice.get_by_role("main").inner_text()
+
+        await growth.get_by_role("link", name="Steps and sources").click()
         await expect(alice.get_by_role("heading", name="Growth path")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("article", name="Fix a regular Sunday")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("You make plans together, often about the kids.")).to_be_visible()
