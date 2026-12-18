@@ -199,6 +199,27 @@ async def init_db() -> None:
                 PRIMARY KEY (partner_id, suggestion_id)
             );
 
+            -- Goals Diadi proposed for a partner that the person accepted
+            -- or dismissed (core/goal_proposals.py). goal is the accepted
+            -- words, theirs to edit first; empty for a dismissed one, and
+            -- once a talk has been set up with it.
+            CREATE TABLE IF NOT EXISTS partner_goals (
+                id TEXT PRIMARY KEY,
+                owner_session_id TEXT,
+                owner_account_id TEXT,
+                partner_id TEXT NOT NULL,
+                proposal_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                goal TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_partner_goals_session
+                ON partner_goals(owner_session_id);
+            CREATE INDEX IF NOT EXISTS idx_partner_goals_account
+                ON partner_goals(owner_account_id);
+
             -- Words whose messages an account doesn't want kept, as one
             -- encrypted JSON list (core/chat_store.py).
             CREATE TABLE IF NOT EXISTS chat_filters (
@@ -974,24 +995,34 @@ async def delete_partner(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
+    await db.execute("DELETE FROM partner_goals WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
     await db.commit()
 
 
 async def adopt_partners(session_id: str, account_id: str) -> None:
-    """Partners this browser added before signing in move to the account."""
+    """Partners this browser added before signing in move to the account,
+    with the goals it kept or dismissed."""
     db = get_db()
-    await db.execute(
-        "UPDATE partners SET owner_account_id = ? "
-        "WHERE owner_session_id = ? AND owner_account_id IS NULL",
-        (account_id, session_id),
-    )
+    for table in ("partners", "partner_goals"):
+        await db.execute(
+            f"UPDATE {table} SET owner_account_id = ? "
+            "WHERE owner_session_id = ? AND owner_account_id IS NULL",
+            (account_id, session_id),
+        )
     await db.commit()
 
 
 async def delete_partners_of(account_id: str, session_ids: list[str]) -> None:
-    """Every partner on the account or added from one of its browsers."""
+    """Every partner on the account or added from one of its browsers, and
+    every goal kept or dismissed there."""
     db = get_db()
+    await db.execute("DELETE FROM partner_goals WHERE owner_account_id = ?", (account_id,))
+    for session_id in session_ids:
+        await db.execute(
+            "DELETE FROM partner_goals WHERE owner_session_id = ? AND owner_account_id IS NULL",
+            (session_id,),
+        )
     owned = "SELECT id FROM partners WHERE owner_account_id = ?"
     for table in ("chat_messages", "chat_imports", "chat_analyses", "chat_suggestion_marks"):
         await db.execute(f"DELETE FROM {table} WHERE partner_id IN ({owned})", (account_id,))

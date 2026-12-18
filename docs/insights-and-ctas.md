@@ -161,6 +161,9 @@ growth path, journey, history, counts, all at once.
 - **Goals:** a goal with no talk and no activity should offer a next step
   ("Ask Bob for a talk about this" or "Send a message"), not just sit
   there.
+  *Built:* someone with no open goal gets one proposed, from a call or chat
+  that really happened, to accept, edit or dismiss (`core/goal_proposals.py`).
+  It is private to one person until a call is planned about it.
 - **Events:** include dates found in chats (once the read looks for them),
   marked as private to the person, next to scheduled talks.
 

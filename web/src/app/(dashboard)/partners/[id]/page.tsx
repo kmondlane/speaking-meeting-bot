@@ -16,6 +16,7 @@ import {
   WhatsAppChat,
 } from "@/components/partners";
 import { Relationship } from "@/components/partners/relationship";
+import { PartnerGoals } from "@/components/goals/proposals";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
 import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
 import { NextWith, SuggestionsState, writePath } from "@/components/write/suggestions";
@@ -118,6 +119,7 @@ export default function PartnerPage() {
             </header>
 
             <Lead partner={data} />
+            <PartnerGoals partner={data} />
           </div>
 
           <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:min-w-0 lg:space-y-6">

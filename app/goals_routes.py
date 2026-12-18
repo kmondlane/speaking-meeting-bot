@@ -5,13 +5,37 @@ Built only from what's real: each talk's goal, who it's with, where the talk
 is, and the agreements and actions from its summary with their status (the
 same follow-ups both people see). Talk requests not yet set up are goals
 too. No categories, scores or percentages: progress is "2 of 3 done".
+
+For someone with no open goal, Diadi proposes one, from a talk you had or the
+chat you brought in (core/goal_proposals.py), never from anything else:
+
+- POST /goals/proposals/{id}/accept: keep it, as it is or in your own words.
+  It joins your goals, for you alone, until a talk is set up with it.
+- POST /goals/proposals/{id}/dismiss: put it away for good.
+- DELETE /goals/saved/{id}: stop keeping a goal. It isn't proposed again.
 """
 
-from fastapi import APIRouter, Request
+import re
+from urllib.parse import quote
 
-from app.diadi_models import GoalItem, GoalList, GoalStep, TalkStatus
+from fastapi import APIRouter, HTTPException, Request
+
+from app.diadi_access import limit, me, open_path, other_name, people, stored_partners
+from app.diadi_models import (
+    GoalItem,
+    GoalList,
+    GoalProposal,
+    GoalStep,
+    ProposalAccept,
+    ProposalDismiss,
+    TalkStatus,
+)
+from core import goal_proposals
 
 router = APIRouter(include_in_schema=False)
+
+# As core/goal_proposals.py makes them: from a chat or from a talk.
+_PROPOSAL_ID = re.compile(r"[ct][0-9a-f]{12}")
 
 _SETTING_UP = {TalkStatus.DRAFT, TalkStatus.PENDING_CONSENT, TalkStatus.READY}
 _LIVE = {TalkStatus.IN_PROGRESS, TalkStatus.PAUSED, TalkStatus.ENDING}
@@ -28,13 +52,15 @@ def _stage(talk, steps) -> str:
 @router.get("/goals", response_model=GoalList)
 async def list_goals(client_request: Request):
     """Your talks' goals, most recent first, and talks asked for but not set up."""
-    from app.diadi_routes import _me, _open_path, _other_name, _people, _seed_follow_ups
+    from app.diadi_routes import _seed_follow_ups
 
-    me = _me(client_request)
+    who = me(client_request)
+    known = await people(*who)
+    stored = await stored_partners(*who)
+    names = _names(known, stored)
     goals = []
-    for partner_id, (talks, roles) in (await _people(*me)).items():
-        latest = talks[-1]
-        name = _other_name(latest, roles.get(latest.id, "creator"))
+    for partner_id, (talks, roles) in known.items():
+        name = names[partner_id]
         for talk in talks:
             if talk.status == TalkStatus.ARCHIVED:
                 continue
@@ -56,7 +82,7 @@ async def list_goals(client_request: Request):
                         talk_status=talk.status.value,
                         when=talk.scheduled_at or talk.created_at,
                         scheduled_at=talk.scheduled_at,
-                        open_path=_open_path(talk, role),
+                        open_path=open_path(talk, role),
                         talk_id=talk.id,
                         invite_token=talk.invite_token if role == "invitee" else None,
                         steps=steps,
@@ -75,10 +101,111 @@ async def list_goals(client_request: Request):
                         stage="asked",
                         when=asked.chosen_time or asked.created_at,
                         scheduled_at=asked.chosen_time,
-                        open_path=_open_path(talk, role),
+                        open_path=open_path(talk, role),
                         talk_id=talk.id,
                         asked_by_you=asked.from_role == role,
                     )
                 )
+    marks = await goal_proposals.marks_for(*who)
+    for kept in marks:
+        partner_id = kept["partner_id"]
+        if kept["status"] != "saved" or partner_id not in names:
+            continue
+        goals.append(
+            GoalItem(
+                id=kept["id"],
+                goal=kept["goal"],
+                partner_id=partner_id,
+                partner_name=names[partner_id],
+                stage="saved",
+                when=kept["created_at"],
+                open_path=f"/talks/new?partner={quote(partner_id, safe='')}&goal={kept['id']}",
+            )
+        )
     goals.sort(key=lambda g: g.when, reverse=True)
-    return GoalList(goals=goals)
+
+    have_one = {g.partner_id for g in goals if g.stage != "done"}
+    proposals = []
+    for partner_id, name in names.items():
+        if partner_id not in have_one:
+            proposals += await _proposals(partner_id, name, known, stored, marks)
+    return GoalList(goals=goals, proposals=proposals)
+
+
+def _names(known: dict, stored: dict) -> dict[str, str]:
+    """Everyone this person talks with or added: partner id -> name."""
+    names = {pid: row["name"] for pid, row in stored.items()}
+    for pid, (talks, roles) in known.items():
+        names.setdefault(pid, other_name(talks[-1], roles.get(talks[-1].id, "creator")))
+    return names
+
+
+async def _proposals(
+    partner_id: str, name: str, known: dict, stored: dict, marks: list[dict]
+) -> list[GoalProposal]:
+    """What Diadi can propose with one person, without what was already
+    accepted or dismissed. The chat is read only for who brought it in."""
+    from core.talk_store import get_summary_async
+
+    if partner_id in stored and await goal_proposals.at_risk(partner_id):
+        return []
+    found = []
+    talks, roles = known.get(partner_id, ([], {}))
+    ended = [t for t in talks if t.status == TalkStatus.ENDED]
+    if ended:
+        idea = goal_proposals.from_talk(ended[-1], await get_summary_async(ended[-1].id))
+        if idea:
+            found.append((idea, open_path(ended[-1], roles.get(ended[-1].id, "creator"))))
+    if partner_id in stored:
+        found += [(idea, None) for idea in await goal_proposals.from_chat(partner_id)]
+    seen = {m["proposal_id"] for m in marks if m["partner_id"] == partner_id}
+    return [
+        GoalProposal(
+            id=idea["id"],
+            partner_id=partner_id,
+            partner_name=name,
+            goal=idea["goal"],
+            why=idea["why"],
+            source=idea["source"],
+            quotes=idea["quotes"],
+            talk_at=idea["talk_at"],
+            talk_path=path,
+        )
+        for idea, path in found
+        if idea["id"] not in seen
+    ]
+
+
+async def _mine(proposal_id: str, partner_id: str, client_request: Request) -> None:
+    """404 unless it's a proposal's id and someone the caller knows. It need
+    not be on offer this minute: a new message can start a new read, with
+    other ids, while the person is still editing the one they saw."""
+    who = me(client_request)
+    known = _names(await people(*who), await stored_partners(*who))
+    if partner_id not in known or not _PROPOSAL_ID.fullmatch(proposal_id):
+        raise HTTPException(status_code=404, detail="That suggestion is no longer here")
+
+
+@router.post("/goals/proposals/{proposal_id}/accept", status_code=204)
+async def accept_proposal(proposal_id: str, body: ProposalAccept, client_request: Request):
+    """Keep a proposed goal, in its own words or yours. Only you see it."""
+    limit(client_request, "goal_proposal", 120, "Too many changes. Try again later.")
+    await _mine(proposal_id, body.partner_id, client_request)
+    await goal_proposals.mark(
+        *me(client_request), body.partner_id, proposal_id, "saved", body.goal
+    )
+
+
+@router.post("/goals/proposals/{proposal_id}/dismiss", status_code=204)
+async def dismiss_proposal(proposal_id: str, body: ProposalDismiss, client_request: Request):
+    """Put a proposed goal away. It isn't proposed again."""
+    limit(client_request, "goal_proposal", 120, "Too many changes. Try again later.")
+    await _mine(proposal_id, body.partner_id, client_request)
+    await goal_proposals.mark(*me(client_request), body.partner_id, proposal_id, "dismissed")
+
+
+@router.delete("/goals/saved/{goal_id}", status_code=204)
+async def remove_saved_goal(goal_id: str, client_request: Request):
+    """Stop keeping a goal you accepted. Its words are deleted."""
+    if not await goal_proposals.let_go(*me(client_request), goal_id, "dismissed"):
+        raise HTTPException(status_code=404, detail="Goal not found")

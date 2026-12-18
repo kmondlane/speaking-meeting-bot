@@ -35,7 +35,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from loguru import logger
 
@@ -87,6 +87,19 @@ class ChatSummary:
     chat_id: str
     name: str
     last_at: Optional[str] = None
+
+
+@dataclass
+class Contact:
+    """Someone saved in the linked phone's contacts.
+
+    other_id is the same person's other WhatsApp id when the gateway knows
+    it: a chat may be listed under a private id (123@lid) and the contact
+    under their number (123@c.us)."""
+
+    chat_id: str
+    name: str
+    other_id: Optional[str] = None
 
 
 @dataclass
@@ -149,6 +162,22 @@ class WhatsAppGateway:
     async def list_chats(self, limit: int) -> List[ChatSummary]:
         """One-to-one chats on the linked phone, most recent first. Groups,
         broadcast lists and status updates are left out."""
+        raise NotImplementedError
+
+    async def list_contacts(self) -> List[Contact]:
+        """People saved in the linked phone's contacts, by name. Strangers
+        WhatsApp only knows from a shared group are left out."""
+        raise NotImplementedError
+
+    async def other_ids(self) -> Dict[str, str]:
+        """Each person's private id (123@lid) and number (123@c.us) that the
+        gateway knows belong together, each mapped to the other. Empty when
+        it won't say: never an error."""
+        return {}
+
+    async def profile_picture(self, chat_id: str) -> Optional[bytes]:
+        """Someone's WhatsApp picture, or None when they have none or it
+        isn't shown to the linked phone."""
         raise NotImplementedError
 
     async def chat_messages(self, chat_id: str, limit: int) -> List[ChatMessage]:
@@ -681,6 +710,119 @@ async def _waha_chat_messages(
     return messages
 
 
+# More than any address book: WAHA gives no total, and answers in one go.
+CONTACTS_TO_READ = 5000
+MAX_PICTURE_BYTES = 2 * 1024 * 1024
+
+
+def _contact_from(entry: Any) -> Optional[Contact]:
+    """A saved contact, or None for anyone else in WAHA's list: groups, the
+    linked number itself, and people it only knows by the name they gave
+    themselves (a push name, seen in a shared group)."""
+    if not isinstance(entry, dict) or entry.get("isGroup") or entry.get("isMe"):
+        return None
+    chat_id = _serialized_id(entry.get("id"))
+    if not is_one_to_one(chat_id) or entry.get("isMyContact") is False:
+        return None
+    name = entry.get("name")
+    if not isinstance(name, str) or not any(c.isalpha() for c in name):
+        return None
+    name = name.strip()
+    push = entry.get("pushname")
+    # GOWS doesn't say who is a saved contact, so a name that is only the
+    # push name again doesn't count as one.
+    if entry.get("isMyContact") is not True and isinstance(push, str) and push.strip() == name:
+        return None
+    return Contact(chat_id=chat_id, name=name[:100])
+
+
+async def _waha_list_contacts(gateway: "WahaGateway") -> List[Contact]:
+    session = quote(gateway.session, safe="")
+    answer = await gateway._call(
+        "GET",
+        f"/api/contacts/all?session={session}&limit={CONTACTS_TO_READ}&offset=0&sortBy=name",
+        "list contacts",
+        timeout=READ_TIMEOUT_SECONDS,
+    )
+    found = [c for c in (_contact_from(e) for e in (answer if isinstance(answer, list) else [])) if c]
+    # Without the pairs, someone may show both as a chat and as a contact.
+    other = await gateway.other_ids() if found else {}
+    contacts: Dict[str, Contact] = {}
+    for contact in found:
+        contact.other_id = other.get(contact.chat_id)
+        # The same person saved under both ids is one contact.
+        if contact.chat_id not in contacts and contact.other_id not in contacts:
+            contacts[contact.chat_id] = contact
+    return sorted(contacts.values(), key=lambda c: c.name.lower())
+
+
+async def _waha_other_ids(gateway: "WahaGateway") -> Dict[str, str]:
+    session = quote(gateway.session, safe="")
+    try:
+        pairs = await gateway._call(
+            "GET",
+            f"/api/{session}/lids?limit={CONTACTS_TO_READ}&offset=0",
+            "list known LIDs",
+            timeout=READ_TIMEOUT_SECONDS,
+        )
+    except WhatsAppError:
+        return {}
+    other: Dict[str, str] = {}
+    for pair in pairs if isinstance(pairs, list) else []:
+        if isinstance(pair, dict):
+            lid, pn = _serialized_id(pair.get("lid")), _serialized_id(pair.get("pn"))
+            if lid and pn:
+                other[lid], other[pn] = pn, lid
+    return other
+
+
+def _is_whatsapp_picture_url(url: Any) -> bool:
+    """Only WhatsApp's own picture servers are ever fetched from."""
+    if not isinstance(url, str):
+        return False
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and port in (None, 443) and host.endswith(".whatsapp.net")
+
+
+async def _waha_profile_picture(gateway: "WahaGateway", chat_id: str) -> Optional[bytes]:
+    import httpx
+
+    session = quote(gateway.session, safe="")
+    # WAHA keeps the answer for a day; never ask it to refresh, which
+    # WhatsApp limits.
+    answer = await gateway._call(
+        "GET", f"/api/{session}/chats/{quote(chat_id, safe='')}/picture", "look up a picture"
+    )
+    url = answer.get("url") if isinstance(answer, dict) else None
+    if not _is_whatsapp_picture_url(url):
+        return None
+    # A plain client: the gateway's key is for the gateway only.
+    try:
+        async with httpx.AsyncClient(
+            timeout=gateway.timeout, transport=gateway.transport, follow_redirects=False
+        ) as client:
+            async with client.stream("GET", url) as response:
+                if response.status_code != 200:
+                    return None
+                data = b""
+                async for chunk in response.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_PICTURE_BYTES:
+                        return None
+                return data or None
+    except httpx.HTTPError as exc:
+        logger.warning(f"[WHATSAPP] get a picture: {type(exc).__name__}")
+        return None
+
+
+WahaGateway.list_contacts = _waha_list_contacts  # type: ignore[method-assign]
+WahaGateway.other_ids = _waha_other_ids  # type: ignore[method-assign]
+WahaGateway.profile_picture = _waha_profile_picture  # type: ignore[method-assign]
 WahaGateway.list_chats = _waha_list_chats  # type: ignore[method-assign]
 WahaGateway.chat_messages = _waha_chat_messages  # type: ignore[method-assign]
 
@@ -704,6 +846,8 @@ class FakeWhatsAppGateway(WhatsAppGateway):
         # Chats on the linked phone, newest first, and their messages.
         self.chats: List[ChatSummary] = []
         self.messages: Dict[str, List[ChatMessage]] = {}
+        self.contacts: List[Contact] = []
+        self.pictures: Dict[str, bytes] = {}
 
     def _record(self, op: str, **kwargs) -> None:
         if self.fail:
@@ -775,6 +919,18 @@ class FakeWhatsAppGateway(WhatsAppGateway):
     async def list_chats(self, limit: int) -> List[ChatSummary]:
         self._record("list_chats", limit=limit)
         return [c for c in self.chats if is_one_to_one(c.chat_id)][:limit]
+
+    async def list_contacts(self) -> List[Contact]:
+        self._record("list_contacts")
+        return list(self.contacts)
+
+    async def other_ids(self) -> Dict[str, str]:
+        pairs = [(c.chat_id, c.other_id) for c in self.contacts if c.other_id]
+        return {**dict(pairs), **{other: chat_id for chat_id, other in pairs}}
+
+    async def profile_picture(self, chat_id: str) -> Optional[bytes]:
+        self._record("profile_picture", chat_id=chat_id)
+        return self.pictures.get(chat_id)
 
     async def chat_messages(self, chat_id: str, limit: int) -> List[ChatMessage]:
         self._record("chat_messages", chat_id=chat_id, limit=limit)

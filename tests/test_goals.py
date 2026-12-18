@@ -39,7 +39,7 @@ def test_goals_come_from_talks_with_their_follow_ups_counted(
     _create_bot, start_process, _terminate, _leave_bot, client
 ):
     start_process.return_value = MagicMock()
-    assert client.get("/goals").json() == {"goals": []}
+    assert client.get("/goals").json() == {"goals": [], "proposals": []}
 
     ended = _create_talk(client)
     token = client.get(f"/talks/{ended}").json()["invite_token"]
@@ -74,4 +74,4 @@ def test_goals_come_from_talks_with_their_follow_ups_counted(
     assert request["asked_by_you"] is False
 
     # Nobody else sees them.
-    assert _another_browser(client).get("/goals").json() == {"goals": []}
+    assert _another_browser(client).get("/goals").json() == {"goals": [], "proposals": []}
