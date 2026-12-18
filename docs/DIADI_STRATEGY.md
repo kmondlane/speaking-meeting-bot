@@ -970,12 +970,27 @@ SESSION END
 
 ### 9.1 Positioning Statement
 
-**"The AI that helps you have the conversations you've been avoiding—by staying out of the way until you need it."**
+**"Diadi helps you take the next step with the people who matter to you."**
 
-**For** couples, families, and close partners who struggle to communicate effectively,
-**[Product Name]** is the first AI that facilitates real-time conversations between two people,
-**Unlike** coaching tools that help one person or therapy that happens between sessions,
-**Our product** observes both participants, maintains balance, and intervenes only when genuinely helpful.
+**For** people who care about someone and find it hard to say what needs saying,
+**Diadi** is a companion for the relationships you choose to bring in,
+**Unlike** a chatbot that talks in place of the other person, or an app that coaches you to perform,
+**Our product** helps you see where things stand with someone and take one good next step: a message you write and send yourself, or a call that Diadi facilitates for you both.
+
+**What each half does:**
+
+| | Write | Call |
+|---|---|---|
+| **For** | Answering, thanking, following through, getting back in touch | Disagreements, decisions, and what keeps being put off |
+| **Who Diadi helps** | One person, privately, to show up better | Both people, with the same information |
+| **Diadi's part** | Suggests and checks; never sends | Mostly listens; steps in rarely |
+| **What the other person needs** | Nothing | To consent and join |
+
+**What stays the same:** Diadi serves the relationship, not one side of it. The facilitated call is still what nobody else does (1.3). It is no longer the only way in: most days the right step is smaller than a call, and the first step shouldn't need the other person's agreement.
+
+**The promise about privacy:** what you bring in is yours. The other person sees what you send them and what you bring into a call, including the goal. Until then, a goal is private to you.
+
+**Don't say:** that Diadi reads the other person, tells you what they feel, or helps you win.
 
 ### 9.2 Messaging by Persona
 
@@ -1017,20 +1032,33 @@ SESSION END
 
 ### 9.4 Pricing Strategy
 
-**Model**: Freemium with relationship-based pricing
+> **Status: proposal.** No one is charged today and no price has been tested. The price points are the ones from version 1.0; what each tier includes is new and is an open question (13.5).
+
+**Model**: Free to start with the people who matter; pay for more help, by either path.
 
 | Tier | Price | Includes | Target |
 |------|-------|----------|--------|
-| **Free** | $0 | 2 sessions/month (30 min each), basic facilitation | Trial, evaluation |
-| **Essential** | $15/month | Unlimited sessions, full facilitation, summaries | Individual or couple |
-| **Plus** | $25/month | Everything + cross-session memory, trend insights | Committed relationships |
+| **Free** | $0 | Your people and their pages, goals and follow-ups, a monthly allowance of suggested messages, 2 calls/month (30 min each) | Getting to a first step that helped |
+| **Essential** | $15/month | Suggested messages and chat reading without the monthly allowance, unlimited calls with summaries, preparation | Someone working on one or more relationships |
+| **Plus** | $25/month | Essential for both people in a pair, and memory across their calls if both agree | Pairs doing this together |
 | **Annual Essential** | $120/year ($10/mo) | Same as Essential, annual commitment | Value seekers |
-| **Annual Plus** | $200/year ($16.67/mo) | Same as Plus, annual commitment | Committed users |
+| **Annual Plus** | $200/year ($16.67/mo) | Same as Plus, annual commitment | Committed pairs |
+
+**Rules for what we charge for**:
+- **Never per person.** Charging for each relationship makes people rank them.
+- **The person invited never pays** to join a call, read its summary, or see what was agreed.
+- **Never charge for safety or privacy**: pausing the facilitator, removing a person, forgetting a chat, and pointers to help are free.
+- **Don't steer by price.** Running out of one path shouldn't push someone to the other when it's the wrong one for the moment.
+- **Losing a plan never locks away what's yours.** People, goals and past calls stay readable.
+
+**Why change the tiers**: version 1.0 sold sessions, so someone who mostly writes had nothing to pay for and nothing to come back to. Calls cost the most to run (a bot, speech and voice for the whole call), so the free limit on calls stays.
 
 **Pricing Rationale**:
-- **vs. Therapy** ($150-300/session): 10-20x more accessible; available when needed
-- **vs. Relationship apps** ($10-30/month): Similar; but real-time vs. exercises
-- **vs. Coaching** ($100-500/session): Continuous vs. episodic; relationship vs. individual
+- **vs. Therapy** ($150-300/session): 10-20x more accessible; available when needed. Not a replacement for it
+- **vs. Relationship apps** ($10-30/month): Similar price; real messages and real calls instead of exercises
+- **vs. Coaching** ($100-500/session): Continuous vs. episodic; for the relationship, not for winning
+
+**To decide before charging**: the size of the free message allowance, whether Plus covers two accounts, and the open legal question about analysing the other person's messages, which a paid tier would rest on.
 
 ### 9.5 Launch Strategy
 
@@ -1067,9 +1095,25 @@ SESSION END
 
 ### 10.1 North Star Metric
 
-**"Conversations that felt better"**: Percentage of facilitated conversations where BOTH participants rate the experience as better than they would have had without facilitation.
+> **Status: proposal, not decided.** Version 1.0's north star was "Conversations that felt better": the percentage of facilitated conversations that both people rate as better than they would have been without facilitation, with a target of >80%. Whether "Steps that helped" replaces it is an open question (13.5).
 
-**Target**: >80% of sessions rated "felt better than usual" by both parties.
+**"Steps that helped"**: of the relationships people are active in this month, the percentage where someone took at least one step and said it helped.
+
+- **A relationship is active** when its person's page was opened, or a step was taken with them, in the month.
+- **A step** is a message taken from Diadi to send, a call that took place, or a follow-up marked done.
+- **It helped** is the person's own answer. For a call, **both** people have to say so; one person's answer isn't enough.
+
+**Why not calls alone**: version 1.0 measured the percentage of facilitated conversations that felt better. That says nothing about the weeks between calls, or about someone who mended something with one message. It also rewards pushing people to a call they don't need.
+
+**Target**: none yet. Asking whether a message helped isn't built, and no baseline exists. Set one after the first month of real use.
+
+**The call measure stays, as one part of it**: >80% of calls rated "felt better than usual" by both people.
+
+**What keeps it honest**:
+- It counts relationships, not steps, so ten messages to one person count once.
+- It asks the person. Diadi doesn't judge from a chat whether a step helped, and the other person's replies aren't measured.
+- The status of a pair is never a target. It is there for the two people, and a team that tried to raise it would start to bend it.
+- Read it next to the share of suggestions dismissed as "not Diadi's business" and how often the facilitator is paused. If the north star rises along with either, it isn't a gain.
 
 ### 10.2 Primary Metrics (Relationship Quality)
 
@@ -1276,6 +1320,14 @@ Pre-launch verification:
 11. **LLM for interventions**: GPT-4 or fine-tuned model?
     - *Recommendation*: GPT-4 for alpha; consider fine-tuning if latency or cost issues
 
+### 13.5 Opened by Version 1.2 (not decided)
+
+12. **Pricing tiers**: Does each tier include what 9.4 proposes?
+    - *Open*: The size of the free message allowance, and whether Plus covers two accounts
+
+13. **North star**: Does "Steps that helped" (10.1) replace "Conversations that felt better"?
+    - *Open*: The definition itself, and how to ask whether a message helped, which isn't built
+
 ---
 
 ## 14. Appendices
@@ -1462,3 +1514,4 @@ escalation_voice:
 |---------|------|--------|---------|
 | 1.0 | December 2025 | Product Strategy | Initial unified alpha strategy |
 | 1.1 | January 2026 | Product Strategy | Consolidated from DYADIC_ALPHA_MASTER_STRATEGY.md |
+| 1.2 | December 2026 | Product Strategy | People first: rewrote 9.1 (positioning), 9.4 (pricing, proposal) and 10.1 (north star, proposal); both are open in 13.5. Write and Call are equal ways to take a step; a goal is private until it's brought into a call |
