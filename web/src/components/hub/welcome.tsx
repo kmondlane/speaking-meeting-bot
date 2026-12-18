@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Lock, MessageCircle, PenLine, Phone, UserPlus } from "lucide-react";
-import { AccountChip } from "@/components/account";
+import { AccountAvatar, AccountChip } from "@/components/account";
 import { getWhatsAppLink } from "@/lib/api";
 
 /**
@@ -29,6 +29,7 @@ export function Welcome() {
         aria-hidden="true"
         className="pointer-events-none absolute left-1/2 top-0 -z-10 h-[420px] w-[140%] -translate-x-1/2 rounded-b-[50%] bg-gradient-to-b from-primary/10 to-transparent blur-3xl"
       />
+      <AccountAvatar className="mb-4 self-end" />
       <h1 className="font-serif text-3xl font-bold leading-tight md:text-4xl">
         Welcome to Diadi
       </h1>

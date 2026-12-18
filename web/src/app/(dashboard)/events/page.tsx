@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, ChevronLeft, ChevronRight, Plus, Radio, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
 import { listGoals, parseError } from "@/lib/api";
 import type { GoalItem } from "@/lib/api/types";
@@ -91,8 +92,8 @@ export default function EventsPage() {
 
   return (
     <div className="page page-wide flex flex-col gap-6">
-      <header className="flex items-center justify-between">
-        <h1 className="font-serif text-4xl font-bold">Events</h1>
+      <header className="flex items-center gap-3">
+        <h1 className="mr-auto font-serif text-4xl font-bold">Events</h1>
         <Link
           href="/events/new"
           aria-label="Schedule a call"
@@ -100,6 +101,7 @@ export default function EventsPage() {
         >
           <Plus className="h-6 w-6" aria-hidden="true" />
         </Link>
+        <AccountAvatar />
       </header>
 
       {/* On a laptop: the week stays in view beside the list of calls. */}

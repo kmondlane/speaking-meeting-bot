@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, Check, ArrowRight, PenLine, Plus, Search, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
 import { AddGoal } from "@/components/goals/add-goal";
 import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
@@ -87,29 +88,32 @@ export default function GoalsPage() {
 
   return (
     <div className="page page-wide flex flex-col gap-6">
-      <header className="flex items-center justify-between gap-4">
-        <h1 className="font-serif text-4xl font-bold">Goals</h1>
+      <header className="flex items-center gap-3">
+        <h1 className="mr-auto font-serif text-4xl font-bold">Goals</h1>
         <button
           ref={addButton}
           type="button"
           aria-expanded={adding}
           onClick={() => setAdding((v) => !v)}
-          className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-5 text-sm font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-card px-5 text-sm font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-[359px]:px-0"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          Add goal
+          <span className="max-[359px]:sr-only">Add goal</span>
         </button>
+        <AccountAvatar />
       </header>
       {adding && (
-        <AddGoal
-          onDone={() => {
-            setAdding(false);
-            // Where the new goal shows, whatever was being looked at.
-            setFilter("all");
-            setQuery("");
-            addButton.current?.focus();
-          }}
-        />
+        <div className="lg:max-w-3xl">
+          <AddGoal
+            onDone={() => {
+              setAdding(false);
+              // Where the new goal shows, whatever was being looked at.
+              setFilter("all");
+              setQuery("");
+              addButton.current?.focus();
+            }}
+          />
+        </div>
       )}
 
       <label className="relative block w-full lg:max-w-xl">

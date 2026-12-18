@@ -16,12 +16,13 @@ interface AppLayoutProps {
  * AppLayout provides responsive navigation for the Diadi application.
  *
  * On mobile (< md breakpoint):
- * - Fixed bottom navigation bar: Home, Write and Call in the centre, and the rest
+ * - Fixed bottom navigation bar, with one button in the centre for a message or a call
  * - Content takes full width with padding at bottom for nav bar
  *
  * On desktop (>= md breakpoint):
  * - Side rail on the left that stays in place while the page scrolls
- * - Labels under the icons, or beside them from the "rail" breakpoint
+ * - A thin strip of icons, or open with names beside them: the window's width
+ *   decides until you choose
  *
  * Accessibility:
  * - Skip link for keyboard navigation (visible on focus)
@@ -29,18 +30,24 @@ interface AppLayoutProps {
  * - Proper landmark roles via semantic HTML
  */
 export function AppLayout({ children, className }: AppLayoutProps) {
-  // The live room is focus mode on a phone: its own controls sit at the
-  // bottom, so the app's bottom bar steps aside. The rail turns dark with it.
+  // The navigation stays in the live room (Kris, 2026-12-18), dark like the
+  // room. On a phone the room's own controls are at the bottom too, so the two
+  // stack: the room fills what's left above the bar.
   const pathname = usePathname() ?? "";
-  const focus = /^\/talks\/[^/]+\/live/.test(pathname);
+  const live = /^\/talks\/[^/]+\/live/.test(pathname);
 
   return (
-    <div className={cn("flex min-h-screen bg-background", focus && "max-md:min-h-[100dvh] md:bg-[#0e1012]")}>
+    <div
+      className={cn(
+        "flex min-h-screen bg-background",
+        live && "dark bg-[#0e1012] text-foreground max-md:h-[100dvh] max-md:min-h-0 max-md:flex-col",
+      )}
+    >
       {/* Skip link for keyboard navigation */}
       <SkipLink />
 
       {/* Desktop side rail - hidden on mobile */}
-      <SideRail className={focus ? "dark" : undefined} />
+      <SideRail />
 
       {/* Main content area */}
       <main
@@ -50,7 +57,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
           // min-w-0: a wide child can't stretch the page past the screen
           "flex-1 min-w-0",
           // Add bottom padding on mobile to account for fixed nav bar
-          focus ? "pb-0" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0",
+          live ? "max-md:min-h-0 max-md:overflow-y-auto" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0",
           // Focus outline for skip link target
           "focus:outline-none",
           className
@@ -60,7 +67,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
       </main>
 
       {/* Mobile bottom nav - hidden on desktop */}
-      {!focus && <MobileNav />}
+      <MobileNav docked={live} />
     </div>
   );
 }

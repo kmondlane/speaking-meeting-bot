@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, PenLine, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { AccountChip } from "@/components/account";
+import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActiveTalkCard, PeopleList, Welcome } from "@/components/hub";
 import { InlineErrorFallback } from "@/components/error";
 import { getChatGlances, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
@@ -190,11 +190,6 @@ function useDayPart(): string | null {
   return part;
 }
 
-/** First letter of a name or email, for an avatar. */
-function initialOf(text: string | null | undefined): string {
-  return (text || "").trim().charAt(0).toUpperCase() || "?";
-}
-
 /**
  * HubHeader, as in the Stitch home hub: an avatar that opens your account,
  * then the page's name and a greeting. Signed out, the avatar's place goes to a
@@ -204,32 +199,13 @@ function HubHeader() {
   const part = useDayPart();
   const { data: account } = useQuery({ queryKey: ["account"], queryFn: getAccount });
   const signedIn = Boolean(account?.signed_in);
-  const who = account?.name || account?.email || "";
   const firstName =
     signedIn && account?.name ? account.name.trim().split(/\s+/)[0] : null;
   return (
     <div>
-      {signedIn && (
-        <Link
-          href="/account"
-          aria-label={who}
-          title={who}
-          className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border-2 border-card bg-primary/20 font-serif text-base font-semibold text-secondary shadow-sm transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          {initialOf(who)}
-          {/* Signed in */}
-          <span
-            aria-hidden="true"
-            className="absolute right-0 top-0 h-3 w-3 rounded-full border-2 border-background bg-primary"
-          />
-        </Link>
-      )}
-      <h1
-        className={cn(
-          "font-serif text-[42px] md:text-5xl font-bold leading-[0.95] tracking-tight",
-          signedIn && "mt-6"
-        )}
-      >
+      {/* Beside the first line of the title; the second runs under it. */}
+      <AccountAvatar className="float-right -mb-2 ml-3" />
+      <h1 className="font-serif text-[42px] md:text-5xl font-bold leading-[0.95] tracking-tight">
         Your relationships.
       </h1>
       <p className="mt-2 min-h-5 text-sm font-medium text-muted-foreground">

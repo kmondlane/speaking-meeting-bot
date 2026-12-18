@@ -99,7 +99,7 @@ function SynthesisBoardHeader({
   onDownload,
 }: SynthesisBoardHeaderProps) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       {/* Left side: Navigation and badge */}
       <div className="flex items-center gap-3 sm:gap-4">
         {onBack && (
