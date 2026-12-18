@@ -9,6 +9,7 @@ import type {
   ChatExportResult,
   ChatHistory,
   WhatsAppChatList,
+  WhatsAppContactList,
   WhatsAppDeploymentStatus,
   WhatsAppImportStatus,
   WhatsAppLink,
@@ -66,6 +67,23 @@ export async function fetchWhatsAppQr(): Promise<Blob> {
 /** Your most recent one-to-one chats, to pick who to bring in. */
 export function listWhatsAppChats(): Promise<WhatsAppChatList> {
   return apiRequest<WhatsAppChatList>("/whatsapp/chats");
+}
+
+/** People saved on the linked phone, to find someone who isn't in a recent chat. */
+export function listWhatsAppContacts(): Promise<WhatsAppContactList> {
+  return apiRequest<WhatsAppContactList>("/whatsapp/contacts");
+}
+
+/** The WhatsApp picture of someone you picked, or null when there's none to show. */
+export async function fetchWhatsAppPicture(chatId: string): Promise<Blob | null> {
+  const response = await fetch(apiUrl("/whatsapp/picture"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId }),
+    credentials: "include",
+    cache: "no-store",
+  });
+  return response.status === 200 ? response.blob() : null;
 }
 
 /** Bring in the people you picked; each becomes a partner. */

@@ -1990,9 +1990,79 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("button", name="Remove").click()
         await expect(goal).to_have_count(0, timeout=WAIT)
 
+    async def adds_fran_by_typing():
+        # Typing a name finds people on the linked WhatsApp; picking one fills
+        # in the rest, from WhatsApp and Diadi's read of the chat only.
+        ready = asyncio.Event()
+        ready.set()
+
+        async def picture(route):
+            await ready.wait()
+            await route.fulfill(status=200, content_type="image/png", body=PIXEL_PNG)
+
+        await alice.route("**/whatsapp/picture", picture)
+        try:
+            await alice.goto(f"{WEB}/partners/new")
+            people = alice.get_by_role("listbox", name="People from your WhatsApp")
+            # Nothing typed: only people who aren't in Diadi yet.
+            await expect(alice.get_by_role("heading", name="Not in Diadi yet")).to_be_visible(timeout=WAIT)
+            await expect(people.get_by_role("option", name=re.compile("Frances Grey"))).to_be_visible(timeout=WAIT)
+            await expect(people.get_by_role("option")).to_have_count(2)
+            await expect(people.get_by_text("Dana")).to_have_count(0)
+            await _midshot(alice, walk, "add-from-whatsapp")
+            # Someone already in shows as such, and opens their page.
+            name = alice.get_by_label("Their name")
+            await name.fill("dan")
+            await expect(people.get_by_role("option", name=re.compile("Dana"))).to_contain_text("Already in Diadi")
+            await name.fill("fr")
+            await expect(people.get_by_role("option")).to_have_count(2)
+            await expect(people.get_by_text("Stranger")).to_have_count(0)
+            await _midshot(alice, walk, "add-typing")
+            # By keyboard: the first match is Fran, from the chats.
+            await name.press("ArrowDown")
+            await expect(people.get_by_role("option", name=re.compile("Last message"))).to_have_attribute("aria-selected", "true")
+            await name.press("Enter")
+            await expect(name).to_have_value("Fran")
+            await expect(alice.get_by_role("region", name="Picked from WhatsApp")).to_be_visible()
+            await expect(alice.get_by_role("button", name="Change their picture, from WhatsApp")).to_be_visible(timeout=WAIT)
+            # Dana's kept chat may be looked at meanwhile (live sync); Fran's isn't.
+            assert "15550100023@c.us" not in [c["chat_id"] for c in waha_calls("chat_messages")], (
+                "Fran's chat was read before Alice brought it in"
+            )
+            await _midshot(alice, walk, "add-picked")
+            # Not them after all: the picture goes too, and the name has the focus.
+            await alice.get_by_role("button", name="Don't use Fran from WhatsApp").click()
+            await expect(name).to_be_focused()
+            await expect(alice.get_by_role("button", name="Add a picture (optional)")).to_be_visible()
+            # Picked again and brought in before the picture has come: it is
+            # still kept, as the last check here sees.
+            ready.clear()
+            await people.get_by_role("option", name=re.compile("Last message")).click()
+            await alice.get_by_role("button", name="Bring in Fran").click()
+            await expect(alice.get_by_role("heading", name="Relationship context")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("prefill-status")).to_contain_text("Filled in from your WhatsApp chat", timeout=WAIT)
+            await assert_readable(alice.get_by_test_id("prefill-status"))
+            await expect(alice.get_by_label("Your bond with Fran")).to_have_value(
+                "Family. We plan Sundays with the kids together."
+            )
+            await expect(alice.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
+            ready.set()
+            await _midshot(alice, walk, "add-filled-in")
+            # Clearing what Diadi filled in clears it for good.
+            await alice.get_by_label("Your bond with Fran").fill("")
+            await alice.get_by_role("button", name="Family").click()
+            await alice.get_by_role("button", name="Done").click()
+            await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="Fran", exact=True)).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("partner-photo").first).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("We plan Sundays with the kids together")).to_have_count(0)
+        finally:
+            ready.set()
+            await alice.unroute("**/whatsapp/picture")
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
-        for name in ("Dana", "Eli"):
+        for name in ("Dana", "Eli", "Fran"):
             await alice.goto(f"{WEB}/partners")
             await alice.get_by_role("main").get_by_role("link", name=re.compile(name)).click()
             await alice.get_by_role("button", name=f"Remove {name}").click()
@@ -2026,6 +2096,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
+    await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

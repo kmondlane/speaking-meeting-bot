@@ -1027,6 +1027,27 @@ class WhatsAppChatList(BaseModel):
     phone_ending: Optional[str] = Field(None, description="The linked number's last 4 digits")
 
 
+class WhatsAppContactChoice(BaseModel):
+    """Someone saved in the linked phone's contacts you could add."""
+
+    chat_id: str
+    other_id: Optional[str] = Field(
+        None, description="The same person's other WhatsApp id, if known"
+    )
+    name: str
+    partner_id: Optional[str] = Field(
+        None, description="Already brought in as this partner"
+    )
+
+
+class WhatsAppContactList(BaseModel):
+    contacts: List[WhatsAppContactChoice]
+
+
+class WhatsAppPictureRequest(BaseModel):
+    chat_id: str = Field(..., min_length=1, max_length=100)
+
+
 class WhatsAppImportRequest(BaseModel):
     # As many as were offered (chat_store.CHATS_TO_OFFER); there is no cap
     # on how many people you bring in.
@@ -1052,6 +1073,14 @@ class WhatsAppImportItem(BaseModel):
 
 class WhatsAppImportStatus(BaseModel):
     people: List[WhatsAppImportItem]
+    picked: List[str] = Field(
+        default_factory=list,
+        description="Right after bringing people in: their partner ids, in the order picked",
+    )
+    already_in: List[str] = Field(
+        default_factory=list,
+        description="Which of those were in Diadi before",
+    )
 
 
 class ChatHistory(BaseModel):
