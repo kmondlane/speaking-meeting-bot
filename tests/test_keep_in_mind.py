@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, database, partner_notes
+from core import chat_analysis, database, keep_rules, partner_notes
 from tests.test_chat_analysis import _ready
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
     _another_browser,
@@ -33,10 +33,16 @@ class Reader:
         answer = {
             "insight": {"text": "You plan things together.", "cites": ids[:1]},
             "keep_in_mind": [
-                {"text": "Ana likes coffee at ten.", "cites": ids[1:2]},
-                {"text": "Ana brings back what you forget.", "cites": ids[2:3]},
-                {"text": "No source.", "cites": ["m99"]},
-                {"text": "Ana is 80% reliable.", "cites": ids[2:3]},
+                {"text": "Ana likes coffee at ten.", "cites": ids[1:2], "health": False},
+                {"text": "Ana brings back what you forget.", "cites": ids[2:3], "health": False},
+                {"text": "No source.", "cites": ["m99"], "health": False},
+                {"text": "Ana is 80% reliable.", "cites": ids[2:3], "health": False},
+                {"text": "Ana has trouble sleeping.", "cites": ids[1:2], "health": True},
+                {"text": "The model didn't say.", "cites": ids[1:2]},
+            ],
+            "dates": [
+                {"title": "Ana's birthday", "date": "2026-03-05", "said": "yes, at ten",
+                 "yearly": True, "cites": ids[1:2], "health": False},
             ],
             "safety": self.safety,
         }
@@ -103,16 +109,109 @@ def test_what_you_put_away_stays_away_when_the_chat_is_read_again(client, phone,
     assert shown("Ana is allergic to nuts.", ["newer"])
 
 
+def test_putting_one_away_leaves_another_from_the_same_message():
+    both = chat_analysis._with_ids(
+        [{"text": "Ana loves jazz.", "cites": ["m"]}, {"text": "Ana hates mornings.", "cites": ["m"]}]
+    )
+    away = set(chat_analysis._keep_halves(both[0]["id"]))
+    assert away.isdisjoint(chat_analysis._keep_halves(both[1]["id"]))
+
+
+def _read(points=(), dates=(), **messages) -> dict:
+    """What is left of a read of these messages, all sent on Friday
+    2026-12-18. Points and dates are (words, message, ...)."""
+    window = [
+        {"message_id": m, "from_me": False, "sent_at": "2026-12-18T10:00:00+00:00", "text": text}
+        for m, text in messages.items()
+    ]
+    result = {
+        "keep_in_mind": [{"text": text, "cites": [m]} for text, m in points],
+        "dates": [
+            {"title": title, "date": day, "said": said, "yearly": yearly, "cites": [m]}
+            for title, day, said, yearly, m in dates
+        ],
+    }
+    keep_rules.apply(result, window)
+    return result
+
+
+def test_nothing_about_health_is_kept():
+    chat = {"a": "I can't have nuts, I'm allergic", "b": "Jazz is my thing", "c": "Bring cake"}
+    kept = _read(
+        points=[
+            ("Ana avoids nuts.", "a"),  # only the message says why
+            ("Ana sees a therapist on Mondays.", "c"),
+            ("Ana loves jazz.", "b"),
+        ],
+        dates=[("Ana's surgery", "2027-01-05", "cake", False, "c")],
+        **chat,
+    )
+    assert [p["text"] for p in kept["keep_in_mind"]] == ["Ana loves jazz."]
+    assert kept["dates"] == []
+
+
+@pytest.mark.parametrize(
+    "day, said, yearly, kept",
+    [
+        ("2027-01-09", "Saturday 9 Jan", False, True),
+        ("2027-01-10", "Saturday 9 Jan", False, False),  # a Sunday
+        ("2027-01-09", "the 9th of January", False, False),  # nobody wrote that
+        ("2026-12-19", "Saturday 9 Jan", False, False),  # tomorrow
+        ("2026-12-01", "Saturday 9 Jan", False, False),  # over
+        ("2031-01-09", "Saturday 9 Jan", False, False),
+        ("2027-13-40", "Saturday 9 Jan", False, False),
+        ("1990-01-09", "saturday  9 jan", True, True),  # comes round again
+    ],
+)
+def test_a_date_is_kept_only_when_a_message_makes_it_plain(day, said, yearly, kept):
+    read = _read(
+        dates=[("Maya's recital", day, said, yearly, "a")], a="The recital is Saturday 9 Jan!"
+    )
+    assert len(read["dates"]) == kept
+    assert all("said" not in p for p in read["dates"])
+
+
+def test_dates_come_with_the_read_and_can_be_put_away(client, phone, reader):
+    ana = _ana(client)
+    (birthday,) = _ready(client, ana)["dates"]
+    assert (birthday["title"], birthday["date"]) == ("Ana's birthday", "2026-03-05")
+    assert birthday["yearly"] is True
+    prompt = reader.calls[-1]["messages"][1]["content"]
+    assert re.search(r"^m1 \[(Mon|Tue|Wed|Thu|Fri|Sat|Sun) 20", prompt, re.MULTILINE)
+    assert client.post(f"/partners/{ana}/keep-in-mind/{birthday['id']}/hide").status_code == 204
+    after = client.get(f"/partners/{ana}/analysis").json()
+    assert after["dates"] == []
+    assert len(after["keep_in_mind"]) == 2
+
+
+def test_older_dates_are_kept_until_they_pass_or_move():
+    def date_(title, day, yearly=False):
+        return {"id": title, "title": title, "date": day, "yearly": yearly, "cites": ["old"]}
+
+    before = {
+        "dates": [
+            date_("Recital", "2099-01-09"),
+            date_("Trip", "2099-02-01"),
+            date_("Party", "2020-01-01"),
+            date_("Birthday", "2020-03-05", yearly=True),
+        ]
+    }
+    moved = {**date_("Recital", "2099-01-16"), "id": "new", "cites": ["new"]}
+    result = {"safety": False, "keep_in_mind": [], "dates": [moved]}
+    chat_analysis._carry_over(result, before, [{"message_id": "new"}])
+    assert [p["id"] for p in result["dates"]] == ["new", "Trip", "Birthday"]
+
+
 def test_what_matters_outlives_the_messages_a_read_covers():
     window = [{"message_id": m} for m in ("new1", "new2")]
     fresh = {"id": "a", "text": "x", "cites": ["new1"]}
     old = {"id": "b", "text": "y", "cites": ["old1"]}
     # This read could still see new2, and left the point out.
     dropped = {"id": "c", "text": "z", "cites": ["old1", "new2"]}
-    result = {"safety": False, "keep_in_mind": [fresh]}
+    result = {"safety": False, "keep_in_mind": [fresh], "dates": []}
     chat_analysis._carry_over(result, {"keep_in_mind": [dropped, old]}, window)
     assert [p["id"] for p in result["keep_in_mind"]] == ["a", "b"]
-    risky = {"safety": True, "keep_in_mind": []}
+    risky = {"safety": True, "keep_in_mind": [], "dates": []}
     chat_analysis._carry_over(risky, {"keep_in_mind": [old]}, window)
     assert risky["keep_in_mind"] == []
 

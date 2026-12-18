@@ -13,17 +13,44 @@ import {
   parseError,
   removePartnerNote,
 } from "@/lib/api";
-import type { ChatAnalysis, KeepInMindPoint, PartnerDetail, PartnerNote } from "@/lib/api/types";
+import type { ChatAnalysis, KeepInMindDate, PartnerDetail, PartnerNote } from "@/lib/api/types";
 import { Sources, usePartnerAnalysis } from "./analysis";
 
 const NOTE_MAX = 500;
 const ICON_BUTTON =
   "flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60";
 
+/** The next time a date comes: itself, or this year's or next year's day for a
+ * yearly one. Null once it has passed. By the reader's own calendar. */
+function nextTime({ date, yearly }: KeepInMindDate, today: Date): Date | null {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  if (!yearly) {
+    const when = new Date(year, month - 1, day);
+    return when >= today ? when : null;
+  }
+  const inYear = (y: number) => {
+    // 29 February is kept on the 28th in other years.
+    const last = new Date(y, month, 0).getDate();
+    return new Date(y, month - 1, Math.min(day, last));
+  };
+  const thisYear = inYear(today.getFullYear());
+  return thisYear >= today ? thisYear : inYear(today.getFullYear() + 1);
+}
+
+function dayLabel(when: Date, today: Date): string {
+  return when.toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(when.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }),
+  });
+}
+
 /**
  * What's worth remembering about someone: what they said about themselves in
- * your chat, each opening onto the messages it comes from, and your own
- * notes. Nothing is made up: with no chat and no notes it only offers a place
+ * your chat, dates either of you mentioned there (the soonest first), each
+ * opening onto the messages it comes from, and your own notes. Nothing about
+ * health is taken from the chat (core/keep_rules.py). Nothing is made up: with no chat and no notes it only offers a place
  * to write. Only you see it, and it never goes into a call.
  */
 export function KeepInMind({ partner }: { partner: PartnerDetail }) {
@@ -48,6 +75,14 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
   // Someone known only from calls has no page of yours to write on.
   if (partner.source === "talk") return null;
   const points = analysis?.status === "ready" ? analysis.keep_in_mind : [];
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dates = (analysis?.status === "ready" ? analysis.dates : [])
+    .flatMap((point) => {
+      const when = nextTime(point, today);
+      return when ? [{ point, when }] : [];
+    })
+    .sort((a, b) => a.when.getTime() - b.when.getTime());
   const mine = notes.data?.notes ?? [];
 
   return (
@@ -60,12 +95,28 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
         Keep in mind
       </h2>
 
+      {dates.length > 0 && analysis && (
+        <div className="mt-4">
+          <h3 className="text-xs font-semibold text-muted-foreground">Dates</h3>
+          <ul className="divide-y divide-border/60" aria-label="Dates">
+            {dates.map(({ point, when }) => (
+              <Point key={point.id} point={point} words={point.title} analysis={analysis} partner={partner}>
+                <span className="block text-sm text-muted-foreground" data-testid="date-when">
+                  {dayLabel(when, today)}
+                  {point.yearly && " · every year"}
+                </span>
+              </Point>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {points.length > 0 && analysis && (
         <div className="mt-4">
           <h3 className="text-xs font-semibold text-muted-foreground">From your chat</h3>
           <ul className="divide-y divide-border/60" aria-label="From your chat">
             {points.map((point) => (
-              <Point key={point.id} point={point} analysis={analysis} partner={partner} />
+              <Point key={point.id} point={point} words={point.text} analysis={analysis} partner={partner} />
             ))}
           </ul>
         </div>
@@ -87,9 +138,9 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
           {parseError(notes.error).message}
         </p>
       )}
-      {notes.data && mine.length + points.length === 0 && !adding && (
+      {notes.data && mine.length + points.length + dates.length === 0 && !adding && (
         <p className="mt-3 text-sm text-muted-foreground">
-          What matters to {partner.name}, what they like, what they&apos;re going through. Anything
+          What matters to {partner.name}, what they like, how they like things done. Anything
           you&apos;d want to remember next time.
         </p>
       )}
@@ -130,12 +181,16 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
 /** Something from the chat, with its messages, and a way to put it away. */
 function Point({
   point,
+  words,
   analysis,
   partner,
+  children,
 }: {
-  point: KeepInMindPoint;
+  point: { id: string; cites: string[] };
+  words: string;
   analysis: ChatAnalysis;
   partner: PartnerDetail;
+  children?: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
   const hide = useMutation({
@@ -146,12 +201,13 @@ function Point({
     <li className="py-2">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1 pt-2.5">
-          <p className="leading-snug [overflow-wrap:anywhere]">{point.text}</p>
+          <p className="leading-snug [overflow-wrap:anywhere]">{words}</p>
+          {children}
           <Sources point={point} analysis={analysis} name={partner.name} />
         </div>
         <button
           type="button"
-          aria-label={`Don't keep: ${point.text}`}
+          aria-label={`Don't keep: ${words}`}
           disabled={hide.isPending}
           onClick={() => hide.mutate()}
           className={ICON_BUTTON}

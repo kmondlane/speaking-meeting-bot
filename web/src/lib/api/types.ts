@@ -729,6 +729,8 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   /** Things to remember about them, from the chat. */
   keep_in_mind: KeepInMindPoint[];
+  /** Dates mentioned in the chat: still to come, or yearly. */
+  dates: KeepInMindDate[];
   counts?: ChatCounts | null;
   quotes: Record<string, CitedMessage>;
   /** Messages Diadi suggests you send next, most useful first. */
@@ -748,6 +750,16 @@ export interface ChatAnalysis {
 export interface KeepInMindPoint {
   id: string;
   text: string;
+  cites: string[];
+}
+
+/** A date from your chat. For a yearly one only the day and month count. */
+export interface KeepInMindDate {
+  id: string;
+  title: string;
+  /** YYYY-MM-DD */
+  date: string;
+  yearly: boolean;
   cites: string[];
 }
 

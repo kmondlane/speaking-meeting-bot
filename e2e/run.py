@@ -1998,28 +1998,49 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
     async def keeps_dana_in_mind():
         # What Dana's chat shows about her, with its source, and Alice's own
-        # notes. Either can be put away, and only Alice sees them.
+        # notes. Either can be put away, and only Alice sees them. A date Dana
+        # mentions shows there too; anything about health never does.
+        later = datetime.datetime.now() + datetime.timedelta(days=30)
+        whatsapp_message("15550100021@c.us", f"Maya's recital is on {later.day} {later:%B %Y}")
         await alice.goto(f"{WEB}/partners")
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+        # Live sync brings the message in and Diadi reads the chat again.
+        for _ in range(60):
+            found = await alice.evaluate(
+                "async (id) => (await (await fetch(`/api/partners/${id}/analysis`, "
+                "{credentials: 'include'})).json()).dates.length",
+                alice.url.rsplit("/", 1)[1],
+            )
+            if found:
+                break
+            await asyncio.sleep(1)
+        await alice.reload()
         keep = alice.get_by_role("region", name="Keep in mind")
         await expect(keep).to_contain_text("Only you see this", timeout=WAIT)
+        dates = keep.get_by_role("list", name="Dates")
+        await expect(dates).to_contain_text("Maya's recital", timeout=WAIT)
+        await expect(dates.get_by_test_id("date-when")).to_contain_text(str(later.day))
+        await expect(keep).not_to_contain_text("allergic")
         learned = keep.get_by_role("list", name="From your chat")
         await expect(learned).to_contain_text("Dana plans ahead and likes to know the time.", timeout=WAIT)
         await learned.get_by_role("button", name="From 1 message").click()
         await expect(learned.get_by_role("list", name="Where this comes from")).to_be_visible()
         await keep.get_by_role("button", name="Add a note").click()
-        await keep.get_by_label("A note about Dana").fill("Allergic to nuts")
+        await keep.get_by_label("A note about Dana").fill("Loves lemon")
         await keep.get_by_role("button", name="Save note").click()
         notes = keep.get_by_role("list", name="Your notes")
-        await expect(notes).to_contain_text("Allergic to nuts", timeout=WAIT)
-        await keep.get_by_role("button", name="Edit note: Allergic to nuts").click()
-        await keep.get_by_label("Your note about Dana").fill("Allergic to walnuts")
+        await expect(notes).to_contain_text("Loves lemon", timeout=WAIT)
+        await keep.get_by_role("button", name="Edit note: Loves lemon").click()
+        await keep.get_by_label("Your note about Dana").fill("Loves lemon cake")
         await keep.get_by_role("button", name="Save note").click()
-        await expect(notes).to_contain_text("Allergic to walnuts", timeout=WAIT)
+        await expect(notes).to_contain_text("Loves lemon cake", timeout=WAIT)
         await _midshot(alice, walk, "keep-in-mind")
         await keep.get_by_role("button", name=re.compile("Don't keep: Dana plans ahead")).click()
         await expect(learned).to_have_count(0, timeout=WAIT)
-        await keep.get_by_role("button", name=re.compile("Remove note: Allergic")).click()
+        await keep.get_by_role("button", name="Don't keep: Maya's recital").click()
+        await expect(dates).to_have_count(0, timeout=WAIT)
+        await keep.get_by_role("button", name=re.compile("Remove note: Loves")).click()
         await expect(notes).to_have_count(0, timeout=WAIT)
 
     async def keeps_a_proposed_goal():

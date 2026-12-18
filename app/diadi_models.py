@@ -1343,6 +1343,17 @@ class KeepInMindPoint(BaseModel):
     cites: List[str]
 
 
+class KeepInMindDate(BaseModel):
+    """A date someone mentioned in your chat, with its messages. For a yearly
+    one only the day and month count."""
+
+    id: str
+    title: str
+    date: str = Field(..., description="YYYY-MM-DD")
+    yearly: bool = False
+    cites: List[str]
+
+
 class PartnerNoteText(BaseModel):
     text: str = Field(..., min_length=1, max_length=500)
 
@@ -1453,6 +1464,9 @@ class ChatAnalysis(BaseModel):
     moments: List[AnalysisPoint] = Field(default_factory=list)
     keep_in_mind: List[KeepInMindPoint] = Field(
         default_factory=list, description="Things to remember about them, from the chat"
+    )
+    dates: List[KeepInMindDate] = Field(
+        default_factory=list, description="Dates mentioned in the chat, still to come or yearly"
     )
     counts: Optional[ChatCounts] = None
     quotes: Dict[str, CitedMessage] = Field(default_factory=dict)

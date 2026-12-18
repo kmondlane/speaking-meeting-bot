@@ -131,7 +131,8 @@ FastAPI Server (app/main.py:7014)
 │       underscore helpers from app/diadi_routes.py (kept only as aliases)
 ├── Keep in mind (app/notes_routes.py, core/partner_notes.py)
 │   └── your own encrypted notes about a partner; what the chat shows comes
-│       with the read (core/chat_analysis.py, "keep_in_mind")
+│       with the read (core/chat_analysis.py, "keep_in_mind" and "dates").
+│       core/keep_rules.py: no health facts, and only dates a message gives
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
 │   └── summary_service.py - AI summary generation

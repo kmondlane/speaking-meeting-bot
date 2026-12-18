@@ -159,7 +159,10 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 - "Keep in mind": what is worth remembering about them, from their own
   messages in a chat you brought in (each with its source, and any can be put
   away) and from notes you write. Private to you, and never brought into a
-  call
+  call. It includes dates either of you mentioned, the soonest first, once a
+  message makes the day plain; one that has passed goes, unless it comes round
+  every year. Nothing about health is taken from the chat until the legal
+  question about analysing the other person's messages is answered
 
 **Write**
 - Suggested messages, each with its source, and one place for your message,
