@@ -104,6 +104,7 @@ class _ChatRead:
                 "why": "It keeps coming up.",
                 "cites": last,
             },
+            "keep_in_mind": [{"text": "Dana plans ahead and likes to know the time.", "cites": last}],
             "moments": [{"title": "Sunday plans", "text": "Dana checked Sunday was still on.", "cites": last}],
             "relationship": {
                 "tag": "Family",

@@ -156,6 +156,11 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 - What Diadi reads in a chat you brought in, shown only to you, with the
   messages each point rests on
 
+- "Keep in mind": what is worth remembering about them, from their own
+  messages in a chat you brought in (each with its source, and any can be put
+  away) and from notes you write. Private to you, and never brought into a
+  call
+
 **Write**
 - Suggested messages, each with its source, and one place for your message,
   where Diadi can help with the words

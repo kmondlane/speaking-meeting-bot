@@ -58,7 +58,7 @@ from loguru import logger
 
 from core import chat_store, database
 
-VERSION = 4
+VERSION = 5
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -67,6 +67,9 @@ CALM_KINDS = ("repair", "ask_talk")
 # Fewer messages than this and Diadi suggests nothing to write.
 MIN_DRAFT_MESSAGES = 6
 MAX_SUGGESTIONS = 3
+# Things to keep in mind about the person: a read's, and kept over reads.
+MAX_KEEP_NEW = 8
+MAX_KEEP = 20
 # How the bond can be tagged, as on the "Add someone" screen.
 RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Friend")
 # The most recent messages the model reads, and at most this many characters.
@@ -248,6 +251,13 @@ SHAPE = (
     'write it, on who this person is to them (like "My sister. We plan family Sundays '
     'together."), "cites": [ids]} or null. Only when the messages make it plain; never a '
     'guess from a name. This is how they are related, not a label about the person.\n'
+    '  "keep_in_mind": up to 8 of {"text": one short sentence (under 20 words) on '
+    'something about the other person worth remembering, "cites": [ids]}. Only what they '
+    'said about themselves or plainly showed: what they like or can\'t stand, the people '
+    'and things that matter to them, what they are busy with or going through, how they '
+    'asked to be treated. Useful for being considerate a month from now. Leave out plans, '
+    'appointments and anything tied to a date, jokes, what others said about them, guesses, '
+    'and anything they asked to keep secret. An empty list when there is nothing.\n'
 )
 
 
@@ -366,10 +376,40 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         ),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
         "relationship": _relationship(data.get("relationship"), ids),
+        "keep_in_mind": []
+        if safety
+        else [
+            {**point, "id": _keep_id(point)}
+            for point in many("keep_in_mind", {"text": 240}, MAX_KEEP_NEW)
+        ],
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
         "safety": safety,
     }
+
+
+def _keep_id(point: dict[str, Any]) -> str:
+    """From the messages it rests on, so something put away stays away when a
+    later read words it differently."""
+    mark = hashlib.sha256(("keep\n" + "\n".join(sorted(point["cites"]))).encode())
+    return mark.hexdigest()[:12]
+
+
+def _carry_over(
+    result: dict[str, Any], before: Optional[dict[str, Any]], window: list[dict[str, Any]]
+) -> None:
+    """Keep what an earlier read found to keep in mind once its messages are
+    too old for this one to see: a read covers only the latest messages, and
+    what matters about someone doesn't stop mattering. What this read could
+    still see and left out is dropped."""
+    seen = {m["message_id"] for m in window}
+    older = [
+        p
+        for p in (before or {}).get("keep_in_mind") or []
+        if not any(c in seen for c in p["cites"])
+    ]
+    if not result["safety"]:
+        result["keep_in_mind"] = (result["keep_in_mind"] + older)[:MAX_KEEP]
 
 
 def _with_way(
@@ -462,7 +502,7 @@ async def _ask(user: str) -> str:
         model=_model(),
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-        max_tokens=2000,
+        max_tokens=2500,
         temperature=0.3,
     )
     return response.choices[0].message.content or ""
@@ -544,6 +584,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             answer = await _ask(user)
         result = parse(answer, ids)
         _draft_rules(result, window)
+        _carry_over(result, (await _stored(partner_id) or {}).get("result"), window)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -796,6 +837,8 @@ async def read(
     shown["suggestions"] = [
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
+    hidden = await _hidden(partner_id)
+    shown["keep_in_mind"] = [p for p in shown["keep_in_mind"] if p["id"] not in hidden]
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -804,6 +847,26 @@ async def read(
         "result": shown,
         "quotes": _quotes(result, by_id),
     }
+
+
+async def hide(partner_id: str, point_id: str) -> None:
+    """Put away one thing to keep in mind, for good."""
+    db = database.get_db()
+    await db.execute(
+        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "VALUES (?, ?, 'hidden', ?)",
+        (partner_id, point_id, _now()),
+    )
+    await db.commit()
+
+
+async def _hidden(partner_id: str) -> set[str]:
+    cursor = await database.get_db().execute(
+        "SELECT suggestion_id FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action = 'hidden'",
+        (partner_id,),
+    )
+    return {row[0] for row in await cursor.fetchall()}
 
 
 def _answers(suggestion: dict[str, Any], by_id: dict[str, Any]) -> Optional[str]:
@@ -857,7 +920,7 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out = dict(result)
     for key in ("insight", "focus", "summary", "proposed_goal"):
         out[key] = result.get(key) if ok(result.get(key)) else None
-    for key in ("next_steps", "moments", "suggestions"):
+    for key in ("next_steps", "moments", "suggestions", "keep_in_mind"):
         out[key] = [p for p in result.get(key) or [] if ok(p)]
     out["heated"] = bool(result.get("heated"))
     out["safety"] = bool(result.get("safety"))
@@ -872,7 +935,7 @@ def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str
     for key in ("insight", "focus", "summary", "proposed_goal"):
         if result.get(key):
             cited.update(result[key]["cites"])
-    for key in ("next_steps", "moments", "suggestions"):
+    for key in ("next_steps", "moments", "suggestions", "keep_in_mind"):
         for point in result.get(key) or []:
             cited.update(point["cites"])
     return {

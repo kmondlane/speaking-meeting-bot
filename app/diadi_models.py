@@ -1335,6 +1335,38 @@ class AnalysisPoint(BaseModel):
     cites: List[str]
 
 
+class KeepInMindPoint(BaseModel):
+    """Something about the person worth remembering, from your chat."""
+
+    id: str
+    text: str
+    cites: List[str]
+
+
+class PartnerNoteText(BaseModel):
+    text: str = Field(..., min_length=1, max_length=500)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Write something first")
+        return value.strip()
+
+
+class PartnerNote(BaseModel):
+    """Your own note about someone. Only you see it."""
+
+    id: str
+    text: str
+    created_at: str
+    updated_at: str
+
+
+class PartnerNotes(BaseModel):
+    notes: List[PartnerNote]
+
+
 class ChatCounts(BaseModel):
     """Counted from the messages, without a model."""
 
@@ -1419,6 +1451,9 @@ class ChatAnalysis(BaseModel):
     summary: Optional[AnalysisPoint] = None
     proposed_goal: Optional[AnalysisPoint] = None
     moments: List[AnalysisPoint] = Field(default_factory=list)
+    keep_in_mind: List[KeepInMindPoint] = Field(
+        default_factory=list, description="Things to remember about them, from the chat"
+    )
     counts: Optional[ChatCounts] = None
     quotes: Dict[str, CitedMessage] = Field(default_factory=dict)
     suggestions: List[MessageSuggestion] = Field(
