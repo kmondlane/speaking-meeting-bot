@@ -149,9 +149,9 @@ growth path, journey, history, counts, all at once.
 
 - **Growth path:** each next step should offer two ways forward, "Send a
   message about this" and "Make this a talk", not only "Adopt this goal".
-- **Journey:** after each talk, show what was agreed and whether it was
-  done. That is the most honest sign of how a pair is doing and Diadi
-  already has it.
+- **Journey** (the whole of it is open at the bottom of the person's page):
+  after each talk, show what was agreed and whether it was done. That is
+  the most honest sign of how a pair is doing and Diadi already has it.
 - **Chat history:** it shows counts (who starts, reply times). Add one
   plain sentence about what changed lately, and keep the numbers as the
   evidence rather than the headline.

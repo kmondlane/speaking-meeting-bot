@@ -2,29 +2,22 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, Compass, Loader2, MessageCircle, RefreshCw, Route } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, CalendarClock, Compass, Loader2, MessageCircle, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ApiError, getPartnerJourney, parseError, syncChatHistory } from "@/lib/api";
-import type { ChatAnalysis, HealthStatus, PartnerDetail, PartnerTalk } from "@/lib/api/types";
+import { ApiError, parseError, syncChatHistory } from "@/lib/api";
+import type { ChatAnalysis, PartnerDetail, PartnerTalk } from "@/lib/api/types";
 import { OnlyYou, usePartnerAnalysis } from "./analysis";
 import { since, usePartnerHistory } from "./profile";
 
 /**
  * The partner profile as a dashboard: what used to sit one or two taps away
- * (growth path, journey, chat history, the next talk's preparation) shows
- * here in short, each panel opening onto its full page. Everything is read
+ * (growth path, chat history, the next talk's preparation) shows here in
+ * short, each panel opening onto its full page. Everything is read
  * from the app's own APIs; health stays in words, and anything made from
  * your chat comes from the analysis endpoint, which answers only the person
  * who brought the chat in.
  */
-
-const DOT: Record<HealthStatus, string> = {
-  steady: "bg-status-active",
-  needs_care: "bg-status-warning",
-  strained: "bg-status-error",
-  too_early: "bg-muted-foreground/50",
-};
 
 const UPCOMING = new Set(["draft", "pending_consent", "ready"]);
 
@@ -87,7 +80,7 @@ function PanelLoading({ label }: { label: string }) {
 }
 
 /** A panel whose answer didn't arrive: say so, and offer another try. */
-function PanelError({ what, onRetry, retrying }: { what: string; onRetry: () => void; retrying: boolean }) {
+export function PanelError({ what, onRetry, retrying }: { what: string; onRetry: () => void; retrying: boolean }) {
   return (
     <div role="alert" className="space-y-1 text-sm">
       <p className="text-muted-foreground">Diadi couldn&apos;t load {what} just now.</p>
@@ -269,68 +262,6 @@ export function GrowthPanel({ partner }: { partner: PartnerDetail }) {
   );
 }
 
-/** The journey in short: the word after each recent linked talk, and moments from your chat. */
-export function JourneyPanel({ partner }: { partner: PartnerDetail }) {
-  const journey = useQuery({
-    queryKey: ["journey", partner.id],
-    queryFn: () => getPartnerJourney(partner.id),
-    retry: false,
-  });
-  const analysis = usePartnerAnalysis(partner).data;
-  const moments = analysis?.status === "ready" ? analysis.moments.length : 0;
-  const points = journey.data?.points ?? [];
-  const recent = points.slice(-5);
-  const latest = points[points.length - 1];
-  return (
-    <Panel
-      id="journey-heading"
-      title="Journey"
-      icon={<Route className="h-4 w-4" aria-hidden="true" />}
-      more={{ href: `/partners/${partner.id}/journey`, label: "The whole journey" }}
-    >
-      {journey.isLoading ? (
-        <div
-          role="status"
-          aria-label="Loading the journey"
-          className="h-16 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
-        />
-      ) : journey.isError ? (
-        <PanelError what="the journey" onRetry={() => journey.refetch()} retrying={journey.isFetching} />
-      ) : latest ? (
-        <>
-          <p className="text-sm text-muted-foreground">After your last linked talk</p>
-          <p className="font-serif text-2xl font-semibold" data-testid="journey-latest">
-            {latest.label}
-          </p>
-          <ol className="flex flex-wrap gap-x-4 gap-y-2" aria-label="Status after each recent talk">
-            {recent.map((p) => (
-              <li key={p.talk_id} className="flex items-center gap-1.5 text-xs">
-                <span className={cn("h-2.5 w-2.5 rounded-full", DOT[p.status])} aria-hidden="true" />
-                <span className="font-semibold">{p.label}</span>
-                <span className="text-muted-foreground">{dayOf(p.created_at)}</span>
-              </li>
-            ))}
-          </ol>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {partner.talk_count === 0
-            ? `How things stand after each talk with ${partner.name} shows here.`
-            : "No linked talks yet. Turn on “Remember our talks” on both sides to see how things stand over time."}
-        </p>
-      )}
-      {moments > 0 && (
-        <p className="text-sm">
-          <span className="font-semibold">
-            {moments} {moments === 1 ? "moment" : "moments"}
-          </span>{" "}
-          <span className="text-muted-foreground">from your chat, only for you</span>
-        </p>
-      )}
-    </Panel>
-  );
-}
-
 function minutes(value: number): string {
   return value < 60 ? `${value} min` : `${Math.round(value / 60)} h`;
 }
@@ -466,9 +397,11 @@ function ChatCounts({ counts, name }: { counts: NonNullable<ChatAnalysis["counts
     ["From you · from " + name, `${counts.from_you.toLocaleString()} · ${counts.from_them.toLocaleString()}`],
     ["Who starts", `You ${counts.you_started} · ${name} ${counts.they_started}`],
   ];
-  if (counts.your_reply_minutes != null && counts.their_reply_minutes != null) {
-    rows.push(["Usual reply", `You ${minutes(counts.your_reply_minutes)} · ${name} ${minutes(counts.their_reply_minutes)}`]);
-  }
+  const replies = [
+    counts.your_reply_minutes != null ? `You ${minutes(counts.your_reply_minutes)}` : null,
+    counts.their_reply_minutes != null ? `${name} ${minutes(counts.their_reply_minutes)}` : null,
+  ].filter(Boolean);
+  if (replies.length > 0) rows.push(["Usual reply", replies.join(" · ")]);
   return (
     <dl className="space-y-1 text-sm" aria-label="Your chat, counted">
       {rows.map(([term, value]) => (
