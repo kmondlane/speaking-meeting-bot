@@ -111,6 +111,10 @@ def test_suggestions_come_with_a_reason_a_draft_and_real_messages(client, phone,
     assert body["quotes"]["a5"]["text"] == "Are we still on for Sunday?"
     assert body["suggestions"][2]["goal"] == "Agree on a regular Sunday"
     assert first["goal"] is None
+    # A reply or a thank-you is sent as a reply to their message; asking to
+    # talk starts something.
+    assert [s["reply_to"] for s in body["suggestions"]] == ["a6", "a3", None]
+    assert body["quotes"]["a6"]["text"] == "Can you bring the cake?"
     # Home gets the first one, without the draft.
     (line,) = client.get("/chats/glances").json()["people"]
     assert line["suggestion"] == {
@@ -305,6 +309,39 @@ def test_a_draft_from_your_own_words_reads_your_chat_for_your_voice(client, phon
     assert "never to win" in writer.calls[0]["messages"][0]["content"].lower()
 
 
+def test_a_draft_says_which_message_it_answers(client, phone, model, writer):
+    ana = _ana(client)
+    _ready(client, ana)
+    path = f"/partners/{ana}/write/draft"
+    # The prompt numbers the messages; m5 is Ana's "Are we still on for
+    # Sunday?", m4 is the reader's own, and m99 isn't there.
+    writer.answer["drafts"] = [
+        {"text": "Yes, still on", "why": "Yes", "reply_to": "m5"},
+        {"text": "Hello", "why": "New", "reply_to": None},
+    ]
+    body = client.post(path, json={"about": "yes to Sunday"}).json()
+    assert "m5 [2026-12-15] Ana: Are we still on" in writer.calls[-1]["messages"][1]["content"]
+    assert [d["reply_to"] for d in body["drafts"]] == ["a5", None]
+    assert list(body["quotes"]) == ["a5"]
+    assert body["quotes"]["a5"]["text"] == "Are we still on for Sunday?"
+
+    writer.answer["drafts"] = [
+        {"text": "a", "why": "b", "reply_to": "m4"},
+        {"text": "c", "why": "d", "reply_to": "m99"},
+    ]
+    body = client.post(path, json={"about": "x"}).json()
+    assert [d["reply_to"] for d in body["drafts"]] == [None, None] and body["quotes"] == {}
+
+    # Already answering a message: every draft answers that one.
+    body = client.post(path, json={"about": "x", "reply_to": "a6"}).json()
+    assert [d["reply_to"] for d in body["drafts"]] == ["a6", "a6"]
+    asked = writer.calls[-1]["messages"][1]["content"]
+    assert "replying to this message from Ana: Can you bring the cake?" in asked
+    # An id that isn't a message of theirs in this chat says nothing.
+    body = client.post(path, json={"about": "x", "reply_to": "a4"}).json()
+    assert [d["reply_to"] for d in body["drafts"]] == [None, None]
+
+
 def test_a_draft_for_someone_added_by_hand_uses_only_your_words(client, writer):
     added = client.post("/partners", json={"name": "Carol", "relationship_context": "My neighbour"})
     assert added.status_code == 201, added.text
@@ -331,7 +368,7 @@ def test_no_draft_when_someone_may_be_at_risk(client, writer):
     carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
     writer.answer = {"drafts": [{"text": "x", "why": "y"}], "live": None, "safety": True}
     body = client.post(f"/partners/{carol}/write/draft", json={"about": "I'm scared of her"}).json()
-    assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None}
+    assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None, "quotes": {}}
 
 
 def test_a_message_can_be_checked_before_sending(client, writer):

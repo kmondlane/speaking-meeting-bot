@@ -65,6 +65,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
                 row.get("relationship_context"), row.get("relationship_by")
             ),
             messages=messages,
+            reply_to=body.reply_to,
         )
     except Exception as exc:
         logger.warning(f"[WRITE] Drafting failed: {type(exc).__name__}")
@@ -72,7 +73,11 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
     if result["safety"]:
         return MessageDrafts(status="help", uses_chat=bool(messages))
     return MessageDrafts(
-        status="ready", uses_chat=bool(messages), drafts=result["drafts"], live=result["live"]
+        status="ready",
+        uses_chat=bool(messages),
+        drafts=result["drafts"],
+        live=result["live"],
+        quotes=result["quotes"],
     )
 
 
