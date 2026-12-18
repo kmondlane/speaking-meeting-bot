@@ -264,12 +264,13 @@ export function SavedGoalActions({ goal, className }: { goal: GoalItem; classNam
 export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
   const { data, refetch } = useQuery({ queryKey: ["goals"], queryFn: listGoals });
   // A read of the chat that finishes while the page is open can bring one.
-  const readAt = usePartnerAnalysis(partner).data?.analysed_at;
-  const seenRead = React.useRef(readAt);
+  const analysis = usePartnerAnalysis(partner).data;
+  const reading = analysis?.status === "reading" || !!analysis?.updating;
+  const wasReading = React.useRef(false);
   React.useEffect(() => {
-    if (readAt && readAt !== seenRead.current) void refetch();
-    seenRead.current = readAt;
-  }, [readAt, refetch]);
+    if (wasReading.current && !reading) void refetch();
+    wasReading.current = reading;
+  }, [reading, refetch]);
 
   const saved = data?.goals.filter((g) => g.partner_id === partner.id && g.stage === "saved") ?? [];
   const proposal = data?.proposals.find((p) => p.partner_id === partner.id);
