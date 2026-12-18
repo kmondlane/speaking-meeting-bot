@@ -34,8 +34,8 @@ export function Welcome() {
       </h1>
       <p className="mt-3 max-w-[340px] text-sm leading-relaxed text-muted-foreground">
         Start with the people who matter. Diadi helps you talk things through with the people
-        closest to you, and each one gets a page of their own: how you&apos;re doing, your
-        talks, and what to talk about next.
+        closest to you, and each one gets a page of their own: how you&apos;re doing, what
+        to say next, and the calls you have together.
       </p>
       <div className="mt-2">
         <AccountChip />
@@ -89,7 +89,7 @@ export function Welcome() {
         <Lock className="h-5 w-5" aria-hidden="true" />
         Private to you
         <span className="text-xs font-normal normal-case tracking-normal">
-          Nobody you add is told, and nothing is sent to them, unless you invite them to a talk.
+          Nobody you add is told, and nothing is sent to them, unless you invite them to a call.
         </span>
       </p>
     </div>

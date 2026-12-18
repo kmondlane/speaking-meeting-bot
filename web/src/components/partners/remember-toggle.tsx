@@ -8,7 +8,7 @@ import { parseError, setPartnerMemory, setTalkMemory } from "@/lib/api";
 import type { ParticipantRole } from "@/types/talk";
 
 const EXPLAINER =
-  "Diadi links this talk with your other talks together, so you can both see how things are going over time. " +
+  "Diadi links this call with your other calls together, so you can both see how things are going over time. " +
   "It only does this when you both turn it on, and either of you can turn it off at any time.";
 
 interface RememberToggleProps {
@@ -58,16 +58,16 @@ export function RememberToggle({
   let state: string;
   if (partnerId) {
     state = on
-      ? `On for your talks with ${partnerName}. Each talk counts once ${partnerName} turns it on too.`
-      : "Off: Diadi treats each talk on its own.";
+      ? `On for your calls with ${partnerName}. Each call counts once ${partnerName} turns it on too.`
+      : "Off: Diadi treats each call on its own.";
   } else if (on && otherOn) {
-    state = "You've both turned it on for this talk.";
+    state = "You've both turned it on for this call.";
   } else if (on) {
     state = `On for you. ${partnerName} hasn't turned it on yet.`;
   } else if (otherOn) {
     state = `${partnerName} has turned it on. It counts only if you do too.`;
   } else {
-    state = "Off: Diadi treats this talk on its own.";
+    state = "Off: Diadi treats this call on its own.";
   }
 
   return (
@@ -81,7 +81,7 @@ export function RememberToggle({
       />
       <div className="space-y-1">
         <label htmlFor={id} className="text-sm font-medium">
-          Remember our talks
+          Remember our calls
         </label>
         <p className="text-sm text-muted-foreground">{EXPLAINER}</p>
         <p className="text-sm">{state}</p>

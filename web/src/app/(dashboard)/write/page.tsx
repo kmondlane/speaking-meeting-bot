@@ -28,6 +28,7 @@ import {
   Dismiss,
   KindTag,
   SuggestionsState,
+  WRITE_ABOUT_KEY,
   YouSend,
   firstNameOf,
   suggestionAction,
@@ -154,7 +155,7 @@ function PickSomeone() {
       {fromTalks > 0 && (
         <p className="text-sm text-muted-foreground">
           {fromTalks === 1 ? "One person you know" : `${fromTalks} people you know`} only from a
-          talk {fromTalks === 1 ? "isn't" : "aren't"} listed: write to them in that talk&apos;s
+          call {fromTalks === 1 ? "isn't" : "aren't"} listed: write to them in that call&apos;s
           follow-ups, which you both see.
         </p>
       )}
@@ -232,13 +233,14 @@ function WriteTo({ partnerId, suggestionId }: { partnerId: string; suggestionId:
   );
 }
 
-/** Someone known only from talks: the shared follow-ups are where to write. */
+/** Someone who invited you, and whom you haven't added: the shared follow-ups
+ * are where to write. */
 function FromATalk({ partner }: { partner: PartnerDetail }) {
   return (
     <section className="rounded-[24px] bg-card p-6 shadow-card">
       <h1 className="font-serif text-2xl font-semibold">Write to {partner.name}</h1>
       <p className="mt-2 text-muted-foreground">
-        You know {firstNameOf(partner.name)} from a talk. Write to them in that talk&apos;s
+        You know {firstNameOf(partner.name)} from a call. Write to them in that call&apos;s
         follow-ups, which you both see.
       </p>
       <Link
@@ -559,6 +561,16 @@ function YourWay({
 }) {
   const first = firstNameOf(partner.name);
   const [about, setAbout] = React.useState("");
+  // Arriving from a step or a goal: start from what it's about, once.
+  React.useEffect(() => {
+    try {
+      const carried = window.sessionStorage.getItem(WRITE_ABOUT_KEY(partner.id));
+      if (carried) setAbout(carried);
+      window.sessionStorage.removeItem(WRITE_ABOUT_KEY(partner.id));
+    } catch {
+      // Private browsing without storage: it just starts empty.
+    }
+  }, [partner.id]);
   const draft = useMutation({ mutationFn: (words: string) => draftMessage(partner.id, words) });
   const result = draft.data;
   return (

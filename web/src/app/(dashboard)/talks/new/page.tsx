@@ -110,7 +110,7 @@ function ErrorAlert({ message }: { message: string }) {
       <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
       <div className="flex-1">
         <p className="text-sm text-destructive font-medium">
-          Failed to create talk
+          Failed to create call
         </p>
         <p className="text-sm text-destructive/80 mt-1">{message}</p>
       </div>
@@ -285,7 +285,7 @@ function useFromRequest(): FromRequest {
         const [talk, list] = await Promise.all([getTalk(talkId), listTalkRequests(talkId)]);
         const asked = list.requests.find((r) => r.id === requestId);
         if (!asked || asked.status !== "accepted") {
-          throw new Error("That request isn't accepted, or already has a talk.");
+          throw new Error("That request isn't accepted, or already has a call.");
         }
         const creator = talk.participants.find((p) => p.role === "creator");
         const partnerId = (talk as { partner_id?: string | null }).partner_id;

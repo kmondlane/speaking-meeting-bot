@@ -72,7 +72,7 @@ export default function ScheduleTalkPage() {
     if (Number.isNaN(at.getTime())) return setError("Pick a date and time.");
     if (at.getTime() < Date.now()) return setError("Pick a time that hasn't passed.");
     const platform = platformOf(link.trim());
-    if (!platform) return setError("Add a Google Meet, Zoom or Teams link for the talk.");
+    if (!platform) return setError("Add a Google Meet, Zoom or Teams link for the call.");
     setSaving(true);
     try {
       const made = await createTalk({
@@ -108,7 +108,7 @@ export default function ScheduleTalkPage() {
       >
         <X className="h-5 w-5" aria-hidden="true" />
       </Link>
-      <h1 className="font-serif text-4xl font-bold leading-tight">Schedule a talk</h1>
+      <h1 className="font-serif text-4xl font-bold leading-tight">Schedule a call</h1>
 
       <form onSubmit={submit} className="flex flex-col gap-6" noValidate>
         <div>
@@ -131,7 +131,7 @@ export default function ScheduleTalkPage() {
             <p className="text-sm text-muted-foreground">
               No one yet.{" "}
               <Link href="/talks/new" className="font-semibold text-foreground underline underline-offset-4">
-                Set up a talk with someone new
+                Set up a call with someone new
               </Link>
               .
             </p>
@@ -212,7 +212,7 @@ export default function ScheduleTalkPage() {
             placeholder="https://meet.google.com/…"
             className={field}
           />
-          <p className="mt-2 px-2 text-xs text-muted-foreground">Diadi joins this call when you start the talk.</p>
+          <p className="mt-2 px-2 text-xs text-muted-foreground">Diadi joins when you start the call.</p>
         </div>
 
         {error && (
@@ -226,11 +226,11 @@ export default function ScheduleTalkPage() {
           disabled={saving}
           className="min-h-14 rounded-full bg-primary text-lg font-bold text-primary-foreground shadow-md transition-colors hover:bg-secondary disabled:opacity-60"
         >
-          {saving ? "Scheduling…" : "Schedule talk"}
+          {saving ? "Scheduling…" : "Schedule call"}
         </button>
         {partner && (
           <p className="-mt-3 text-center text-xs text-muted-foreground">
-            Then share the invite with {partner.name} from the talk&apos;s page.
+            Then share the invite with {partner.name} from the call&apos;s page.
           </p>
         )}
       </form>

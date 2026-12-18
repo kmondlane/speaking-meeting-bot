@@ -73,6 +73,9 @@ export function writePath(partnerId: string, suggestionId?: string): string {
   return `/write?${query.toString()}`;
 }
 
+/** Read by Write: what the message is about, kept off the URL. */
+export const WRITE_ABOUT_KEY = (partnerId: string) => `diadi-write-about:${partnerId}`;
+
 /** The line every suggestion carries: who sees it, and who sends. */
 export function YouSend({ name, className }: { name: string; className?: string }) {
   return (
@@ -221,20 +224,20 @@ export function NextWith({ partner, analysis }: { partner: PartnerDetail; analys
       <blockquote className="mt-3 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
         {suggestion.draft}
       </blockquote>
-      <div className="mt-5 flex flex-wrap items-center gap-2">
+      <div className="mt-5 flex flex-wrap gap-2 sm:flex-nowrap">
         <Link
           href={writePath(partner.id, suggestion.id)}
-          className="inline-flex min-h-12 flex-1 items-center justify-between gap-2 rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="inline-flex min-h-12 w-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-5 text-base font-bold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
+          <PenLine className="h-4 w-4 shrink-0" aria-hidden="true" />
           Write it
-          <ArrowRight className="h-5 w-5" aria-hidden="true" />
         </Link>
         <button
           type="button"
           onClick={() => startTalk(suggestion.goal ?? null)}
-          className="inline-flex min-h-12 items-center gap-2 rounded-full border border-border bg-card px-5 text-sm font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="inline-flex min-h-12 w-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-5 text-base font-bold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <Phone className="h-4 w-4" aria-hidden="true" />
+          <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
           Call instead
         </button>
       </div>

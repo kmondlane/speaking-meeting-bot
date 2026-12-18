@@ -200,20 +200,20 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
     talk = await get_talk_async(talk_id)
     if not talk:
         logger.warning(f"Talk events WebSocket: Talk {talk_id} not found")
-        await websocket.close(code=4004, reason="Talk not found")
+        await websocket.close(code=4004, reason="Call not found")
         return
 
     # Only the talk's creator or its partner may follow a talk. Talks made
     # without a session have no owner to check.
     if talk.owner_session_id is not None and not await _may_follow(websocket, talk):
-        await websocket.close(code=4003, reason="Not part of this talk")
+        await websocket.close(code=4003, reason="Not part of this call")
         return
 
     # Reject connections for ended talks with normal closure code
     # so the frontend doesn't attempt to reconnect
     if talk.status == TalkStatus.ENDED:
         logger.info(f"Talk events WebSocket: Talk {talk_id} has ended, closing connection")
-        await websocket.close(code=1000, reason="Talk ended")
+        await websocket.close(code=1000, reason="Call ended")
         return
 
     # Register this connection for talk events

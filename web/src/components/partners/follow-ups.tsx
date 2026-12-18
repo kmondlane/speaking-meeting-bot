@@ -236,7 +236,7 @@ function FollowUpItem({
           />
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              {note.length}/{MAX_NOTE}. Working through a disagreement? That goes better in a talk than in
+              {note.length}/{MAX_NOTE}. Working through a disagreement? That goes better in a call than in
               notes.
             </p>
             <Button size="sm" type="submit" disabled={!note.trim() || mutation.isPending}>
@@ -380,7 +380,7 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           )}
         </CardTitle>
         <CardDescription>
-          What you agreed in this talk. You and {partnerName} see the same list and each other&apos;s notes.
+          What you agreed in this call. You and {partnerName} see the same list and each other&apos;s notes.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -391,7 +391,7 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
         )}
         {data && !data.ready && (
           <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-            <span>Follow-ups appear once the talk summary is ready.</span>
+            <span>Follow-ups appear once the call summary is ready.</span>
             <Button size="sm" variant="ghost" disabled={isFetching} onClick={() => refetch()}>
               <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
               Check again
@@ -399,7 +399,7 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           </div>
         )}
         {data && data.ready && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
-          <p className="text-sm text-muted-foreground">This talk didn&apos;t end with anything to follow up.</p>
+          <p className="text-sm text-muted-foreground">This call didn&apos;t end with anything to follow up.</p>
         )}
         {data && data.follow_ups.length > 0 && (
           <ul className="space-y-3">

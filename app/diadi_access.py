@@ -72,7 +72,7 @@ def role_for(talk: Talk, invite_token: Optional[str], client_request: Request) -
     role = role_of(talk, *me(client_request))
     if role:
         return role
-    raise HTTPException(status_code=403, detail="Not part of this talk")
+    raise HTTPException(status_code=403, detail="Not part of this call")
 
 
 async def role_in_talk(

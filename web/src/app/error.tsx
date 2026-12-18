@@ -15,7 +15,7 @@ export default function PageError({ reset }: { error: Error & { digest?: string 
         </div>
         <h1 className="font-serif text-2xl font-semibold">Something went wrong</h1>
         <p className="text-muted-foreground">
-          This page hit an error. Your talks are safe. Try again, or go back home.
+          This page hit an error. Your calls are safe. Try again, or go back home.
         </p>
         <div className="flex justify-center gap-2">
           <Button onClick={reset}>Try again</Button>

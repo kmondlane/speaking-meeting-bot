@@ -15,7 +15,7 @@ export function parseError(error: unknown): ParsedError {
       return { message: error.message, isRecoverable: true, status: 0 };
     }
     if (error.status === 404) {
-      return { message: "We couldn't find that talk.", isRecoverable: false, status: 404 };
+      return { message: "We couldn't find that call.", isRecoverable: false, status: 404 };
     }
     if (error.status === 401 || error.status === 403) {
       return {

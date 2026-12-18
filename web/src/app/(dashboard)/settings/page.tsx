@@ -66,7 +66,7 @@ function FacilitatorRole() {
         Facilitator
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        The role new talks start with. You can still change it for each talk.
+        The role new calls start with. You can still change it for each call.
       </p>
       <div role="radiogroup" aria-labelledby="facilitator-heading" className="mt-3 space-y-2">
         {ROLES.map((role) => (

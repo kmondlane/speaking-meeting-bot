@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { ApiError, parseError, syncChatHistory } from "@/lib/api";
 import type { ChatAnalysis, PartnerDetail, PartnerTalk } from "@/lib/api/types";
 import { OnlyYou, usePartnerAnalysis } from "./analysis";
-import { since, usePartnerHistory } from "./profile";
+import { lastContact, since, usePartnerHistory } from "./profile";
 
 /**
  * The partner profile as a dashboard: what used to sit one or two taps away
@@ -114,15 +114,20 @@ export function AtAGlance({ partner }: { partner: PartnerDetail }) {
   const historyQuery = usePartnerHistory(partner);
   const history = historyQuery.data;
   const openFollowUps = partner.talks.reduce((sum, t) => sum + t.open_follow_ups, 0);
+  const contact = lastContact(partner.last_talk_at, history?.latest_at);
   const items: { label: string; value: string; note?: string }[] = [
-    { label: "Talks together", value: String(partner.talk_count) },
-    { label: "Last talk", value: partner.last_talk_at ? since(partner.last_talk_at) : "None yet" },
+    {
+      label: "Last contact",
+      value: contact ? since(contact.at) : historyQuery.isLoading ? "…" : "None yet",
+      note: contact?.by,
+    },
     {
       label: "To follow up",
       value: String(openFollowUps),
       note: partner.unread_follow_ups > 0 ? `${partner.unread_follow_ups} new` : undefined,
     },
   ];
+  items.push({ label: "Calls together", value: String(partner.talk_count) });
   if (history?.enabled && history.messages > 0) {
     items.push({ label: "WhatsApp messages", value: history.messages.toLocaleString() });
   }
@@ -181,7 +186,7 @@ export function ComingUpPanel({ partner }: { partner: PartnerDetail }) {
       id="coming-up-heading"
       title="Coming up"
       icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
-      more={{ href: open, label: "Open the talk" }}
+      more={{ href: open, label: "Open the call" }}
     >
       <p className="font-serif text-lg font-semibold leading-snug">{next.goal || next.title}</p>
       <p className="text-sm text-muted-foreground">{upcomingLine(next, partner.name)}</p>
@@ -254,7 +259,7 @@ export function GrowthPanel({ partner }: { partner: PartnerDetail }) {
       )}
       {!analysis.focus && steps.length === 0 && analysis.proposed_goal?.goal && (
         <p className="text-sm">
-          A goal to propose: <span className="font-semibold">{analysis.proposed_goal.goal}</span>
+          A goal for you two: <span className="font-semibold">{analysis.proposed_goal.goal}</span>
         </p>
       )}
       <OnlyYou name={partner.name} analysis={analysis} />

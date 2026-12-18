@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
@@ -19,7 +19,8 @@ import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
 import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
-import { NextWith, SuggestionsState, writePath } from "@/components/write/suggestions";
+import { WriteOrCall } from "@/components/partners/write-or-call";
+import { NextWith, SuggestionsState } from "@/components/write/suggestions";
 import {
   AtAGlance,
   ChatPanel,
@@ -166,12 +167,12 @@ export default function PartnerPage() {
                   {data.remembered_talks > 0 ? (
                     <>
                       From your last {data.health.talks_considered}{" "}
-                      {data.health.talks_considered === 1 ? "linked talk" : "linked talks"}: how
+                      {data.health.talks_considered === 1 ? "linked call" : "linked calls"}: how
                       you each felt afterwards, how evenly you shared the talking, and whether you
                       reached agreements.
                     </>
                   ) : (
-                    <>Diadi looks only at talks you&apos;ve both agreed it can link.</>
+                    <>Diadi looks only at calls you&apos;ve both agreed it can link.</>
                   )}
                 </CardDescription>
               </CardHeader>
@@ -195,32 +196,29 @@ export default function PartnerPage() {
 /**
  * The cards under the header. First the one best thing to do next with this
  * person, when Diadi has a message to suggest; then the insight from your
- * chat when Diadi has read it, otherwise what's known for certain, or the
- * way to a first talk. Someone you added can always be written to.
+ * chat when Diadi has read it, otherwise what's known for certain. Writing
+ * and calling are offered alike, once: in the suggestion, or else in the card.
  */
 function Lead({ partner }: { partner: PartnerDetail }) {
   const analysis = usePartnerAnalysis(partner).data;
-  const read = analysis?.status === "ready" && analysis.insight ? analysis : undefined;
-  const suggests = analysis?.status === "ready" && analysis.suggestions.length > 0;
+  const ready = analysis?.status === "ready" ? analysis : undefined;
+  const suggests = ready !== undefined && ready.suggestions.length > 0;
+  const step = ready?.next_steps[0];
+  const actions = suggests ? null : (
+    <WriteOrCall partner={partner} about={ready?.proposed_goal?.goal ?? step?.goal} />
+  );
   return (
     <>
-      {analysis && suggests && <NextWith partner={partner} analysis={analysis} />}
-      {analysis && !suggests && <SuggestionsState partner={partner} analysis={analysis} />}
-      {partner.source !== "talk" && !suggests && (
-        <Link
-          href={writePath(partner.id)}
-          className="flex min-h-12 items-center justify-between gap-2 rounded-full border border-border bg-card px-6 text-base font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          Write to {partner.name.trim().split(/\s+/)[0] || partner.name}
-          <ArrowRight className="h-5 w-5" aria-hidden="true" />
-        </Link>
-      )}
-      {read ? (
-        <AnalysisInsightCard partner={partner} analysis={read} />
-      ) : partner.talk_count === 0 ? (
-        <FirstTalk partner={partner} />
+      {ready && suggests && <NextWith partner={partner} analysis={ready} />}
+      {ready && !suggests && <SuggestionsState partner={partner} analysis={ready} />}
+      {ready?.insight ? (
+        <AnalysisInsightCard partner={partner} analysis={ready}>
+          {actions}
+        </AnalysisInsightCard>
+      ) : partner.talks.length === 0 ? (
+        <FirstStep partner={partner}>{actions}</FirstStep>
       ) : (
-        <InsightCard partner={partner} />
+        <InsightCard partner={partner}>{actions}</InsightCard>
       )}
       <AnalysisState partner={partner} analysis={analysis} />
     </>
@@ -236,7 +234,7 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
   return (
     <section id="talks" aria-labelledby="talks-heading" className="scroll-mt-24 space-y-3">
       <h2 id="talks-heading" className="font-serif text-xl font-semibold">
-        Talks together
+        Calls together
       </h2>
       <ul className="space-y-2">
         {shown.map((talk) => (
@@ -262,35 +260,29 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
           aria-expanded={all}
           onClick={() => setAll((v) => !v)}
         >
-          {all ? "Show fewer" : `Show all ${talks.length} talks`}
+          {all ? "Show fewer" : `Show all ${talks.length} calls`}
         </Button>
       )}
     </section>
   );
 }
 
-/** Someone you added and haven't talked with yet: the way to a first talk. */
-function FirstTalk({ partner }: { partner: PartnerDetail }) {
+/** Someone you have no calls with yet: the two ways to start. */
+function FirstStep({ partner, children }: { partner: PartnerDetail; children: React.ReactNode }) {
   const firstName = partner.name.trim().split(/\s+/)[0] || partner.name;
   return (
     <section
-      aria-labelledby="first-talk-title"
+      aria-labelledby="first-step-title"
       className="relative overflow-hidden rounded-[24px] bg-card p-6 shadow-card md:p-8"
     >
-      <h2 id="first-talk-title" className="font-serif text-2xl font-bold">
-        No talks with {firstName} yet
+      <h2 id="first-step-title" className="font-serif text-2xl font-bold">
+        Start with {firstName}
       </h2>
       <p className="mt-2 text-muted-foreground">
-        Start one when you&apos;re ready. Diadi invites {firstName} and keeps the talk fair for
-        both of you.
+        Find the words for a message, which you send yourself. Or plan a call: Diadi invites{" "}
+        {firstName} and keeps it fair for both of you.
       </p>
-      <Link
-        href={`/talks/new?partner=${encodeURIComponent(partner.id)}`}
-        className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-auto sm:px-10"
-      >
-        Start talk with {firstName}
-        <ArrowRight className="h-5 w-5" aria-hidden="true" />
-      </Link>
+      <div className="mt-6">{children}</div>
     </section>
   );
 }

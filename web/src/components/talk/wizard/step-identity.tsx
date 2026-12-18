@@ -185,8 +185,8 @@ export function StepIdentity() {
             {picked && (
               <p className="text-xs text-muted-foreground">
                 {picked.talk_count > 0
-                  ? `This talk joins your earlier talks with ${picked.name}.`
-                  : `This is your first talk with ${picked.name}.`}
+                  ? `This call joins your earlier calls with ${picked.name}.`
+                  : `This is your first call with ${picked.name}.`}
               </p>
             )}
             {sameName && (

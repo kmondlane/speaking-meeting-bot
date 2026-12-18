@@ -142,14 +142,14 @@ function Timeline({ partner, points }: { partner: PartnerDetail; points: Journey
           id="journey-status-heading"
           className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground"
         >
-          After each linked talk
+          After each linked call
         </h3>
         {latest ? (
           <>
             <p className="mt-2 font-serif text-3xl font-bold" data-testid="journey-now">
               {latest.label}
             </p>
-            <ol className="mt-5 flex items-start gap-2 overflow-x-auto pb-1" aria-label="Status after each talk">
+            <ol className="mt-5 flex items-start gap-2 overflow-x-auto pb-1" aria-label="Status after each call">
               {points.map((p) => (
                 <li key={p.talk_id} className="flex min-w-16 flex-col items-center gap-2 text-center">
                   <span className={cn("h-3 w-3 rounded-full", DOT[p.status])} aria-hidden="true" />
@@ -162,8 +162,8 @@ function Timeline({ partner, points }: { partner: PartnerDetail; points: Journey
         ) : (
           <p className="mt-3 text-sm text-muted-foreground">
             {partner.talk_count === 0
-              ? `Once you and ${partner.name} have talks you've both agreed Diadi can link, how things stood after each shows here.`
-              : "None of your talks are linked yet. Turn on “Remember our talks” on both sides to see this."}
+              ? `Once you and ${partner.name} have calls you've both agreed Diadi can link, how things stood after each shows here.`
+              : "None of your calls are linked yet. Turn on “Remember our calls” on both sides to see this."}
           </p>
         )}
       </section>
@@ -241,7 +241,7 @@ function TalkEntry({ point }: { point: JourneyPoint }) {
               <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           }
-          source="Diadi talk"
+          source="Diadi call"
           at={point.created_at}
         />
         <span className="mt-2 block font-serif text-lg font-bold leading-snug [overflow-wrap:anywhere]">
@@ -249,7 +249,7 @@ function TalkEntry({ point }: { point: JourneyPoint }) {
         </span>
         <span className="mt-1 block text-sm text-muted-foreground">Afterwards: {point.label}</span>
         <span className="mt-2 flex items-center gap-1 text-xs font-bold text-secondary">
-          Open the talk
+          Open the call
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       </Link>

@@ -236,7 +236,7 @@ export function TalkPrep({
           </CardTitle>
           <CardDescription>
             You and {partnerName} both see these. The facilitator reads shared text files, like a
-            chat export, before the talk. Voice memos, PDFs and pictures are kept for you both to
+            chat export, before the call. Voice memos, PDFs and pictures are kept for you both to
             open, but the facilitator doesn&apos;t read them.
           </CardDescription>
         </CardHeader>

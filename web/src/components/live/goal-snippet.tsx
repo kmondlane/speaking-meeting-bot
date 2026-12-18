@@ -101,7 +101,7 @@ export function GoalSnippet({
       {/* Header row */}
       <div className="flex items-center justify-between gap-2 mb-1.5">
         <span className="text-xs text-muted-foreground uppercase tracking-widest">
-          Talk Goal
+          Call Goal
         </span>
         <span
           className={cn(

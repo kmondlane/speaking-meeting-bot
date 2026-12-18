@@ -106,7 +106,7 @@ class SummaryService:
                 duration_minutes=duration_minutes,
                 consensus_summary=summary_data.get(
                     "consensus_summary",
-                    "Talk completed. Key points were discussed.",
+                    "Call completed. Key points were discussed.",
                 ),
                 action_items=summary_data.get("action_items", []),
                 balance=balance,
@@ -212,7 +212,7 @@ Guidelines:
             context_parts.append(f"\nConversation Transcript:\n{transcript}")
         else:
             context_parts.append(
-                "\n(No transcript available - generate summary based on talk metadata)"
+                "\n(No transcript available - generate summary based on call metadata)"
             )
 
         return "\n".join(context_parts)

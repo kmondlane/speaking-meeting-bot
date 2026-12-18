@@ -95,7 +95,7 @@ export default function EventsPage() {
         <h1 className="font-serif text-4xl font-bold">Events</h1>
         <Link
           href="/events/new"
-          aria-label="Schedule a talk"
+          aria-label="Schedule a call"
           className="flex h-12 w-12 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="h-6 w-6" aria-hidden="true" />
@@ -109,7 +109,7 @@ export default function EventsPage() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search talks or people…"
+          placeholder="Search calls or people…"
           className="min-h-14 w-full rounded-full border border-border bg-card pl-14 pr-5 text-base shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
       </label>
@@ -158,7 +158,7 @@ export default function EventsPage() {
                 <button
                   type="button"
                   aria-pressed={!!isPicked}
-                  aria-label={`${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${busy ? ", has talks" : ""}`}
+                  aria-label={`${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${busy ? ", has calls" : ""}`}
                   onClick={() => setPicked(isPicked ? null : d)}
                   className="flex w-full flex-col items-center gap-1 rounded-2xl py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -204,7 +204,7 @@ export default function EventsPage() {
 
       {data && allEvents.length === 0 && (
         <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Talks with a time show up here. Give your next talk a time when you set it up.
+          Calls with a time show up here. Give your next call a time when you set it up.
         </p>
       )}
     </div>
@@ -218,7 +218,7 @@ function EventCard({ event, today }: { event: Event; today: Date }) {
       ? { label: "Join", primary: true }
       : item.stage === "asked"
         ? { label: "See the request", primary: false }
-        : { label: "Open talk", primary: false };
+        : { label: "Open call", primary: false };
   return (
     <article aria-label={`${item.goal} with ${item.partner_name}`} className="rounded-[2rem] bg-card p-6 shadow-sm">
       <p className="flex items-center gap-2 text-sm font-semibold text-primary">
@@ -236,7 +236,7 @@ function EventCard({ event, today }: { event: Event; today: Date }) {
       </h3>
       <p className="mt-1 text-sm text-muted-foreground">
         {item.stage === "asked"
-          ? "The time you agreed. The talk isn't set up yet."
+          ? "The time you agreed. The call isn't set up yet."
           : item.talk_status === "pending_consent"
             ? `Waiting for ${item.partner_name} to accept`
             : item.talk_status === "paused"

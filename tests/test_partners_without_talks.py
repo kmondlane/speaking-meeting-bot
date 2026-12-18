@@ -115,6 +115,25 @@ def test_a_talk_that_hasnt_taken_place_is_not_counted(client):
     assert {t["id"] for t in listed} == {waiting, declined}
 
 
+def test_a_call_is_titled_as_one_and_older_titles_follow(client):
+    from core import database
+    from core.talk_store import TALK_STORE
+
+    talk_id = _create_talk(client)
+    assert client.get(f"/talks/{talk_id}").json()["title"] == "Call with Bob"
+
+    async def an_older_title_then_start_again():
+        db = database.get_db()
+        await db.execute("UPDATE talks SET data = json_set(data, '$.title', 'Talk with Bob')")
+        await db.commit()
+        await database.close_db()
+        await database.init_db()
+
+    client.portal.call(an_older_title_then_start_again)
+    TALK_STORE.clear()
+    assert client.get(f"/talks/{talk_id}").json()["title"] == "Call with Bob"
+
+
 def test_people_from_talks_made_before_this_are_saved_at_startup(client):
     from core import database
 

@@ -5,9 +5,11 @@ import Link from "next/link";
 import { ArrowRight, Lock, PenLine, Phone } from "lucide-react";
 import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { useStartTalkWithGoal } from "@/components/partners/analysis";
-import { since } from "@/components/partners/profile";
+import { lastContact, since } from "@/components/partners/profile";
+import { WriteOrCall } from "@/components/partners/write-or-call";
 import { suggestionAction, writePath } from "@/components/write/suggestions";
 import type { ChatGlance, HealthStatus, PartnerSummary } from "@/lib/api/types";
+import { SearchBar } from "./search-bar";
 
 /** Pairs that need care come first, then people with something to answer;
  * otherwise the order the list came in. */
@@ -39,9 +41,9 @@ export function byAttention(
 
 /**
  * The home screen's main list: each person with how the two of you are
- * doing (in words), what is known (last talk, last message), what Diadi
- * noticed in your chat (only you see that line), and one next thing to do:
- * most days a message to write, with a call as the other way.
+ * doing (in words), when you were last in touch, what Diadi noticed in your
+ * chat (only you see that line), and what to do next: write to them or plan
+ * a call, offered alike.
  * Laid out after the Stitch "Conversations" list (session_setup_identity_5).
  */
 export function PeopleList({
@@ -51,8 +53,16 @@ export function PeopleList({
   partners: PartnerSummary[];
   glances: Record<string, ChatGlance>;
 }) {
+  const [search, setSearch] = React.useState("");
+  const words = search.trim().toLowerCase();
   const ordered = byAttention(partners, glances);
-  const shown = ordered.slice(0, PEOPLE_ON_HOME);
+  const shown = words
+    ? ordered.filter((partner) =>
+        [partner.name, partner.relationship_context, ...partner.tags].some((text) =>
+          text.toLowerCase().includes(words),
+        ),
+      )
+    : ordered.slice(0, PEOPLE_ON_HOME);
   return (
     <section aria-labelledby="your-people-title">
       <div className="mb-4 flex items-baseline justify-between">
@@ -69,12 +79,25 @@ export function PeopleList({
           Add someone
         </Link>
       </div>
+      {partners.length > 1 && (
+        <SearchBar
+          value={search}
+          onChange={setSearch}
+          placeholder="Search people"
+          className="mb-4"
+        />
+      )}
+      {words && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="no-search-results">
+          Nobody matches &ldquo;{search.trim()}&rdquo;.
+        </p>
+      )}
       <ul className="space-y-4">
         {shown.map((partner) => (
           <PersonCard key={partner.id} partner={partner} glance={glances[partner.id]} />
         ))}
       </ul>
-      {ordered.length > shown.length && (
+      {!words && ordered.length > shown.length && (
         <Link
           href="/partners"
           className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-secondary hover:underline"
@@ -91,8 +114,8 @@ function facts(partner: PartnerSummary, glance?: ChatGlance): string {
   const out: string[] = [];
   const tag = partner.tags[0];
   if (tag) out.push(tag);
-  out.push(partner.last_talk_at ? `Last talk ${since(partner.last_talk_at)}` : "No talks yet");
-  if (glance?.newest_at) out.push(`Last message ${since(glance.newest_at)}`);
+  const contact = lastContact(partner.last_talk_at, glance?.newest_at);
+  if (contact) out.push(`Last contact ${since(contact.at)} (${contact.by})`);
   return out.join(" · ");
 }
 
@@ -105,8 +128,8 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
       ? partner.health.reasons.find((reason) => reason.tone === "concern")
       : undefined;
   const suggestion = glance?.suggestion;
-  const quiet =
-    "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const step = suggestion ? null : glance?.next_step;
+  const known = facts(partner, glance);
   const cta =
     "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -130,7 +153,7 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
         </span>
         <HealthBadge health={partner.health} className="shrink-0" />
       </Link>
-      <p className="mt-3 text-xs font-medium text-muted-foreground">{facts(partner, glance)}</p>
+      {known && <p className="mt-3 text-xs font-medium text-muted-foreground">{known}</p>}
 
       {concern && <p className="mt-3 text-sm leading-relaxed">{concern.message}</p>}
 
@@ -163,6 +186,13 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
         </div>
       )}
 
+      {step && notes === 0 && (
+        <p className="mt-3 text-sm">
+          <span className="text-muted-foreground">Next: </span>
+          <span className="font-semibold">{step.title}</span>
+        </p>
+      )}
+
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {notes > 0 ? (
           <Link href={page} className={cta}>
@@ -177,32 +207,15 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
             </Link>
             <button
               type="button"
-              className={quiet}
+              className={cta}
               onClick={() => startTalk(glance?.next_step?.goal ?? null)}
             >
               <Phone className="h-4 w-4" aria-hidden="true" />
               Call instead
             </button>
           </>
-        ) : glance?.next_step ? (
-          <button
-            type="button"
-            className={cta}
-            onClick={() => startTalk(glance.next_step?.goal)}
-          >
-            Talk about: {glance.next_step.title}
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : partner.talk_count === 0 ? (
-          <button type="button" className={cta} onClick={() => startTalk(null)}>
-            Plan a first talk
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
         ) : (
-          <Link href={page} className={cta}>
-            See how you two are doing
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+          <WriteOrCall partner={partner} about={step?.goal} way={step?.way} small />
         )}
       </div>
     </li>

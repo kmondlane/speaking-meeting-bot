@@ -110,7 +110,7 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
           </h3>
           <p className="mt-2 text-sm text-muted-foreground">
             {done.check_ins_recorded === 2
-              ? "You've both checked in on this talk."
+              ? "You've both checked in on this call."
               : `Diadi will combine this with ${partnerName}'s answers when they check in.`}
           </p>
           <Button
@@ -133,7 +133,7 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
   return (
     <Card className={className}>
       <CardHeader>
-        <CardTitle className="font-serif text-xl">How did this talk feel?</CardTitle>
+        <CardTitle className="font-serif text-xl">How did this call feel?</CardTitle>
         <CardDescription>
           Three quick questions. They shape the status you both see for how you two are doing.
           Neither of you sees the other&apos;s answers.

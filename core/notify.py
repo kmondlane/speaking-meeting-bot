@@ -50,9 +50,9 @@ def follow_up_link(app_url: str, talk_id: str, role: str, invite_token: Optional
 def message_for(from_name: str, link: str) -> dict:
     subject = "A new note on what you agreed in Diadi"
     text = (
-        f"{from_name} added a note to one of the things you agreed in your Diadi talk.\n\n"
+        f"{from_name} added a note to one of the things you agreed in your Diadi call.\n\n"
         f"Read it and reply here: {link}\n\n"
-        "You get this because you asked Diadi to email you about new notes on this talk. "
+        "You get this because you asked Diadi to email you about new notes on this call. "
         "You can turn it off on the same page."
     )
     return {"subject": subject, "text": text}

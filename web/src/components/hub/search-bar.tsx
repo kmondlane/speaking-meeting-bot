@@ -39,7 +39,7 @@ function SearchIcon({ className }: { className?: string }) {
 export function SearchBar({
   value,
   onChange,
-  placeholder = "Find talks, partners or goals",
+  placeholder = "Find calls, partners or goals",
   className,
 }: SearchBarProps) {
   return (
@@ -50,6 +50,7 @@ export function SearchBar({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="pl-10"
       />
     </div>

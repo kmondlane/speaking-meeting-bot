@@ -150,7 +150,7 @@ async def partner_journey(partner_id: str, client_request: Request):
             JourneyPoint(
                 talk_id=talk.id,
                 created_at=talk.created_at,
-                title=talk.goal or talk.title or "A talk",
+                title=talk.goal or talk.title or "A call",
                 status=result.status.value,
                 label=result.label,
                 open_path=_open_path(talk, roles.get(talk.id, "creator")),

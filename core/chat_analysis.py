@@ -229,10 +229,13 @@ SHAPE = (
     '  "focus": {"title": a few words, "text": one or two sentences on what to focus on '
     'next, "cites": [ids]} or null,\n'
     '  "next_steps": up to 2 of {"title": a few words, "why": one sentence on how it '
-    'helps, "goal": a talk goal in the reader\'s words (under 15 words), "cites": [ids]},\n'
+    'helps, "way": "message" when writing to them is enough (an answer, a thank-you, a '
+    'plan to settle, staying in touch) or "call" when it needs the two of them talking (a '
+    'disagreement, a hard decision, something tender), "goal": what the reader wants from '
+    'it, in their words (under 15 words), "cites": [ids]},\n'
     '  "summary": {"text": 2 or 3 sentences on how the two of you talk and what keeps '
     'coming up, "cites": [ids]} or null,\n'
-    '  "proposed_goal": {"goal": a goal for a talk together, in the reader\'s words '
+    '  "proposed_goal": {"goal": a goal for the two of them, in the reader\'s words '
     '(under 15 words), "why": one sentence, "cites": [ids]} or null,\n'
     '  "moments": up to 6 of {"title": a few words, "text": one sentence on what happened, '
     '"cites": [ids]}, the moments that mattered, oldest first,\n'
@@ -348,7 +351,7 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
-        "next_steps": many("next_steps", {"title": 80, "why": 300, "goal": 200}, 2),
+        "next_steps": _next_steps(data.get("next_steps"), ids, data.get("heated") is True),
         "summary": _point(data.get("summary"), ids, {"text": 700}),
         "proposed_goal": _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
@@ -357,6 +360,21 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "heated": data.get("heated") is True,
         "safety": data.get("safety") is True,
     }
+
+
+def _next_steps(items: Any, ids: dict[str, str], heated: bool) -> list[dict[str, Any]]:
+    """Steps to take, each marked as better done in a message or on a call.
+    An argument still going isn't settled by text, whatever the model said.
+    Without a clear mark both ways are offered alike, as for older reads."""
+    out: list[dict[str, Any]] = []
+    for item in items if isinstance(items, list) else []:
+        point = _point(item, ids, {"title": 80, "why": 300, "goal": 200})
+        if point is None:
+            continue
+        way = item.get("way")
+        point["way"] = "call" if heated else way if way in ("message", "call") else None
+        out.append(point)
+    return out[:2]
 
 
 def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
@@ -701,7 +719,7 @@ async def glance(
     if kept.get("next_steps"):
         step = kept["next_steps"][0]
         goal = None if chat_goal_id(step) in dismissed else step["goal"]
-        out["next_step"] = {"title": step["title"], "goal": goal}
+        out["next_step"] = {"title": step["title"], "goal": goal, "way": step.get("way")}
     return out
 
 

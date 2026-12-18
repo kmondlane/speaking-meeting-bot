@@ -682,7 +682,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         async with page.expect_response(
             lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
         ) as created:
-            await page.get_by_role("button", name="Create Talk").click()
+            await page.get_by_role("button", name="Create Call").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
         # The create response holds only ids; the switches are in the request.
@@ -707,7 +707,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     async def bob_accepts():
         await bob.goto(f"{WEB}/invite/{state['token']}")
         await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
+        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("Diadi, an AI, joins the two of you")
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
+        await _midshot(bob, walk, "invite")
         await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
@@ -784,7 +786,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("button", name="Keep in my private notes").click()
         await expect(alice.get_by_role("button", name="Kept in your notes")).to_be_visible(timeout=WAIT)
 
-        await alice.get_by_role("link", name="Back to the talk").click()
+        await alice.get_by_role("link", name="Back to the call").click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
         note = alice.locator("#prep-note")
         await expect(note).to_have_value(re.compile("Opening line: "), timeout=WAIT)
@@ -793,10 +795,10 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # Bob gets ready from his invite page; his never reads anyone's chat.
         await bob.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+/prepare$"), timeout=WAIT)
-        await expect(bob.get_by_text("For your talk with Alice")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("For your call with Alice")).to_be_visible(timeout=WAIT)
         await bob.get_by_role("button", name="Look for where it could get hard").click()
         await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
-        await bob.get_by_role("link", name="Back to the talk").click()
+        await bob.get_by_role("link", name="Back to the call").click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
 
     async def rehearses():
@@ -833,7 +835,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         async with alice.expect_response(
             lambda r: r.url.endswith(f"/talks/{state['talk_id']}/start")
         ) as started:
-            await shown(alice.get_by_role("button", name="Start Talk")).click()
+            await shown(alice.get_by_role("button", name="Start Call")).click()
         body = await (await started.value).json()
         assert (await started.value).status == 200, body
         assert "client_id" not in body and "bot_id" not in body, body
@@ -848,13 +850,13 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             state["client_id"] = _json.loads(r.read())["client_id"]
         assert state["client_id"], "the stand-in server has no bot for this talk"
         await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text(re.compile(r"This talk (hasn't started|has ended)"))).to_have_count(0)
+        await expect(alice.get_by_role("heading", name="Call with Bob")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text(re.compile(r"This call (hasn't started|has ended)"))).to_have_count(0)
         await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
 
     async def bob_during():
         await bob.reload()
-        await expect(bob.get_by_text("Your talk is under way. Join with the meeting link.")).to_be_visible(
+        await expect(bob.get_by_text("Your call is under way. Join with the meeting link.")).to_be_visible(
             timeout=WAIT
         )
         await expect(bob.get_by_role("link", name="Open the meeting")).to_be_visible()
@@ -885,7 +887,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(
             alice.get_by_role("status", name=re.compile(r"AI facilitator ready", re.I))
         ).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Talk with Bob")).to_be_visible()
+        await expect(alice.get_by_role("heading", name="Call with Bob")).to_be_visible()
         await bot.send({"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id})
         await expect(
             alice.get_by_role("status", name=re.compile(r"AI facilitator listening", re.I))
@@ -1007,7 +1009,7 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
 
 async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
     async def end():
-        await alice.get_by_role("button", name="End Talk").click()
+        await alice.get_by_role("button", name="End Call").click()
         await alice.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
         await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
         await expect(alice.get_by_text("launch on March 3", exact=False).first).to_be_visible()
@@ -1038,7 +1040,7 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await expect(alice.get_by_text("Thanks for checking in")).to_be_visible(timeout=WAIT)
 
     async def remember():
-        await alice.get_by_role("switch", name="Remember our talks").click()
+        await alice.get_by_role("switch", name="Remember our calls").click()
         await expect(alice.get_by_text("On for you. Bob hasn't turned it on yet.")).to_be_visible(
             timeout=WAIT
         )
@@ -1062,10 +1064,13 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
         await expect(alice.get_by_role("main")).not_to_contain_text("%")
         standing = alice.get_by_role("region", name="Where things stand")
-        await expect(standing).to_contain_text(re.compile(r"You had a talk today|since your last talk"))
-        await expect(standing.get_by_role("link", name="Start a talk")).to_be_visible()
-        await expect(alice.get_by_test_id("glance-Talks together")).to_have_text("1")
-        await expect(alice.get_by_test_id("glance-Last talk")).to_have_text(re.compile(r"^(just now|\d+ min ago)$"))
+        await expect(standing).to_contain_text(re.compile(r"You had a call today|since your last call"))
+        await expect(standing.get_by_role("link", name="Write to Bob")).to_be_visible()
+        await expect(standing.get_by_role("link", name="Plan a call with Bob")).to_be_visible()
+        await expect(alice.get_by_test_id("glance-Calls together")).to_have_text("1")
+        await expect(alice.get_by_test_id("glance-Last contact")).to_have_text(
+            re.compile(r"^(just now|\d+ min ago)\s*call$"), timeout=WAIT
+        )
         journey = alice.get_by_role("region", name="Journey")
         await expect(journey).to_be_visible(timeout=WAIT)
         await expect(journey.get_by_role("heading", name="What happened")).to_be_visible(timeout=WAIT)
@@ -1085,7 +1090,6 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(journey.get_by_role("heading", name="What happened")).to_be_visible()
         # Naming Bob for the talk made him one of Alice's people, so she can
         # write to him too. She hasn't brought a chat in, so nothing is read.
-        await expect(alice.get_by_role("link", name="Write to Bob")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("region", name="WhatsApp history")).to_contain_text("No messages with Bob kept yet")
         await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
 
@@ -1131,11 +1135,11 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
         ):
             await bob.get_by_role("radiogroup", name=question).get_by_role("radio", name=answer).click()
         await bob.get_by_role("button", name="Check in").click()
-        await expect(bob.get_by_text("You've both checked in on this talk.")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("You've both checked in on this call.")).to_be_visible(timeout=WAIT)
 
     async def remember_and_health():
-        await bob.get_by_role("switch", name="Remember our talks").click()
-        await expect(bob.get_by_text("You've both turned it on for this talk.")).to_be_visible(timeout=WAIT)
+        await bob.get_by_role("switch", name="Remember our calls").click()
+        await expect(bob.get_by_text("You've both turned it on for this call.")).to_be_visible(timeout=WAIT)
         await bob.reload()
         await expect(bob.get_by_role("heading", name="How you two are doing")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text(re.compile(r"\d+ new notes?"))).to_have_count(0)
@@ -1238,7 +1242,7 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
 
     async def bob_asks():
         await bob.goto(f"{WEB}/invite/{state['token']}")
-        await shown(bob.get_by_role("button", name="Ask Alice for a talk")).click()
+        await shown(bob.get_by_role("button", name="Ask Alice for a call")).click()
         await bob.locator("#talk-request-goal").fill(NEXT_GOAL)
         await bob.get_by_label("Suggested time 1").fill(NEXT_TIME)
         await bob.locator("#talk-request-note").fill("Half an hour is enough")
@@ -1251,15 +1255,15 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         await expect(shown(alice.get_by_text(NEXT_GOAL))).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Half an hour is enough", exact=False)).to_be_visible()
         await shown(alice.get_by_role("button", name=re.compile(r"^Accept "))).click()
-        await expect(alice.get_by_role("link", name="Set up this talk")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Set up this call")).to_be_visible(timeout=WAIT)
 
     async def bob_sees_answer():
         await bob.reload()
         await expect(bob.get_by_text(re.compile(r"^Accepted for "))).to_be_visible(timeout=WAIT)
-        await expect(bob.get_by_text("Alice will set up the talk and send you the link.")).to_be_visible()
+        await expect(bob.get_by_text("Alice will set up the call and send you the link.")).to_be_visible()
 
     async def alice_sets_up():
-        await alice.get_by_role("link", name="Set up this talk").click()
+        await alice.get_by_role("link", name="Set up this call").click()
         await expect(alice.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
             timeout=WAIT
         )
@@ -1275,14 +1279,14 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         async with alice.expect_response(
             lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
         ) as created:
-            await alice.get_by_role("button", name="Create Talk").click()
+            await alice.get_by_role("button", name="Create Call").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
         state["next_talk_id"] = body["id"]
         await alice.wait_for_url(f"**/talks/{body['id']}", timeout=WAIT)
         await alice.goto(f"{WEB}/talks/{state['talk_id']}")
-        await expect(alice.get_by_text(re.compile(r"^Talk set up"))).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_role("link", name="Open the next talk")).to_have_attribute(
+        await expect(alice.get_by_text(re.compile(r"^Call set up"))).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Open the next call")).to_have_attribute(
             "href", f"/talks/{body['id']}"
         )
 
@@ -1300,10 +1304,10 @@ async def profile(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/account")
         await alice.get_by_role("link", name="Your profile").click()
         await alice.wait_for_url("**/you", timeout=WAIT)
-        await expect(alice.get_by_test_id("count-Talks held")).to_have_text("1", timeout=WAIT)
+        await expect(alice.get_by_test_id("count-Calls held")).to_have_text("1", timeout=WAIT)
         await expect(alice.get_by_test_id("count-People")).to_have_text("1")
         await expect(alice.get_by_role("region", name="Coming up")).to_contain_text(NEXT_GOAL)
-        await expect(alice.get_by_role("region", name="Recent talks")).to_contain_text("with Bob")
+        await expect(alice.get_by_role("region", name="Recent calls")).to_contain_text("with Bob")
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "profile")
 
@@ -1370,12 +1374,12 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         later = alice.get_by_role("region", name="Later")
         card = later.get_by_role("article", name=f"{NEXT_GOAL} with Bob")
         await expect(card.get_by_test_id("event-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
-        await expect(card.get_by_role("link", name="Open talk")).to_be_visible()
+        await expect(card.get_by_role("link", name="Open call")).to_be_visible()
 
     async def alice_schedules_a_talk():
-        await alice.get_by_role("link", name="Schedule a talk").click()
-        await expect(alice.get_by_role("heading", name="Schedule a talk")).to_be_visible(timeout=WAIT)
-        await alice.get_by_role("button", name="Schedule talk").click()
+        await alice.get_by_role("link", name="Schedule a call").click()
+        await expect(alice.get_by_role("heading", name="Schedule a call")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("button", name="Schedule call").click()
         await expect(alice.locator("form").get_by_role("alert")).to_have_text("Add a topic.")
         await alice.get_by_label("Topic").fill("Weekly check-in")
         await alice.get_by_role("button", name="Bob", exact=True).click()
@@ -1388,11 +1392,11 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_label("Time").fill("18:30")
         await alice.get_by_role("button", name=re.compile("Empathetic")).click()
         await alice.get_by_label("Meeting link").fill("https://example.com/call")
-        await alice.get_by_role("button", name="Schedule talk").click()
+        await alice.get_by_role("button", name="Schedule call").click()
         await expect(alice.locator("form").get_by_role("alert")).to_contain_text("Google Meet, Zoom or Teams")
         await alice.get_by_label("Meeting link").fill(MEETING)
         await _midshot(alice, walk, "schedule")
-        await alice.get_by_role("button", name="Schedule talk").click()
+        await alice.get_by_role("button", name="Schedule call").click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
         talk = await alice.evaluate(
             f"async () => (await fetch('/api/talks/{alice.url.rsplit('/', 1)[-1]}', {{credentials: 'include'}})).json()"
@@ -1479,21 +1483,24 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name="Carol", exact=True)).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_test_id("partner-photo")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Family", exact=True)).to_be_visible()
-        await expect(alice.get_by_role("heading", name="No talks with Carol yet")).to_be_visible()
+        start = alice.get_by_role("region", name="Start with Carol")
+        await expect(start.get_by_role("link", name="Write to Carol")).to_be_visible()
         await expect(alice.get_by_text("Too early to tell").first).to_be_visible()
 
     async def start_talk_with_carol():
-        await alice.get_by_role("link", name="Start talk with Carol").click()
+        await alice.get_by_role("link", name="Plan a call with Carol").click()
         await expect(alice.locator("#partnerName")).to_have_value("Carol", timeout=WAIT)
         await expect(alice.get_by_role("button", name="Carol")).to_have_attribute("aria-pressed", "true")
-        await expect(alice.get_by_text("This is your first talk with Carol.")).to_be_visible()
+        await expect(alice.get_by_text("This is your first call with Carol.")).to_be_visible()
 
     async def hub_and_list_show_carol():
         await alice.goto(f"{WEB}/hub")
         await expect(alice.get_by_role("heading", name="Your people")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_role("link", name="Carol")).to_be_visible()
+        card = alice.get_by_test_id("person-Carol")
+        await expect(card.get_by_role("link", name="Write to Carol")).to_be_visible()
+        await expect(card.get_by_role("link", name="Plan a call with Carol")).to_be_visible()
         await alice.goto(f"{WEB}/partners")
-        await expect(alice.get_by_text("No talks yet")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("No calls yet")).to_be_visible(timeout=WAIT)
 
     async def links_whatsapp():
         # The stand-in's session has no phone yet.
@@ -1724,7 +1731,17 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         await expect(dana_card).to_contain_text("Only you see this")
         await expect(dana_card).to_contain_text("Too early to tell")
-        await expect(dana_card.get_by_role("button", name="Talk about: Fix a regular Sunday")).to_be_visible()
+        await expect(dana_card).to_contain_text("Next: Fix a regular Sunday")
+        await expect(dana_card).to_contain_text(re.compile(r"Last contact .+ \(message\)"))
+        await expect(dana_card.get_by_role("link", name="Write to Dana")).to_be_visible()
+        await expect(dana_card.get_by_role("link", name="Plan a call with Dana")).to_be_visible()
+        search = alice.get_by_role("searchbox", name="Search people")
+        await search.fill("eli")
+        await expect(dana_card).to_have_count(0)
+        await expect(alice.get_by_test_id("person-Eli")).to_be_visible()
+        await search.fill("nobody here")
+        await expect(alice.get_by_test_id("no-search-results")).to_be_visible()
+        await search.fill("")
         await expect(alice.get_by_test_id("person-Eli").get_by_test_id("person-insight")).to_have_count(0)
         assert "%" not in await alice.get_by_role("region", name="Your people").inner_text()
         await _midshot(alice, walk, "home-people")
@@ -1770,7 +1787,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(growth.get_by_role("list", name="Next steps")).to_contain_text("Fix a regular Sunday")
         await expect(growth).to_contain_text("Only you see this")
         journey = alice.get_by_role("region", name="Journey")
-        await expect(journey.get_by_text("Once you and Dana have talks")).to_be_visible()
+        await expect(journey.get_by_text("Once you and Dana have calls")).to_be_visible()
         await expect(journey.get_by_test_id("moment")).to_contain_text("Sunday plans")
         await expect(journey).to_contain_text("Only you see this")
         await expect(
@@ -1785,7 +1802,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "growth-path")
 
-        await alice.get_by_role("button", name="Adopt this goal").click()
+        # The read says a message is enough for this step. Both ways are there,
+        # the message first, and Write starts from what the step is about.
+        step = alice.get_by_role("article", name="Fix a regular Sunday")
+        await expect(step.get_by_test_id("step-way")).to_have_text("A message is enough for this one.")
+        await expect(step.get_by_role("link")).to_have_text(["Write to Dana", "Plan a call"])
+        await step.get_by_role("link", name="Write to Dana").click()
+        await alice.wait_for_url(re.compile(r".*/write\?partner="), timeout=WAIT)
+        await expect(alice.locator("#write-about")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
+        assert "Sunday" not in alice.url, "what it's about shouldn't travel in the address"
+        await alice.go_back()
+
+        goal = alice.get_by_role("region", name="A goal for the two of you")
+        await expect(goal).to_contain_text("Only you see this goal, until you plan a call with it.", timeout=WAIT)
+        await goal.get_by_role("link", name="Plan a call with Dana").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
         if not await alice.locator("#creatorName").input_value():
@@ -2118,7 +2148,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
     async def alice_signs_in():
         await alice.goto(f"{WEB}/")
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await alice.get_by_role("link", name="Sign in to keep your talks on any device").click()
+        await alice.get_by_role("link", name="Sign in to keep your calls on any device").click()
         await expect(alice.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(alice, alice_email, "Alice")
         await alice.wait_for_url("**/hub", timeout=WAIT)
@@ -2156,7 +2186,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await walk.step("Bob's note reaches Alice by email, linking to the talk", alice_gets_note_email)
 
         async def bob_keeps():
-            await bob.get_by_role("heading", name="Keep this talk").scroll_into_view_if_needed()
+            await bob.get_by_role("heading", name="Keep this call").scroll_into_view_if_needed()
             await sign_in_from(bob, bob_email)
             await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"Kept on your account"))).to_be_visible(timeout=WAIT)
@@ -2192,11 +2222,16 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await expect(bob.get_by_role("heading", name="Your relationships.", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
             people = bob.get_by_role("region", name="Your people")
-            await expect(people.get_by_role("link", name=re.compile("Alice"))).to_be_visible(timeout=WAIT)
+            card = people.get_by_test_id("person-Alice")
+            await expect(card.get_by_role("link", name="Plan a call with Alice")).to_be_visible(timeout=WAIT)
+            await expect(card.get_by_role("link", name="Write to Alice")).to_be_visible()
             assert "%" not in await people.inner_text()
-            await expect(bob.get_by_role("link", name="Plan a call")).to_have_attribute("href", "/talks/new")
+            await expect(bob.get_by_role("link", name="Plan a call", exact=True)).to_have_attribute("href", "/talks/new")
             await expect(bob.get_by_role("link", name="Write a message")).to_have_attribute("href", "/write")
-            item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
+            # Every call is a link away from home.
+            await bob.get_by_role("link", name=re.compile(r"^All your calls")).click()
+            await bob.wait_for_url("**/talks", timeout=WAIT)
+            item = bob.get_by_role("link", name=re.compile(r"Call with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
             await item.first.click()
             await bob.wait_for_url(f"**/invite/{state['token']}", timeout=WAIT)
@@ -2219,7 +2254,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
             await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("How you two are doing")).to_be_visible()
-            await expect(alice.get_by_role("heading", name="Talks together")).to_be_visible()
+            await expect(alice.get_by_role("heading", name="Calls together")).to_be_visible()
             await expect(alice.get_by_text(re.compile("you both checked in"))).to_be_visible()
 
         async def redeploy():
@@ -2228,7 +2263,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await alice.goto(f"{WEB}/talks/{state['talk_id']}")
             await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
             await expect(alice.get_by_text("Booked the venue")).to_be_visible(timeout=WAIT)
-            await expect(alice.get_by_text("You've both checked in on this talk.")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_text("You've both checked in on this call.")).to_be_visible(timeout=WAIT)
             await alice.goto(f"{WEB}/hub")
             await expect(alice.get_by_role("link", name="Alice")).to_be_visible(timeout=WAIT)
             await bob.goto(f"{WEB}/invite/{state['token']}")
@@ -2270,7 +2305,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await bob.get_by_role("button", name="Delete my account").click()
             await bob.get_by_role("button", name="Delete everything").click()
             await bob.wait_for_url("**/hub", timeout=WAIT)
-            await expect(bob.get_by_role("link", name="Sign in to keep your talks on any device")).to_be_visible(
+            await expect(bob.get_by_role("link", name="Sign in to keep your calls on any device")).to_be_visible(
                 timeout=WAIT
             )
 
@@ -2316,7 +2351,7 @@ async def phone(pw, report: Report) -> None:
     async def signs_in():
         await member.goto(f"{WEB}/")
         await expect(member.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await member.get_by_role("link", name="Sign in to keep your talks on any device").click()
+        await member.get_by_role("link", name="Sign in to keep your calls on any device").click()
         await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(member, PHONE_ALICE, "Alice")
         await member.wait_for_url("**/hub", timeout=WAIT)
@@ -2330,7 +2365,7 @@ async def phone(pw, report: Report) -> None:
         await member.get_by_role("button", name="Delete my account").click()
         await member.get_by_role("button", name="Delete everything").click()
         await member.wait_for_url("**/hub", timeout=WAIT)
-        await expect(member.get_by_role("link", name="Sign in to keep your talks on any device")).to_be_visible(
+        await expect(member.get_by_role("link", name="Sign in to keep your calls on any device")).to_be_visible(
             timeout=WAIT
         )
 
@@ -2350,7 +2385,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
     async def delete_talk():
-        await alice.get_by_role("button", name="Delete this talk").click()
+        await alice.get_by_role("button", name="Delete this call").click()
         await alice.get_by_role("button", name="Delete for good").click()
         await alice.wait_for_url("**/hub", timeout=WAIT)
         await bob.goto(f"{WEB}/invite/{state['token']}")

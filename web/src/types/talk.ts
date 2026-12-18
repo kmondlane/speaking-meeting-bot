@@ -91,7 +91,7 @@ export function talkTitle(
 ): string {
   if (talk.viewerRole === "invitee") {
     const name = otherPersonName(talk);
-    if (name) return `Talk with ${name}`;
+    if (name) return `Call with ${name}`;
   }
   return talk.title || talk.goal;
 }

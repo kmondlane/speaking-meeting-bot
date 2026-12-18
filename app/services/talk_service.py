@@ -222,7 +222,7 @@ class TalkService:
 
         talk = Talk(
             id=talk_id,
-            title=f"Talk with {partner_name}",
+            title=f"Call with {partner_name}",
             goal=goal,
             relationship_context=relationship_context,
             partner_name=partner_name,
@@ -299,7 +299,7 @@ class TalkService:
         """
         talk = await store_get_talk_async(talk_id)
         if not talk:
-            raise ValueError("Talk not found")
+            raise ValueError("Call not found")
         if not talk.invite_token or not hmac.compare_digest(
             str(invite_token or "").encode(), talk.invite_token.encode()
         ):
@@ -351,10 +351,10 @@ class TalkService:
         """
         talk = await store_get_talk_async(talk_id)
         if not talk:
-            raise ValueError("Talk not found")
+            raise ValueError("Call not found")
         if talk.status != TalkStatus.READY:
             raise ValueError(
-                f"Talk not ready to start (current status: {talk.status.value})"
+                f"Call not ready to start (current status: {talk.status.value})"
             )
         if talk.platform == Platform.DIADI:
             raise ValueError("Diadi platform is coming soon")
@@ -502,7 +502,7 @@ class TalkService:
 
         talk = await store_get_talk_async(talk_id)
         if not talk:
-            raise ValueError("Talk not found")
+            raise ValueError("Call not found")
 
         # Idempotency: If already ended, return cached result
         if talk.status == TalkStatus.ENDED:
@@ -523,7 +523,7 @@ class TalkService:
         # Talk can be ended from in_progress or paused states
         if talk.status not in [TalkStatus.IN_PROGRESS, TalkStatus.PAUSED]:
             raise ValueError(
-                f"Talk cannot be ended (current status: {talk.status.value})"
+                f"Call cannot be ended (current status: {talk.status.value})"
             )
 
         # Import dependencies here to avoid circular imports
@@ -741,10 +741,10 @@ class TalkService:
         """
         talk = await store_get_talk_async(talk_id)
         if not talk:
-            raise ValueError("Talk not found")
+            raise ValueError("Call not found")
 
         if talk.status != TalkStatus.IN_PROGRESS:
-            raise ValueError("Talk not in progress")
+            raise ValueError("Call not in progress")
 
         talk.status = TalkStatus.PAUSED
         store_update_talk(talk_id, talk)
@@ -795,10 +795,10 @@ class TalkService:
         """
         talk = await store_get_talk_async(talk_id)
         if not talk:
-            raise ValueError("Talk not found")
+            raise ValueError("Call not found")
 
         if talk.status != TalkStatus.PAUSED:
-            raise ValueError("Talk not paused")
+            raise ValueError("Call not paused")
 
         from core.talk_store import broadcast_talk_event
 

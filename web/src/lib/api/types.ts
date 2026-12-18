@@ -688,11 +688,15 @@ export interface CitedMessage {
   text: string;
 }
 
+export type StepWay = "message" | "call";
+
 export interface AnalysisPoint {
   title?: string | null;
   text?: string | null;
   why?: string | null;
   goal?: string | null;
+  /** On a next step: the way that suits it, when the read says. */
+  way?: StepWay | null;
   /** Ids of the messages it comes from; their text is in `quotes`. */
   cites: string[];
 }
@@ -783,7 +787,7 @@ export interface ChatGlance {
   /** null while the chat is still being brought in. */
   read: "reading" | "ready" | "failed" | "too_few" | "off" | "no_model" | null;
   insight?: string | null;
-  next_step?: { title: string; goal?: string | null } | null;
+  next_step?: { title: string; goal?: string | null; way?: StepWay | null } | null;
   /** The first message Diadi suggests sending, without its draft. */
   suggestion?: { id: string; kind: SuggestionKind; reason: string } | null;
   messages: number;

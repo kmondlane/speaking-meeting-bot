@@ -26,7 +26,7 @@ interface SideRailProps {
 
 /**
  * The two things to start, where "New Talk" used to be (Kris, 2026-12-18):
- * a call (a facilitated talk with someone) or a message (found with Diadi's
+ * a call (Diadi joins you both and facilitates) or a message (found with Diadi's
  * help, sent by you).
  */
 export const START_ACTIONS = [

@@ -33,7 +33,7 @@ function StatusBadge({ status }: { status: Talk["status"] }) {
       {status === "ready"
         ? "Ready for Facilitation"
         : isInProgress
-          ? "Talk in Progress"
+          ? "Call in Progress"
           : getStatusLabel(status)}
     </span>
   );
@@ -91,12 +91,12 @@ export function ActiveTalkCard({
   const isPaused = talk.status === "paused";
 
   const ctaText = isReady
-    ? "Open Talk"
+    ? "Open Call"
     : isInProgress
-      ? "Rejoin Talk"
+      ? "Rejoin Call"
       : isPaused
-        ? "Resume Talk"
-        : "View Talk";
+        ? "Resume Call"
+        : "View Call";
 
   // A talk you were invited to opens through its invite link, which shows the
   // meeting link and, afterwards, the summary and follow-ups.

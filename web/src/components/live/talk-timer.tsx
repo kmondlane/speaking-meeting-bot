@@ -545,7 +545,7 @@ export function TalkTimerDual({
 
       {/* Duration label */}
       <p className="text-center text-[10px] text-muted-foreground uppercase tracking-widest">
-        {durationMinutes} minute talk
+        {durationMinutes} minute call
       </p>
     </div>
   );

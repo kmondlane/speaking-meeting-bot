@@ -17,7 +17,7 @@ const manrope = Manrope({
 
 export const metadata: Metadata = {
   title: "Diadi",
-  description: "AI-facilitated conversations for couples",
+  description: "Help with the relationships that matter to you: what to write, and calls that stay fair",
 };
 
 // viewport-fit=cover lets the bottom bar sit under the iPhone home indicator

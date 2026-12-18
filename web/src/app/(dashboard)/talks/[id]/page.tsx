@@ -178,7 +178,7 @@ function TalkDetailError({ message, onRetry }: { message: string; onRetry: () =>
       <div className="w-16 h-16 rounded-full bg-status-error/10 flex items-center justify-center mb-4">
         <ErrorIcon className="w-8 h-8 text-status-error" />
       </div>
-      <h2 className="text-xl font-semibold mb-2">Error Loading Talk</h2>
+      <h2 className="text-xl font-semibold mb-2">Error Loading Call</h2>
       <p className="text-muted-foreground mb-4 max-w-sm">{message}</p>
       <Button onClick={onRetry} variant="outline">
         Try Again
@@ -216,7 +216,7 @@ function PreTalkView({
 
   return (
     <div className="page page-default">
-      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Setup</h1>
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Setup</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
           ? 'Ready to begin facilitation'
@@ -276,14 +276,14 @@ function PostTalkView({
   // isn't shared; your partner reads the recap through their invite link.
   const handleShare = useCallback(() => {
     const text = [
-      `Talk with ${partner.name}`,
+      `Call with ${partner.name}`,
       summary?.consensusSummary,
       ...(summary?.keyAgreements ?? []).map((a) => `Agreed: ${a.title}`),
     ]
       .filter(Boolean)
       .join('\n');
     if (typeof navigator !== 'undefined' && navigator.share) {
-      navigator.share({ title: `Talk with ${partner.name}`, text }).catch(() => undefined);
+      navigator.share({ title: `Call with ${partner.name}`, text }).catch(() => undefined);
     } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => undefined);
     }
@@ -322,9 +322,9 @@ function PostTalkView({
   if (summaryError && !summary) {
     return (
       <div className="page page-default space-y-4">
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Complete</h1>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Complete</h1>
         <p className="text-muted-foreground mb-6">
-          Your talk with {partner.name} has ended.
+          Your call with {partner.name} has ended.
         </p>
 
         <Card>
@@ -334,7 +334,7 @@ function PostTalkView({
             </div>
             <h3 className="text-lg font-semibold mb-2">Couldn&apos;t load summary</h3>
             <p className="text-muted-foreground mb-4 max-w-sm mx-auto">
-              {summaryError.message || 'Failed to load talk summary'}
+              {summaryError.message || 'Failed to load call summary'}
             </p>
             <Button onClick={onRetryLoadSummary} variant="outline">
               Try Again
@@ -359,14 +359,14 @@ function PostTalkView({
   if (!summary) {
     return (
       <div className="page page-default space-y-4">
-        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Talk Complete</h1>
+        <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Complete</h1>
         <p className="text-muted-foreground mb-6">
-          Your talk with {partner.name} has ended.
+          Your call with {partner.name} has ended.
         </p>
 
         <Card>
           <CardHeader>
-            <CardTitle>Talk Summary</CardTitle>
+            <CardTitle>Call Summary</CardTitle>
             <CardDescription>
               Duration: {talk.durationMinutes} minutes
             </CardDescription>
@@ -403,7 +403,7 @@ function PostTalkView({
         {/* Synthesis Board - Main summary section */}
         <SynthesisBoard
           summary={summary}
-          sessionTitle={talk.title || `Talk with ${partner.name}`}
+          sessionTitle={talk.title || `Call with ${partner.name}`}
           endedAt={endedAt}
           onBack={() => router.push('/hub')}
           onShare={handleShare}
@@ -456,9 +456,9 @@ function ArchivedTalkView() {
       <div className="w-16 h-16 rounded-full bg-muted/50 flex items-center justify-center mb-4">
         <ArchiveIcon className="w-8 h-8 text-muted-foreground" />
       </div>
-      <h2 className="text-xl font-semibold mb-2">Talk Archived</h2>
+      <h2 className="text-xl font-semibold mb-2">Call Archived</h2>
       <p className="text-muted-foreground mb-4 max-w-sm">
-        This talk has been archived and is no longer accessible.
+        This call has been archived and is no longer accessible.
       </p>
       <Button onClick={() => router.push('/hub')} variant="outline">
         Return to Hub
@@ -571,8 +571,8 @@ export default function TalkDetailPage() {
       // Redirect to live view
       router.push(`/talks/${talkId}/live`);
     } catch (err) {
-      console.error('[TalkDetail] Failed to start talk:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Failed to start talk';
+      console.error('[TalkDetail] Failed to start call:', err);
+      const errorMessage = err instanceof Error ? err.message : 'Failed to start call';
       setStartError(errorMessage);
       setIsStarting(false);
     }
@@ -592,7 +592,7 @@ export default function TalkDetailPage() {
   if (error) {
     return (
       <TalkDetailError
-        message={error instanceof Error ? error.message : 'Failed to load talk'}
+        message={error instanceof Error ? error.message : 'Failed to load call'}
         onRetry={() => refetch()}
       />
     );
@@ -602,7 +602,7 @@ export default function TalkDetailPage() {
   if (!talk) {
     return (
       <TalkDetailError
-        message="Talk not found"
+        message="Call not found"
         onRetry={() => refetch()}
       />
     );

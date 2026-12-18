@@ -389,15 +389,15 @@ export function TalkErrorFallback({
   const isConnectionError = error.message.toLowerCase().includes('connection') ||
     error.message.toLowerCase().includes('network');
 
-  let title = 'Talk Error';
+  let title = 'Call Error';
   let message = error.message;
 
   if (isNotFound) {
-    title = 'Talk Not Found';
-    message = 'This talk may have ended or the link may be invalid.';
+    title = 'Call Not Found';
+    message = 'This call may have ended or the link may be invalid.';
   } else if (isConnectionError) {
     title = 'Connection Lost';
-    message = 'Unable to connect to the talk. Please check your internet connection.';
+    message = 'Unable to connect to the call. Please check your internet connection.';
   }
 
   return (

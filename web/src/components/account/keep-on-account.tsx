@@ -33,8 +33,8 @@ export function KeepOnAccount({ talkId, inviteToken }: { talkId: string; inviteT
       return (
         <p className="rounded-card border p-4 text-sm text-muted-foreground">
           {status === 409
-            ? "Another account already keeps this talk. Your invite link still works."
-            : "This talk couldn't be kept on your account just now. Your invite link still works."}
+            ? "Another account already keeps this call. Your invite link still works."
+            : "This call couldn't be kept on your account just now. Your invite link still works."}
         </p>
       );
     }
@@ -51,9 +51,9 @@ export function KeepOnAccount({ talkId, inviteToken }: { talkId: string; inviteT
   return (
     <div className="space-y-3 rounded-card border p-4">
       <div>
-        <h2 className="font-serif text-lg font-semibold">Keep this talk</h2>
+        <h2 className="font-serif text-lg font-semibold">Keep this call</h2>
         <p className="text-sm text-muted-foreground">
-          Sign in with your email to find this talk, your notes and how you two are doing on any
+          Sign in with your email to find this call, your notes and how you two are doing on any
           device, without this link.
         </p>
       </div>

@@ -40,17 +40,17 @@ function where(goal: GoalItem): string {
     case "setting_up":
       if (goal.talk_status === "draft") return "Not sent yet";
       if (goal.talk_status === "pending_consent") return `Waiting for ${name} to accept`;
-      return goal.scheduled_at ? `Talk on ${day(goal.scheduled_at)}` : "Ready to start";
+      return goal.scheduled_at ? `Call on ${day(goal.scheduled_at)}` : "Ready to start";
     case "live":
       return goal.talk_status === "paused" ? "Paused" : "Happening now";
     case "asked":
-      return goal.asked_by_you ? `You asked ${name} for a talk` : `${name} asked you for a talk`;
+      return goal.asked_by_you ? `You asked ${name} for a call` : `${name} asked you for a call`;
     case "saved":
       return "Only you see this · no call yet";
     case "follow_up":
       return `${goal.steps_done} of ${goal.steps.length} done`;
     default:
-      return goal.steps.length > 0 ? `All ${goal.steps.length} done` : "Talk ended";
+      return goal.steps.length > 0 ? `All ${goal.steps.length} done` : "Call ended";
   }
 }
 
@@ -87,7 +87,7 @@ export default function GoalsPage() {
         <h1 className="font-serif text-4xl font-bold">Goals</h1>
         <Link
           href="/talks/new"
-          aria-label="New talk with a goal"
+          aria-label="New call with a goal"
           className="flex h-12 w-12 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="h-6 w-6" aria-hidden="true" />
@@ -131,13 +131,13 @@ export default function GoalsPage() {
         <div className="rounded-[2rem] border border-dashed border-border p-8 text-center">
           <p className="font-serif text-xl font-semibold">No goals yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Every talk starts with a goal. What you agree in it shows up here to tick off together.
+            A goal is yours alone until you bring it into a call. What you agree there shows up here to tick off together.
           </p>
           <Link
             href="/talks/new"
             className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-primary px-6 font-bold text-primary-foreground hover:bg-secondary"
           >
-            Start a talk
+            Plan a call
             <ArrowRight className="h-5 w-5" aria-hidden="true" />
           </Link>
         </div>
@@ -172,7 +172,7 @@ function NextGoal({ goal }: { goal: GoalItem }) {
         href={goal.open_path}
         className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-background px-6 text-sm font-bold uppercase tracking-wide text-foreground hover:opacity-90"
       >
-        Open talk
+        Open call
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Link>
     </section>
