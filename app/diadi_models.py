@@ -233,6 +233,10 @@ class Talk(BaseModel):
         default_factory=FacilitatorConfig, description="Facilitator configuration"
     )
     created_at: str = Field(..., description="ISO8601 timestamp of creation")
+    started_at: Optional[str] = Field(
+        None,
+        description="When it first started. None until then, and on older talks",
+    )
     invite_token: str = Field(..., description="Token for partner invitation link")
     bot_id: Optional[str] = Field(
         None, description="MeetingBaas bot ID when talk is active"
@@ -606,8 +610,12 @@ class PartnerSummary(BaseModel):
     id: str
     name: str
     relationship_context: str
-    talk_count: int
-    last_talk_at: Optional[str] = None
+    talk_count: int = Field(
+        ..., description="Talks that took place; planned or declined ones don't count"
+    )
+    last_talk_at: Optional[str] = Field(
+        None, description="When the latest of those started"
+    )
     health: RelationshipHealth
     you_remember: bool = Field(
         False, description="You've turned on 'Remember our talks' with this partner"

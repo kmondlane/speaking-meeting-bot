@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from app.diadi_access import people as people_i_talk_with
 from app.diadi_models import (
     PrepNote,
     PrepNoteUpdate,
@@ -407,9 +408,11 @@ async def all_artifacts(client_request: Request):
     from app.diadi_models import ArtifactsByPerson, PartnerArtifacts
     from app.diadi_routes import get_partner, list_partners
 
+    # Files can be added before a talk takes place, so anyone with a talk counts.
+    with_talks = await people_i_talk_with(*_me(client_request))
     people = []
     for summary in (await list_partners(client_request)).partners:
-        if summary.talk_count == 0:
+        if summary.id not in with_talks:
             continue
         partner = await get_partner(summary.id, client_request)
         files = await _artifacts_of(partner.talks, client_request)

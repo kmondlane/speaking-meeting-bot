@@ -135,11 +135,11 @@ export default function PartnerPage() {
             </div>
 
             <div className="order-4 min-w-0 space-y-6 lg:order-none">
-              {data.talk_count > 0 && <TalksTogether talks={data.talks} />}
+              {data.talks.length > 0 && <TalksTogether talks={data.talks} />}
 
               <PartnerArtifactsSection partner={data} />
 
-              {data.talk_count > 0 && (
+              {data.talks.length > 0 && (
                 <RememberToggle
                   key={String(data.you_remember)}
                   partnerId={data.id}
@@ -151,7 +151,7 @@ export default function PartnerPage() {
               {/* One WhatsApp chat per pair: the latest talk stands for it. */}
               {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
 
-              {data.source !== "talk" && data.talk_count === 0 && <RemovePartner partner={data} />}
+              {data.source !== "talk" && data.talks.length === 0 && <RemovePartner partner={data} />}
             </div>
           </div>
 
