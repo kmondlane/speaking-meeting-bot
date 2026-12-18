@@ -275,8 +275,9 @@ async def _imported_partners(account_id: str) -> list[dict]:
 
 @router.get("/whatsapp/chats", response_model=WhatsAppChatList)
 async def list_whatsapp_chats(client_request: Request):
-    """Your most recent one-to-one chats, to pick who to bring in. Groups are
-    left out, and nothing is read from a chat until you pick it."""
+    """Your most recent one-to-one chats, to pick who to bring in: as many as
+    you like. Groups are left out, and nothing is read from a chat until you
+    pick it."""
     from core import chat_store
 
     gateway, account_id = await _importer(client_request)
@@ -294,14 +295,12 @@ async def list_whatsapp_chats(client_request: Request):
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
     known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
     return WhatsAppChatList(
-        slots_left=max(0, chat_store.MAX_PEOPLE - len(known)),
         chats=[
             WhatsAppChatChoice(
                 chat_id=c.chat_id, name=c.name, last_at=c.last_at, partner_id=known.get(c.chat_id)
             )
             for c in chats
         ],
-        max_people=chat_store.MAX_PEOPLE,
         phone_ending=link.phone[-4:] if link.phone else None,
     )
 
@@ -323,10 +322,6 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
         message="Too many imports. Try again in an hour.",
     )
     picked = list(dict.fromkeys(body.chat_ids))
-    if len(picked) > chat_store.MAX_PEOPLE:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"Pick up to {chat_store.MAX_PEOPLE} people"
-        )
     try:
         offered = {c.chat_id: c for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
     except whatsapp_gateway.WhatsAppError:
@@ -335,15 +330,9 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     if any(chat_id not in offered for chat_id in picked):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
     known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
-    # Up to MAX_PEOPLE brought in at all, not per request; picking someone
-    # already in again only reads their chat again.
-    new = [chat_id for chat_id in picked if chat_id not in known]
-    if len(known) + len(new) > chat_store.MAX_PEOPLE:
-        left = max(0, chat_store.MAX_PEOPLE - len(known))
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"You can bring in {chat_store.MAX_PEOPLE} people; {left} more for now",
-        )
+    # No cap on how many people (Kris, 2026-12-18): chats are read a few at
+    # a time (chat_store.READS_AT_ONCE) and the rest wait as "queued".
+    # Picking someone already in again only reads their chat again.
     now = datetime.now(timezone.utc).isoformat()
     for chat_id in picked:
         row = known.get(chat_id)

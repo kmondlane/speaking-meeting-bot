@@ -363,26 +363,44 @@ def test_the_same_words_twice_in_a_minute_are_two_messages(client, phone):
     assert sent.json()["history"]["messages"] == 3
 
 
-def test_ten_people_in_all_not_ten_at_a_time(client, phone):
+def test_more_than_ten_people_can_be_brought_in(client, phone):
+    """No cap on people (Kris, 2026-12-18): twelve in one go, a thirteenth
+    later, and the chats are read a few at a time."""
+    from core import chat_store
     from tests.test_whatsapp_import import _chats
 
-    phone.chats = _chats(12)
+    phone.chats = _chats(13)
+    reading = {"now": 0, "most": 0}
+    read = phone.chat_messages
+
+    async def counted(chat_id, limit):
+        import asyncio
+
+        reading["now"] += 1
+        reading["most"] = max(reading["most"], reading["now"])
+        await asyncio.sleep(0.02)
+        try:
+            return await read(chat_id, limit)
+        finally:
+            reading["now"] -= 1
+
+    phone.chat_messages = counted
     _sign_in(client, OWNER)
     ids = [c.chat_id for c in phone.chats]
-    assert (
-        client.post("/whatsapp/import", json={"chat_ids": ids[:10]}).status_code == 202
-    )
+    sent = client.post("/whatsapp/import", json={"chat_ids": ids[:12]})
+    assert sent.status_code == 202, sent.text
+    assert len(sent.json()["people"]) == 12
+    assert all(p["status"] == "done" for p in _wait_done(client))
+    assert 1 <= reading["most"] <= chat_store.READS_AT_ONCE
+    later = client.post("/whatsapp/import", json={"chat_ids": [ids[12]]})
+    assert later.status_code == 202, later.text
     _wait_done(client)
-    assert client.get("/whatsapp/chats").json()["slots_left"] == 0
-    refused = client.post("/whatsapp/import", json={"chat_ids": [ids[10]]})
-    assert refused.status_code == 400
-    assert "0 more" in refused.json()["detail"]
-    # Someone already in can be read again.
+    # Someone already in can be read again, and stays one person.
     assert (
         client.post("/whatsapp/import", json={"chat_ids": [ids[0]]}).status_code == 202
     )
     _wait_done(client)
-    assert len(client.get("/partners").json()["partners"]) == 10
+    assert len(client.get("/partners").json()["partners"]) == 13
 
 
 def test_a_real_sized_export_gets_through(client, phone):

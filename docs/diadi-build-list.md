@@ -19,7 +19,8 @@ judgment call that is Kris's to make.
   a percentage or score.
 - **No made-up data.** Use an empty state when real data doesn't exist yet. Don't
   label facts "AI".
-- **Up to 10 people** brought in from WhatsApp, in all; nothing ticked by default.
+- **No cap on people** brought in from WhatsApp (changed 2026-12-18; it was 10);
+  nothing ticked by default.
 - **Analysis of the other person's messages is visible only to the importer**, behind
   `DIADI_CHAT_IMPORT` (off switch). **The legal question is still open**: flag it in
   every PR that touches chat content, and keep it easy to switch off.

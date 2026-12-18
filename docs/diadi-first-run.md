@@ -54,7 +54,8 @@ opens already knowing something useful about each of them.
    yet: the QR step, in the app rather than WAHA's dashboard.
 3. **Pick your people.** Diadi lists the most active one-to-one chats from
    the last 90 days: name, picture, how many messages, last message date.
-   Groups are left out. Nothing is ticked by default. A cap of 10 to start.
+   Groups are left out. Nothing is ticked by default. No cap on how many
+   (changed 2026-12-18; it was 10).
 4. **Bringing them in.** A progress line per person: messages read, how far
    back. The person can leave; it carries on.
 5. **Partners, filled.** Each chosen person is a partner with:
@@ -108,7 +109,7 @@ Folder names are in the December 2026 zip unless marked.
 | Settings list | `user_hq_profile_2` | Account, Personal Info, Security, Data & Privacy, **Manage Integrations**, Data Export, AI Preferences, Sign Out | `/account` is one page | Not now. The account page keeps its sections; Integrations is one of them |
 | Connect WhatsApp | `partner_profile_david_6` | "Authorize WhatsApp", "Connect Phone Number", "Or manually upload a chat export", a "Secure access" note | none (linking happens in WAHA's dashboard) | This card, with "Connect Phone Number" opening the QR step |
 | QR code | **None.** | – | – | A QR panel in the same card style: the code from WAHA's `/api/{session}/auth/qr`, refreshed while it waits, the three steps on the phone (Settings, Linked devices, Link a device), then a "linked" state like `partner_profile_david_12` / `_16` ("Successfully Linked", what was found, "Go to Integrations") |
-| Pick your people | `partner_profile_david_3` ("Select Threads"), `_17` ("Select WhatsApp History") | Search, "Select All", "12 recent", one row per chat with tick, name, last message, time, and a Shared/Private switch; `_17` adds the connected number, manual import and message counts ("2,431 messages • Last active 12m ago"); "Confirm Import" | none | `_17`'s layout with our rules: one-to-one chats only (the designs include groups), **nothing ticked** (the designs tick most rows), **no "Select All"**, a count "3 of 10", message count and last active per row. No Shared/Private switch: everything imported is private to you, so each row says "Only you" |
+| Pick your people | `partner_profile_david_3` ("Select Threads"), `_17` ("Select WhatsApp History") | Search, "Select All", "12 recent", one row per chat with tick, name, last message, time, and a Shared/Private switch; `_17` adds the connected number, manual import and message counts ("2,431 messages • Last active 12m ago"); "Confirm Import" | none | `_17`'s layout with our rules: one-to-one chats only (the designs include groups), **nothing ticked** (the designs tick most rows), **no "Select All"**, a count ("3 picked", no cap), message count and last active per row. No Shared/Private switch: everything imported is private to you, so each row says "Only you" |
 | Import progress | `partner_profile_david_14` ("Syncing your history"), `_9` ("Grounded your history...") | A ring with a percentage, three steps with ticks, "Pause Analysis" | none | `_14`'s ring and steps, with real steps: reading messages per person (and how far back WhatsApp gave), counting, analysing. "Pause" only if the import can resume; otherwise "Keep going in the background" |
 | Manage WhatsApp sync | `partner_profile_david_5` | Read/write permissions, filters for sensitive categories, keyword blacklist, sender exclusions, manual import, recent contacts with Shared/Private | none | Later, and smaller: who you've brought in, add or remove people, manual import (chat export), delete what was imported. Category filters and blacklists are not planned |
 | Add someone by hand | `partner_profile_david_15`, `_13` | Step 1: "Who are we supporting?", photo upload, name. Step 2: "Relationship Context", free text and tags (Life Partner, Co-Parent, Family, Professional, Friend) | Partners exist only through talks | Both steps; step 3 would be `onboarding_link_partner_history` (link sources for this person), which can wait for the import |
@@ -241,11 +242,13 @@ no design, are built in the same style as the screens named. Each step adds to t
 - Legal read on analysing the other person's messages, before others use it.
 - Whether "your view" may ever be shared with the partner, for example
   once they join and opt in. Off for now.
-- The partner cap and the history window. **Defaults, picked 2026-12-16
-  to keep building; change them freely:** at most 10 people per import,
-  and messages from the last 90 days (as far back as WhatsApp gives a
-  newly linked device, which is often less). Both are settings
-  (`DIADI_IMPORT_MAX_PEOPLE`, `DIADI_IMPORT_DAYS`).
+- The history window. The partner cap is gone (**Kris, 2026-12-18: "Don't
+  limit the number of people that can be synced up with to 10"**): any
+  number of people, read three chats at a time (`READS_AT_ONCE` in
+  `core/chat_store.py`), from the 100 most recent one-to-one chats.
+  **Default for the window, picked 2026-12-16; change freely:**
+  messages from the last 90 days (as far back as WhatsApp gives a
+  newly linked device, which is often less).
 - Encryption key. **Default, picked 2026-12-16; change freely:** each
   imported message's text is encrypted with AES-256-GCM (Python's
   `cryptography`) under a key in `DIADI_MESSAGES_KEY` (32 random bytes,

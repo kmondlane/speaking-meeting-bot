@@ -1,6 +1,6 @@
 """Messages brought in from WhatsApp, kept encrypted (docs/diadi-first-run.md).
 
-The person who linked WhatsApp picks up to ten people; Diadi reads both
+The person who linked WhatsApp picks the people who matter; Diadi reads both
 sides of each chat through the gateway and keeps the text here, encrypted
 at rest with a server key. Only that person ever sees what is made from it.
 Removing a partner deletes their messages (core/database.py).
@@ -26,11 +26,14 @@ from loguru import logger
 from core import database, whatsapp_gateway
 from core.diadi_env import is_development
 
-# A partner cap and how much of each chat to read: both guesses to try out
-# (docs/diadi-first-run.md, "Still open").
-MAX_PEOPLE = 10
+# How much of each chat to read, and how many recent chats to offer: guesses
+# to try out (docs/diadi-first-run.md, "Still open"). There is no cap on how
+# many people can be brought in (Kris, 2026-12-18).
 MESSAGES_PER_CHAT = 2000
-CHATS_TO_OFFER = 30
+CHATS_TO_OFFER = 100
+# Chats read from the phone at the same time. The rest wait their turn as
+# "queued", so picking many people doesn't ask the gateway for all at once.
+READS_AT_ONCE = 3
 
 # Development only, so the app runs without setup. Never used in production.
 _DEV_KEY = b"ZGlhZGktZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ="
@@ -38,6 +41,16 @@ _DEV_KEY = b"ZGlhZGktZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ="
 _tasks: dict[str, asyncio.Task] = {}
 # Partners whose import is being set up: the task isn't in _tasks yet.
 _starting: set[str] = set()
+_gate: Optional[tuple[Any, asyncio.Semaphore]] = None
+
+
+def _reading_gate() -> asyncio.Semaphore:
+    """Lets READS_AT_ONCE chats be read at a time, on the running loop."""
+    global _gate
+    loop = asyncio.get_running_loop()
+    if _gate is None or _gate[0] is not loop:
+        _gate = (loop, asyncio.Semaphore(READS_AT_ONCE))
+    return _gate[1]
 
 
 def import_enabled() -> bool:
@@ -360,9 +373,10 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
     try:
         if gateway is None:
             raise whatsapp_gateway.WhatsAppError("WhatsApp is off on this Diadi")
-        await _set_import(partner_id, status="reading")
-        messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
-        await keep(partner_id, messages)
+        async with _reading_gate():
+            await _set_import(partner_id, status="reading")
+            messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
+            await keep(partner_id, messages)
     except Exception as exc:  # the person sees "couldn't read", never the details
         logger.warning(f"[CHATS] Bringing in a chat failed: {type(exc).__name__}")
         try:

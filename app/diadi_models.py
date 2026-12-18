@@ -999,15 +999,13 @@ class WhatsAppChatChoice(BaseModel):
 
 class WhatsAppChatList(BaseModel):
     chats: List[WhatsAppChatChoice]
-    max_people: int = Field(..., description="How many people you can bring in at all")
-    slots_left: int = Field(
-        ..., description="How many more new people; picking someone already in is free"
-    )
     phone_ending: Optional[str] = Field(None, description="The linked number's last 4 digits")
 
 
 class WhatsAppImportRequest(BaseModel):
-    chat_ids: List[str] = Field(..., min_length=1, max_length=10)
+    # As many as were offered (chat_store.CHATS_TO_OFFER); there is no cap
+    # on how many people you bring in.
+    chat_ids: List[str] = Field(..., min_length=1, max_length=100)
 
 
 class WhatsAppImportItem(BaseModel):

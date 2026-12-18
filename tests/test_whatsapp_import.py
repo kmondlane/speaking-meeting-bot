@@ -82,7 +82,7 @@ def test_the_owner_sees_one_to_one_chats_and_nothing_is_read_yet(client, phone):
     assert listed.status_code == 200, listed.text
     body = listed.json()
     assert [c["name"] for c in body["chats"]] == ["Ana", "Ben"]
-    assert body["max_people"] == 10
+    assert "max_people" not in body and "slots_left" not in body
     assert body["phone_ending"] == "0009"
     assert all(c["partner_id"] is None for c in body["chats"])
     assert phone.ops("chat_messages") == []
@@ -187,13 +187,9 @@ def test_deleting_the_account_deletes_what_was_brought_in(client, phone):
     assert client.portal.call(chat_store.messages_for, ana_id) == []
 
 
-def test_only_chats_offered_and_at_most_ten(client, phone):
+def test_only_chats_offered(client, phone):
     phone.chats = _chats(12)
     _sign_in(client, OWNER)
-    ids = [c.chat_id for c in phone.chats]
-    assert (
-        client.post("/whatsapp/import", json={"chat_ids": ids[:11]}).status_code == 422
-    )
     # A group, or a number that isn't one of the chats shown, is refused.
     assert (
         client.post(
