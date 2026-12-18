@@ -507,6 +507,20 @@ export interface WhatsAppChatList {
   phone_ending: string | null;
 }
 
+/** Someone saved in the linked phone's contacts you could add. */
+export interface WhatsAppContactChoice {
+  chat_id: string;
+  /** The same person's other WhatsApp id, when known: a chat may use it. */
+  other_id: string | null;
+  name: string;
+  /** Already brought in as this partner. */
+  partner_id: string | null;
+}
+
+export interface WhatsAppContactList {
+  contacts: WhatsAppContactChoice[];
+}
+
 /** Bringing one person in: how far it got. */
 export interface WhatsAppImportItem {
   partner_id: string;
@@ -526,6 +540,10 @@ export interface WhatsAppImportItem {
 
 export interface WhatsAppImportStatus {
   people: WhatsAppImportItem[];
+  /** Right after bringing people in: their partner ids, in the order picked. */
+  picked?: string[];
+  /** Which of those were in Diadi before. */
+  already_in?: string[];
 }
 
 /** What Diadi keeps of one person's chat with you. */

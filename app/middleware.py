@@ -55,7 +55,7 @@ def is_diadi_path(path: str) -> bool:
         or path == "/whatsapp/link"
         or path.startswith("/whatsapp/link/")
         # Bringing people in from that WhatsApp, for the same owner.
-        or path in ("/whatsapp/chats", "/whatsapp/import")
+        or path in ("/whatsapp/chats", "/whatsapp/contacts", "/whatsapp/picture", "/whatsapp/import")
         # Your talks' goals.
         or path == "/goals"
         # Every talk file you can see, by person.
