@@ -170,3 +170,56 @@ def test_people_you_added_come_with_you_and_go_with_your_account(client, many_li
     assert phone.get("/partners").json()["partners"] == []
     for partner in (bob, carol):
         assert laptop.get(f"/partners/{partner['id']}").status_code == 404
+
+
+def test_startup_saves_each_person_once_and_only_their_owners_see_them(client):
+    """Nobody is saved twice, for someone else, or under an id that other
+    people can have too (typed names, and people who invited you)."""
+    import json
+
+    from core import database
+
+    talk_id = _create_talk(client)
+    _create_talk(client, partner_id=client.get("/partners").json()["partners"][0]["id"])
+    other = _another_browser(client)
+    _create_talk(other, partner_name="Cleo")
+
+    async def with_old_ids_then_start_again():
+        db = database.get_db()
+        await db.execute("DELETE FROM partners")
+        row = await (
+            await db.execute("SELECT owner_session_id, data FROM talks WHERE id = ?", (talk_id,))
+        ).fetchone()
+        for n, partner_id in enumerate((None, "bob", "i_0123456789abcdef")):
+            data = json.dumps({**json.loads(row["data"]), "id": f"old{n}", "partner_id": partner_id})
+            await db.execute(
+                "INSERT INTO talks VALUES (?, ?, ?, ?, ?)",
+                (f"old{n}", row["owner_session_id"], data, "2025-01-01", "2025-01-01"),
+            )
+        await database._keep_people_from_talks(db)
+        await db.commit()
+        saved = await (await db.execute("SELECT id, name FROM partners")).fetchall()
+        return sorted((r["name"], r["id"][:2]) for r in saved)
+
+    assert client.portal.call(with_old_ids_then_start_again) == [("Bob", "p_"), ("Cleo", "p_")]
+    assert [p["name"] for p in other.get("/partners").json()["partners"]] == ["Cleo"]
+
+
+def test_when_a_talk_took_place_says_its_time_zone():
+    """A browser reads a time without a zone as its own local time, and would
+    put the call hours off and in the wrong order with messages."""
+    from types import SimpleNamespace
+
+    from app.diadi_access import held_at
+    from app.diadi_models import TalkStatus
+
+    def talk(status, started_at=None):
+        return SimpleNamespace(
+            status=status, started_at=started_at, created_at="2026-12-01T10:00:00.123456"
+        )
+
+    assert held_at(talk(TalkStatus.READY)) is None
+    assert held_at(talk(TalkStatus.ARCHIVED)) is None
+    assert held_at(talk(TalkStatus.ENDED)) == "2026-12-01T10:00:00.123456+00:00"
+    started = "2026-12-02T10:00:00+00:00"
+    assert held_at(talk(TalkStatus.PAUSED, started)) == started

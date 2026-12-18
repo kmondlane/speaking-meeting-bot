@@ -15,6 +15,7 @@ working. New code should import from here.
 
 import hashlib
 import hmac
+from datetime import datetime
 from typing import Optional
 
 from fastapi import HTTPException, Request, status
@@ -148,10 +149,13 @@ def is_remembered(talk: Talk) -> bool:
 
 def held_at(talk: Talk) -> Optional[str]:
     """When a talk took place, or None if it hasn't. Talks from before start
-    times were kept fall back to when they were set up."""
+    times were kept fall back to when they were set up. Those times were saved
+    in UTC without saying so; a browser would read them as its own local time,
+    so the zone is added here."""
     if talk.status not in HELD:
         return None
-    return talk.started_at or talk.created_at
+    at = talk.started_at or talk.created_at
+    return at if datetime.fromisoformat(at).tzinfo else at + "+00:00"
 
 
 def partner_id_of(talk) -> str:

@@ -8,7 +8,7 @@ import json
 from collections import Counter
 import secrets
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
@@ -437,7 +437,7 @@ class TalkService:
 
         # Update talk state
         talk.status = TalkStatus.IN_PROGRESS
-        talk.started_at = talk.started_at or datetime.utcnow().isoformat()
+        talk.started_at = talk.started_at or datetime.now(timezone.utc).isoformat()
         talk.meeting_url = meeting_url
         talk.bot_id = meetingbaas_bot_id
         talk.client_id = client_id
