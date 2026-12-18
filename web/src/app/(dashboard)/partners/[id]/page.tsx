@@ -25,8 +25,8 @@ import {
   ChatPanel,
   ComingUpPanel,
   GrowthPanel,
-  JourneyPanel,
 } from "@/components/partners/dashboard";
+import { Journey } from "@/components/partners/journey";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
 import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
 
@@ -63,8 +63,9 @@ function talkFacts(talk: PartnerTalk): string {
 /**
  * PartnerPage is a dashboard of how a pair is doing: the status and why on
  * the left; on the right, counts at a glance and a panel for each thing that
- * used to be its own page (growth path, journey, chat history, the next
- * talk's preparation), each opening onto the full page for detail.
+ * used to be its own page (growth path, chat history, the next talk's
+ * preparation), each opening onto the full page for detail. The whole
+ * journey is open across the bottom.
  */
 export default function PartnerPage() {
   const params = useParams<{ id: string }>();
@@ -129,7 +130,6 @@ export default function PartnerPage() {
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-1 min-[1400px]:grid-cols-2">
                 <ComingUpPanel partner={data} />
                 <GrowthPanel partner={data} />
-                <JourneyPanel partner={data} />
                 <ChatPanel partner={data} />
               </div>
             </div>
@@ -180,6 +180,12 @@ export default function PartnerPage() {
               </CardContent>
             </Card>
           </div>
+        </div>
+      )}
+
+      {data && (
+        <div className="border-t border-border pt-8">
+          <Journey partner={data} />
         </div>
       )}
     </div>
