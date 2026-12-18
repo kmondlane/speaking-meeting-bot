@@ -401,3 +401,30 @@ def test_a_real_sized_export_gets_through(client, phone):
     )
     assert sent.status_code == 200, sent.text[:200]
     assert sent.json()["history"]["messages"] == 12_000
+
+
+def test_sync_requests_that_arrive_together_read_the_phone_once(client, phone):
+    # Two tabs, or a client with no guard of its own: the requests overlap on
+    # the server, and the phone is still read once.
+    import asyncio
+
+    from core import chat_store
+
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    (ana,) = _wait_done(client)
+    read_before = len(phone.ops("chat_messages"))
+
+    async def together():
+        await asyncio.gather(
+            *(
+                chat_store.start_import(ana["partner_id"], "447700900001@c.us")
+                for _ in range(3)
+            )
+        )
+        await chat_store.wait_for_imports()
+
+    client.portal.call(together)
+    assert len(phone.ops("chat_messages")) == read_before + 1
+    history = client.get(f"/partners/{ana['partner_id']}/history").json()
+    assert history["status"] == "done" and history["messages"] == 3

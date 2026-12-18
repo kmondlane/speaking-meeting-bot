@@ -36,6 +36,8 @@ CHATS_TO_OFFER = 30
 _DEV_KEY = b"ZGlhZGktZGV2ZWxvcG1lbnQta2V5LW5vdC1zZWNyZXQ="
 
 _tasks: dict[str, asyncio.Task] = {}
+# Partners whose import is being set up: the task isn't in _tasks yet.
+_starting: set[str] = set()
 
 
 def import_enabled() -> bool:
@@ -331,15 +333,26 @@ async def summarise(partner_id: str, **extra: Any) -> dict[str, Any]:
 
 
 async def start_import(partner_id: str, chat_id: str) -> None:
-    """Begin bringing in one chat, in the background."""
-    db = database.get_db()
-    await db.execute(
-        "INSERT OR REPLACE INTO chat_imports (partner_id, status, messages, started_at) "
-        "VALUES (?, 'queued', 0, ?)",
-        (partner_id, _now()),
-    )
-    await db.commit()
-    _tasks[partner_id] = asyncio.create_task(_run_import(partner_id, chat_id))
+    """Begin bringing in one chat, in the background.
+
+    One read at a time per person: a call while one is starting or running
+    does nothing. The place is taken before the first await, so requests that
+    arrive together can't each start a read.
+    """
+    if import_running(partner_id):
+        return
+    _starting.add(partner_id)
+    try:
+        db = database.get_db()
+        await db.execute(
+            "INSERT OR REPLACE INTO chat_imports "
+            "(partner_id, status, messages, started_at) VALUES (?, 'queued', 0, ?)",
+            (partner_id, _now()),
+        )
+        await db.commit()
+        _tasks[partner_id] = asyncio.create_task(_run_import(partner_id, chat_id))
+    finally:
+        _starting.discard(partner_id)
 
 
 async def _run_import(partner_id: str, chat_id: str) -> None:
@@ -370,7 +383,7 @@ async def wait_for_imports() -> None:
 
 
 def import_running(partner_id: str) -> bool:
-    return partner_id in _tasks
+    return partner_id in _tasks or partner_id in _starting
 
 
 def partner_chat_id(row: dict) -> Optional[str]:

@@ -1555,12 +1555,29 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await assert_readable(whatsapp.get_by_text("Connected"))
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
-        await whatsapp.get_by_role("button", name="Sync again").click()
-        # "Last synced" shows from the first import too: wait for the read itself.
-        for _ in range(100):
-            if len(waha_calls("chat_messages")) > read_before:
-                break
-            await asyncio.sleep(0.1)
+        # A double (or triple) tap lands before the button disables: three
+        # clicks in one task, so React can't re-render between them, still
+        # send a single sync.
+        syncs: list[str] = []
+
+        def on_request(request):
+            if request.method == "POST" and request.url.endswith("/history/sync"):
+                syncs.append(request.url)
+
+        alice.on("request", on_request)
+        try:
+            await whatsapp.get_by_role("button", name="Sync again").evaluate(
+                "(button) => { button.click(); button.click(); button.click(); }"
+            )
+            # "Last synced" shows from the first import too: wait for the read itself.
+            for _ in range(100):
+                if len(waha_calls("chat_messages")) > read_before:
+                    break
+                await asyncio.sleep(0.1)
+            await expect(whatsapp.get_by_text("Last synced just now")).to_be_visible(timeout=WAIT)
+        finally:
+            alice.remove_listener("request", on_request)
+        assert len(syncs) == 1, syncs
         assert len(waha_calls("chat_messages")) == read_before + 1
         await expect(whatsapp.get_by_text("Last synced just now")).to_be_visible(timeout=WAIT)
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)

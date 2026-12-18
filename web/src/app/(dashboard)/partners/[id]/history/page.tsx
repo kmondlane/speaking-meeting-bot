@@ -33,6 +33,19 @@ export default function PartnerHistoryPage() {
   });
   const name = partner.data?.name ?? "them";
   const data = history.data;
+  // One sync at a time. The button's disabled state arrives a render after
+  // the tap, so a second tap in between is stopped here.
+  const syncing = React.useRef(false);
+  const reading = data?.status === "queued" || data?.status === "reading";
+  const startSync = () => {
+    if (syncing.current || sync.isPending || reading) return;
+    syncing.current = true;
+    sync.mutate(undefined, {
+      onSettled: () => {
+        syncing.current = false;
+      },
+    });
+  };
 
   return (
     <div className="page page-narrow flex flex-col">
@@ -73,7 +86,7 @@ export default function PartnerHistoryPage() {
           <WhatsAppCard
             history={data}
             syncing={sync.isPending}
-            onSync={() => sync.mutate()}
+            onSync={startSync}
           />
           {sync.error && (
             <p role="alert" className="mt-3 text-sm text-destructive">
