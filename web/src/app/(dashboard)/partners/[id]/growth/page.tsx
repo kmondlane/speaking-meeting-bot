@@ -152,7 +152,7 @@ function Step({
         </p>
       )}
       <Sources point={step} analysis={analysis} name={partner.name} className="mt-1" />
-      <WriteOrCall partner={partner} about={step.goal ?? step.title} way={step.way} className="mt-3" />
+      <WriteOrCall partner={partner} about={step.goal} way={step.way} className="mt-3" />
     </article>
   );
 }

@@ -17,8 +17,9 @@ import { transformTalk } from "@/lib/transform-talk";
 export default function CallsPage() {
   const [search, setSearch] = React.useState("");
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["talks"],
-    queryFn: async () => (await listTalks({})).talks.map(transformTalk),
+    // Its own key: home asks for the latest only, this page for every one.
+    queryKey: ["talks", "all"],
+    queryFn: async () => (await listTalks({ limit: 1000 })).talks.map(transformTalk),
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
   const talks = data ?? [];

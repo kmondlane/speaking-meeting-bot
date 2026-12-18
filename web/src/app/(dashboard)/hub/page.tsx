@@ -150,7 +150,7 @@ export default function HubPage() {
               href="/talks"
               className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
             >
-              All your calls ({talks.length})
+              All your calls
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           )}

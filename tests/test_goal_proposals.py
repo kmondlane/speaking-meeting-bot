@@ -134,7 +134,7 @@ def test_a_dismissed_goal_stays_away_everywhere(client, phone, model):
     assert read["proposed_goal"] is None
     assert [(s["title"], s["goal"]) for s in read["next_steps"]] == [("Talk about the move", None)]
     (glance,) = client.get("/chats/glances").json()["people"]
-    assert glance["next_step"] == {"title": "Talk about the move", "goal": None}
+    assert glance["next_step"] == {"title": "Talk about the move", "goal": None, "way": "call"}
 
 
 def test_removing_a_kept_goal_does_not_propose_it_again(client, phone, model):

@@ -284,12 +284,12 @@ def test_the_answer_must_cite():
 
 
 def test_each_step_says_if_a_message_or_a_call_suits_it():
-    def ways(heated=False):
+    def ways(heated=False, safety=False):
         steps = [
             {"title": "a", "why": "b", "goal": "c", "way": way, "cites": ["m1"]}
             for way in ("message", "shout")
         ]
-        answer = json.dumps({"next_steps": steps, "heated": heated})
+        answer = json.dumps({"next_steps": steps, "heated": heated, "safety": safety})
         parsed = chat_analysis.parse(answer, {"m1": "real-1"})
         return [step["way"] for step in parsed["next_steps"]]
 
@@ -297,6 +297,8 @@ def test_each_step_says_if_a_message_or_a_call_suits_it():
     assert ways() == ["message", None]
     # An argument still going isn't settled by text, whatever the model said.
     assert ways(heated=True) == ["call", "call"]
+    # Nobody is nudged towards either with someone they may not be safe with.
+    assert ways(heated=True, safety=True) == ways(safety=True) == [None, None]
 
 
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)

@@ -409,7 +409,7 @@ function PartnerControls({
             : "The facilitator is paused. It comes back when you both agree.";
   const [error, setError] = React.useState<string | null>(null);
   const action = useMutation({
-    mutationFn: (kind: "pause" | "resume" | "end") =>
+    mutationFn: (kind: "pause" | "resume" | "end"): Promise<unknown> =>
       kind === "pause"
         ? pauseTalk(talkId, inviteToken)
         : kind === "resume"

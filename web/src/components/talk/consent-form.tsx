@@ -97,9 +97,9 @@ export function ConsentForm({
         <CardContent className="space-y-6">
           {/* What a Diadi call is, for someone who has never had one */}
           <p className="text-sm leading-relaxed" data-testid="what-facilitated-means">
-            This call is facilitated: Diadi, an AI, joins the two of you. It mostly listens. It
-            speaks when one of you asks it to, or when things get heated, stuck or one-sided, and
-            afterwards it sums up what you agreed. It doesn&apos;t take sides.
+            This call is facilitated: Diadi, an AI, joins the two of you. It says hello, then mostly
+            listens. It speaks when one of you asks it to, or when things get heated or one-sided,
+            and afterwards it sums up what you agreed. It doesn&apos;t take sides.
           </p>
 
           {/* Goal Section */}

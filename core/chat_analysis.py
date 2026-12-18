@@ -351,7 +351,9 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
-        "next_steps": _next_steps(data.get("next_steps"), ids, data.get("heated") is True),
+        "next_steps": _next_steps(
+            data.get("next_steps"), ids, data.get("heated") is True, data.get("safety") is True
+        ),
         "summary": _point(data.get("summary"), ids, {"text": 700}),
         "proposed_goal": _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
@@ -362,17 +364,21 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def _next_steps(items: Any, ids: dict[str, str], heated: bool) -> list[dict[str, Any]]:
+def _next_steps(
+    items: Any, ids: dict[str, str], heated: bool, safety: bool
+) -> list[dict[str, Any]]:
     """Steps to take, each marked as better done in a message or on a call.
     An argument still going isn't settled by text, whatever the model said.
-    Without a clear mark both ways are offered alike, as for older reads."""
+    Without a clear mark both ways are offered alike, as for older reads. So
+    they are when someone may be at risk: Diadi doesn't nudge anyone into a
+    call, or a message, there."""
     out: list[dict[str, Any]] = []
     for item in items if isinstance(items, list) else []:
         point = _point(item, ids, {"title": 80, "why": 300, "goal": 200})
         if point is None:
             continue
-        way = item.get("way")
-        point["way"] = "call" if heated else way if way in ("message", "call") else None
+        way = "call" if heated else item.get("way")
+        point["way"] = way if way in ("message", "call") and not safety else None
         out.append(point)
     return out[:2]
 
