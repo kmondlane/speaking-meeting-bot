@@ -272,3 +272,26 @@ no design, are built in the same style as the screens named. Each step adds to t
   text in the clear. A lost key means imported messages can't be read
   and have to be imported again; nothing else is affected. The database
   backups hold only the encrypted text.
+
+## Home is about people (2026-12-18)
+
+Kris: "Talks should be not centered as part of the experience as much as
+relationship health." The hub's headline was "Talk." with a large "Start a
+New Talk" card, and the people you added disappeared from it as soon as you
+had one talk.
+
+Home now leads with **Your people**, laid out after the Stitch
+"Conversations" list (`session_setup_identity_5`): one card per person with
+the pair's status in words, what is known (first tag, last talk, last kept
+message), the insight line from Diadi's read of your chat with a lock and
+"From your WhatsApp chat. Only you see this.", and one next thing to do
+(read new notes, talk about the read's first next step, plan a first talk,
+or see how you two are doing). Pairs that are strained or need care come
+first. While a chat is being read the card says so and fills in by itself.
+Talks sit to the side: the live or ready talk, a quiet dashed "Start a new
+talk" card, and the three most recent talks.
+
+`GET /chats/glances` feeds the insight lines. It only decrypts reads Diadi
+already kept; it never asks the model and never opens the messages. The
+chat line is private to the importer and stays apart from the pair's
+status, which still comes only from talks and check-ins.

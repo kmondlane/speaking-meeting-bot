@@ -60,6 +60,8 @@ def is_diadi_path(path: str) -> bool:
         or path == "/goals"
         # Every talk file you can see, by person.
         or path == "/artifacts"
+        # The home screen's line about each chat you keep.
+        or path == "/chats/glances"
         or path == "/whatsapp/manage"
         or path.startswith("/whatsapp/manage/")
     )

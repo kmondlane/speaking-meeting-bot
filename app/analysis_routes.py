@@ -5,6 +5,10 @@
   else the partner doesn't exist. Asking starts a new read when the chat
   changed.
 - POST /partners/{id}/analysis/read: read it again now.
+- GET /chats/glances: for the home screen, each of your kept chats in a
+  line: where the read stands, its insight and first next step. Only for
+  the person who brought the chats in. Never asks the model itself, but
+  starts a read that should have run and hasn't.
 - GET /partners/{id}/journey: the pair's health status after each linked
   talk, in words. Built from talks, so both people may see it, like the
   status itself.
@@ -15,7 +19,14 @@ DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off turns the read off.
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.diadi_models import ChatAnalysis, JourneyPoint, PartnerJourney
+from app.diadi_access import me, stored_partners
+from app.diadi_models import (
+    ChatAnalysis,
+    ChatGlance,
+    ChatGlances,
+    JourneyPoint,
+    PartnerJourney,
+)
 from core import chat_analysis
 from core.rate_limit import enforce
 
@@ -37,6 +48,34 @@ async def _analysis(row: dict, again: bool = False) -> ChatAnalysis:
     )
     result = read.pop("result", None) or {}
     return ChatAnalysis(**read, **result)
+
+
+@router.get("/chats/glances", response_model=ChatGlances)
+async def chat_glances(client_request: Request):
+    """Each chat you keep, in a line. Only you see it."""
+    from core import chat_store
+
+    rows = await stored_partners(*me(client_request))
+    people = []
+    for kept in await chat_store.get_imports(list(rows)) if rows else []:
+        partner_id = kept["partner_id"]
+        seen = await chat_analysis.glance(partner_id, kept)
+        if seen["read"] == "waiting":
+            # Brought in before reads started by themselves, or a read cut
+            # short by a restart: start it now.
+            await chat_store.read_now(partner_id)
+            seen = await chat_analysis.glance(partner_id, kept)
+        if seen["read"] == "waiting":
+            seen["read"] = "reading"
+        people.append(
+            ChatGlance(
+                partner_id=partner_id,
+                messages=kept["messages"] or 0,
+                newest_at=kept["newest_at"],
+                **seen,
+            )
+        )
+    return ChatGlances(people=people)
 
 
 @router.get("/partners/{partner_id}/analysis", response_model=ChatAnalysis)

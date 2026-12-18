@@ -1675,6 +1675,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
 
     async def reads_danas_chat_for_alice_alone():
+        # Home shows what Diadi noticed in a line, for Alice alone, with the
+        # pair's status in words and one next thing to do.
+        await alice.goto(f"{WEB}/hub")
+        dana_card = alice.get_by_test_id("person-Dana")
+        await expect(dana_card.get_by_test_id("person-insight")).to_contain_text(
+            "Plans with the kids come up most between you.", timeout=WAIT
+        )
+        await expect(dana_card).to_contain_text("Only you see this")
+        await expect(dana_card).to_contain_text("Too early to tell")
+        await expect(dana_card.get_by_role("button", name="Talk about: Fix a regular Sunday")).to_be_visible()
+        await expect(alice.get_by_test_id("person-Eli").get_by_test_id("person-insight")).to_have_count(0)
+        assert "%" not in await alice.get_by_role("region", name="Your people").inner_text()
+        await _midshot(alice, walk, "home-people")
+
         # Diadi reads the chat for Alice, cites the messages each point comes
         # from, and turns a suggested goal into a talk (Stitch _25, _21, _27).
         await alice.goto(f"{WEB}/partners")
@@ -1881,11 +1895,14 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
         async def bob_lists():
             await bob.goto(f"{WEB}/hub")
-            # The hub follows the Stitch home hub design: "Talk.", a greeting, Start a New Talk.
-            await expect(bob.get_by_role("heading", name="Talk.", exact=True)).to_be_visible(timeout=WAIT)
+            # Home is about people first: a greeting, the people with how each
+            # pair is doing in words, and starting a talk to the side.
+            await expect(bob.get_by_role("heading", name="Your relationships.", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
-            await expect(bob.get_by_role("heading", name="Start a New Talk")).to_be_visible()
-            await expect(bob.get_by_role("link", name="Begin", exact=True)).to_have_attribute("href", "/talks/new")
+            people = bob.get_by_role("region", name="Your people")
+            await expect(people.get_by_role("link", name=re.compile("Alice"))).to_be_visible(timeout=WAIT)
+            assert "%" not in await people.inner_text()
+            await expect(bob.get_by_role("link", name="Start a new talk")).to_have_attribute("href", "/talks/new")
             item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
             await item.first.click()

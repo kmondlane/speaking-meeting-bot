@@ -3,7 +3,12 @@
  * pair's health journey, in words.
  */
 import { apiRequest } from "./client";
-import type { ChatAnalysis, PartnerJourney } from "./types";
+import type { ChatAnalysis, ChatGlances, PartnerJourney } from "./types";
+
+/** Each chat you keep, in a line, for the home screen. */
+export function getChatGlances(): Promise<ChatGlances> {
+  return apiRequest<ChatGlances>("/chats/glances");
+}
 
 export function getPartnerAnalysis(partnerId: string): Promise<ChatAnalysis> {
   return apiRequest<ChatAnalysis>(`/partners/${encodeURIComponent(partnerId)}/analysis`);
