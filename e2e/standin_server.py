@@ -102,6 +102,11 @@ class _ChatRead:
                 "cites": last,
             },
             "moments": [{"title": "Sunday plans", "text": "Dana checked Sunday was still on.", "cites": last}],
+            "relationship": {
+                "tag": "Family",
+                "context": "Family. We plan Sundays with the kids together.",
+                "cites": first,
+            },
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])

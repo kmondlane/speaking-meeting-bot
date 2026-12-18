@@ -13,6 +13,7 @@ import type {
   NotifyRequest,
   NotifyResponse,
   PartnerCreateRequest,
+  PartnerDescribeRequest,
   PartnerDetail,
   PartnerSummary,
   PartnerListResponse,
@@ -50,6 +51,17 @@ export function getPartner(partnerId: string): Promise<PartnerDetail> {
 /** Add someone yourself, before any talk. */
 export function addPartner(data: PartnerCreateRequest): Promise<PartnerSummary> {
   return apiRequest<PartnerSummary>("/partners", { method: "POST", body: data });
+}
+
+/** Say how you'd describe the bond; replaces a guess Diadi filled in. */
+export function describePartner(
+  partnerId: string,
+  data: PartnerDescribeRequest,
+): Promise<PartnerDetail> {
+  return apiRequest<PartnerDetail>(`/partners/${encodeURIComponent(partnerId)}/relationship`, {
+    method: "PUT",
+    body: data,
+  });
 }
 
 /** Remove someone you added (only while you have no talks with them). */

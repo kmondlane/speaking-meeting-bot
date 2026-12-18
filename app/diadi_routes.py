@@ -28,6 +28,7 @@ from app.diadi_models import (
     NotifyRequest,
     NotifyResponse,
     PartnerCreateRequest,
+    PartnerDescribeRequest,
     PartnerPhotoUpload,
     PartnerDetail,
     PartnerListResponse,
@@ -998,6 +999,7 @@ def _with_row(partner, row: Optional[dict]):
             tags=row["tags"],
             source=row["source"],
             has_photo=row["has_photo"],
+            relationship_suggested=row.get("relationship_by") == "diadi",
         )
     )
 
@@ -1016,6 +1018,7 @@ def _partner_alone(row: dict, with_talks: bool):
         tags=row["tags"],
         source=row["source"],
         has_photo=row["has_photo"],
+        relationship_suggested=row.get("relationship_by") == "diadi",
     )
     return PartnerDetail(**fields, talks=[]) if with_talks else PartnerSummary(**fields)
 
@@ -1073,6 +1076,33 @@ async def add_partner(body: PartnerCreateRequest, client_request: Request):
     )
     await save_partner(row)
     return _partner_alone(row, False)
+
+
+@router.put(
+    "/partners/{partner_id}/relationship",
+    tags=["partners"],
+    response_model=PartnerDetail,
+    responses={404: {"description": "Not someone you added"}},
+)
+async def describe_partner(
+    partner_id: str, body: PartnerDescribeRequest, client_request: Request
+):
+    """Say how you'd describe the bond with someone you added, in your own
+    words and tags. Saving replaces Diadi's guess from your chat, if it made
+    one, and Diadi doesn't guess again afterwards. Only you see it."""
+    from datetime import datetime, timezone
+
+    from core.database import describe_partner as save
+
+    await _my_partner_row(partner_id, client_request)
+    _limit(client_request, "partner_describe", 120, "Too many changes. Try again later.")
+    await save(
+        partner_id,
+        body.relationship_context.strip(),
+        body.tags,
+        datetime.now(timezone.utc).isoformat(),
+    )
+    return await get_partner(partner_id, client_request)
 
 
 @router.delete(

@@ -219,6 +219,11 @@ async def init_db() -> None:
         if "requested_by_session" not in columns:
             await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
         await _give_private_prep_an_author(_db)
+        # Who filled in a partner's relationship: 'you', or 'diadi' when it
+        # is Diadi's guess from the chat, waiting for the person to check it.
+        cursor = await _db.execute("PRAGMA table_info(partners)")
+        if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
         await _db.commit()
         logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
     except Exception as e:
@@ -809,7 +814,7 @@ async def whatsapp_groups_made_since(since_iso: str) -> int:
 _PARTNER_COLUMNS = (
     "id, owner_session_id, owner_account_id, name, relationship_context, tags, "
     "source, whatsapp_chat_id, photo_type, created_at, updated_at, "
-    "photo IS NOT NULL AS has_photo"
+    "photo IS NOT NULL AS has_photo, relationship_by"
 )
 
 
@@ -846,6 +851,52 @@ async def save_partner(row: dict) -> None:
             row["created_at"],
             row["updated_at"],
         ),
+    )
+    await db.commit()
+
+
+async def describe_partner(
+    partner_id: str, relationship_context: str, tags: list[str], now: str
+) -> None:
+    """The person's own words for the bond. They replace any guess."""
+    import json
+
+    db = get_db()
+    await db.execute(
+        "UPDATE partners SET relationship_context = ?, tags = ?, "
+        "relationship_by = 'you', updated_at = ? WHERE id = ?",
+        (relationship_context, json.dumps(tags), now, partner_id),
+    )
+    await db.commit()
+
+
+async def suggest_partner_relationship(
+    partner_id: str, relationship_context: str, tags: list[str], now: str
+) -> bool:
+    """Fill in Diadi's guess at the bond, only where the person has written
+    nothing themselves: an empty description, or an earlier guess they
+    haven't checked. True when it was filled in."""
+    import json
+
+    db = get_db()
+    cursor = await db.execute(
+        "UPDATE partners SET relationship_context = ?, tags = ?, "
+        "relationship_by = 'diadi', updated_at = ? WHERE id = ? AND ("
+        "relationship_by = 'diadi' OR (relationship_by IS NULL "
+        "AND relationship_context = '' AND tags = '[]'))",
+        (relationship_context, json.dumps(tags), now, partner_id),
+    )
+    await db.commit()
+    return cursor.rowcount > 0
+
+
+async def clear_suggested_relationship(partner_id: str, now: str) -> None:
+    """Take back a guess made from a chat that is no longer kept."""
+    db = get_db()
+    await db.execute(
+        "UPDATE partners SET relationship_context = '', tags = '[]', "
+        "relationship_by = NULL, updated_at = ? WHERE id = ? AND relationship_by = 'diadi'",
+        (now, partner_id),
     )
     await db.commit()
 

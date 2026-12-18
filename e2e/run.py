@@ -1689,6 +1689,26 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(insight.get_by_role("list", name="Where this comes from")).to_contain_text("[photo]")
         await _midshot(alice, walk, "insight")
 
+        # The relationship is filled in from the chat for Alice to check,
+        # says where it came from, and is hers once she edits it.
+        bond = alice.get_by_test_id("relationship")
+        await expect(bond).to_contain_text("Family. We plan Sundays with the kids together.", timeout=WAIT)
+        await expect(bond.get_by_role("list", name="Tags")).to_contain_text("Family")
+        await expect(bond).to_contain_text("Filled in from your chat for you to check. Only you see it.")
+        await bond.get_by_role("button", name="Edit").click()
+        form = alice.get_by_role("form", name="How you know Dana")
+        await expect(form.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
+        await form.get_by_label("How you know Dana").fill("My cousin. We plan Sundays with the kids.")
+        await form.get_by_role("button", name="Save").click()
+        await expect(bond).to_contain_text("My cousin. We plan Sundays with the kids.", timeout=WAIT)
+        await expect(bond.get_by_text("Filled in from your chat")).to_have_count(0)
+        suggested = await alice.evaluate(
+            "async (id) => (await (await fetch(`/api/partners/${id}`, {credentials: 'include'})).json())"
+            ".relationship_suggested",
+            dana_id,
+        )
+        assert suggested is False, suggested
+
         # The dashboard shows the growth path, journey and chat counts in
         # short, from the same read, for Alice alone.
         growth = alice.get_by_role("region", name="Growth path")
@@ -1713,8 +1733,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
         if not await alice.locator("#creatorName").input_value():
             await alice.locator("#creatorName").fill("Alice")
-        if not await alice.locator("#relationshipContext").input_value():
-            await alice.locator("#relationshipContext").fill("My cousin")
+        # What Alice wrote about Dana is already there for her to edit.
+        await expect(alice.locator("#relationshipContext")).to_have_value(
+            "My cousin. We plan Sundays with the kids.", timeout=WAIT
+        )
         await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
         assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"

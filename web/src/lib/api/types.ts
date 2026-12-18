@@ -235,6 +235,14 @@ export interface PartnerSummary {
   source: "talk" | "manual" | "whatsapp_import";
   /** GET /partners/{id}/photo has a picture. */
   has_photo: boolean;
+  /** relationship_context and tags are Diadi's guess from your chat, for you to check. */
+  relationship_suggested: boolean;
+}
+
+/** How you'd describe the bond, in your own words. */
+export interface PartnerDescribeRequest {
+  relationship_context: string;
+  tags: string[];
 }
 
 /** Someone you add yourself, before any talk. */

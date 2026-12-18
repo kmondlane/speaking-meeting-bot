@@ -625,6 +625,28 @@ class PartnerSummary(BaseModel):
         "or 'whatsapp_import'",
     )
     has_photo: bool = Field(False, description="GET /partners/{id}/photo has a picture")
+    relationship_suggested: bool = Field(
+        False,
+        description="relationship_context and tags are Diadi's guess from your chat, "
+        "filled in for you to check and edit; false once you've saved your own",
+    )
+
+
+class PartnerDescribeRequest(BaseModel):
+    """How you'd describe the bond with someone you added: yours to edit."""
+
+    relationship_context: str = Field("", max_length=2000)
+    tags: List[str] = Field(default_factory=list, max_length=8)
+
+    @field_validator("tags")
+    @classmethod
+    def _clean_tags(cls, value: List[str]) -> List[str]:
+        out: List[str] = []
+        for tag in value:
+            tag = tag.strip()[:30]
+            if tag and tag not in out:
+                out.append(tag)
+        return out
 
 
 class PartnerCreateRequest(BaseModel):
