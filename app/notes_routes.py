@@ -21,7 +21,7 @@ from core import chat_analysis, partner_notes
 
 router = APIRouter(include_in_schema=False)
 
-_POINT_ID = re.compile(r"[0-9a-f]{12}")
+_POINT_ID = re.compile(r"[0-9a-f]{24}")
 _TOO_MANY = "Too many changes. Try again later."
 
 

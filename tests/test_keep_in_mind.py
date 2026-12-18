@@ -87,6 +87,22 @@ def test_what_you_put_away_stays_away(client, phone, reader):
     assert counts == {"copied": 0, "opened": 0, "dismissed": 0}
 
 
+def test_what_you_put_away_stays_away_when_the_chat_is_read_again(client, phone, reader):
+    """A later read may cite newer messages for it, or word it differently."""
+    ana = _ana(client)
+    first, _ = _ready(client, ana)["keep_in_mind"]
+    client.post(f"/partners/{ana}/keep-in-mind/{first['id']}/hide")
+    hidden = client.portal.call(chat_analysis._hidden, ana)
+
+    def shown(text, cites) -> bool:
+        point_id = chat_analysis._keep_id({"text": text, "cites": cites})
+        return hidden.isdisjoint(chat_analysis._keep_halves(point_id))
+
+    assert not shown("Ana likes coffee at ten", ["newer"])
+    assert not shown("Coffee at ten suits Ana.", first["cites"])
+    assert shown("Ana is allergic to nuts.", ["newer"])
+
+
 def test_what_matters_outlives_the_messages_a_read_covers():
     window = [{"message_id": m} for m in ("new1", "new2")]
     fresh = {"id": "a", "text": "x", "cites": ["new1"]}

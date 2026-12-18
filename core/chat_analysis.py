@@ -389,10 +389,16 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
 
 
 def _keep_id(point: dict[str, Any]) -> str:
-    """From the messages it rests on, so something put away stays away when a
-    later read words it differently."""
-    mark = hashlib.sha256(("keep\n" + "\n".join(sorted(point["cites"]))).encode())
-    return mark.hexdigest()[:12]
+    """Two halves: the messages it rests on, and its words. Something put away
+    stays away when a later read matches either: the same messages worded
+    differently, or the same words resting on newer messages."""
+    words = " ".join(re.findall(r"\w+", point["text"].casefold()))
+    halves = ("keep\n" + "\n".join(sorted(point["cites"])), "words\n" + words)
+    return "".join(hashlib.sha256(half.encode()).hexdigest()[:12] for half in halves)
+
+
+def _keep_halves(point_id: str) -> tuple[str, str]:
+    return point_id[:12], point_id[12:]
 
 
 def _carry_over(
@@ -838,7 +844,9 @@ async def read(
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
     hidden = await _hidden(partner_id)
-    shown["keep_in_mind"] = [p for p in shown["keep_in_mind"] if p["id"] not in hidden]
+    shown["keep_in_mind"] = [
+        p for p in shown["keep_in_mind"] if hidden.isdisjoint(_keep_halves(p["id"]))
+    ]
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -852,10 +860,10 @@ async def read(
 async def hide(partner_id: str, point_id: str) -> None:
     """Put away one thing to keep in mind, for good."""
     db = database.get_db()
-    await db.execute(
+    await db.executemany(
         "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
         "VALUES (?, ?, 'hidden', ?)",
-        (partner_id, point_id, _now()),
+        [(partner_id, half, _now()) for half in _keep_halves(point_id)],
     )
     await db.commit()
 
