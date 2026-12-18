@@ -40,7 +40,7 @@ export function MobileNav({ className }: MobileNavProps) {
           isActive={pathname.startsWith(MOBILE_NAV_ITEMS[0].href)}
         />
 
-        {/* Centre: the two things to start, Call and Write */}
+        {/* Centre: the two things to start, Write and Call */}
         <div
           role="group"
           aria-label="Start something"

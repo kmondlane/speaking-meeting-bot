@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CalendarDays, Check, Plus, Search, UserRound } from "lucide-react";
+import { CalendarDays, Check, ArrowRight, PenLine, Search, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InlineErrorFallback } from "@/components/error";
 import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
@@ -46,7 +46,7 @@ function where(goal: GoalItem): string {
     case "asked":
       return goal.asked_by_you ? `You asked ${name} for a call` : `${name} asked you for a call`;
     case "saved":
-      return "Only you see this · no call yet";
+      return "Only you see this";
     case "follow_up":
       return `${goal.steps_done} of ${goal.steps.length} done`;
     default:
@@ -83,15 +83,8 @@ export default function GoalsPage() {
 
   return (
     <div className="page page-default flex flex-col gap-6">
-      <header className="flex items-center justify-between">
+      <header>
         <h1 className="font-serif text-4xl font-bold">Goals</h1>
-        <Link
-          href="/talks/new"
-          aria-label="New call with a goal"
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Plus className="h-6 w-6" aria-hidden="true" />
-        </Link>
       </header>
 
       <label className="relative block">
@@ -131,14 +124,15 @@ export default function GoalsPage() {
         <div className="rounded-[2rem] border border-dashed border-border p-8 text-center">
           <p className="font-serif text-xl font-semibold">No goals yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            A goal is yours alone until you bring it into a call. What you agree there shows up here to tick off together.
+            When your chats or calls with someone point to a goal, Diadi suggests it here. Only you see
+            it, unless you bring it into a call.
           </p>
           <Link
-            href="/talks/new"
+            href="/write"
             className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-primary px-6 font-bold text-primary-foreground hover:bg-secondary"
           >
-            Plan a call
-            <ArrowRight className="h-5 w-5" aria-hidden="true" />
+            <PenLine className="h-5 w-5" aria-hidden="true" />
+            Write to someone
           </Link>
         </div>
       )}
@@ -200,7 +194,10 @@ function GoalCard({ goal }: { goal: GoalItem }) {
         </span>
       </p>
       <h2 className={cn("mt-3 font-serif text-2xl font-semibold leading-snug", done && "line-through decoration-1")}>
-        <Link href={goal.open_path} className="hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <Link
+          // A goal you keep opens the person it's with; a call's goal opens the call.
+          href={goal.stage === "saved" ? `/partners/${goal.partner_id}` : goal.open_path}
+          className="hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {goal.goal}
         </Link>
       </h2>

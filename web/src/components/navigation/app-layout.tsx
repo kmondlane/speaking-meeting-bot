@@ -16,7 +16,7 @@ interface AppLayoutProps {
  * AppLayout provides responsive navigation for the Diadi application.
  *
  * On mobile (< md breakpoint):
- * - Fixed bottom navigation bar: Home, Call and Write in the centre, and the rest
+ * - Fixed bottom navigation bar: Home, Write and Call in the centre, and the rest
  * - Content takes full width with padding at bottom for nav bar
  *
  * On desktop (>= md breakpoint):

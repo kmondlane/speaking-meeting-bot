@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Flag, Lock } from "lucide-react";
+import { ArrowRight, ChevronDown, Flag, Lock, PenLine } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   acceptGoalProposal,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import type { GoalItem, GoalProposal, PartnerDetail } from "@/lib/api/types";
 import { usePartnerAnalysis } from "@/components/partners/analysis";
+import { WRITE_ABOUT_KEY, firstNameOf, writePath } from "@/components/write/suggestions";
 
 /**
  * Goals Diadi proposes for people you have no open goal with, after the
@@ -21,7 +22,8 @@ import { usePartnerAnalysis } from "@/components/partners/analysis";
  * goal, why, and two round buttons). Each comes from a talk you had or
  * messages you brought in, and says which; with neither, nothing shows. The
  * design's "+12% emotional safety" tag names the source instead. A goal is
- * private to one person until they plan a call about it.
+ * private to one person until they bring it into a call; most goals move along
+ * by message, so writing is what a kept goal offers first.
  */
 
 const GOAL_MAX = 200;
@@ -195,7 +197,7 @@ export function GoalProposalCard({ proposal }: { proposal: GoalProposal }) {
       )}
       <p className="mt-4 flex items-start gap-1.5 text-xs text-muted-foreground">
         <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Only you see this, unless you plan a call with {proposal.partner_name} about it.
+        Only you see this, unless you bring it into a call with {proposal.partner_name}.
       </p>
     </article>
   );
@@ -230,19 +232,31 @@ export function GoalProposals({ proposals }: { proposals: GoalProposal[] }) {
   );
 }
 
-/** A goal you kept: set up the talk for it, or stop keeping it. */
+/** A goal you kept: write to them about it, bring it into a call, or stop
+ * keeping it. */
 export function SavedGoalActions({ goal, className }: { goal: GoalItem; className?: string }) {
   const refresh = useRefreshGoals();
   const remove = useMutation({
     mutationFn: () => removeSavedGoal(goal.id),
     onSuccess: () => refresh(goal.partner_id),
   });
+  // What to write about goes along in this tab's storage, never in the address.
+  const carry = () => {
+    try {
+      window.sessionStorage.setItem(WRITE_ABOUT_KEY(goal.partner_id), goal.goal);
+    } catch {
+      // Private browsing without storage: it just starts empty.
+    }
+  };
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center gap-2">
-        <Link href={goal.open_path} className={PRIMARY}>
+        <Link href={writePath(goal.partner_id)} onClick={carry} className={PRIMARY}>
+          <PenLine className="h-4 w-4" aria-hidden="true" />
+          Write to {firstNameOf(goal.partner_name)}
+        </Link>
+        <Link href={goal.open_path} className={QUIET}>
           Plan a call
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
         <button type="button" disabled={remove.isPending} onClick={() => remove.mutate()} className={QUIET}>
           Remove
@@ -286,7 +300,7 @@ export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
             <Flag className="h-4 w-4" aria-hidden="true" />
             Your goal with {partner.name}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">Only you see it, unless you plan a call about it.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Only you see it, unless you bring it into a call.</p>
           <h2 className="mt-3 font-serif text-xl font-semibold leading-snug [overflow-wrap:anywhere]">{goal.goal}</h2>
           <SavedGoalActions goal={goal} className="mt-4" />
         </section>

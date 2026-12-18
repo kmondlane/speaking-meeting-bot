@@ -234,9 +234,9 @@ function AskForm({
 
 /**
  * TalkRequests lets either person ask for the next talk once one has ended:
- * a goal, a few suggested times and a short note. Working something out
- * belongs in a facilitated talk, not a long message, so this is the way to
- * raise it between talks. Both people see the same requests.
+ * a goal, a few suggested times and a short note. For something that needs the
+ * two of you talking; most things between talks only need a message. Both
+ * people see the same requests.
  */
 export function TalkRequests({
   talkId,
@@ -264,8 +264,8 @@ export function TalkRequests({
           Ask for a call
         </CardTitle>
         <CardDescription>
-          Something to work through? Suggest a call with {partnerName} instead of a long message. You both
-          see the same request.
+          For something that&apos;s hard to settle in writing. You and {partnerName} both see the same
+          request.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

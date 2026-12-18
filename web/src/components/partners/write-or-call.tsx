@@ -9,9 +9,13 @@ import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
 import { firstNameOf, WRITE_ABOUT_KEY, writePath } from "@/components/write/suggestions";
 
 /**
- * The two ways to act on something with someone: write to them, or plan a
- * call. They are offered alike, side by side and the same size. When Diadi's
- * read says which one suits, that one comes first and says why it does.
+ * What to do about something with someone. Writing to them is the default: most
+ * things only need a message (Kris, 2026-12-18). A call gets a button of its
+ * own, first, only when Diadi's read says this needs one. Otherwise, where
+ * there's room and the read didn't say a message is enough, it is a quiet link.
+ *
+ * When someone may be at risk (`either`), Diadi recommends neither: both
+ * are there, alike, and nothing is said about which suits.
  *
  * What it's about goes along in this tab's storage, never in the address: it
  * can come from your chat.
@@ -20,36 +24,37 @@ export function WriteOrCall({
   partner,
   about,
   way,
+  either = false,
   small = false,
   className,
 }: {
   partner: Pick<PartnerSummary, "id" | "name">;
   about?: string | null;
   way?: StepWay | null;
+  either?: boolean;
   /** On a list of people, where the cards are small. */
   small?: boolean;
   className?: string;
 }) {
   const first = firstNameOf(partner.name);
-  const ways = [
-    {
-      key: "message" as const,
-      href: writePath(partner.id),
-      storage: WRITE_ABOUT_KEY(partner.id),
-      icon: PenLine,
-      label: small ? "Write" : `Write to ${first}`,
-      name: `Write to ${first}`,
-    },
-    {
-      key: "call" as const,
-      href: `/talks/new?partner=${encodeURIComponent(partner.id)}`,
-      storage: GOAL_DRAFT_KEY(partner.id),
-      icon: Phone,
-      label: small ? "Call" : "Plan a call",
-      name: `Plan a call with ${first}`,
-    },
-  ];
-  if (way === "call") ways.reverse();
+  const write = {
+    key: "message",
+    href: writePath(partner.id),
+    storage: WRITE_ABOUT_KEY(partner.id),
+    icon: PenLine,
+    label: small ? "Write" : `Write to ${first}`,
+    name: `Write to ${first}`,
+  };
+  const call = {
+    key: "call",
+    href: `/talks/new?partner=${encodeURIComponent(partner.id)}`,
+    storage: GOAL_DRAFT_KEY(partner.id),
+    icon: Phone,
+    label: small ? "Call" : "Plan a call",
+    name: `Plan a call with ${first}`,
+  };
+  const buttons = either ? [write, call] : way === "call" ? [call, write] : [write];
+  const quietCall = !either && !way && !small;
 
   const carry = (key: string) => {
     try {
@@ -62,13 +67,13 @@ export function WriteOrCall({
 
   return (
     <div className={className}>
-      {way && (
+      {way === "call" && !either && (
         <p className="mb-2 text-sm text-muted-foreground" data-testid="step-way">
-          {way === "message" ? "A message is enough for this one." : "This one goes better out loud."}
+          This one goes better out loud.
         </p>
       )}
       <div className={cn("flex flex-wrap gap-2", !small && "sm:flex-nowrap")}>
-        {ways.map(({ key, href, storage, icon: Icon, label, name }) => (
+        {buttons.map(({ key, href, storage, icon: Icon, label, name }) => (
           <Link
             key={key}
             href={href}
@@ -86,6 +91,18 @@ export function WriteOrCall({
           </Link>
         ))}
       </div>
+      {quietCall && (
+        <p className="mt-1 text-center">
+          <Link
+            href={call.href}
+            aria-label={call.name}
+            onClick={() => carry(call.storage)}
+            className="inline-flex min-h-11 items-center px-3 text-sm font-semibold text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            or plan a call
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

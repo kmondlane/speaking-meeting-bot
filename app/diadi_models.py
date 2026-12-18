@@ -1324,7 +1324,9 @@ class AnalysisPoint(BaseModel):
     why: Optional[str] = None
     goal: Optional[str] = None
     way: Optional[str] = Field(
-        None, description="For a next step: better in a 'message' or on a 'call', when the read says"
+        None,
+        description="For a next step or a goal: better in a 'message' or on a 'call', "
+        "when the read says. Null: a message is offered, unless `safety`",
     )
     cites: List[str]
 
@@ -1382,6 +1384,9 @@ class ChatGlance(BaseModel):
     next_step: Optional[ChatGlanceStep] = None
     suggestion: Optional[ChatGlanceSuggestion] = Field(
         None, description="The first message Diadi suggests sending, without its draft"
+    )
+    safety: bool = Field(
+        False, description="The chat shows someone may be at risk: Diadi recommends nothing"
     )
     messages: int = 0
     newest_at: Optional[str] = Field(None, description="Your last kept message")

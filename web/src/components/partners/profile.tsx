@@ -104,22 +104,25 @@ export function usePartnerHistory(partner: Pick<PartnerDetail, "id" | "source">)
 export function InsightCard({ partner, children }: { partner: PartnerDetail; children?: React.ReactNode }) {
   const history = usePartnerHistory(partner).data;
   const lines: string[] = [];
+  const wrote = history?.latest_at;
+  if (wrote) lines.push(`Your last WhatsApp message was ${since(wrote)}.`);
   if (partner.last_talk_at) {
     const days = daysSince(partner.last_talk_at);
-    lines.push(
+    const call =
       days <= 0
         ? "You had a call today."
-        : `It's been ${days === 1 ? "a day" : `${days} days`} since your last call.`,
-    );
-  } else {
-    lines.push(`You haven't had a call with ${partner.name} yet.`);
+        : `It's been ${days === 1 ? "a day" : `${days} days`} since your last call.`;
+    // Whichever was last comes first. Never having had a call isn't a gap
+    // to point at, so it isn't mentioned.
+    if (wrote && wrote > partner.last_talk_at) lines.push(call);
+    else lines.unshift(call);
   }
   if (partner.unread_follow_ups > 0) {
     lines.push(
       `${partner.unread_follow_ups} ${partner.unread_follow_ups === 1 ? "follow-up is" : "follow-ups are"} waiting from your calls.`,
     );
   }
-  if (history?.latest_at) lines.push(`Your last WhatsApp message was ${since(history.latest_at)}.`);
+  if (lines.length === 0) lines.push(`Nothing from you and ${partner.name} to show here yet.`);
 
   return (
     <section

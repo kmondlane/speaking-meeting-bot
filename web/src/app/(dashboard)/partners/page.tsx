@@ -60,7 +60,7 @@ export default function PartnersPage() {
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
           title="No partners yet"
-          description="Add the people you'd like to talk things through with, or plan a call with someone and they show up here."
+          description="Add the people who matter to you. Each gets a page of their own, with what to say next."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
@@ -93,12 +93,12 @@ export default function PartnersPage() {
                       <p className="text-sm text-muted-foreground truncate">
                         {partner.relationship_context || partner.tags.join(" · ")}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {partner.talk_count === 0
-                          ? "No calls yet"
-                          : `${partner.talk_count} ${partner.talk_count === 1 ? "call" : "calls"}`}
-                        {partner.last_talk_at ? ` · last on ${formatDate(partner.last_talk_at)}` : ""}
-                      </p>
+                      {partner.talk_count > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {partner.talk_count} {partner.talk_count === 1 ? "call" : "calls"}
+                          {partner.last_talk_at ? ` · last on ${formatDate(partner.last_talk_at)}` : ""}
+                        </p>
+                      )}
                     </div>
                     <ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
                   </CardContent>

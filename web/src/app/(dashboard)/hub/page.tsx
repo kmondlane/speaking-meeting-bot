@@ -246,22 +246,23 @@ function HubHeader() {
 
 /**
  * The two things to start, as quiet dashed cards at the foot of the Stitch
- * "Conversations" list: a call (a guided talk) or a message. There when
- * wanted, not the headline. They replace "Start a new talk" (2026-12-18).
+ * "Conversations" list: a message first, since most things only need one,
+ * then a call. There when wanted, not the headline. They replace "Start a
+ * new talk" (2026-12-18).
  */
 function StartTalkCard() {
   const choices = [
-    {
-      href: "/talks/new",
-      icon: Phone,
-      title: "Plan a call",
-      text: "A guided conversation with someone, when you're both ready.",
-    },
     {
       href: "/write",
       icon: PenLine,
       title: "Write a message",
       text: "Find the words with Diadi's help. You send it yourself.",
+    },
+    {
+      href: "/talks/new",
+      icon: Phone,
+      title: "Plan a call",
+      text: "For what's hard to say in writing. Diadi joins you both and keeps it fair.",
     },
   ];
   return (

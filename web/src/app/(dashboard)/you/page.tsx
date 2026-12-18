@@ -143,12 +143,7 @@ export default function YouPage() {
           <section aria-label="Coming up" className="mt-8">
             <h2 className="font-serif text-2xl">Coming up</h2>
             {data.active.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">
-                Nothing set up.{" "}
-                <Link href="/talks/new" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
-                  Plan a call
-                </Link>
-              </p>
+              <p className="mt-3 text-sm text-muted-foreground">No calls set up.</p>
             ) : (
               <ul className="-mx-4 mt-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
                 {data.active.map((talk) => (

@@ -293,12 +293,23 @@ def test_each_step_says_if_a_message_or_a_call_suits_it():
         parsed = chat_analysis.parse(answer, {"m1": "real-1"})
         return [step["way"] for step in parsed["next_steps"]]
 
-    # Anything else than the two leaves it open: both are offered alike.
+    # Anything else than the two leaves it open: the screens offer a message.
     assert ways() == ["message", None]
     # An argument still going isn't settled by text, whatever the model said.
     assert ways(heated=True) == ["call", "call"]
     # Nobody is nudged towards either with someone they may not be safe with.
     assert ways(heated=True, safety=True) == ways(safety=True) == [None, None]
+
+
+def test_a_goal_asks_for_a_call_only_when_the_read_says_so():
+    def way(said=None, **flags):
+        goal = {"goal": "a", "why": "b", "cites": ["m1"], **({"way": said} if said else {})}
+        answer = json.dumps({"proposed_goal": goal, **flags})
+        return chat_analysis.parse(answer, {"m1": "real-1"})["proposed_goal"]["way"]
+
+    assert way() is None and way("message") == "message" and way("call") == "call"
+    assert way("message", heated=True) == "call"
+    assert way("call", safety=True) is None
 
 
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
