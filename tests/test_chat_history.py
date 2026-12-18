@@ -446,3 +446,27 @@ def test_sync_requests_that_arrive_together_read_the_phone_once(client, phone):
     assert len(phone.ops("chat_messages")) == read_before + 1
     history = client.get(f"/partners/{ana['partner_id']}/history").json()
     assert history["status"] == "done" and history["messages"] == 3
+
+
+def test_an_import_a_stopped_server_left_half_way_says_it_failed(client, phone):
+    """Nothing will finish it after a restart, so it mustn't wait forever."""
+    from core import chat_store, database
+    from tests.test_whatsapp_import import _chats
+
+    phone.chats = _chats(1)
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": [phone.chats[0].chat_id]})
+    (person,) = _wait_done(client)
+
+    async def restarted():
+        db = database.get_db()
+        await db.execute("UPDATE chat_imports SET status = 'queued'")
+        await db.commit()
+        return await chat_store.fail_orphaned_imports()
+
+    assert client.portal.call(restarted) == 1
+    assert client.get("/whatsapp/import").json()["people"][0]["status"] == "failed"
+    # Syncing again brings it back.
+    again = client.post(f"/partners/{person['partner_id']}/history/sync")
+    assert again.status_code == 202, again.text
+    assert _wait_done(client)[0]["status"] == "done"

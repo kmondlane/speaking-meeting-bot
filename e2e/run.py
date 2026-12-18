@@ -1438,7 +1438,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/hub")
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp"))).to_be_visible()
-        await expect(alice.get_by_role("link", name="Start a talk")).to_be_visible()
+        # Where "Start a talk" was: a call, or a message.
+        await expect(alice.get_by_role("main").get_by_role("link", name="Plan a call")).to_be_visible()
+        await expect(alice.get_by_role("main").get_by_role("link", name="Write a message")).to_be_visible()
         await alice.get_by_role("link", name="Add someone yourself").click()
         await expect(alice.get_by_role("heading", name="Who are we supporting?")).to_be_visible(timeout=WAIT)
 
@@ -2052,7 +2054,8 @@ async def desktop(pw, server: Server, report: Report) -> None:
             people = bob.get_by_role("region", name="Your people")
             await expect(people.get_by_role("link", name=re.compile("Alice"))).to_be_visible(timeout=WAIT)
             assert "%" not in await people.inner_text()
-            await expect(bob.get_by_role("link", name="Start a new talk")).to_have_attribute("href", "/talks/new")
+            await expect(bob.get_by_role("link", name="Plan a call")).to_have_attribute("href", "/talks/new")
+            await expect(bob.get_by_role("link", name="Write a message")).to_have_attribute("href", "/write")
             item = bob.get_by_role("link", name=re.compile(r"Talk with Alice"))
             await expect(item.first).to_be_visible(timeout=WAIT)
             await item.first.click()
@@ -2199,6 +2202,11 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
         await expect(alice.get_by_role("link", name="Events")).to_be_visible()
+        # Where the round "New Talk" button was: Call and Write.
+        start = alice.get_by_role("group", name="Start something")
+        await expect(start.get_by_role("link", name="Call")).to_have_attribute("href", "/talks/new")
+        await expect(start.get_by_role("link", name="Write")).to_have_attribute("href", "/write")
+        await expect(alice.get_by_role("link", name="New Talk")).to_have_count(0)
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
     async def delete_talk():

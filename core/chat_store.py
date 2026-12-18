@@ -397,6 +397,21 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
             _tasks.pop(partner_id, None)
 
 
+async def fail_orphaned_imports() -> int:
+    """When the app starts: imports still "queued" or "reading" belonged to
+    a server that stopped, and nothing will finish them. Mark them failed so
+    the person sees that and can sync again, instead of a wait that never
+    ends. Returns how many there were."""
+    db = database.get_db()
+    cursor = await db.execute(
+        "UPDATE chat_imports SET status = 'failed', error = 'couldn''t_read', "
+        "finished_at = ? WHERE status IN ('queued', 'reading')",
+        (_now(),),
+    )
+    await db.commit()
+    return cursor.rowcount
+
+
 async def read_now(partner_id: str) -> None:
     """Start Diadi's read of a chat that was just brought in, so it is
     there before the person opens the partner (core/chat_analysis.py).

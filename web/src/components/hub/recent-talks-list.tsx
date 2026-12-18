@@ -140,9 +140,9 @@ export function RecentTalksList({
             </svg>
           }
           title="No talks yet"
-          description="Start your first facilitated conversation by creating a new talk."
+          description="Plan a call with someone and Diadi keeps the conversation fair for both of you."
           action={{
-            label: "New Talk",
+            label: "Plan a call",
             href: "/talks/new",
           }}
         />

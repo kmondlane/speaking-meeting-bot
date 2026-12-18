@@ -3,8 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Flag, Home, Users, Plus, UserRound } from "lucide-react";
+import { CalendarDays, Flag, Home, Users, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { START_ACTIONS } from "./side-rail";
 
 interface MobileNavProps {
   className?: string;
@@ -30,7 +31,7 @@ export function MobileNav({ className }: MobileNavProps) {
         className
       )}
     >
-      <div className="flex w-full items-center justify-around px-4 py-2">
+      <div className="flex w-full items-center justify-around px-1 py-2">
         {/* Home button */}
         <MobileNavItem
           href={MOBILE_NAV_ITEMS[0].href}
@@ -39,19 +40,34 @@ export function MobileNav({ className }: MobileNavProps) {
           isActive={pathname.startsWith(MOBILE_NAV_ITEMS[0].href)}
         />
 
-        {/* Center CTA button - New Talk */}
-        <Link
-          href="/talks/new"
-          className={cn(
-            "flex h-14 w-14 -mt-6 items-center justify-center rounded-full",
-            "bg-secondary text-secondary-foreground shadow-elevated",
-            "hover:bg-secondary/90 transition-colors",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          )}
-          aria-label="New Talk"
+        {/* Centre: the two things to start, Call and Write */}
+        <div
+          role="group"
+          aria-label="Start something"
+          className="-mt-7 flex shrink-0 items-start gap-1.5 rounded-full bg-background/95 px-1.5 pt-1"
         >
-          <Plus className="h-6 w-6" />
-        </Link>
+          {START_ACTIONS.map(({ href, icon: Icon, label }) => (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "group flex flex-col items-center gap-0.5 rounded-2xl text-[11px] font-semibold text-foreground",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-12 w-12 items-center justify-center rounded-full",
+                  "bg-secondary text-secondary-foreground shadow-elevated",
+                  "transition-colors group-hover:bg-secondary/90"
+                )}
+              >
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </span>
+              {label}
+            </Link>
+          ))}
+        </div>
 
         {/* Partners button */}
         <MobileNavItem
@@ -106,7 +122,7 @@ function MobileNavItem({
     <Link
       href={href}
       className={cn(
-        "flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 px-3 py-2 text-xs transition-colors",
+        "flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 px-1 py-2 text-xs transition-colors",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg",
         isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
       )}

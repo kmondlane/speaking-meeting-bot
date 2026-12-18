@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Sprout } from "lucide-react";
+import { ArrowRight, PenLine, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountChip } from "@/components/account";
 import { ActiveTalkCard, PeopleList, RecentTalksList, SearchBar, Welcome } from "@/components/hub";
@@ -305,29 +305,47 @@ function HubHeader() {
 }
 
 /**
- * Starting a talk, as the quiet dashed card at the foot of the Stitch
- * "Conversations" list: there when wanted, not the headline.
+ * The two things to start, as quiet dashed cards at the foot of the Stitch
+ * "Conversations" list: a call (a guided talk) or a message. There when
+ * wanted, not the headline. They replace "Start a new talk" (2026-12-18).
  */
 function StartTalkCard() {
+  const choices = [
+    {
+      href: "/talks/new",
+      icon: Phone,
+      title: "Plan a call",
+      text: "A guided conversation with someone, when you're both ready.",
+    },
+    {
+      href: "/write",
+      icon: PenLine,
+      title: "Write a message",
+      text: "Find the words with Diadi's help. You send it yourself.",
+    },
+  ];
   return (
-    <Link
-      href="/talks/new"
-      aria-label="Start a new talk"
-      className="group flex items-center gap-4 rounded-[24px] border-2 border-dashed border-border bg-transparent p-5 transition-colors hover:border-primary/50 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-    >
-      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
-        <Sprout className="h-6 w-6" aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-serif text-lg font-semibold">Start a new talk</span>
-        <span className="block text-sm text-muted-foreground">
-          A guided conversation with someone, when you&apos;re both ready.
-        </span>
-      </span>
-      <ArrowRight
-        className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-        aria-hidden="true"
-      />
-    </Link>
+    <div className="space-y-3">
+      {choices.map(({ href, icon: Icon, title, text }) => (
+        <Link
+          key={href}
+          href={href}
+          aria-label={title}
+          className="group flex items-center gap-4 rounded-[24px] border-2 border-dashed border-border bg-transparent p-5 transition-colors hover:border-primary/50 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
+            <Icon className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-serif text-lg font-semibold">{title}</span>
+            <span className="block text-sm text-muted-foreground">{text}</span>
+          </span>
+          <ArrowRight
+            className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+            aria-hidden="true"
+          />
+        </Link>
+      ))}
+    </div>
   );
 }

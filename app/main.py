@@ -231,8 +231,11 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     async def _keep_chats_current() -> None:
         # Chats brought in from WhatsApp stay current by themselves.
-        from core import live_sync
+        from core import chat_store, live_sync
 
+        # Imports a stopped server left half-way can't finish: say so.
+        if not chat_store._tasks:
+            await chat_store.fail_orphaned_imports()
         live_sync.start()
 
     @app.on_event("shutdown")
