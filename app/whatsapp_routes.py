@@ -20,7 +20,7 @@
 
 import json
 import os
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
@@ -35,12 +35,15 @@ from app.diadi_models import (
     TalkAccessRequest,
     WhatsAppChatChoice,
     WhatsAppChatList,
+    WhatsAppContactChoice,
+    WhatsAppContactList,
     WhatsAppDeploymentStatus,
     WhatsAppImportItem,
     WhatsAppImportRequest,
     WhatsAppImportStatus,
     WhatsAppJoinRequest,
     WhatsAppLink,
+    WhatsAppPictureRequest,
     WhatsAppStatus,
 )
 from app.services import whatsapp_service
@@ -318,6 +321,63 @@ async def list_whatsapp_chats(client_request: Request):
     )
 
 
+@router.get("/whatsapp/contacts", response_model=WhatsAppContactList)
+async def list_whatsapp_contacts(client_request: Request):
+    """People saved on the linked phone, to find someone by name who isn't in
+    your recent chats. Nothing is read from a chat until you pick it."""
+    gateway, account_id = await _importer(client_request)
+    link = await gateway.link_state()
+    if link.state != "linked":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Link WhatsApp first")
+    try:
+        contacts = await gateway.list_contacts()
+    except whatsapp_gateway.WhatsAppError:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
+    known = {r["whatsapp_chat_id"]: r["id"] for r in await _imported_partners(account_id)}
+    own = f"{link.phone}@c.us" if link.phone else None
+    return WhatsAppContactList(
+        contacts=[
+            WhatsAppContactChoice(
+                chat_id=c.chat_id,
+                other_id=c.other_id,
+                name=c.name,
+                partner_id=known.get(c.chat_id) or known.get(c.other_id),
+            )
+            for c in contacts
+            if own is None or own not in (c.chat_id, c.other_id)
+        ]
+    )
+
+
+@router.post("/whatsapp/picture", responses={204: {"description": "No picture to show"}})
+async def whatsapp_picture(body: WhatsAppPictureRequest, client_request: Request):
+    """The WhatsApp picture of someone you picked. Only shown to you; Diadi
+    keeps it once you add them. A POST, so their number stays out of logs."""
+    from app.diadi_routes import _image_type
+
+    gateway, account_id = await _importer(client_request)
+    if not whatsapp_gateway.is_one_to_one(body.chat_id):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the people shown")
+    enforce(
+        "whatsapp_picture",
+        [("account", account_id)],
+        default_per_hour=60,
+        message="Too many pictures looked up. Try again in an hour.",
+    )
+    try:
+        data = await gateway.profile_picture(body.chat_id)
+    except whatsapp_gateway.WhatsAppError:
+        data = None
+    content_type = _image_type(data) if data else None
+    if not content_type:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return Response(
+        data,
+        media_type=content_type,
+        headers={"Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 @router.post("/whatsapp/import", response_model=WhatsAppImportStatus, status_code=202)
 async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Request):
     """Bring in the people you picked: each becomes a partner, and both sides
@@ -335,18 +395,25 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
         message="Too many imports. Try again in an hour.",
     )
     picked = list(dict.fromkeys(body.chat_ids))
+    known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
     try:
-        offered = {c.chat_id: c for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
+        names = {c.chat_id: c.name for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
+        if any(chat_id not in names for chat_id in picked):
+            # Someone found by name who isn't in a recent chat.
+            for c in await gateway.list_contacts():
+                names.setdefault(c.chat_id, c.name)
+                if c.other_id in known:
+                    known.setdefault(c.chat_id, known[c.other_id])
     except whatsapp_gateway.WhatsAppError:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "WhatsApp's gateway didn't answer") from None
-    # Only chats Diadi offered: never a number typed in, and never a group.
-    if any(chat_id not in offered for chat_id in picked):
+    # Only people Diadi offered: never a number typed in, and never a group.
+    if any(chat_id not in names for chat_id in picked):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick from the chats shown")
-    known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
     # No cap on how many people (Kris, 2026-12-18): chats are read a few at
     # a time (chat_store.READS_AT_ONCE) and the rest wait as "queued".
     # Picking someone already in again only reads their chat again.
     now = datetime.now(timezone.utc).isoformat()
+    partner_ids: List[str] = []
     for chat_id in picked:
         row = known.get(chat_id)
         if row is None:
@@ -354,7 +421,7 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
                 id="p_" + uuid.uuid4().hex[:16],
                 owner_session_id=None,
                 owner_account_id=account_id,
-                name=offered[chat_id].name,
+                name=names[chat_id],
                 relationship_context="",
                 tags=[],
                 source="whatsapp_import",
@@ -364,8 +431,10 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
             )
             await database.save_partner(row)
         if not chat_store.import_running(row["id"]):
-            await chat_store.start_import(row["id"], chat_id)
-    return await whatsapp_import_status(client_request)
+            await chat_store.start_import(row["id"], row["whatsapp_chat_id"])
+        partner_ids.append(row["id"])
+    started = await whatsapp_import_status(client_request)
+    return started.model_copy(update={"picked": partner_ids})
 
 
 @router.get("/whatsapp/import", response_model=WhatsAppImportStatus)

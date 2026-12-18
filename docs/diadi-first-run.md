@@ -367,3 +367,25 @@ tone check still work without a chat.
 
 The legal question is unchanged and heavier here: a draft uses the other
 person's messages more directly than a summary does.
+
+## Add a Partner finds people on WhatsApp (2026-12-18)
+
+Kris: start by typing the name, fill in the rest, and pick from people who
+haven't been synced yet. On `/partners/new`, for this Diadi's WhatsApp owner:
+
+- Under the name is a list, "Not in Diadi yet": recent one-to-one chats,
+  then saved contacts (`GET /whatsapp/contacts`). Typing narrows it and also
+  shows people already in, who open instead of being added twice.
+- Picking someone fills in their name and WhatsApp picture
+  (`POST /whatsapp/picture`, looked up for the person picked only). No
+  message is read until "Bring in {name}".
+- That starts the same import as the picker, and step 2 fills in the bond
+  and a tag from Diadi's read of the chat. What the person types is never
+  replaced. With too little to go on, the fields stay empty and say why.
+- Leaving step 2 keeps the person: they're in once their chat is coming in.
+- There is no cap on people (as above).
+
+A contact counts only when the phone has a name saved for them. The gateway
+(GOWS) doesn't say who is a saved contact, so one whose saved name is exactly
+the name they gave themselves is left out of contacts; they still show once
+there's a recent chat.

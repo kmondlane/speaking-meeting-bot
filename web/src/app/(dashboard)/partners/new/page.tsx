@@ -3,10 +3,29 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Camera, Check, Plus } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, ArrowRight, Camera, Check, Loader2, Plus, Sparkles } from "lucide-react";
+import {
+  LISTBOX_ID,
+  optionId,
+  PickedPerson,
+  useShownCount,
+  useWhatsAppPeople,
+  WhatsAppFinder,
+  type WhatsAppPerson,
+} from "@/components/partners/whatsapp-finder";
 import { cn } from "@/lib/utils";
-import { addPartner, parseError, setPartnerPhoto } from "@/lib/api";
+import {
+  addPartner,
+  describePartner,
+  fetchWhatsAppPicture,
+  getPartner,
+  getWhatsAppImport,
+  importWhatsAppChats,
+  parseError,
+  setPartnerPhoto,
+} from "@/lib/api";
+import type { PartnerDetail, WhatsAppImportItem } from "@/lib/api/types";
 
 const SUGGESTED_TAGS = ["Life Partner", "Co-Parent", "Family", "Professional", "Friend"];
 const PHOTO_TYPES = ["image/png", "image/jpeg", "image/webp"];
@@ -16,13 +35,25 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
  * Add someone yourself, before any talk, in two steps as in the Stitch
  * "Add Partner" screens: who they are (name and picture), then how you'd
  * describe the bond (a few lines and tags). Only you see what you write.
+ *
+ * Typing a name finds people on the linked WhatsApp, and the people there
+ * who aren't in Diadi yet are listed to pick from. Picking someone fills in
+ * their name and picture; Next brings their chat in, and the second step
+ * fills in from Diadi's read of it. Every value comes from WhatsApp or that
+ * read: when there's nothing to go on, the field stays empty and says why.
  */
 export default function AddPartnerPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [step, setStep] = React.useState<1 | 2>(1);
   const [name, setName] = React.useState("");
-  const [photo, setPhoto] = React.useState<File | null>(null);
+  const [picked, setPicked] = React.useState<WhatsAppPerson | null>(null);
+  // Set once their chat is being brought in: they're in Diadi from then on.
+  const [broughtIn, setBroughtIn] = React.useState<string | null>(null);
+  const [active, setActive] = React.useState(-1);
+  const [photo, setPhoto] = React.useState<Blob | null>(null);
+  // Whether the picture is the one from WhatsApp, not one chosen here.
+  const [photoFromWhatsApp, setPhotoFromWhatsApp] = React.useState(false);
   const [photoUrl, setPhotoUrl] = React.useState<string | null>(null);
   const [context, setContext] = React.useState("");
   const [tags, setTags] = React.useState<string[]>([]);
@@ -31,6 +62,46 @@ export default function AddPartnerPage() {
   const [saving, setSaving] = React.useState(false);
   const nameInput = React.useRef<HTMLInputElement>(null);
   const fileInput = React.useRef<HTMLInputElement>(null);
+  // Which person the latest picture lookup is for, so a slow one for someone
+  // unpicked since is dropped; and whether a picture was chosen by hand.
+  const pictureFor = React.useRef<string | null>(null);
+  const ownPhoto = React.useRef(false);
+
+  const found = useWhatsAppPeople(picked ? "" : name);
+  const rows = useShownCount(name);
+  const shown = picked ? [] : found.people.slice(0, rows.count);
+
+  const { data: reading } = useQuery({
+    queryKey: ["whatsapp-import"],
+    queryFn: getWhatsAppImport,
+    enabled: broughtIn !== null,
+    refetchInterval: (query) => {
+      const mine = query.state.data?.people.find((p) => p.partner_id === broughtIn);
+      return mine && isSettled(mine) ? false : 1500;
+    },
+  });
+  const theirs = reading?.people.find((p) => p.partner_id === broughtIn) ?? null;
+  const settled = theirs !== null && isSettled(theirs);
+  const { data: filled } = useQuery({
+    queryKey: ["partner-prefill", broughtIn],
+    queryFn: () => getPartner(broughtIn ?? ""),
+    enabled: broughtIn !== null && settled && theirs?.read === "ready",
+    staleTime: Infinity,
+  });
+  // What was written or ticked here is never replaced by what Diadi read.
+  const touched = React.useRef({ context: false, tags: false });
+  const [fromChat, setFromChat] = React.useState(false);
+  React.useEffect(() => {
+    if (!filled?.relationship_suggested) return;
+    if (!touched.current.context && filled.relationship_context) {
+      setContext(filled.relationship_context);
+      setFromChat(true);
+    }
+    if (!touched.current.tags && filled.tags.length > 0) {
+      setTags(filled.tags);
+      setFromChat(true);
+    }
+  }, [filled]);
 
   React.useEffect(() => {
     if (!photo) {
@@ -57,7 +128,93 @@ export default function AddPartnerPage() {
       return;
     }
     setError(null);
+    ownPhoto.current = true;
+    setPhotoFromWhatsApp(false);
     setPhoto(file);
+  }
+
+  function pick(person: WhatsAppPerson) {
+    if (person.partnerId) {
+      router.push(`/partners/${person.partnerId}`);
+      return;
+    }
+    setPicked(person);
+    setName(person.name);
+    setActive(-1);
+    setError(null);
+    if (ownPhoto.current) return;
+    pictureFor.current = person.chatId;
+    fetchWhatsAppPicture(person.chatId)
+      .then((picture) => {
+        if (!picture || pictureFor.current !== person.chatId || ownPhoto.current) return;
+        setPhoto(picture);
+        setPhotoFromWhatsApp(true);
+      })
+      .catch(() => {
+        // No picture: the circle still offers to add one.
+      });
+  }
+
+  function unpick() {
+    setPicked(null);
+    pictureFor.current = null;
+    if (!ownPhoto.current) {
+      setPhoto(null);
+      setPhotoFromWhatsApp(false);
+    }
+  }
+
+  function typeName(value: string) {
+    if (picked) unpick();
+    setName(value);
+    setActive(-1);
+  }
+
+  function nameKeys(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing || shown.length === 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const to = Math.min(Math.max(active + step, -1), shown.length - 1);
+      setActive(to);
+      if (to >= 0) document.getElementById(optionId(to))?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
+      const person = shown[active];
+      if (person) {
+        event.preventDefault();
+        pick(person);
+      }
+    } else if (event.key === "Escape") {
+      setActive(-1);
+    }
+  }
+
+  /** Bring in the picked person's chat; the second step fills in from it. */
+  async function bringIn(person: WhatsAppPerson) {
+    setSaving(true);
+    setError(null);
+    try {
+      const status = await importWhatsAppChats([person.chatId]);
+      const id = status.picked?.[0];
+      if (!id) throw new Error("Their chat couldn't be brought in. Try again.");
+      queryClient.setQueryData(["whatsapp-import"], status);
+      if (photo) {
+        try {
+          await setPartnerPhoto(id, photo);
+        } catch {
+          // They're in; the picture can be tried again later.
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: ["partners"] });
+      void queryClient.invalidateQueries({ queryKey: ["whatsapp-chats"] });
+      void queryClient.invalidateQueries({ queryKey: ["whatsapp-contacts"] });
+      setBroughtIn(id);
+      setStep(2);
+    } catch (err) {
+      setError(parseError(err).message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function next(event: React.FormEvent) {
@@ -67,11 +224,16 @@ export default function AddPartnerPage() {
       nameInput.current?.focus();
       return;
     }
+    if (picked) {
+      void bringIn(picked);
+      return;
+    }
     setError(null);
     setStep(2);
   }
 
   function toggleTag(tag: string) {
+    touched.current.tags = true;
     setTags((current) =>
       current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag].slice(0, 8),
     );
@@ -79,6 +241,7 @@ export default function AddPartnerPage() {
 
   function addCustomTag() {
     const tag = (customTag ?? "").trim().slice(0, 30);
+    if (tag) touched.current.tags = true;
     if (tag && !tags.includes(tag)) setTags((current) => [...current, tag].slice(0, 8));
     setCustomTag(null);
   }
@@ -87,6 +250,21 @@ export default function AddPartnerPage() {
     event.preventDefault();
     setSaving(true);
     setError(null);
+    if (broughtIn) {
+      try {
+        // Saving makes it theirs, so Diadi doesn't guess again. With nothing
+        // here yet, the read still fills it in on their page when it's done.
+        if (context.trim() || tags.length > 0) {
+          await describePartner(broughtIn, { relationship_context: context.trim(), tags });
+        }
+        await queryClient.invalidateQueries({ queryKey: ["partners"] });
+        router.push(`/partners/${broughtIn}`);
+      } catch (err) {
+        setError(parseError(err).message);
+        setSaving(false);
+      }
+      return;
+    }
     try {
       const partner = await addPartner({
         name: name.trim(),
@@ -117,7 +295,8 @@ export default function AddPartnerPage() {
         className="pointer-events-none absolute left-1/2 top-0 -z-10 h-64 w-[120%] -translate-x-1/2 rounded-b-[50%] bg-gradient-to-b from-primary/5 to-transparent blur-3xl"
       />
       <header className="flex items-center justify-between py-6">
-        {step === 1 ? (
+        {step === 1 || broughtIn ? (
+          // Once their chat is coming in they're in Diadi: back is out.
           <Link
             href="/partners"
             aria-label="Back to partners"
@@ -153,7 +332,13 @@ export default function AddPartnerPage() {
               type="button"
               onClick={() => fileInput.current?.click()}
               className="flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/30 bg-card shadow-card ring-8 ring-card/60 transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={photo ? "Change their picture" : "Add a picture (optional)"}
+              aria-label={
+                photoFromWhatsApp
+                  ? "Change their picture, from WhatsApp"
+                  : photo
+                    ? "Change their picture"
+                    : "Add a picture (optional)"
+              }
             >
               {photoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element -- a local preview
@@ -184,9 +369,16 @@ export default function AddPartnerPage() {
             id="partner-name"
             ref={nameInput}
             value={name}
-            onChange={(event) => setName(event.target.value)}
-            maxLength={80}
+            onChange={(event) => typeName(event.target.value)}
+            onKeyDown={nameKeys}
+            disabled={saving}
+            maxLength={picked ? undefined : 80}
             autoComplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={shown.length > 0}
+            aria-controls={shown.length > 0 ? LISTBOX_ID : undefined}
+            aria-activedescendant={active >= 0 && shown[active] ? optionId(active) : undefined}
             placeholder="Their name"
             aria-invalid={Boolean(error) && !name.trim()}
             className="mt-12 w-full border-b border-border bg-transparent pb-3 font-serif text-4xl placeholder:text-muted-foreground/40 focus:border-primary focus:outline-none"
@@ -198,13 +390,27 @@ export default function AddPartnerPage() {
             </p>
           )}
 
+          {picked ? (
+            <PickedPerson person={picked} disabled={saving} onClear={unpick} />
+          ) : (
+            <WhatsAppFinder
+              found={found}
+              typed={name}
+              shown={shown}
+              active={active}
+              onPick={pick}
+              onShowMore={rows.showMore}
+            />
+          )}
+
           <div className="mt-auto pt-10">
             <button
               type="submit"
-              className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              disabled={saving}
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
             >
-              Next
-              <ArrowRight className="h-5 w-5" aria-hidden="true" />
+              {picked ? (saving ? "Bringing in…" : `Bring in ${firstName}`) : "Next"}
+              {!saving && <ArrowRight className="h-5 w-5" aria-hidden="true" />}
             </button>
           </div>
         </form>
@@ -216,13 +422,31 @@ export default function AddPartnerPage() {
             know. Only you see this.
           </p>
 
+          {broughtIn && (
+            <p
+              role="status"
+              data-testid="prefill-status"
+              className="mt-6 flex items-start gap-2 rounded-2xl bg-primary/10 px-4 py-3 text-sm leading-relaxed text-secondary"
+            >
+              {settled ? (
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden="true" />
+              )}
+              <span>{prefillLine(firstName, theirs, fromChat, filled)}</span>
+            </p>
+          )}
+
           <label htmlFor="partner-context" className="sr-only">
             Your bond with {firstName}
           </label>
           <textarea
             id="partner-context"
             value={context}
-            onChange={(event) => setContext(event.target.value)}
+            onChange={(event) => {
+              touched.current.context = true;
+              setContext(event.target.value);
+            }}
             maxLength={2000}
             placeholder="E.g., we've been close friends for 10 years but recently started working together, which has added some tension…"
             className="mt-8 h-48 w-full resize-none rounded-2xl border-2 border-transparent bg-card p-5 text-lg shadow-card outline-none transition-colors placeholder:text-muted-foreground/40 focus:border-primary/30"
@@ -294,9 +518,15 @@ export default function AddPartnerPage() {
             <button
               type="submit"
               disabled={saving}
-              className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
             >
-              {saving ? "Adding…" : `Add ${firstName}`}
+              {broughtIn
+                ? saving
+                  ? "Saving…"
+                  : "Done"
+                : saving
+                  ? "Adding…"
+                  : `Add ${firstName}`}
               {!saving && <ArrowRight className="h-5 w-5" aria-hidden="true" />}
             </button>
           </div>
@@ -304,4 +534,46 @@ export default function AddPartnerPage() {
       )}
     </div>
   );
+}
+
+/** Nothing more will happen by itself for someone being brought in. */
+function isSettled(person: WhatsAppImportItem): boolean {
+  if (person.status === "failed") return true;
+  return person.status === "done" && person.read !== "reading" && person.read !== null;
+}
+
+/** Where filling in the second step stands, saying only what happened. */
+function prefillLine(
+  firstName: string,
+  theirs: WhatsAppImportItem | null,
+  fromChat: boolean,
+  filled: PartnerDetail | undefined,
+): string {
+  if (!theirs || !isSettled(theirs)) {
+    return theirs?.status === "done"
+      ? `Diadi is reading your chat with ${firstName} and fills this in when it's done. You can write your own, or leave it and carry on.`
+      : `Bringing in your chat with ${firstName}. You can write your own, or leave it and carry on.`;
+  }
+  if (theirs.status === "failed") {
+    return `${firstName} is in, but their chat couldn't be brought in just now. You can sync it again from their page.`;
+  }
+  if (fromChat) return "Filled in from your WhatsApp chat. Change anything that isn't right.";
+  if (theirs.messages === 0) {
+    return `No messages with ${firstName} came through from WhatsApp, so there's nothing to fill this in from.`;
+  }
+  if (theirs.read === "too_few") {
+    return `There are too few messages with ${firstName} to fill this in from.`;
+  }
+  if (theirs.read === "failed") {
+    return `Your chat with ${firstName} is in, but Diadi couldn't read it just now.`;
+  }
+  if (theirs.read === "ready") {
+    if (filled?.relationship_suggested) {
+      return `Your chat with ${firstName} is in. What you wrote here stays as it is.`;
+    }
+    return filled
+      ? `Your chat with ${firstName} is in. It doesn't say enough about your bond to fill this in.`
+      : "Filling this in…";
+  }
+  return `Your chat with ${firstName} is in.`;
 }

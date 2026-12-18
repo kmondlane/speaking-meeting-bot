@@ -10,6 +10,7 @@ import pytest
 from core.whatsapp_gateway import (
     ChatMessage,
     ChatSummary,
+    Contact,
     FakeWhatsAppGateway,
     WahaGateway,
     set_gateway,
@@ -239,6 +240,73 @@ def test_switched_off_or_without_a_key_nothing_is_read(client, phone, monkeypatc
     assert phone.ops("chat_messages") == []
 
 
+def test_contacts_are_offered_to_the_owner_only(client, phone):
+    phone.contacts = [
+        Contact("447700900001@c.us", "Ana", None),
+        Contact("447700900005@c.us", "Zoe", "555@lid"),
+        Contact(f"{phone.link_phone}@c.us", "Me", None),
+    ]
+    assert client.get("/whatsapp/contacts").status_code == 403
+    assert (
+        client.post("/whatsapp/picture", json={"chat_id": "447700900005@c.us"}).status_code
+        == 403
+    )
+    _sign_in(client, OWNER)
+    listed = client.get("/whatsapp/contacts").json()["contacts"]
+    assert [c["name"] for c in listed] == ["Ana", "Zoe"]
+    assert listed[1]["other_id"] == "555@lid"
+    assert phone.ops("chat_messages") == []
+    phone.status = "not_linked"
+    assert client.get("/whatsapp/contacts").status_code == 409
+
+
+def test_a_contact_without_a_recent_chat_can_be_brought_in(client, phone):
+    phone.contacts = [
+        Contact("447700900005@c.us", "Zoe", None),
+        # Ben, whose chat is listed under his private id.
+        Contact("447700900002@c.us", "Ben", "29384756@lid"),
+    ]
+    _sign_in(client, OWNER)
+    started = client.post("/whatsapp/import", json={"chat_ids": ["447700900005@c.us"]})
+    assert started.status_code == 202, started.text
+    (zoe,) = _wait_done(client)
+    assert started.json()["picked"] == [zoe["partner_id"]]
+    assert (zoe["name"], zoe["status"], zoe["messages"]) == ("Zoe", "done", 0)
+
+    # Picked from chats, then as a contact: the same person, not a second one.
+    first = client.post("/whatsapp/import", json={"chat_ids": ["29384756@lid"]}).json()
+    _wait_done(client)
+    again = client.post("/whatsapp/import", json={"chat_ids": ["447700900002@c.us"]}).json()
+    assert again["picked"] == first["picked"]
+    _wait_done(client)
+    listed = {c["name"]: c for c in client.get("/whatsapp/contacts").json()["contacts"]}
+    assert listed["Ben"]["partner_id"] == first["picked"][0]
+    assert {c["chat_id"] for c in phone.ops("chat_messages")} == {
+        "447700900005@c.us",
+        "29384756@lid",
+    }
+
+
+def test_a_picked_persons_picture(client, phone):
+    phone.pictures = {
+        "447700900001@c.us": b"\xff\xd8\xff" + b"0" * 20,
+        "29384756@lid": b"<svg onload=alert(1)>",
+    }
+    _sign_in(client, OWNER)
+
+    def picture(chat_id):
+        return client.post("/whatsapp/picture", json={"chat_id": chat_id})
+
+    ana = picture("447700900001@c.us")
+    assert (ana.status_code, ana.headers["content-type"]) == (200, "image/jpeg")
+    assert "no-store" in ana.headers["cache-control"]
+    assert picture("29384756@lid").status_code == 204  # not a picture
+    assert picture("447700900009@c.us").status_code == 204  # none to show
+    assert picture("120363000000000001@g.us").status_code == 400
+    phone.fail = True
+    assert picture("447700900001@c.us").status_code == 204
+
+
 def _waha(handler):
     return WahaGateway(
         "http://waha.test", "key", transport=httpx.MockTransport(handler)
@@ -361,3 +429,75 @@ async def test_waha_chat_reads_wait_longer_and_report_a_timeout():
     with pytest.raises(WhatsAppError) as caught:
         await _waha(refused).list_chats(30)
     assert not caught.value.timed_out
+
+
+@pytest.mark.asyncio
+async def test_waha_contacts_are_saved_people_once_each():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/default/lids":
+            return httpx.Response(200, json=[{"lid": "77@lid", "pn": "447700900001@c.us"}])
+        assert request.url.path == "/api/contacts/all"
+        assert request.url.params["session"] == "default"
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "447700900002@c.us", "name": "Zoe", "pushname": "zo"},
+                {"id": "447700900001@c.us", "name": "Ana", "pushname": "Ana P"},
+                {"id": "77@lid", "name": "Ana"},
+                # Not saved contacts: only a push name, or said not to be one.
+                {"id": "447700900003@c.us", "name": "", "pushname": "Stranger"},
+                {"id": "447700900004@c.us", "name": "Stranger", "pushname": "Stranger"},
+                {"id": "447700900005@c.us", "name": "Shop", "isMyContact": False},
+                {"id": "447700900006@c.us", "name": "+44 7700 900006"},
+                {"id": "447700900007@c.us", "name": "Me", "isMe": True},
+                {"id": "120363000000000001@g.us", "name": "Family"},
+                # Saved under the very name they use.
+                {"id": "447700900008@c.us", "name": "Mo", "pushname": "Mo", "isMyContact": True},
+            ],
+        )
+
+    found = await _waha(handler).list_contacts()
+    assert [(c.name, c.chat_id, c.other_id) for c in found] == [
+        ("Ana", "447700900001@c.us", "77@lid"),
+        ("Mo", "447700900008@c.us", None),
+        ("Zoe", "447700900002@c.us", None),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url, fetched",
+    [
+        ("https://pps.whatsapp.net/v/a.jpg?oh=1", True),
+        ("http://pps.whatsapp.net/a.jpg", False),
+        ("https://pps.whatsapp.net.evil.test/a.jpg", False),
+        ("https://evil.test/?x=.whatsapp.net", False),
+        ("https://169.254.169.254/latest", False),
+        ("https://pps.whatsapp.net:8443/a.jpg", False),
+        (None, False),
+    ],
+)
+async def test_pictures_come_only_from_whatsapp_and_never_get_the_key(url, fetched):
+    asked = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "waha.test":
+            assert "refresh" not in request.url.params
+            return httpx.Response(200, json={"url": url})
+        asked.append(str(request.url))
+        assert "x-api-key" not in request.headers
+        return httpx.Response(200, content=b"picture")
+
+    picture = await _waha(handler).profile_picture("447700900001@c.us")
+    assert picture == (b"picture" if fetched else None)
+    assert asked == ([url] if fetched else [])
+
+
+@pytest.mark.asyncio
+async def test_a_picture_that_is_too_big_is_left_out():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "waha.test":
+            return httpx.Response(200, json={"url": "https://pps.whatsapp.net/a.jpg"})
+        return httpx.Response(200, content=b"x" * (2 * 1024 * 1024 + 1))
+
+    assert await _waha(handler).profile_picture("447700900001@c.us") is None

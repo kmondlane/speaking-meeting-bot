@@ -270,7 +270,19 @@ STANDIN_MESSAGES = {
     "15550100022@c.us": [
         {"id": "e1", "timestamp": 1765800000, "fromMe": True, "body": "Can we talk about the rota?"},
     ],
+    "15550100023@c.us": [
+        {"id": "f1", "timestamp": 1765600000, "fromMe": False, "body": "Can you bring the kids on Sunday?"},
+        {"id": "f2", "timestamp": 1765650000, "fromMe": True, "body": "Yes, see you at Mum's."},
+        {"id": "f3", "timestamp": 1765700000, "fromMe": False, "body": "Lovely. Lunch is at one."},
+    ],
 }
+# The phone's saved contacts, as GOWS lists them: Dana again, someone with no
+# recent chat, and a stranger from a group known only by a push name.
+STANDIN_CONTACTS = [
+    {"id": "15550100021@c.us", "name": "Dana", "pushname": "dana"},
+    {"id": "15550100024@c.us", "name": "Frances Grey", "pushname": "Frankie"},
+    {"id": "15550100025@c.us", "name": "", "pushname": "Frank Stranger"},
+]
 
 
 def _lid(phone: str) -> str:
@@ -359,6 +371,13 @@ class _Waha(BaseHTTPRequestHandler):
                 for n, name in enumerate(MORE_NAMES[: int(os.environ.get("STANDIN_MORE_CHATS", "0"))])
             ]
             return self._json(200, STANDIN_CHATS + more)
+        if path == "/api/contacts/all":
+            self._record("list_contacts")
+            return self._json(200, STANDIN_CONTACTS)
+        if path == "/api/default/lids":
+            return self._json(200, [])
+        if parts[:3] == ["api", "default", "chats"] and len(parts) == 5 and parts[4] == "picture":
+            return self._json(200, {"url": None})
         if parts[:3] == ["api", "default", "chats"] and len(parts) == 5 and parts[4] == "messages":
             self._record("chat_messages", chat_id=parts[3])
             return self._json(200, STANDIN_MESSAGES.get(parts[3], []))
