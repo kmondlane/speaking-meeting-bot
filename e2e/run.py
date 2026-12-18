@@ -1532,6 +1532,15 @@ async def first_run(alice: Page, walk: Walk) -> None:
         steps = alice.get_by_test_id("import-step")
         await expect(steps.filter(has_text="Dana")).to_contain_text("3 messages, back to")
         await expect(steps.filter(has_text="Eli")).to_contain_text("1 message, back to")
+        # Diadi reads each chat by itself once it is in: Dana's is read before
+        # Alice has opened her page, and Eli's single message is too few.
+        await expect(steps.filter(has_text="Dana").get_by_test_id("import-read")).to_contain_text("Read.", timeout=WAIT)
+        await expect(steps.filter(has_text="Eli").get_by_test_id("import-read")).to_contain_text("Too few messages")
+        reads = await alice.evaluate(
+            "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json())"
+            ".people.map((p) => [p.name, p.read])"
+        )
+        assert sorted(reads) == [["Dana", "ready"], ["Eli", "too_few"]], reads
         await _midshot(alice, walk, "imported")
         read = [c["chat_id"] for c in waha_calls("chat_messages")[read_before:]]
         assert sorted(read) == ["15550100021@c.us", "15550100022@c.us"], read

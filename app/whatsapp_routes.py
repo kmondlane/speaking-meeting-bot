@@ -357,14 +357,26 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
 
 @router.get("/whatsapp/import", response_model=WhatsAppImportStatus)
 async def whatsapp_import_status(client_request: Request):
-    """How bringing your people in is going, one line per person."""
+    """How bringing your people in is going, one line per person: the chat
+    being brought in, then Diadi's read of it, which starts by itself."""
     from core import chat_store
 
     account_id = getattr(client_request.state, "account_id", None)
     if not account_id:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in first")
+    from core import chat_analysis
+
     rows = {r["id"]: r for r in await _imported_partners(account_id)}
     imports = await chat_store.get_imports(list(rows))
+    reads = {}
+    for i in imports:
+        read = await chat_analysis.state(i["partner_id"], i)
+        if read == "waiting":
+            # A chat brought in before reads started by themselves, or a
+            # read cut short by a restart: start it now.
+            await chat_store.read_now(i["partner_id"])
+            read = await chat_analysis.state(i["partner_id"], i)
+        reads[i["partner_id"]] = "reading" if read == "waiting" else read
     people = [
         WhatsAppImportItem(
             partner_id=i["partner_id"],
@@ -373,6 +385,7 @@ async def whatsapp_import_status(client_request: Request):
             messages=i["messages"] or 0,
             oldest_at=i["oldest_at"],
             newest_at=i["newest_at"],
+            read=reads[i["partner_id"]],
         )
         for i in imports
     ]
@@ -515,6 +528,8 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
     )
     if not kept:
         raise HTTPException(status_code=404, detail="Partner not found")
+    # Older messages change what there is to say: read the chat again now.
+    await chat_store.read_now(partner_id)
     # New to Diadi: what the phone already brought in counts once.
     added = len(await chat_store.messages_for(partner_id)) - before
     return ChatExportResult(added=added, history=await _history(row, client_request))

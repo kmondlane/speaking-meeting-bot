@@ -57,7 +57,9 @@ opens already knowing something useful about each of them.
    Groups are left out. Nothing is ticked by default. No cap on how many
    (changed 2026-12-18; it was 10).
 4. **Bringing them in.** A progress line per person: messages read, how far
-   back. The person can leave; it carries on.
+   back, then Diadi's read of the chat, which starts by itself the moment
+   the chat is in (since 2026-12-18; it used to wait until the person
+   opened that partner). The person can leave; it carries on.
 5. **Partners, filled.** Each chosen person is a partner with:
    - **Your view** (private, only the importer sees it): how often you
      talk, who starts conversations, response times, topics that keep

@@ -376,7 +376,9 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
         async with _reading_gate():
             await _set_import(partner_id, status="reading")
             messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
-            await keep(partner_id, messages)
+            kept = await keep(partner_id, messages)
+        if kept:
+            await read_now(partner_id)
     except Exception as exc:  # the person sees "couldn't read", never the details
         logger.warning(f"[CHATS] Bringing in a chat failed: {type(exc).__name__}")
         try:
@@ -388,6 +390,18 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
     finally:
         if _tasks.get(partner_id) is asyncio.current_task():
             _tasks.pop(partner_id, None)
+
+
+async def read_now(partner_id: str) -> None:
+    """Start Diadi's read of a chat that was just brought in, so it is
+    there before the person opens the partner (core/chat_analysis.py).
+    Bringing the chat in has worked whether or not this does."""
+    from core import chat_analysis
+
+    try:
+        await chat_analysis.start(partner_id)
+    except Exception as exc:
+        logger.warning(f"[CHATS] Starting a read failed: {type(exc).__name__}")
 
 
 async def wait_for_imports() -> None:

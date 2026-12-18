@@ -79,7 +79,8 @@ class _ChatRead:
         import asyncio
         import re
 
-        # A real model takes seconds; set this to see the loading states.
+        # A real model takes seconds; STANDIN_READ_DELAY shows the loading
+        # states when looking by hand. The walk leaves it unset.
         await asyncio.sleep(float(os.environ.get("STANDIN_READ_DELAY", "0")))
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
         first, last = ids[:1], ids[-1:]
