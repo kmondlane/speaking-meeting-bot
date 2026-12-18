@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Lock, MessagesSquare, MessageCircle, UserPlus } from "lucide-react";
+import { ArrowRight, Lock, MessageCircle, PenLine, Phone, UserPlus } from "lucide-react";
 import { AccountChip } from "@/components/account";
 import { getWhatsAppLink } from "@/lib/api";
 
@@ -73,12 +73,15 @@ export function Welcome() {
         </span>
       </Link>
 
-      <div className="mt-6 grid w-full grid-cols-2 gap-3">
+      <div className="mt-6 grid w-full grid-cols-3 gap-3">
         <QuietChoice href="/partners/new" icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}>
           Add someone yourself
         </QuietChoice>
-        <QuietChoice href="/talks/new" icon={<MessagesSquare className="h-5 w-5" aria-hidden="true" />}>
-          Start a talk
+        <QuietChoice href="/talks/new" icon={<Phone className="h-5 w-5" aria-hidden="true" />}>
+          Plan a call
+        </QuietChoice>
+        <QuietChoice href="/write" icon={<PenLine className="h-5 w-5" aria-hidden="true" />}>
+          Write a message
         </QuietChoice>
       </div>
 
@@ -105,7 +108,7 @@ function QuietChoice({
   return (
     <Link
       href={href}
-      className="flex flex-col items-center gap-2 rounded-2xl bg-card px-3 py-5 text-sm font-semibold shadow-card transition-shadow hover:shadow-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="flex flex-col items-center gap-2 rounded-2xl bg-card px-2 py-5 text-center text-sm font-semibold shadow-card transition-shadow hover:shadow-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <span className="text-primary">{icon}</span>
       {children}

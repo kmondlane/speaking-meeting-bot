@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Home,
@@ -8,7 +9,8 @@ import {
   UserRound,
   ChevronLeft,
   ChevronRight,
-  Plus,
+  PenLine,
+  Phone,
   Flag,
   CalendarDays,
 } from "lucide-react";
@@ -21,6 +23,16 @@ interface SideRailProps {
   defaultExpanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
 }
+
+/**
+ * The two things to start, where "New Talk" used to be (Kris, 2026-12-18):
+ * a call (a facilitated talk with someone) or a message (found with Diadi's
+ * help, sent by you).
+ */
+export const START_ACTIONS = [
+  { href: "/talks/new", icon: Phone, label: "Call", hint: "Plan a call with someone" },
+  { href: "/write", icon: PenLine, label: "Write", hint: "Write to someone" },
+] as const;
 
 const NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Dashboard" },
@@ -96,29 +108,34 @@ export function SideRail({
         ))}
       </nav>
 
-      {/* New Talk CTA */}
-      <div className="border-t p-4">
-        {isExpanded ? (
-          <Button asChild className="w-full" variant="secondary">
-            <a href="/talks/new">
-              <Plus className="h-4 w-4" />
-              <span>New Talk</span>
-            </a>
-          </Button>
-        ) : (
-          <Button
-            asChild
-            size="icon"
-            variant="secondary"
-            className="w-full"
-            title="New Talk"
-            aria-label="New Talk"
-          >
-            <a href="/talks/new">
-              <Plus className="h-5 w-5" aria-hidden="true" />
-              <span className="sr-only">New Talk</span>
-            </a>
-          </Button>
+      {/* Call and Write */}
+      <div
+        role="group"
+        aria-label="Start something"
+        className={cn("border-t p-4", isExpanded ? "grid grid-cols-2 gap-2" : "space-y-2")}
+      >
+        {START_ACTIONS.map(({ href, icon: Icon, label, hint }) =>
+          isExpanded ? (
+            <Button key={href} asChild className="w-full" variant="secondary">
+              <Link href={href} title={hint}>
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                <span>{label}</span>
+              </Link>
+            </Button>
+          ) : (
+            <Button
+              key={href}
+              asChild
+              size="icon"
+              variant="secondary"
+              className="w-full"
+              title={hint}
+            >
+              <Link href={href} aria-label={label}>
+                <Icon className="h-5 w-5" aria-hidden="true" />
+              </Link>
+            </Button>
+          ),
         )}
       </div>
 

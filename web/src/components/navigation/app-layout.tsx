@@ -16,7 +16,7 @@ interface AppLayoutProps {
  * AppLayout provides responsive navigation for the Diadi application.
  *
  * On mobile (< md breakpoint):
- * - Fixed bottom navigation bar with Home, New Session (center CTA), and Partners
+ * - Fixed bottom navigation bar: Home, Call and Write in the centre, and the rest
  * - Content takes full width with padding at bottom for nav bar
  *
  * On desktop (>= md breakpoint):
@@ -51,7 +51,7 @@ export function AppLayout({ children, className }: AppLayoutProps) {
           // min-w-0: a wide child can't stretch the page past the screen
           "flex-1 min-w-0",
           // Add bottom padding on mobile to account for fixed nav bar
-          focus ? "pb-0" : "pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-0",
+          focus ? "pb-0" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-0",
           // Focus outline for skip link target
           "focus:outline-none",
           className
