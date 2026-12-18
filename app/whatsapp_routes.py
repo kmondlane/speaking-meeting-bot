@@ -7,7 +7,8 @@
 - POST /whatsapp/webhook: messages from WAHA. Only requests signed with
   WAHA_WEBHOOK_HMAC_KEY get in; with no key set, none do. A message in a
   pair's group becomes a note; one in a one-to-one chat Diadi keeps for its
-  owner makes Diadi read that chat again (core/live_sync.py).
+  owner makes Diadi read that chat again (core/live_sync.py). A call from
+  someone whose chat is kept goes on their timeline (core/whatsapp_calls.py).
 - GET /whatsapp/status: whether this Diadi's WhatsApp number is linked, for
   the account page. Says nothing about anyone's number.
 - GET /whatsapp/link, POST /whatsapp/link/start, GET /whatsapp/link/qr:
@@ -155,6 +156,16 @@ async def whatsapp_webhook(request: Request):
         raise HTTPException(status_code=400, detail="Not JSON")
     if not isinstance(event, dict):
         raise HTTPException(status_code=400, detail="Not an event")
+    if str(event.get("event") or "").startswith("call."):
+        from core import whatsapp_calls
+
+        try:
+            outcome = await whatsapp_calls.on_event(event)
+        except Exception as exc:
+            # A 500, so WAHA sends it again: nothing else would find this call.
+            logger.warning(f"[WHATSAPP] Couldn't keep a call: {type(exc).__name__}")
+            raise HTTPException(status_code=500, detail="Couldn't keep the call") from None
+        return {"ok": True, "outcome": outcome}
     outcome = await whatsapp_service.handle_event(event)
     if outcome == "note added":
         logger.info("[WHATSAPP] A message from a pair's chat became a note")

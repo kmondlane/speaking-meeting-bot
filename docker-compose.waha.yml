@@ -31,9 +31,10 @@ services:
       # Messages go to the backend, signed: ones written in a pair's chat
       # become notes, and ones in a chat Diadi keeps for its owner keep that
       # chat current. message.any includes what the owner writes; plain
-      # "message" is only what comes in.
+      # "message" is only what comes in. call.received puts calls from people
+      # whose chats are kept on their timelines.
       WHATSAPP_HOOK_URL: http://host.docker.internal:7014/whatsapp/webhook
-      WHATSAPP_HOOK_EVENTS: message.any
+      WHATSAPP_HOOK_EVENTS: message.any,call.received
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?Set WAHA_WEBHOOK_HMAC_KEY in .env}
     extra_hosts:
       # Lets WAHA reach the backend on this machine (Linux needs this line;

@@ -125,9 +125,10 @@ backend over HTTPS. Set on the backend: `WAHA_URL` (WAHA's address),
 `WAHA_SESSION`, `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` and
 `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES`. On WAHA, set `WHATSAPP_HOOK_URL` to
 `https://<backend address>/whatsapp/webhook`,
-`WHATSAPP_HOOK_EVENTS=message.any` (so Diadi hears about messages the owner
+`WHATSAPP_HOOK_EVENTS=message.any,call.received` (so Diadi hears about messages the owner
 writes as well as ones coming in; with plain `message`, the owner's own
-messages reach kept chats at the next sweep, see "Live sync" below) and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
+messages reach kept chats at the next sweep, see "Live sync" below; without
+`call.received`, no calls are kept, see "Calls") and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
 Keep WAHA's dashboard and API off the open internet, or behind its API key
 and dashboard password at the very least.
 
@@ -188,7 +189,28 @@ time (`core/live_sync.py`):
   an active chat costs up to six reads an hour while it is active.
 
 Production's WAHA VM has been set to `WHATSAPP_HOOK_EVENTS=message.any` since
-2026-12-18.
+2026-12-18. It doesn't send `call.received` yet, so no calls are kept there.
+
+## Calls
+
+When someone whose chat Diadi keeps calls the linked phone on WhatsApp, the
+time of the call, and whether it was video, goes on their Journey for the
+owner alone (`core/whatsapp_calls.py`). Group calls and calls from anyone else
+are ignored. `DIADI_LIVE_SYNC=off` turns this off too, and forgetting the chat
+or removing the person removes the calls.
+
+What WAHA 2026.11.1 with GOWS can and can't tell Diadi, from its source:
+
+- A call coming in: yes, `call.received`, once per call.
+- A call the owner makes: no event.
+- Earlier calls: no, there is no call history in its API.
+- Whether it was answered, and for how long: not reliably. `call.accepted`
+  exists, but WAHA drops the notice that a call was answered or declined on
+  another device, which is the usual case here. `call.rejected` covers both a
+  declined call and one that ended. Diadi uses neither.
+
+[devlikeapro/waha#2366](https://github.com/devlikeapro/waha/issues/2366) asks
+for a calls API. Calls the owner makes can be added if it comes.
 
 ## Where it lives
 

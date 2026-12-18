@@ -3,10 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, MessageCircle, MessagesSquare } from "lucide-react";
+import { ArrowRight, ChevronDown, Lock, MessageCircle, MessagesSquare, Phone, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getPartnerJourney } from "@/lib/api";
-import type { AnalysisPoint, ChatAnalysis, HealthStatus, JourneyPoint, PartnerDetail } from "@/lib/api/types";
+import type {
+  AnalysisPoint,
+  ChatAnalysis,
+  HealthStatus,
+  JourneyPoint,
+  PartnerDetail,
+  WhatsAppCall,
+} from "@/lib/api/types";
 import { OnlyYou, Sources, usePartnerAnalysis } from "./analysis";
 import { PanelError } from "./dashboard";
 
@@ -15,7 +22,8 @@ import { PanelError } from "./dashboard";
  * the Stitch "History" timeline (partner_profile_david_27) and the cards of
  * the newest profile (stitch_diadi_home_hub (2)). The "Health Journey" (_21)
  * line chart of a percentage is replaced by the status word after each linked
- * talk. The moments from your chat are yours alone; Email and Calendar
+ * talk. The moments from your chat, and when they called you on WhatsApp,
+ * are yours alone; Email and Calendar
  * entries aren't built. The chat's counts are in the WhatsApp history panel.
  */
 
@@ -28,7 +36,8 @@ const DOT: Record<HealthStatus, string> = {
 
 type Entry =
   | { kind: "talk"; at: string; point: JourneyPoint }
-  | { kind: "moment"; at: string; point: AnalysisPoint };
+  | { kind: "moment"; at: string; point: AnalysisPoint }
+  | { kind: "whatsapp-call"; at: string; video: boolean };
 
 function monthOf(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "long", year: "numeric" });
@@ -38,15 +47,24 @@ function dayOf(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
-/** Talks and chat moments together, newest first, under their months. */
-function byMonth(points: JourneyPoint[], read?: ChatAnalysis): { month: string; entries: Entry[] }[] {
+function timeOf(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+/** Calls and chat moments together, newest first, under their months. */
+function byMonth(
+  points: JourneyPoint[],
+  calls: WhatsAppCall[],
+  read?: ChatAnalysis,
+): { month: string; entries: Entry[] }[] {
   const entries: Entry[] = [
     ...points.map((point): Entry => ({ kind: "talk", at: point.created_at, point })),
     ...(read?.moments ?? []).flatMap((point): Entry[] => {
       const first = point.cites.map((c) => read?.quotes[c]?.sent_at).filter(Boolean).sort()[0];
       return first ? [{ kind: "moment", at: first, point }] : [];
     }),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+    ...calls.map((call): Entry => ({ kind: "whatsapp-call", ...call })),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
 
   const months: { month: string; entries: Entry[] }[] = [];
   for (const entry of entries) {
@@ -114,7 +132,7 @@ export function Journey({ partner }: { partner: PartnerDetail }) {
       </div>
       <div id="journey-body" hidden={!open}>
         {journey.data ? (
-          <Timeline partner={partner} points={journey.data.points} />
+          <Timeline partner={partner} points={journey.data.points} calls={journey.data.whatsapp_calls} />
         ) : journey.isError ? (
           <PanelError what="the journey" onRetry={() => journey.refetch()} retrying={journey.isFetching} />
         ) : (
@@ -129,11 +147,19 @@ export function Journey({ partner }: { partner: PartnerDetail }) {
   );
 }
 
-function Timeline({ partner, points }: { partner: PartnerDetail; points: JourneyPoint[] }) {
+function Timeline({
+  partner,
+  points,
+  calls,
+}: {
+  partner: PartnerDetail;
+  points: JourneyPoint[];
+  calls: WhatsAppCall[];
+}) {
   const { data: analysis } = usePartnerAnalysis(partner);
   const read = analysis?.status === "ready" ? analysis : undefined;
   const latest = points[points.length - 1];
-  const months = byMonth(points, read);
+  const months = byMonth(points, calls, read);
 
   return (
     <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-10">
@@ -194,6 +220,8 @@ function Timeline({ partner, points }: { partner: PartnerDetail; points: Journey
                   {entries.map((entry, i) =>
                     entry.kind === "talk" ? (
                       <TalkEntry key={entry.point.talk_id} point={entry.point} />
+                    ) : entry.kind === "whatsapp-call" ? (
+                      <WhatsAppCallEntry key={`call-${i}`} at={entry.at} video={entry.video} name={partner.name} />
                     ) : (
                       <MomentEntry
                         key={`moment-${i}`}
@@ -208,6 +236,15 @@ function Timeline({ partner, points }: { partner: PartnerDetail; points: Journey
               </li>
             ))}
           </ol>
+        )}
+        {calls.length > 0 && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              Only you see the WhatsApp calls. Diadi sees when {partner.name} calls you, but not whether you answered or
+              when you call them.
+            </span>
+          </p>
         )}
         {read && read.moments.length > 0 && <OnlyYou name={partner.name} analysis={read} />}
       </section>
@@ -253,6 +290,27 @@ function TalkEntry({ point }: { point: JourneyPoint }) {
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </span>
       </Link>
+    </li>
+  );
+}
+
+function WhatsAppCallEntry({ at, video, name }: { at: string; video: boolean; name: string }) {
+  const Icon = video ? Video : Phone;
+  return (
+    <li className="rounded-2xl border border-border/50 bg-card p-4 shadow-card" data-testid="whatsapp-call">
+      <EntryTop
+        icon={
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-status-active/10 text-status-active">
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        }
+        source="WhatsApp call"
+        at={at}
+      />
+      <span className="mt-2 block font-semibold [overflow-wrap:anywhere]">{name} called you</span>
+      <span className="mt-1 block text-sm text-muted-foreground">
+        {video ? "Video" : "Voice"} call, {timeOf(at)}
+      </span>
     </li>
   );
 }

@@ -133,6 +133,9 @@ FastAPI Server (app/main.py:7014)
 │   └── your own encrypted notes about a partner; what the chat shows comes
 │       with the read (core/chat_analysis.py, "keep_in_mind" and "dates").
 │       core/keep_rules.py: no health facts, and only dates a message gives
+├── WhatsApp calls (core/whatsapp_calls.py)
+│   └── when someone whose chat is kept calls the owner: on the Journey, for
+│       the owner alone. No outgoing calls, answers or durations (WAHA limit)
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
 │   └── summary_service.py - AI summary generation

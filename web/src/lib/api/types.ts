@@ -845,10 +845,18 @@ export interface JourneyPoint {
   open_path: string;
 }
 
+/** A call this person made to you on WhatsApp; answered or not isn't known. */
+export interface WhatsAppCall {
+  at: string;
+  video: boolean;
+}
+
 export interface PartnerJourney {
   partner_id: string;
   name: string;
   points: JourneyPoint[];
+  /** Only you see these. */
+  whatsapp_calls: WhatsAppCall[];
 }
 
 // Getting ready for a talk (only the asker sees these)

@@ -603,6 +603,19 @@ def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
         return json.loads(r.read())
 
 
+def whatsapp_call(chat_id: str, video: bool = False) -> dict:
+    """Someone calls the linked phone on WhatsApp."""
+    ask = urllib.request.Request(
+        f"{WAHA}/_standin/incoming",
+        data=json.dumps({"group_id": chat_id, "phone": chat_id.split("@")[0], "text": "",
+                         "call": "video" if video else "voice",
+                         "timestamp": int(time.time())}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(ask, timeout=15) as r:
+        return json.loads(r.read())
+
+
 def waha_calls(op: str) -> list:
     """What Diadi asked of the stand-in WhatsApp gateway, oldest first."""
     import json as _json
@@ -2043,6 +2056,23 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await keep.get_by_role("button", name=re.compile("Remove note: Loves")).click()
         await expect(notes).to_have_count(0, timeout=WAIT)
 
+    async def dana_calls_on_whatsapp():
+        # Dana calls the linked phone: it goes on Alice's journey with Dana,
+        # without claiming it was answered. Fran, whose chat isn't kept, doesn't.
+        assert whatsapp_call("15550100023@c.us").get("outcome") == "not a kept chat"
+        answer = whatsapp_call("15550100021@c.us", video=True)
+        assert answer.get("outcome") == "call kept", answer
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        journey = alice.get_by_role("region", name="Journey")
+        call = journey.get_by_test_id("whatsapp-call")
+        await expect(call).to_have_count(1, timeout=WAIT)
+        await expect(call).to_contain_text("Dana called you")
+        await expect(call).to_contain_text("Video call")
+        await expect(journey).to_contain_text("Only you see the WhatsApp calls")
+        await call.scroll_into_view_if_needed()
+        await _midshot(alice, walk, "whatsapp-call")
+
     async def keeps_a_proposed_goal():
         # With no goal open with Dana, Diadi proposes one from her chat, and
         # says which messages it comes from. Eli's chat was forgotten and
@@ -2213,6 +2243,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes", keeps_dana_in_mind)
+    await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
