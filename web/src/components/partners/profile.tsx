@@ -5,21 +5,17 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
-  ChevronRight,
   FileText,
   Headphones,
   Image as ImageIcon,
   Lightbulb,
   Lock,
-  MessageCircle,
-  MessagesSquare,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fetchTalkFile, getChatHistory, getPartnerArtifacts, parseError } from "@/lib/api";
 import type {
   Artifact,
-  ChatHistory,
   HealthStatus,
   PartnerDetail,
   RelationshipHealth,
@@ -59,11 +55,11 @@ export function HealthRing({ health, children }: { health: RelationshipHealth; c
   );
 }
 
-function daysSince(iso: string): number {
+export function daysSince(iso: string): number {
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 }
 
-function since(iso: string): string {
+export function since(iso: string): string {
   const minutes = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000);
   if (minutes < 60) return minutes <= 1 ? "just now" : `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
@@ -74,12 +70,17 @@ function since(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-function usePartnerHistory(partner: PartnerDetail) {
+/** Your kept WhatsApp chat with someone; polls while a sync is running. */
+export function usePartnerHistory(partner: Pick<PartnerDetail, "id" | "source">) {
   return useQuery({
     queryKey: ["chat-history", partner.id],
     queryFn: () => getChatHistory(partner.id),
     enabled: partner.source !== "talk",
     retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "queued" || status === "reading" ? 1500 : false;
+    },
   });
 }
 
@@ -248,82 +249,5 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
         emptyText="Files you add to your talks together show up here."
       />
     </section>
-  );
-}
-
-/** The design's Contact list: WhatsApp (yours alone) and Diadi talks. */
-export function ContactSection({ partner }: { partner: PartnerDetail }) {
-  const history = usePartnerHistory(partner).data;
-  const rows: React.ReactNode[] = [];
-  if (history && history.messages > 0) rows.push(<WhatsAppRow key="wa" partner={partner} history={history} />);
-  rows.push(
-    <ContactRow
-      key="talks"
-      href="#talks"
-      icon={<MessagesSquare className="h-5 w-5" aria-hidden="true" />}
-      title="Diadi talks"
-      when={partner.last_talk_at ? since(partner.last_talk_at) : null}
-      line={
-        partner.talk_count === 0
-          ? "No talks yet"
-          : `${partner.talk_count} ${partner.talk_count === 1 ? "talk" : "talks"} together`
-      }
-    />,
-  );
-  return (
-    <section aria-labelledby="contact-heading" className="space-y-3">
-      <h2 id="contact-heading" className="font-serif text-2xl font-bold">
-        Contact
-      </h2>
-      <ul className="space-y-3">{rows}</ul>
-    </section>
-  );
-}
-
-function WhatsAppRow({ partner, history }: { partner: PartnerDetail; history: ChatHistory }) {
-  const who = history.latest_from_me ? "You" : partner.name;
-  return (
-    <ContactRow
-      href={`/partners/${partner.id}/history`}
-      icon={<MessageCircle className="h-5 w-5" aria-hidden="true" />}
-      title="WhatsApp"
-      when={history.latest_at ? since(history.latest_at) : null}
-      line={`${history.messages.toLocaleString()} kept · ${who}: ${history.latest_text ?? ""}`}
-    />
-  );
-}
-
-function ContactRow({
-  href,
-  icon,
-  title,
-  when,
-  line,
-}: {
-  href: string;
-  icon: React.ReactNode;
-  title: string;
-  when: string | null;
-  line: string;
-}) {
-  return (
-    <li>
-      <Link
-        href={href}
-        className="flex items-center gap-4 rounded-[1.5rem] border border-border/50 bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          {icon}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="font-semibold">{title}</span>
-            {when && <span className="shrink-0 text-xs text-muted-foreground">{when}</span>}
-          </span>
-          <span className="block truncate text-sm text-muted-foreground">{line}</span>
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </Link>
-    </li>
   );
 }

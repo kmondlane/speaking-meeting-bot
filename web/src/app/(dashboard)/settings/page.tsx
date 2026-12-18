@@ -101,6 +101,8 @@ export default function SettingsPage() {
   const leave = useMutation({
     mutationFn: signOut,
     onSuccess: async () => {
+      // Nothing the account could see stays in this tab's memory.
+      queryClient.removeQueries({ type: "inactive" });
       await queryClient.invalidateQueries();
       router.push("/hub");
     },

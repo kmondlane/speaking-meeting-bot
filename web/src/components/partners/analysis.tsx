@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, Lightbulb, Lock, RefreshCw } from "lucide-react";
@@ -185,40 +184,5 @@ export function AnalysisInsightCard({ partner, analysis }: { partner: PartnerDet
         <OnlyYou name={partner.name} analysis={analysis} />
       </div>
     </section>
-  );
-}
-
-/** Links to the growth path and the journey, under the insight. */
-export function AnalysisLinks({ partner, analysis }: { partner: PartnerDetail; analysis?: ChatAnalysis }) {
-  const hasPath = analysis?.status === "ready" && (analysis.focus || analysis.next_steps.length > 0 || analysis.summary);
-  const rows = [
-    hasPath && {
-      href: `/partners/${partner.id}/growth`,
-      title: "Growth path",
-      line: "A focus, next steps and a goal, from your messages",
-    },
-    {
-      href: `/partners/${partner.id}/journey`,
-      title: "Journey",
-      line: "How things have stood after each talk, and the moments that mattered",
-    },
-  ].filter(Boolean) as { href: string; title: string; line: string }[];
-  return (
-    <ul className="space-y-3">
-      {rows.map((row) => (
-        <li key={row.href}>
-          <Link
-            href={row.href}
-            className="flex items-center justify-between gap-3 rounded-[1.5rem] border border-border/50 bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>
-              <span className="block font-semibold">{row.title}</span>
-              <span className="block text-sm text-muted-foreground">{row.line}</span>
-            </span>
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-          </Link>
-        </li>
-      ))}
-    </ul>
   );
 }
