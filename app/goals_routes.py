@@ -147,6 +147,8 @@ async def _proposals(
     accepted or dismissed. The chat is read only for who brought it in."""
     from core.talk_store import get_summary_async
 
+    if partner_id in stored and await goal_proposals.at_risk(partner_id):
+        return []
     found = []
     talks, roles = known.get(partner_id, ([], {}))
     ended = [t for t in talks if t.status == TalkStatus.ENDED]

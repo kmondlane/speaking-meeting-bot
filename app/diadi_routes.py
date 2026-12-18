@@ -1258,6 +1258,14 @@ async def delete_talk(talk_id: str, client_request: Request):
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
         raise HTTPException(status_code=409, detail="End the talk before deleting it")
     await forget_talk(talk_id)
+    # Someone known only from this talk is gone with it, and so are the goals
+    # kept for them: nothing would show them any more.
+    from core import goal_proposals
+
+    me = _me(client_request)
+    partner_id = _partner_id_of(talk)
+    if partner_id not in await _people(*me) and partner_id not in await _stored(*me):
+        await goal_proposals.forget(*me, partner_id)
 
 
 async def _claim(talk: Talk, account_id: str) -> None:

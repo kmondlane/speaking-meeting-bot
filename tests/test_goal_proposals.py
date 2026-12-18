@@ -48,8 +48,8 @@ def ended_talk():
         patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True),
     ):
 
-        def make(client) -> str:
-            talk_id = _create_talk(client)
+        def make(client, **fields) -> str:
+            talk_id = _create_talk(client, **fields)
             client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
             client.post(f"/talks/{talk_id}/end")
             return talk_id
@@ -133,6 +133,8 @@ def test_a_dismissed_goal_stays_away_everywhere(client, phone, model):
     read = client.get(f"/partners/{ana}/analysis").json()
     assert read["proposed_goal"] is None
     assert [(s["title"], s["goal"]) for s in read["next_steps"]] == [("Talk about the move", None)]
+    (glance,) = client.get("/chats/glances").json()["people"]
+    assert glance["next_step"] == {"title": "Talk about the move", "goal": None}
 
 
 def test_removing_a_kept_goal_does_not_propose_it_again(client, phone, model):
@@ -167,7 +169,9 @@ def test_goals_follow_you_when_you_sign_in_and_go_with_the_account(client, ended
     assert _goals(client) == {"goals": [], "proposals": []}
 
 
-def test_no_proposal_when_someone_may_be_at_risk(client, phone, model, monkeypatch):
+def test_no_proposal_when_someone_may_be_at_risk(
+    client, phone, model, monkeypatch, ended_talk
+):
     answer = FakeModel.create
 
     async def risky(self, **kwargs):
@@ -177,8 +181,31 @@ def test_no_proposal_when_someone_may_be_at_risk(client, phone, model, monkeypat
         return response
 
     monkeypatch.setattr(FakeModel, "create", risky)
-    _ready(client, _ana(client))
+    ana = _ana(client)
+    _ready(client, ana)
     assert _goals(client)["proposals"] == []
+    # Nor from a call with them that ended without an agreement.
+    talk_id = ended_talk(client, partner_id=ana)
+    _summary(talk_id, key_agreements=[], action_items=[])
+    assert _goals(client)["proposals"] == []
+    monkeypatch.setattr(FakeModel, "create", answer)
+
+
+def test_deleting_the_only_talk_with_someone_deletes_the_goals_kept_for_them(
+    client, ended_talk
+):
+    import sqlite3
+
+    from core import database
+
+    talk_id = ended_talk(client)
+    _summary(talk_id, key_agreements=[], action_items=[])
+    (proposal,) = _goals(client)["proposals"]
+    _accept(client, proposal, "Something private")
+    assert client.delete(f"/talks/{talk_id}").status_code == 204
+    assert _goals(client) == {"goals": [], "proposals": []}
+    with sqlite3.connect(database.DB_PATH) as db:
+        assert db.execute("SELECT COUNT(*) FROM partner_goals").fetchone() == (0,)
 
 
 def test_switching_the_read_off_or_removing_them_ends_the_proposal(

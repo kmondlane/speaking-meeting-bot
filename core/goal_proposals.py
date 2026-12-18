@@ -9,8 +9,9 @@ person. There are two sources, and no model is asked here:
 - the kept read of the WhatsApp chat you brought in (core/chat_analysis.py):
   the goals it suggests, each citing real messages that are still kept.
 
-With neither, there is no proposal. There is also none from a chat whose
-read shows someone may be at risk.
+With neither, there is no proposal. There is also none, from either source,
+with someone whose chat shows that a person may be at risk: Diadi doesn't
+nudge anyone into a call there.
 
 A goal is private to one person until it is brought into a call, the live
 facilitated event (Kris, 2026-12-18). So a proposal, and a goal kept from one,
@@ -70,9 +71,14 @@ def from_talk(talk: Any, summary: Any) -> Optional[dict[str, Any]]:
         "goal": goal[:MAX_GOAL_CHARS],
         "why": "You had a call about this, and no agreement was noted.",
         "talk_id": talk.id,
-        "talk_at": talk.created_at,
+        "talk_at": talk.scheduled_at or talk.created_at,
         "quotes": [],
     }
+
+
+async def at_risk(partner_id: str) -> bool:
+    """Whether the kept read of this chat shows someone may be at risk."""
+    return bool((await chat_analysis.kept_result(partner_id) or {}).get("safety"))
 
 
 async def from_chat(partner_id: str) -> list[dict[str, Any]]:
@@ -155,6 +161,17 @@ async def marks_for(
     return [dict(row) for row in await cursor.fetchall()]
 
 
+async def dismissed(
+    session_id: Optional[str], account_id: Optional[str], partner_id: str
+) -> set[str]:
+    """The proposals with one partner this person dismissed."""
+    return {
+        m["proposal_id"]
+        for m in await marks_for(session_id, account_id)
+        if m["partner_id"] == partner_id and m["status"] == "dismissed"
+    }
+
+
 async def mark(
     session_id: Optional[str],
     account_id: Optional[str],
@@ -201,3 +218,15 @@ async def let_go(
     )
     await db.commit()
     return cursor.rowcount > 0
+
+
+async def forget(
+    session_id: Optional[str], account_id: Optional[str], partner_id: str
+) -> None:
+    """Delete everything this person kept or dismissed with someone."""
+    db = database.get_db()
+    await db.execute(
+        f"DELETE FROM partner_goals WHERE partner_id = ? AND {_MINE}",
+        (partner_id, *_owner(session_id, account_id)),
+    )
+    await db.commit()

@@ -1980,6 +1980,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
         await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("Pick one Sunday a month for us", timeout=WAIT)
+        # It is about Dana: picking someone else doesn't carry it to them.
+        await alice.get_by_role("button", name="Back", exact=True).click()
+        await alice.get_by_role("button", name="Eli", exact=True).click()
+        await alice.get_by_role("button", name="Continue to Setup").click()
+        await expect(alice.locator("#goal")).to_have_value("", timeout=WAIT)
 
         await alice.goto(f"{WEB}/goals")
         await goal.get_by_role("button", name="Remove").click()

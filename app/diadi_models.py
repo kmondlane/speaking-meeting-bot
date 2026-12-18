@@ -1305,7 +1305,7 @@ class ChatCounts(BaseModel):
 
 class ChatGlanceStep(BaseModel):
     title: str
-    goal: str
+    goal: Optional[str] = Field(None, description="Null once you dismissed it")
 
 
 class ChatGlanceSuggestion(BaseModel):

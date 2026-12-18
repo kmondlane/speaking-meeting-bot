@@ -40,11 +40,7 @@ async def _mine(partner_id: str, client_request: Request) -> dict:
 
 
 async def _analysis(row: dict, client_request: Request, again: bool = False) -> ChatAnalysis:
-    dismissed = {
-        m["proposal_id"]
-        for m in await goal_proposals.marks_for(*me(client_request))
-        if m["partner_id"] == row["id"] and m["status"] == "dismissed"
-    }
+    dismissed = await goal_proposals.dismissed(*me(client_request), row["id"])
     read = await chat_analysis.read(
         row["id"],
         row["name"],
@@ -80,12 +76,13 @@ async def chat_glances(client_request: Request):
     people = []
     for kept in await chat_store.get_imports(list(rows)) if rows else []:
         partner_id = kept["partner_id"]
-        seen = await chat_analysis.glance(partner_id, kept)
+        dismissed = await goal_proposals.dismissed(*me(client_request), partner_id)
+        seen = await chat_analysis.glance(partner_id, kept, dismissed)
         if seen["read"] == "waiting":
             # Brought in before reads started by themselves, or a read cut
             # short by a restart: start it now.
             await chat_store.read_now(partner_id)
-            seen = await chat_analysis.glance(partner_id, kept)
+            seen = await chat_analysis.glance(partner_id, kept, dismissed)
         if seen["read"] == "waiting":
             seen["read"] = "reading"
         people.append(
