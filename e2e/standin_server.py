@@ -283,6 +283,8 @@ class _Waha(BaseHTTPRequestHandler):
 
     calls: list = []
     groups: dict = {}
+    # One-to-one messages played so far, for ids that never repeat.
+    written = 0
     lock = threading.Lock()
     # The session's WAHA status. The walk sets it (POST /_standin/session) to
     # act out linking a phone: STOPPED, then SCAN_QR_CODE, then WORKING.
@@ -425,6 +427,9 @@ class _Waha(BaseHTTPRequestHandler):
             count = len(self.calls)
         if ask.get("chat_id"):
             ask = dict(ask, group_id=ask["chat_id"])
+            with self.lock:
+                type(self).written += 1
+                count = 100000 + type(self).written
             STANDIN_MESSAGES.setdefault(ask["chat_id"], []).append({
                 "id": f"live{count}",
                 "timestamp": int(ask.get("timestamp") or 1765900600),
@@ -527,6 +532,10 @@ def main() -> None:
     from core import chat_analysis
 
     chat_analysis.client = SimpleNamespace(chat=SimpleNamespace(completions=_ChatRead()))
+    # Time shortcut: a chat that changes by itself is read again at most
+    # every ten minutes; the walk sets seconds, to see the new read.
+    if os.environ.get("STANDIN_REREAD_SECONDS"):
+        chat_analysis.REREAD_SECONDS = float(os.environ["STANDIN_REREAD_SECONDS"])
 
     from core import talk_coach
 
