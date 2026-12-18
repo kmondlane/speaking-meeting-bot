@@ -1054,7 +1054,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
     async def profile_and_artifacts():
         # The partner profile as a dashboard: health in words inside the
         # ring, facts only in the insight card, counts at a glance, the
-        # journey in short, and the talk's files.
+        # talk's files, and the whole journey open at the bottom.
         await alice.goto(f"{WEB}/partners")
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
@@ -1068,7 +1068,21 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(alice.get_by_test_id("glance-Last talk")).to_have_text(re.compile(r"^(just now|\d+ min ago)$"))
         journey = alice.get_by_role("region", name="Journey")
         await expect(journey).to_be_visible(timeout=WAIT)
-        await expect(journey.get_by_role("link", name="The whole journey")).to_be_visible()
+        await expect(journey.get_by_role("heading", name="What happened")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="The whole journey")).to_have_count(0)
+        below = await alice.evaluate(
+            """() => {
+              const journey = document.getElementById('journey');
+              return Array.from(document.querySelectorAll('main section')).filter((s) =>
+                !s.contains(journey) && !journey.contains(s) &&
+                s.getBoundingClientRect().bottom > journey.getBoundingClientRect().top).length;
+            }"""
+        )
+        assert below == 0, f"{below} sections reach below the top of the journey"
+        await journey.get_by_role("button", name="Hide the journey").click()
+        await expect(journey.get_by_role("heading", name="What happened")).to_be_hidden()
+        await journey.get_by_role("button", name="Show the journey").click()
+        await expect(journey.get_by_role("heading", name="What happened")).to_be_visible()
         # Bob is known only from talks: no chat of Alice's to show or read.
         await expect(alice.get_by_role("region", name="WhatsApp history")).to_have_count(0)
         await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
@@ -1747,13 +1761,16 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         assert suggested is False, suggested
 
-        # The dashboard shows the growth path, journey and chat counts in
-        # short, from the same read, for Alice alone.
+        # The dashboard shows the growth path and chat counts in short, and
+        # the whole journey, from the same read, for Alice alone.
         growth = alice.get_by_role("region", name="Growth path")
         await expect(growth).to_contain_text("Sunday plans", timeout=WAIT)
         await expect(growth.get_by_role("list", name="Next steps")).to_contain_text("Fix a regular Sunday")
         await expect(growth).to_contain_text("Only you see this")
-        await expect(alice.get_by_role("region", name="Journey")).to_contain_text("1 moment")
+        journey = alice.get_by_role("region", name="Journey")
+        await expect(journey.get_by_text("Once you and Dana have talks")).to_be_visible()
+        await expect(journey.get_by_test_id("moment")).to_contain_text("Sunday plans")
+        await expect(journey).to_contain_text("Only you see this")
         await expect(
             alice.get_by_role("region", name="WhatsApp history").get_by_label("Your chat, counted")
         ).to_contain_text("Who starts")
@@ -1780,10 +1797,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
 
         await alice.goto(f"{WEB}/partners/{dana_id}/journey")
-        await expect(alice.get_by_role("heading", name="Journey")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Once you and Dana have talks")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_test_id("moment")).to_contain_text("Sunday plans")
-        await expect(alice.get_by_role("region", name="Your chat, counted")).to_contain_text("1 from you")
+        # The journey's old address leads to it on Dana's page.
+        await alice.wait_for_url(re.compile(rf".*/partners/{dana_id}#journey$"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Journey")).to_be_in_viewport(timeout=WAIT)
+        await expect(alice.get_by_test_id("moment")).to_contain_text("Sunday plans", timeout=WAIT)
+        await expect(alice.get_by_test_id("moment")).to_be_in_viewport(timeout=WAIT)
         await _midshot(alice, walk, "journey")
 
         # Nobody else can ask for it: another browser, without Alice's session.
