@@ -37,9 +37,11 @@ real disagreements to a live, facilitated talk, which is what Diadi is for.
 
 ## What Diadi's own rules require
 
-From the PRD (§2): serve the relationship, not either person; no private
-coaching to one party; no hidden AI or one-sided reports; session-only data
-by default. So:
+From the PRD (§2): serve the relationship, not either person; no hidden AI
+in a talk or one-sided reports; session-only data by default. Since
+2026-12-18 private coaching for one person is allowed when it helps them
+show up better, never to win (PRD §2.1); before that, the PRD ruled it out
+and this page was written under that rule. For what the pair shares:
 
 - Both people see the same thread and the same Diadi notes in it.
 - Diadi does not read messages to feed the health status or build a
@@ -62,9 +64,9 @@ by default. So:
    characters). When a message looks like it is working out a disagreement,
    Diadi offers to turn it into a talk request instead, and the thread shows
    that it did. An optional "send in 20 minutes" lets either person sleep on
-   a reply. Whether Diadi may suggest changes to one person's draft before
-   it is sent is a decision for you: it is useful, but it is private
-   coaching to one party, which the PRD rules out.
+   a reply. Diadi may now suggest changes to one person's draft before it
+   is sent (decided 2026-12-18, PRD §2.1): the Write screen checks how a
+   message might land and suggests one change, for its writer alone.
 
 ## What I'd build first
 
@@ -85,8 +87,8 @@ Follow-ups on agreements, from Dec 12:
   to adjust it, or add a note of up to 500 characters. Every note and change
   shows who made it.
 - The note box says that working through a disagreement goes better in a
-  talk than in notes. Diadi does not suggest edits to anyone's draft: that
-  would be private coaching to one person, which the PRD rules out.
+  talk than in notes. Diadi does not suggest edits to a note in the shared
+  thread itself; help with wording is on the Write screen (below).
 - Diadi does not read notes for the health status.
 - Follow-ups wait for a real summary. When the AI summary fails, its
   stand-in action items are generic, so none are created.
@@ -111,7 +113,19 @@ WhatsApp sync, from Dec 15 ([diadi-whatsapp.md](diadi-whatsapp.md)):
   group, and text written in the group comes back as notes in a "WhatsApp
   chat" thread both see. Off unless the deployment runs WAHA.
 
-Still missing: talk requests, appreciation notes, and a way for the partner
+Writing to someone, from Dec 18 ([insights-and-ctas.md](insights-and-ctas.md)):
+
+- For someone whose chat you brought in, Diadi suggests up to three
+  messages to send next, each with its reason and the messages it rests
+  on: a reply to something left open, thanks, follow-through, reaching out,
+  mending a tense moment, or asking to talk.
+- The Write screen (the navigation's "Write" button) also drafts a message
+  from what you say you want to say, and checks how a message might land.
+- Diadi never sends: you copy the message or open WhatsApp with it written.
+- A disagreement is handed to a talk, as the research above says it should
+  be. Nothing is suggested when a chat shows someone at risk.
+
+Still missing: appreciation notes inside Diadi, and a way for the partner
 to return without their invite link.
 
 ## What it needs underneath

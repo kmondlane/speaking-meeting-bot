@@ -689,6 +689,56 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   counts?: ChatCounts | null;
   quotes: Record<string, CitedMessage>;
+  /** Messages Diadi suggests you send next, most useful first. */
+  suggestions: MessageSuggestion[];
+  /** Suggested messages are on for this Diadi. */
+  drafts: boolean;
+  /** The last exchange is an argument still going: only mending and asking to talk. */
+  heated: boolean;
+  /** The chat shows someone may be at risk: Diadi suggests nothing. */
+  safety: boolean;
+  /** You've written since the read, so its suggestions are put away. */
+  wrote_since: boolean;
+  /** You asked Diadi not to suggest messages for this person. */
+  muted: boolean;
+}
+
+export type SuggestionKind =
+  | "reply"
+  | "thanks"
+  | "follow_through"
+  | "reach_out"
+  | "repair"
+  | "ask_talk";
+
+/** A message Diadi suggests you send. Only you see it; only you can send it. */
+export interface MessageSuggestion {
+  id: string;
+  kind: SuggestionKind;
+  /** What was said and when. Never a guess at feelings. */
+  reason: string;
+  draft: string;
+  /** For repair and ask_talk: a goal for the talk. */
+  goal?: string | null;
+  cites: string[];
+}
+
+export type DismissWhy = "wrong" | "not_now" | "not_diadis_business";
+
+/** Messages saying what you asked to say. Nothing is kept. */
+export interface MessageDrafts {
+  /** "help": your words or the chat show someone may be at risk. */
+  status: "ready" | "no_model" | "failed" | "help";
+  uses_chat: boolean;
+  drafts: { text: string; why: string }[];
+  /** Set when this goes better out loud: the drafts then ask for a talk. */
+  live: { reason: string; goal: string } | null;
+}
+
+export interface SuggestionCounts {
+  copied: number;
+  opened: number;
+  dismissed: number;
 }
 
 /** One kept chat in a line, for the home screen. Only you see it. */
@@ -698,6 +748,8 @@ export interface ChatGlance {
   read: "reading" | "ready" | "failed" | "too_few" | "off" | "no_model" | null;
   insight?: string | null;
   next_step?: { title: string; goal: string } | null;
+  /** The first message Diadi suggests sending, without its draft. */
+  suggestion?: { id: string; kind: SuggestionKind; reason: string } | null;
   messages: number;
   newest_at?: string | null;
 }

@@ -184,6 +184,21 @@ async def init_db() -> None:
                 attempted_at TEXT
             );
 
+            -- What the person did with a message Diadi suggested for a
+            -- partner (core/message_drafts.py): copied, opened in WhatsApp
+            -- or dismissed, with the reason given. suggestion_id '*' with
+            -- action 'muted' means: suggest nothing for this person. Counts
+            -- of the person's own actions only; no message text.
+            CREATE TABLE IF NOT EXISTS chat_suggestion_marks (
+                partner_id TEXT NOT NULL,
+                suggestion_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                why TEXT,
+                kind TEXT,
+                at TEXT NOT NULL,
+                PRIMARY KEY (partner_id, suggestion_id)
+            );
+
             -- Words whose messages an account doesn't want kept, as one
             -- encrypted JSON list (core/chat_store.py).
             CREATE TABLE IF NOT EXISTS chat_filters (
@@ -940,6 +955,7 @@ async def delete_partner(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
+    await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
     await db.commit()
 
@@ -959,12 +975,12 @@ async def delete_partners_of(account_id: str, session_ids: list[str]) -> None:
     """Every partner on the account or added from one of its browsers."""
     db = get_db()
     owned = "SELECT id FROM partners WHERE owner_account_id = ?"
-    for table in ("chat_messages", "chat_imports", "chat_analyses"):
+    for table in ("chat_messages", "chat_imports", "chat_analyses", "chat_suggestion_marks"):
         await db.execute(f"DELETE FROM {table} WHERE partner_id IN ({owned})", (account_id,))
     await db.execute("DELETE FROM partners WHERE owner_account_id = ?", (account_id,))
     for session_id in session_ids:
         orphan = "SELECT id FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL"
-        for table in ("chat_messages", "chat_imports", "chat_analyses"):
+        for table in ("chat_messages", "chat_imports", "chat_analyses", "chat_suggestion_marks"):
             await db.execute(f"DELETE FROM {table} WHERE partner_id IN ({orphan})", (session_id,))
         await db.execute(
             "DELETE FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL",

@@ -316,3 +316,54 @@ chat.
 - This reads the other person's new messages as they arrive, not only at the
   moment of import. The open legal question (above) covers this too, with
   more weight: the reading is now continuous.
+
+## Diadi suggests what to write (2026-12-18)
+
+Kris: "Change the rule so you can do async private coaching. Then
+everything that follows from that should be added in."
+
+The PRD's "no private coaching to one party" is replaced (PRD, section
+2.1): Diadi may help one person show up better, and may not help one
+person win. What follows from that is built:
+
+- **The read suggests messages.** Along with the insight, Diadi's read of a
+  kept chat returns up to three messages to send next: a reply to
+  something left open, thanks, follow-through, reaching out, mending a
+  tense moment, or asking to talk. Each has a reason that says what was
+  written and when, the messages it rests on, and a draft in the person's
+  own voice.
+- **The person's page leads with "Next with Dana"**: the first suggestion,
+  with "Write it" and "Call instead".
+- **Home's action is the message** when there is one ("Reply to Dana"),
+  and people with something to answer come first.
+- **The Write screen** (`/write`): pick someone; see what Diadi suggests;
+  or say what you want to say and get a draft; check how a message might
+  land; then copy it or open WhatsApp with it written. Works for people
+  added by hand too, from the person's own words alone.
+- **Diadi never sends.** WhatsApp opens with the text written and the
+  person picks the chat; Diadi never puts a phone number in a link.
+
+The limits, in the prompt and again in code:
+
+- Nothing is suggested from fewer than six messages, or when nothing is
+  open.
+- A "reply" needs a message from the other person that the reader hasn't
+  written after.
+- When the last exchange is an argument, only mending and asking to talk
+  are suggested; when someone asks for a draft about a disagreement, the
+  draft asks for a time to talk and the screen offers a call.
+- When a chat or a request shows someone at risk, nothing is drafted and
+  the screen says where to turn instead.
+- Once the person has written (live sync sees it), the read's suggestions
+  are put away until the next read. Diadi says only "you've written", not
+  that a message worked.
+- "Not this" asks why in one tap. "Not Diadi's business" stops suggestions
+  for that person.
+
+Switches: `DIADI_MESSAGE_DRAFTS=off` turns suggested messages off and keeps
+the rest of the read; `DIADI_CHAT_ANALYSIS=off` and `DIADI_CHAT_IMPORT=off`
+turn them off with everything else. Drafting from your own words and the
+tone check still work without a chat.
+
+The legal question is unchanged and heavier here: a draft uses the other
+person's messages more directly than a summary does.

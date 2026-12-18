@@ -63,6 +63,7 @@ Variables):
 | `DIADI_CHAT_IMPORT` | no | Bringing people in from WhatsApp is on. Set to `off` to switch it off; the picker and import routes then answer 404. |
 | `DIADI_LIVE_SYNC` | no | Chats brought in from WhatsApp stay current by themselves (webhook plus a sweep every `DIADI_LIVE_SYNC_MINUTES`, default 10). Set to `off` for "Sync again" only. See docs/diadi-whatsapp.md, "Live sync". |
 | `DIADI_CHAT_ANALYSIS` | no | Diadi reads the chats people bring in and shows them (only them) an insight, next steps, a summary, a goal and the moments that mattered, each citing its messages. Set to `off` to switch only this off; `DIADI_CHAT_IMPORT=off` switches it off too. Needs `OPENAI_API_KEY`. The legal read on analysing the other person's messages is still open. |
+| `DIADI_MESSAGE_DRAFTS` | no | Diadi's read also suggests messages to send next, shown only to the person who brought the chat in; Diadi never sends them. Set to `off` to switch suggested messages off and keep the rest of the read. See docs/DIADI_PRD.md, section 2.1. |
 | `DIADI_ANALYSIS_MODEL` | no | `gpt-4o`. The OpenAI model that reads chats. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |

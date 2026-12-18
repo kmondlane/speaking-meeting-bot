@@ -2,13 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Lock } from "lucide-react";
+import { ArrowRight, Lock, PenLine, Phone } from "lucide-react";
 import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { useStartTalkWithGoal } from "@/components/partners/analysis";
 import { since } from "@/components/partners/profile";
+import { suggestionAction, writePath } from "@/components/write/suggestions";
 import type { ChatGlance, HealthStatus, PartnerSummary } from "@/lib/api/types";
 
-/** Pairs that need care come first; otherwise the order the list came in. */
+/** Pairs that need care come first, then people with something to answer;
+ * otherwise the order the list came in. */
 const ATTENTION: Record<HealthStatus, number> = {
   strained: 0,
   needs_care: 1,
@@ -18,13 +20,18 @@ const ATTENTION: Record<HealthStatus, number> = {
 
 export const PEOPLE_ON_HOME = 6;
 
-export function byAttention(partners: PartnerSummary[]): PartnerSummary[] {
+export function byAttention(
+  partners: PartnerSummary[],
+  glances: Record<string, ChatGlance> = {},
+): PartnerSummary[] {
+  const waiting = (partner: PartnerSummary) =>
+    Number(partner.unread_follow_ups > 0) * 2 + Number(Boolean(glances[partner.id]?.suggestion));
   return partners
     .map((partner, index) => ({ partner, index }))
     .sort(
       (a, b) =>
         ATTENTION[a.partner.health.status] - ATTENTION[b.partner.health.status] ||
-        Number(b.partner.unread_follow_ups > 0) - Number(a.partner.unread_follow_ups > 0) ||
+        waiting(b.partner) - waiting(a.partner) ||
         a.index - b.index,
     )
     .map(({ partner }) => partner);
@@ -33,7 +40,8 @@ export function byAttention(partners: PartnerSummary[]): PartnerSummary[] {
 /**
  * The home screen's main list: each person with how the two of you are
  * doing (in words), what is known (last talk, last message), what Diadi
- * noticed in your chat (only you see that line), and one next thing to do.
+ * noticed in your chat (only you see that line), and one next thing to do:
+ * most days a message to write, with a call as the other way.
  * Laid out after the Stitch "Conversations" list (session_setup_identity_5).
  */
 export function PeopleList({
@@ -43,7 +51,7 @@ export function PeopleList({
   partners: PartnerSummary[];
   glances: Record<string, ChatGlance>;
 }) {
-  const ordered = byAttention(partners);
+  const ordered = byAttention(partners, glances);
   const shown = ordered.slice(0, PEOPLE_ON_HOME);
   return (
     <section aria-labelledby="your-people-title">
@@ -96,6 +104,9 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
     partner.health.status === "strained" || partner.health.status === "needs_care"
       ? partner.health.reasons.find((reason) => reason.tone === "concern")
       : undefined;
+  const suggestion = glance?.suggestion;
+  const quiet =
+    "inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const cta =
     "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -133,7 +144,16 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
           Diadi is reading your chat…
         </p>
       )}
-      {glance?.insight && (
+      {suggestion && (
+        <div className="mt-3" data-testid="person-suggestion">
+          <p className="font-serif text-base leading-snug">{suggestion.reason}</p>
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            From your WhatsApp chat. Only you see this.
+          </p>
+        </div>
+      )}
+      {glance?.insight && !suggestion && (
         <div className="mt-3" data-testid="person-insight">
           <p className="font-serif text-base leading-snug">{glance.insight}</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -149,6 +169,21 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
             Read {notes} new {notes === 1 ? "note" : "notes"}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
+        ) : suggestion ? (
+          <>
+            <Link href={writePath(partner.id, suggestion.id)} className={cta}>
+              <PenLine className="h-4 w-4" aria-hidden="true" />
+              {suggestionAction(suggestion.kind, partner.name)}
+            </Link>
+            <button
+              type="button"
+              className={quiet}
+              onClick={() => startTalk(glance?.next_step?.goal ?? null)}
+            >
+              <Phone className="h-4 w-4" aria-hidden="true" />
+              Call instead
+            </button>
+          </>
         ) : glance?.next_step ? (
           <button
             type="button"

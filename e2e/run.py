@@ -113,6 +113,8 @@ class Server:
             PIPECAT_INTERNAL_TOKEN=PIPECAT_TOKEN,
             PORT=API.rsplit(":", 1)[-1],
             STANDIN_WAHA_PORT=WAHA_PORT,
+            # A chat that changed is read again after seconds, not minutes.
+            STANDIN_REREAD_SECONDS="2",
             # Alice links WhatsApp from her account page (first_run).
             # The phone pass links it again from a second account of hers.
             DIADI_WHATSAPP_OWNERS=f"alice-{RUN}@example.com,{PHONE_ALICE}",
@@ -583,13 +585,18 @@ def _standin_session(status: str) -> None:
     urllib.request.urlopen(request, timeout=5).close()
 
 
+_WRITTEN = [0]
+
+
 def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
     """Someone writes in a one-to-one WhatsApp chat on the linked phone: the
     stand-in adds it to that chat and posts the gateway's signed event."""
+    # Each a second after the one before, so their order is never in doubt.
+    _WRITTEN.append(max(int(time.time()) - 600, _WRITTEN[-1] + 1))
     ask = urllib.request.Request(
         f"{WAHA}/_standin/incoming",
         data=json.dumps({"chat_id": chat_id, "phone": chat_id.split("@")[0], "text": text,
-                         "from_me": from_me, "timestamp": int(time.time())}).encode(),
+                         "from_me": from_me, "timestamp": _WRITTEN[-1]}).encode(),
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(ask, timeout=15) as r:
@@ -1821,6 +1828,100 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/account/whatsapp")
         await expect(alice.get_by_test_id("sync-live")).to_contain_text("stay current by themselves", timeout=WAIT)
 
+    async def alice_gets_help_writing_to_dana():
+        # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the
+        # chat Alice brought in, Diadi suggests what she could write next.
+        # Only she sees it, and she sends it herself. The chat needs a few
+        # more messages first; they arrive by live sync.
+        dana = "15550100021@c.us"
+        whatsapp_message(dana, "Yes please!", from_me=True)
+        whatsapp_message(dana, "Lemon or chocolate?")
+        whatsapp_message(dana, "Lemon", from_me=True)
+        whatsapp_message(dana, "Lemon it is.")
+        whatsapp_message(dana, "Are we still on for 11 on Sunday?")
+
+        # Home: the reason in a line and the action on Dana's card.
+        await alice.goto(f"{WEB}/hub")
+        card = alice.get_by_test_id("person-Dana")
+        await expect(card.get_by_test_id("person-suggestion")).to_contain_text(
+            "Dana asked if Sunday is still on", timeout=60_000
+        )
+        await expect(card.get_by_test_id("person-suggestion")).to_contain_text("Only you see this")
+        await expect(card.get_by_role("link", name="Reply to Dana")).to_be_visible()
+        await expect(card.get_by_role("button", name="Call instead")).to_be_visible()
+        await _midshot(alice, walk, "home-suggestion")
+
+        # Dana's page leads with it, with the messages it comes from.
+        await card.get_by_role("link").first.click()
+        await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
+        dana_id = alice.url.rsplit("/", 1)[-1]
+        nxt = alice.get_by_test_id("next-with")
+        await expect(nxt).to_contain_text("Reply to Dana", timeout=WAIT)
+        await expect(nxt).to_contain_text("Diadi never sends anything to Dana")
+        await _midshot(alice, walk, "next-with")
+        await nxt.get_by_role("link", name="Write it").click()
+
+        # Write starts with the suggested words, which Alice can change.
+        await alice.wait_for_url(re.compile(r".*/write\?partner=.*"), timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
+        message = alice.locator("#your-message")
+        await expect(message).to_have_value("Yes, still on for Sunday! We'll bring the kids.", timeout=WAIT)
+        await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
+        await message.fill("Yes, still on for Sunday! See you at 11.")
+        # Diadi never sends: the button opens WhatsApp with the text, and no
+        # number is in the link (phone numbers never go in URLs).
+        send = alice.get_by_role("link", name="Open in WhatsApp")
+        href = await send.get_attribute("href")
+        assert href == "https://wa.me/?text=" + urllib.parse.quote(
+            "Yes, still on for Sunday! See you at 11.", safe="!'()*"
+        ), href
+        assert "5550100021" not in await alice.content()
+        assert not waha_calls("send_text") or all(
+            c["chat_id"] != dana for c in waha_calls("send_text")
+        ), "Diadi wrote to Dana itself"
+        await alice.get_by_role("button", name="How might this land?").click()
+        await expect(alice.get_by_test_id("message-check")).to_contain_text("Needs care", timeout=WAIT)
+        await _midshot(alice, walk, "write")
+
+        # In her own words: Diadi drafts, and says when a call is better.
+        await alice.locator("#write-about").fill("I can't make Sunday and want another day")
+        await alice.get_by_role("button", name="Draft it").click()
+        drafts = alice.get_by_test_id("drafts")
+        await expect(drafts).to_contain_text("Could we do Saturday instead?", timeout=WAIT)
+        await expect(drafts).to_contain_text("Nothing you asked here is kept.")
+        await drafts.get_by_role("button", name="Use this").first.click()
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        await alice.locator("#write-about").fill("Tell Dana she was wrong about the rota")
+        await alice.get_by_role("button", name="Draft it").click()
+        await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)
+        await expect(drafts.get_by_role("button", name="Plan a call with Dana")).to_be_visible()
+
+        # The Write list puts the person Diadi has something for first.
+        await alice.goto(f"{WEB}/write")
+        await expect(alice.get_by_role("heading", name="Write", exact=True)).to_be_visible(timeout=WAIT)
+        rows = alice.get_by_role("list", name="Your people").get_by_role("listitem")
+        await expect(rows.first).to_contain_text("Dana asked if Sunday is still on", timeout=WAIT)
+        await expect(alice.get_by_test_id("write-to-Eli")).to_contain_text("Start from your own words")
+
+        # Nobody else can ask for a draft: another browser, without her session.
+        other = await alice.context.browser.new_context(ignore_https_errors=LOCAL_TLS)
+        try:
+            stranger = await other.new_page()
+            await stranger.goto(f"{WEB}/hub")
+            status = await stranger.evaluate(
+                "async () => (await fetch('/api/partners/" + dana_id + "/write/draft', {method: 'POST', "
+                "headers: {'Content-Type': 'application/json'}, credentials: 'include', "
+                "body: JSON.stringify({about: 'hello'})})).status"
+            )
+            assert status == 404, status
+        finally:
+            await other.close()
+
+        # Alice answers on WhatsApp herself: the suggestion is put away.
+        whatsapp_message(dana, "Yes! See you at 11.", from_me=True)
+        await alice.goto(f"{WEB}/partners/{dana_id}")
+        await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli"):
@@ -1855,6 +1956,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
+    await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

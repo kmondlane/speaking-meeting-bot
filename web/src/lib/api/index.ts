@@ -10,3 +10,4 @@ export * from "./whatsapp";
 export type * from "./types";
 export * from "./profile";
 export * from "./coach";
+export * from "./write";
