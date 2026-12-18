@@ -18,7 +18,7 @@ export default function ArtifactsPage() {
   const { data, error, isLoading } = useQuery({ queryKey: ["artifacts"], queryFn: getAllArtifacts });
 
   return (
-    <div className="page page-default flex flex-col">
+    <div className="page page-wide flex flex-col">
       <header className="flex items-center justify-between pb-6">
         <Link
           href="/partners"
@@ -45,7 +45,7 @@ export default function ArtifactsPage() {
           Files you add to your calls show up here.
         </p>
       )}
-      <div className="mt-8 space-y-4">
+      <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         {data?.people.map((person, index) => (
           <Person key={person.partner_id} person={person} startOpen={index === 0} />
         ))}

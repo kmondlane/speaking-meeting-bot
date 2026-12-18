@@ -86,7 +86,7 @@ export default function GoalsPage() {
   const rest = shown.filter((g) => g !== next);
 
   return (
-    <div className="page page-default flex flex-col gap-6">
+    <div className="page page-wide flex flex-col gap-6">
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-serif text-4xl font-bold">Goals</h1>
         <button
@@ -112,7 +112,7 @@ export default function GoalsPage() {
         />
       )}
 
-      <label className="relative block">
+      <label className="relative block w-full lg:max-w-xl">
         <span className="sr-only">Search goals</span>
         <Search className="absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <input
@@ -167,15 +167,30 @@ export default function GoalsPage() {
         </p>
       )}
 
-      {next && <NextGoal goal={next} />}
-      <ul className="space-y-4" aria-label="Goals">
-        {rest.map((goal) => (
-          <li key={goal.id}>
-            <GoalCard goal={goal} />
-          </li>
-        ))}
-      </ul>
-      <GoalProposals proposals={proposed} />
+      {/* On a laptop: your goals on the left, what Diadi suggests beside them.
+          With only one of the two, it keeps a readable width. */}
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-6 lg:items-start lg:gap-x-10",
+          shown.length > 0 && proposed.length > 0
+            ? "lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]"
+            : "lg:max-w-3xl",
+        )}
+      >
+        {shown.length > 0 && (
+          <div className="min-w-0 space-y-6">
+            {next && <NextGoal goal={next} />}
+            <ul className="space-y-4" aria-label="Goals">
+              {rest.map((goal) => (
+                <li key={goal.id}>
+                  <GoalCard goal={goal} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <GoalProposals proposals={proposed} />
+      </div>
     </div>
   );
 }

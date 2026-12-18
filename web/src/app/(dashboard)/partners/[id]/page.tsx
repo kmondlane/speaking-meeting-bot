@@ -121,11 +121,14 @@ export default function PartnerPage() {
             </header>
 
             <Lead partner={data} />
-            <PartnerGoals partner={data} />
           </div>
 
-          <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:min-w-0 lg:space-y-6">
-            <div className="order-2 min-w-0 space-y-6 lg:order-none">
+          <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
+            {/* After the lead card on a phone; under the glance on a laptop. */}
+            <div className="order-1 min-w-0 space-y-6 empty:hidden lg:order-2">
+              <PartnerGoals partner={data} />
+            </div>
+            <div className="order-2 min-w-0 space-y-6 lg:order-1">
               <AtAGlance partner={data} />
               <KeepInMind partner={data} />
               {/* Two panels a row where there's room: a tablet, and a
@@ -137,7 +140,7 @@ export default function PartnerPage() {
               </div>
             </div>
 
-            <div className="order-4 min-w-0 space-y-6 lg:order-none">
+            <div className="order-4 min-w-0 space-y-6 empty:hidden lg:order-3">
               {data.talks.length > 0 && <TalksTogether talks={data.talks} />}
 
               <PartnerArtifactsSection partner={data} />

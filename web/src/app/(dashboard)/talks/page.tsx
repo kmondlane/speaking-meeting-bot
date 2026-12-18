@@ -32,7 +32,7 @@ export default function CallsPage() {
       )
     : talks;
   return (
-    <div className="page page-default space-y-6">
+    <div className="page page-wide space-y-6">
       <Button asChild variant="ghost" size="sm" className="md:min-h-11">
         <Link href="/hub">
           <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -45,7 +45,7 @@ export default function CallsPage() {
         <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
       )}
       {talks.length > 1 && (
-        <SearchBar value={search} onChange={setSearch} placeholder="Search calls" />
+        <SearchBar value={search} onChange={setSearch} placeholder="Search calls" className="lg:max-w-xl" />
       )}
       {data &&
         (words && shown.length === 0 ? (

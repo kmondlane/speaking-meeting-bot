@@ -20,9 +20,8 @@ interface AppLayoutProps {
  * - Content takes full width with padding at bottom for nav bar
  *
  * On desktop (>= md breakpoint):
- * - Collapsible side rail on the left
- * - Collapsed: Icon-only vertical rail (64px width)
- * - Expanded: Full sidebar with labels (256px width)
+ * - Side rail on the left that stays in place while the page scrolls
+ * - Labels under the icons, or beside them from the "rail" breakpoint
  *
  * Accessibility:
  * - Skip link for keyboard navigation (visible on focus)
@@ -31,17 +30,17 @@ interface AppLayoutProps {
  */
 export function AppLayout({ children, className }: AppLayoutProps) {
   // The live room is focus mode on a phone: its own controls sit at the
-  // bottom, so the app's bottom bar steps aside.
+  // bottom, so the app's bottom bar steps aside. The rail turns dark with it.
   const pathname = usePathname() ?? "";
   const focus = /^\/talks\/[^/]+\/live/.test(pathname);
 
   return (
-    <div className={cn("flex min-h-screen bg-background", focus && "max-md:min-h-[100dvh]")}>
+    <div className={cn("flex min-h-screen bg-background", focus && "max-md:min-h-[100dvh] md:bg-[#0e1012]")}>
       {/* Skip link for keyboard navigation */}
       <SkipLink />
 
       {/* Desktop side rail - hidden on mobile */}
-      <SideRail />
+      <SideRail className={focus ? "dark" : undefined} />
 
       {/* Main content area */}
       <main

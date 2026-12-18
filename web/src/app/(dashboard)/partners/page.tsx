@@ -27,7 +27,7 @@ export default function PartnersPage() {
   });
 
   return (
-    <div className="page page-default space-y-6">
+    <div className="page page-wide space-y-6">
       <header>
         <div className="flex items-center justify-between gap-4">
           <h1 className="font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
@@ -66,14 +66,14 @@ export default function PartnersPage() {
       )}
 
       {data && data.partners.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
           {data.partners.map((partner) => (
             <li key={partner.id}>
               <Link
                 href={`/partners/${partner.id}`}
-                className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="block h-full rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Card className="hover:bg-muted/40 transition-colors">
+                <Card className="h-full hover:bg-muted/40 transition-colors">
                   <CardContent className="flex items-center gap-4 py-4">
                     <PartnerAvatar
                       partnerId={partner.id}

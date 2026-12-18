@@ -10,83 +10,38 @@ export interface NavItemProps {
   icon: LucideIcon;
   label: string;
   isActive?: boolean;
-  isExpanded?: boolean;
-  onClick?: () => void;
 }
 
-export function NavItem({
-  href,
-  icon: Icon,
-  label,
-  isActive = false,
-  isExpanded = false,
-  onClick,
-}: NavItemProps) {
+/**
+ * One place to go in the side rail. The label always shows: under the icon in
+ * the narrow rail, beside it in the wide one. Where you are is sage, as in the
+ * Stitch bottom bar.
+ */
+export function NavItem({ href, icon: Icon, label, isActive = false }: NavItemProps) {
   return (
     <Link
       href={href}
-      onClick={onClick}
-      aria-label={!isExpanded ? label : undefined}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+        "group flex flex-col items-center gap-1 rounded-2xl py-1 text-[11px] font-semibold transition-colors",
+        "rail:flex-row rail:gap-3 rail:rounded-full rail:px-4 rail:py-3 rail:text-sm",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        // The rail is dark: inactive items stay light enough to read (4.5:1 or more).
         isActive
-          ? "bg-accent text-accent-foreground"
-          : "text-sidebar-foreground/80 hover:bg-white/10 hover:text-sidebar-foreground",
-        !isExpanded && "justify-center"
+          ? "text-foreground rail:bg-primary rail:text-primary-foreground"
+          : "text-muted-foreground hover:text-foreground rail:hover:bg-muted",
       )}
-      title={!isExpanded ? label : undefined}
     >
-      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-      {isExpanded ? (
-        <span>{label}</span>
-      ) : (
-        <span className="sr-only">{label}</span>
-      )}
+      <span
+        className={cn(
+          "flex h-9 w-14 items-center justify-center rounded-full transition-colors rail:h-auto rail:w-auto rail:bg-transparent",
+          isActive
+            ? "bg-primary text-primary-foreground"
+            : "group-hover:bg-muted rail:group-hover:bg-transparent",
+        )}
+      >
+        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+      </span>
+      {label}
     </Link>
-  );
-}
-
-export interface NavItemButtonProps {
-  icon: LucideIcon;
-  label: string;
-  isActive?: boolean;
-  isExpanded?: boolean;
-  onClick?: () => void;
-}
-
-export function NavItemButton({
-  icon: Icon,
-  label,
-  isActive = false,
-  isExpanded = false,
-  onClick,
-}: NavItemButtonProps) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={!isExpanded ? label : undefined}
-      aria-pressed={isActive}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        // The rail is dark: inactive items stay light enough to read (4.5:1 or more).
-        isActive
-          ? "bg-accent text-accent-foreground"
-          : "text-sidebar-foreground/80 hover:bg-white/10 hover:text-sidebar-foreground",
-        !isExpanded && "justify-center"
-      )}
-      title={!isExpanded ? label : undefined}
-    >
-      <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-      {isExpanded ? (
-        <span>{label}</span>
-      ) : (
-        <span className="sr-only">{label}</span>
-      )}
-    </button>
   );
 }

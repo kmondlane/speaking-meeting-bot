@@ -139,8 +139,8 @@ export default function HubPage() {
 
         <div
           className={cn(
-            "order-3 min-w-0 space-y-6 lg:order-none lg:col-start-2",
-            primaryActiveTalk ? "lg:row-start-2" : "lg:row-start-1",
+            "order-3 min-w-0 space-y-6 lg:sticky lg:top-10 lg:order-none lg:col-start-2",
+            primaryActiveTalk ? "lg:row-start-2" : "lg:row-span-2 lg:row-start-1",
           )}
         >
           <StartTalkCard />

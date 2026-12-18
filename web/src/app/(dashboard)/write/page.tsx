@@ -116,7 +116,7 @@ function PickSomeone() {
     .map(({ partner }) => partner);
 
   return (
-    <div className="page page-default space-y-6">
+    <div className="page page-wide space-y-6">
       <header>
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">Write</h1>
         <p className="mt-2 max-w-prose text-muted-foreground">
@@ -149,7 +149,7 @@ function PickSomeone() {
       )}
 
       {ordered.length > 0 && (
-        <ul className="space-y-3" aria-label="Your people">
+        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4" aria-label="Your people">
           {ordered.map((partner) => (
             <PersonRow key={partner.id} partner={partner} glance={glances[partner.id]} />
           ))}
@@ -179,7 +179,7 @@ function PersonRow({ partner, glance }: { partner: PartnerSummary; glance?: Chat
       <Link
         href={writePath(partner.id, suggestion?.id)}
         data-testid={`write-to-${partner.name}`}
-        className="flex items-center gap-4 rounded-[24px] bg-card p-4 shadow-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="flex h-full items-center gap-4 rounded-[24px] bg-card p-4 shadow-card transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <PartnerAvatar
           partnerId={partner.id}
@@ -213,7 +213,7 @@ function WriteTo({ partnerId, suggestionId }: { partnerId: string; suggestionId:
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
   return (
-    <div className="page page-default space-y-6">
+    <div className="page page-wide space-y-6">
       <Button asChild variant="ghost" size="sm" className="md:min-h-11">
         <Link href="/write">
           <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -341,9 +341,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const outgoing = withQuote(text, quoting ? replyTo : null);
   const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
 
+  // On a laptop: what Diadi suggests on the left, the message itself beside it.
+  // With nothing suggested, the message has the page to itself.
   return (
-    <>
-      <header className="flex items-center gap-4">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-x-10 lg:has-[>[data-ideas]:empty]:max-w-3xl lg:has-[>[data-ideas]:empty]:grid-cols-1">
+      <header className="flex items-center gap-4 lg:col-span-full">
         <PartnerAvatar
           partnerId={partner.id}
           name={partner.name}
@@ -358,6 +360,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         </div>
       </header>
 
+      <div data-ideas className="min-w-0 space-y-6 empty:hidden">
       {ready && <Suggested partner={partner} analysis={ready} picked={from?.id} onUse={use} />}
       {analysis?.status === "reading" && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -366,9 +369,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         </p>
       )}
 
+      </div>
+
       <section
         aria-labelledby="your-message-title"
-        className="rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+        className="min-w-0 rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] lg:sticky lg:top-10"
       >
         <Label htmlFor="your-message" id="your-message-title" className="font-serif text-xl font-semibold">
           Your message
@@ -521,7 +526,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         )}
         <YouSend name={partner.name} className="mt-4" />
       </section>
-    </>
+    </div>
   );
 }
 

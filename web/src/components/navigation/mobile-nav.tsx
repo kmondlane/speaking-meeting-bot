@@ -31,7 +31,7 @@ export function MobileNav({ className }: MobileNavProps) {
         className
       )}
     >
-      <div className="flex w-full items-center justify-around px-1 py-2">
+      <div className="flex w-full items-center justify-around px-1 py-2 max-[359px]:px-0">
         {/* Home button */}
         <MobileNavItem
           href={MOBILE_NAV_ITEMS[0].href}
@@ -44,7 +44,7 @@ export function MobileNav({ className }: MobileNavProps) {
         <div
           role="group"
           aria-label="Start something"
-          className="-mt-7 flex shrink-0 items-start gap-1.5 rounded-full bg-background/95 px-1.5 pt-1"
+          className="-mt-7 flex shrink-0 items-start gap-1.5 rounded-full bg-background/95 px-1.5 pt-1 max-[359px]:gap-1 max-[359px]:px-1"
         >
           {START_ACTIONS.map(({ href, icon: Icon, label }) => (
             <Link
@@ -57,7 +57,7 @@ export function MobileNav({ className }: MobileNavProps) {
             >
               <span
                 className={cn(
-                  "flex h-12 w-12 items-center justify-center rounded-full",
+                  "flex h-12 w-12 items-center justify-center rounded-full max-[359px]:h-11 max-[359px]:w-11",
                   "bg-secondary text-secondary-foreground shadow-elevated",
                   "transition-colors group-hover:bg-secondary/90"
                 )}
@@ -123,6 +123,8 @@ function MobileNavItem({
       href={href}
       className={cn(
         "flex min-h-11 min-w-11 flex-col items-center justify-center gap-1 px-1 py-2 text-xs transition-colors",
+        // Seven things across a 320px screen
+        "max-[359px]:px-0 max-[359px]:text-[10px]",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg",
         isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground"
       )}

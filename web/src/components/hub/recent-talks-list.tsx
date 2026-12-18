@@ -167,7 +167,7 @@ export function RecentTalksList({
       </div>
 
       {/* Talks list */}
-      <div className="space-y-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
         {displayedTalks.map((talk) => (
           <TalkListItem key={talk.id} talk={talk} />
         ))}

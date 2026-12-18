@@ -144,7 +144,7 @@ export function AtAGlance({ partner }: { partner: PartnerDetail }) {
       <dl
         className={cn(
           "grid grid-cols-2 gap-3",
-          four ? "sm:grid-cols-4 lg:grid-cols-2 2xl:grid-cols-4" : "sm:grid-cols-3",
+          four ? "sm:grid-cols-4 lg:grid-cols-2" : "sm:grid-cols-3",
         )}
       >
         {items.map((item) => (

@@ -215,7 +215,7 @@ function PreTalkView({
   const readinessItems = createReadinessItems(partner.hasConsented, talk.platform, talk.meetingUrl);
 
   return (
-    <div className="page page-default">
+    <div className="page page-wide">
       <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Setup</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
@@ -229,21 +229,24 @@ function PreTalkView({
         </div>
       )}
 
-      <WaitingRoom
-        partnerName={partner.name}
-        partnerStatus={partnerStatus}
-        readinessItems={readinessItems}
-        inviteLink={inviteLink}
-        meetingUrl={talk.meetingUrl}
-        goal={talk.goal}
-        onStartSession={canStart ? onStartTalk : undefined}
-        isStarting={isStarting}
-        className="max-w-none"
-      />
+      {/* On a laptop: starting the call stays in view beside getting ready for it. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+        <WaitingRoom
+          partnerName={partner.name}
+          partnerStatus={partnerStatus}
+          readinessItems={readinessItems}
+          inviteLink={inviteLink}
+          meetingUrl={talk.meetingUrl}
+          goal={talk.goal}
+          onStartSession={canStart ? onStartTalk : undefined}
+          isStarting={isStarting}
+          className="min-w-0 max-w-none lg:sticky lg:top-10"
+        />
 
-      <div className="mt-6 space-y-6">
-        <TalkPrep talkId={talk.id} partnerName={partner.name} />
-        <WhatsAppChat talkId={talk.id} />
+        <div className="min-w-0 space-y-6">
+          <TalkPrep talkId={talk.id} partnerName={partner.name} />
+          <WhatsAppChat talkId={talk.id} />
+        </div>
       </div>
     </div>
   );
@@ -412,7 +415,7 @@ function PostTalkView({
 
         {/* On a laptop: what was agreed on the left, what happens next on the right. */}
         <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
-          <div className="min-w-0 space-y-6">
+          <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
             {/* Key Agreements Section */}
             <KeyAgreements agreements={summary.keyAgreements} />
 

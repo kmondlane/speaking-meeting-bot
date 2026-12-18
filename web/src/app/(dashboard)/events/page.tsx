@@ -90,7 +90,7 @@ export default function EventsPage() {
       ];
 
   return (
-    <div className="page page-default flex flex-col gap-6">
+    <div className="page page-wide flex flex-col gap-6">
       <header className="flex items-center justify-between">
         <h1 className="font-serif text-4xl font-bold">Events</h1>
         <Link
@@ -102,111 +102,118 @@ export default function EventsPage() {
         </Link>
       </header>
 
-      <label className="relative block">
-        <span className="sr-only">Search events</span>
-        <Search className="absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search calls or people…"
-          className="min-h-14 w-full rounded-full border border-border bg-card pl-14 pr-5 text-base shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        />
-      </label>
+      {/* On a laptop: the week stays in view beside the list of calls. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-10">
+        <div className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-10">
+          <label className="relative block">
+            <span className="sr-only">Search events</span>
+            <Search className="absolute left-5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search calls or people…"
+              className="min-h-14 w-full rounded-full border border-border bg-card pl-14 pr-5 text-base shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </label>
 
-      <section aria-label="Week">
-        <div className="flex items-center justify-between">
-          <p className="font-serif text-sm font-bold uppercase tracking-widest text-muted-foreground">
-            {weekStart.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-          </p>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Previous week"
-              onClick={() => setWeekStart(addDays(weekStart, -7))}
-              className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted"
-            >
-              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setWeekStart(addDays(today, -today.getDay()));
-                setPicked(null);
-              }}
-              className="min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 hover:text-primary"
-            >
-              Today
-            </button>
-            <button
-              type="button"
-              aria-label="Next week"
-              onClick={() => setWeekStart(addDays(weekStart, 7))}
-              className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted"
-            >
-              <ChevronRight className="h-5 w-5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-        <ol className="mt-2 grid grid-cols-7 gap-1">
-          {week.map((d) => {
-            const isPicked = picked && sameDay(picked, d);
-            const isToday = sameDay(d, today);
-            const busy = allEvents.some((e) => sameDay(e.at, d));
-            return (
-              <li key={d.toISOString()}>
+          <section aria-label="Week">
+            <div className="flex items-center justify-between">
+              <p className="font-serif text-sm font-bold uppercase tracking-widest text-muted-foreground">
+                {weekStart.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+              </p>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  aria-pressed={!!isPicked}
-                  aria-label={`${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${busy ? ", has calls" : ""}`}
-                  onClick={() => setPicked(isPicked ? null : d)}
-                  className="flex w-full flex-col items-center gap-1 rounded-2xl py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="Previous week"
+                  onClick={() => setWeekStart(addDays(weekStart, -7))}
+                  className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted"
                 >
-                  <span className={cn("text-xs", isToday ? "font-bold text-foreground" : "text-muted-foreground")}>
-                    {d.toLocaleDateString(undefined, { weekday: "short" })}
-                  </span>
-                  <span
-                    className={cn(
-                      "flex h-10 w-10 items-center justify-center rounded-full text-base font-semibold",
-                      isPicked ? "bg-foreground text-background" : isToday ? "bg-primary text-primary-foreground" : "",
-                    )}
-                  >
-                    {d.getDate()}
-                  </span>
-                  <span className={cn("h-1.5 w-1.5 rounded-full", busy ? "bg-primary" : "bg-transparent")} aria-hidden="true" />
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                 </button>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
-
-      {isLoading && <div className="h-40 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}
-      {error && <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />}
-
-      {data &&
-        sections.map((section) => (
-          <section key={section.title} aria-label={section.title} className="space-y-4">
-            <h2 className="font-serif text-3xl font-semibold">{section.title}</h2>
-            {section.events.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing scheduled.</p>
-            ) : (
-              <ul className="space-y-4">
-                {section.events.map((event) => (
-                  <li key={event.item.id}>
-                    <EventCard event={event} today={today} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWeekStart(addDays(today, -today.getDay()));
+                    setPicked(null);
+                  }}
+                  className="min-h-11 px-2 text-sm font-semibold text-foreground underline underline-offset-4 hover:text-primary"
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next week"
+                  onClick={() => setWeekStart(addDays(weekStart, 7))}
+                  className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted"
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <ol className="mt-2 grid grid-cols-7 gap-1">
+              {week.map((d) => {
+                const isPicked = picked && sameDay(picked, d);
+                const isToday = sameDay(d, today);
+                const busy = allEvents.some((e) => sameDay(e.at, d));
+                return (
+                  <li key={d.toISOString()}>
+                    <button
+                      type="button"
+                      aria-pressed={!!isPicked}
+                      aria-label={`${d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}${busy ? ", has calls" : ""}`}
+                      onClick={() => setPicked(isPicked ? null : d)}
+                      className="flex w-full flex-col items-center gap-1 rounded-2xl py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className={cn("text-xs", isToday ? "font-bold text-foreground" : "text-muted-foreground")}>
+                        {d.toLocaleDateString(undefined, { weekday: "short" })}
+                      </span>
+                      <span
+                        className={cn(
+                          "flex h-10 w-10 items-center justify-center rounded-full text-base font-semibold",
+                          isPicked ? "bg-foreground text-background" : isToday ? "bg-primary text-primary-foreground" : "",
+                        )}
+                      >
+                        {d.getDate()}
+                      </span>
+                      <span className={cn("h-1.5 w-1.5 rounded-full", busy ? "bg-primary" : "bg-transparent")} aria-hidden="true" />
+                    </button>
                   </li>
-                ))}
-              </ul>
-            )}
+                );
+              })}
+            </ol>
           </section>
-        ))}
+        </div>
 
-      {data && allEvents.length === 0 && (
-        <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Calls with a time show up here. Give your next call a time when you set it up.
-        </p>
-      )}
+        <div className="flex min-w-0 flex-col gap-6">
+          {isLoading && <div className="h-40 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}
+          {error && <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />}
+
+          {data &&
+            sections.map((section) => (
+              <section key={section.title} aria-label={section.title} className="space-y-4">
+                <h2 className="font-serif text-3xl font-semibold">{section.title}</h2>
+                {section.events.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nothing scheduled.</p>
+                ) : (
+                  <ul className="space-y-4">
+                    {section.events.map((event) => (
+                      <li key={event.item.id}>
+                        <EventCard event={event} today={today} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+
+          {data && allEvents.length === 0 && (
+            <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              Calls with a time show up here. Give your next call a time when you set it up.
+            </p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
