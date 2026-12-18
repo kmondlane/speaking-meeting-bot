@@ -46,6 +46,9 @@ QUIET_SECONDS = 4.0
 SWEEP_MINUTES = 10.0
 
 _pending: dict[str, asyncio.Task] = {}
+# Looks past their quiet wait and reading the phone. Kept apart from _pending
+# so a new event can ask for another look, and forget() can still stop this one.
+_looking: dict[str, set[asyncio.Task]] = {}
 # The phone's "last message" time for a chat when it was last looked at, so
 # a message that isn't kept (a word left out) doesn't cause a look per sweep.
 _looked: dict[str, str] = {}
@@ -156,6 +159,10 @@ async def on_event(event: dict) -> str:
     return "chat will be read"
 
 
+def _all_looking() -> list[asyncio.Task]:
+    return [task for tasks in _looking.values() for task in tasks]
+
+
 def nudge(partner_id: str, chat_id: str, delay: Optional[float] = None) -> None:
     """Look at one kept chat again after a short quiet, once however many
     events arrive meanwhile."""
@@ -172,14 +179,22 @@ async def _look(partner_id: str, chat_id: str, delay: float) -> None:
         # From here a new event may ask for another look.
         if _pending.get(partner_id) is asyncio.current_task():
             _pending.pop(partner_id, None)
+        _looking.setdefault(partner_id, set()).add(asyncio.current_task())
         await refresh(partner_id, chat_id)
     except asyncio.CancelledError:
         raise
     except Exception as exc:  # never the details: they could name a person
         logger.warning(f"[CHATS] Keeping a chat current failed: {type(exc).__name__}")
+        # The look didn't happen: let the next sweep try this chat again.
+        _looked.pop(partner_id, None)
     finally:
         if _pending.get(partner_id) is asyncio.current_task():
             _pending.pop(partner_id, None)
+        mine = _looking.get(partner_id)
+        if mine is not None:
+            mine.discard(asyncio.current_task())
+            if not mine:
+                _looking.pop(partner_id, None)
 
 
 async def refresh(partner_id: str, chat_id: str) -> int:
@@ -266,11 +281,12 @@ def start() -> None:
 
 async def stop() -> None:
     global _loop_task
-    tasks: list[Any] = list(_pending.values())
+    tasks: list[Any] = [*_pending.values(), *_all_looking()]
     if _loop_task is not None:
         tasks.append(_loop_task)
     _loop_task = None
     _pending.clear()
+    _looking.clear()
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
@@ -278,20 +294,21 @@ async def stop() -> None:
 
 def forget(partner_id: str) -> None:
     """Stop looking at a chat that is being forgotten or removed."""
-    task = _pending.pop(partner_id, None)
-    if task is not None and task is not asyncio.current_task():
-        task.cancel()
+    for task in (_pending.pop(partner_id, None), *_looking.pop(partner_id, ())):
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
     _looked.pop(partner_id, None)
 
 
 async def wait() -> None:
     """Tests: let every look that was asked for finish."""
-    while _pending:
-        await asyncio.gather(*list(_pending.values()), return_exceptions=True)
+    while _pending or _looking:
+        await asyncio.gather(*_pending.values(), *_all_looking(), return_exceptions=True)
 
 
 def reset_for_tests() -> None:
     global _checked_at
     _pending.clear()
+    _looking.clear()
     _looked.clear()
     _checked_at = None

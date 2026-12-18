@@ -221,3 +221,27 @@ def test_a_chat_that_changed_is_read_by_diadi_again(client, phone, model, live, 
     time.sleep(0.3)
     assert len(model.calls) == 2
     assert "Great" in model.calls[1]["messages"][1]["content"]
+
+
+def test_a_look_that_failed_is_tried_again_by_the_next_sweep(client, phone, live):
+    """The sweep is what catches a missed look, so a look that failed must
+    not count as done."""
+    from core.whatsapp_gateway import WhatsAppError
+
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": [ANA]})
+    (ana,) = [p["partner_id"] for p in _wait_done(client)]
+    phone.messages[ANA].append(ChatMessage("m4", True, "2026-12-16T09:00:00+00:00", "On my way"))
+    phone.chats[0] = ChatSummary(ANA, "Ana", "2026-12-16T09:00:00+00:00")
+    read = phone.chat_messages
+
+    async def down(chat_id, limit):
+        raise WhatsAppError("down")
+
+    phone.chat_messages = down
+    assert client.portal.call(live_sync.sweep) == 1
+    client.portal.call(live_sync.wait)
+    assert client.get(f"/partners/{ana}/history").json()["messages"] == 3
+    phone.chat_messages = read
+    assert client.portal.call(live_sync.sweep) == 1
+    _kept(client, ana, 4)

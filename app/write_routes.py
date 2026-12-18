@@ -19,9 +19,10 @@ and send it from your own WhatsApp.
 The suggestions themselves come with the read (GET /partners/{id}/analysis).
 """
 
+import re
 from typing import Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 
 from app.diadi_access import limit, me, my_partner_row, stored_partners
 from app.diadi_models import (
@@ -36,6 +37,8 @@ from core import chat_analysis, chat_store, message_drafts, talk_coach
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
+
+_SUGGESTION_ID = re.compile(r"[0-9a-f]{12}")
 
 
 async def _kept_chat(row: dict) -> Optional[list]:
@@ -96,6 +99,10 @@ async def mark_suggestion(
     good; "not Diadi's business" also stops suggestions for this person."""
     await my_partner_row(partner_id, client_request)
     limit(client_request, "suggestion_mark", 300, "Too many changes. Try again later.")
+    # Only ids Diadi makes (chat_analysis._suggestions): never "*", which
+    # means "muted", and never text of the caller's choosing.
+    if not _SUGGESTION_ID.fullmatch(suggestion_id):
+        raise HTTPException(status_code=404, detail="Suggestion not found")
     await message_drafts.mark(partner_id, suggestion_id, body.action, body.why, body.kind)
 
 

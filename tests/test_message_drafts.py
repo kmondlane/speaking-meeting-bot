@@ -231,6 +231,10 @@ def test_a_dismissed_suggestion_stays_away_and_counts(client, phone, model):
     assert client.get("/chats/suggestion-counts").json() == {"copied": 1, "opened": 0, "dismissed": 1}
     bad = client.post(f"/partners/{ana}/suggestions/x/mark", json={"action": "sent"})
     assert bad.status_code == 422
+    # Only ids Diadi made: "*" is how muting is kept, and isn't a suggestion.
+    star = client.post(f"/partners/{ana}/suggestions/*/mark", json={"action": "copied"})
+    assert star.status_code == 404
+    assert client.get(f"/partners/{ana}/analysis").json()["muted"] is False
 
 
 def test_not_diadis_business_stops_suggestions_for_that_person(client, phone, model):
