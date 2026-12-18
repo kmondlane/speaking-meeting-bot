@@ -583,6 +583,19 @@ def _standin_session(status: str) -> None:
     urllib.request.urlopen(request, timeout=5).close()
 
 
+def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
+    """Someone writes in a one-to-one WhatsApp chat on the linked phone: the
+    stand-in adds it to that chat and posts the gateway's signed event."""
+    ask = urllib.request.Request(
+        f"{WAHA}/_standin/incoming",
+        data=json.dumps({"chat_id": chat_id, "phone": chat_id.split("@")[0], "text": text,
+                         "from_me": from_me, "timestamp": int(time.time())}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(ask, timeout=15) as r:
+        return json.loads(r.read())
+
+
 def waha_calls(op: str) -> list:
     """What Diadi asked of the stand-in WhatsApp gateway, oldest first."""
     import json as _json
@@ -1563,8 +1576,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.wait_for_url("**/history", timeout=WAIT)
         await expect(alice.get_by_role("heading", name=re.compile("Sync history with"))).to_contain_text("Dana")
         whatsapp = alice.get_by_role("region", name="WhatsApp")
-        await expect(whatsapp.get_by_text("Connected")).to_be_visible(timeout=WAIT)
-        await assert_readable(whatsapp.get_by_text("Connected"))
+        # Brought in from the phone, so it stays current by itself.
+        await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
+        await assert_readable(whatsapp.get_by_test_id("chat-source"))
+        await expect(whatsapp.get_by_test_id("chat-live")).to_contain_text("Nothing to press")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
@@ -1776,6 +1791,38 @@ async def first_run(alice: Page, walk: Walk) -> None:
         finally:
             await other.close()
 
+    async def dana_writes_and_diadi_keeps_up():
+        # Live sync (core/live_sync.py): Dana writes on WhatsApp, the gateway
+        # tells Diadi a message came, and Diadi reads that chat again from
+        # the phone by itself. Alice presses nothing.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        chat = alice.get_by_role("region", name="WhatsApp history")
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("3", timeout=WAIT)
+        read_before = len(waha_calls("chat_messages"))
+        answer = whatsapp_message("15550100021@c.us", "Shall I bring a cake on Sunday?")
+        assert answer.get("outcome") == "chat will be read", answer
+        # The page finds out by itself too: no reload, no "Sync again".
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("4", timeout=60_000)
+        assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
+        await chat.get_by_role("link", name=re.compile("Chat history")).click()
+        await alice.wait_for_url("**/history", timeout=WAIT)
+        whatsapp = alice.get_by_role("region", name="WhatsApp")
+        await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
+        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4")
+        await _midshot(alice, walk, "live-sync")
+
+        # A message in a chat Alice didn't bring in (Fran) is not read, and
+        # neither is Eli's, whose chat she had Diadi forget.
+        for other in ("15550100023@c.us", "15550100022@c.us"):
+            answer = whatsapp_message(other, "Not for Diadi")
+            assert answer.get("outcome") != "chat will be read", answer
+        await asyncio.sleep(6)
+        assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
+
+        await alice.goto(f"{WEB}/account/whatsapp")
+        await expect(alice.get_by_test_id("sync-live")).to_contain_text("stay current by themselves", timeout=WAIT)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli"):
@@ -1809,6 +1856,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
     await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
+    await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 
