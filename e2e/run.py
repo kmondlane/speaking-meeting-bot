@@ -1924,6 +1924,49 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners/{dana_id}")
         await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
 
+    async def keeps_a_proposed_goal():
+        # With no goal open with Dana, Diadi proposes one from her chat, and
+        # says which messages it comes from. Eli's chat was forgotten and
+        # nothing is proposed with him.
+        await alice.goto(f"{WEB}/goals")
+        card = alice.get_by_role("article", name="Suggested goal with Dana")
+        await expect(card).to_contain_text("Agree on a regular Sunday together", timeout=WAIT)
+        await expect(alice.get_by_test_id("goal-proposal")).to_have_count(1)
+        await card.get_by_role("button", name="From 1 message").click()
+        await expect(card.get_by_role("list", name="Where this comes from")).to_be_visible()
+        assert "%" not in await alice.get_by_role("main").inner_text()
+        await _midshot(alice, walk, "goals-suggested")
+
+        # The same on Dana's page, where Alice puts it in her own words.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        card = alice.get_by_role("article", name="Suggested goal with Dana")
+        await expect(card).to_contain_text("Only you see this", timeout=WAIT)
+        await _midshot(alice, walk, "partner-goal-suggested")
+        await card.get_by_role("button", name="Edit").click()
+        await card.get_by_label("Your goal, in your words").fill("Pick one Sunday a month for us")
+        await _midshot(alice, walk, "partner-goal-edit")
+        await card.get_by_role("button", name="Save goal").click()
+        kept = alice.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Pick one Sunday a month for us", timeout=WAIT)
+        await expect(alice.get_by_test_id("goal-proposal")).to_have_count(0)
+        await _midshot(alice, walk, "partner-goal-kept")
+
+        # It is on her Goals too, and starts a talk with her words in.
+        await alice.goto(f"{WEB}/goals")
+        goal = alice.get_by_role("article", name="Pick one Sunday a month for us")
+        await expect(goal.get_by_test_id("goal-progress")).to_contain_text("no call yet", timeout=WAIT)
+        await _midshot(alice, walk, "goals-kept")
+        await goal.get_by_role("link", name="Plan a call").click()
+        await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
+        assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
+        await alice.get_by_role("button", name="Continue to Setup").click()
+        await expect(alice.locator("#goal")).to_have_value("Pick one Sunday a month for us", timeout=WAIT)
+
+        await alice.goto(f"{WEB}/goals")
+        await goal.get_by_role("button", name="Remove").click()
+        await expect(goal).to_have_count(0, timeout=WAIT)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli"):
@@ -1959,6 +2002,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
+    await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

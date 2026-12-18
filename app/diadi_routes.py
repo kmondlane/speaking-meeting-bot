@@ -227,6 +227,13 @@ async def create_talk(
             asked.next_talk_id = talk.id
             asked.updated_at = datetime.utcnow().isoformat()
             update_talk(parent.id, parent)
+        if request.from_goal_id:
+            # The goal you kept is this talk's now.
+            from core import goal_proposals
+
+            await goal_proposals.let_go(
+                owner_session_id, account_id, request.from_goal_id, "talk"
+            )
 
         invite_link = f"{link_base}/invite/{talk.invite_token}"
 

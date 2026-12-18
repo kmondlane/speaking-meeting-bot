@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CalendarDays, Check, Plus, Search, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { InlineErrorFallback } from "@/components/error";
+import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
 import { listGoals, parseError, postFollowUp } from "@/lib/api";
 import type { GoalItem, GoalList, GoalStage, GoalStep } from "@/lib/api/types";
 
@@ -16,13 +17,15 @@ import type { GoalItem, GoalList, GoalStage, GoalStep } from "@/lib/api/types";
  * of the design: categories (Mediation, Prep, Reflection; Repair, Maintain,
  * Build), the "+12% emotional safety" tags and the "Strategic focus" card,
  * because nothing real stands behind them. Progress is a count: "1 of 3 done".
+ * For people with no open goal, Diadi proposes one from a real talk or chat
+ * (components/goals/proposals.tsx), and nothing when there is none.
  */
 
 type Filter = "all" | "coming" | "follow_up" | "done";
 
 const FILTERS: { key: Filter; label: string; stages: GoalStage[] }[] = [
-  { key: "all", label: "All", stages: ["setting_up", "live", "asked", "follow_up", "done"] },
-  { key: "coming", label: "Coming up", stages: ["setting_up", "live", "asked"] },
+  { key: "all", label: "All", stages: ["setting_up", "live", "asked", "saved", "follow_up", "done"] },
+  { key: "coming", label: "Coming up", stages: ["setting_up", "live", "asked", "saved"] },
   { key: "follow_up", label: "Follow-ups", stages: ["follow_up"] },
   { key: "done", label: "Done", stages: ["done"] },
 ];
@@ -42,6 +45,8 @@ function where(goal: GoalItem): string {
       return goal.talk_status === "paused" ? "Paused" : "Happening now";
     case "asked":
       return goal.asked_by_you ? `You asked ${name} for a talk` : `${name} asked you for a talk`;
+    case "saved":
+      return "Only you see this · no call yet";
     case "follow_up":
       return `${goal.steps_done} of ${goal.steps.length} done`;
     default:
@@ -55,6 +60,7 @@ export default function GoalsPage() {
   const [query, setQuery] = React.useState("");
 
   const goals = data?.goals ?? [];
+  const proposals = data?.proposals ?? [];
   const stages = FILTERS.find((f) => f.key === filter)?.stages ?? [];
   const words = query.trim().toLowerCase();
   const shown = goals.filter(
@@ -62,6 +68,15 @@ export default function GoalsPage() {
       stages.includes(g.stage) &&
       (!words || g.goal.toLowerCase().includes(words) || g.partner_name.toLowerCase().includes(words)),
   );
+  // One for each person; putting it away shows their next one.
+  const proposed =
+    filter === "all" || filter === "coming"
+      ? proposals.filter(
+          (p, i) =>
+            proposals.findIndex((other) => other.partner_id === p.partner_id) === i &&
+            (!words || p.goal.toLowerCase().includes(words) || p.partner_name.toLowerCase().includes(words)),
+        )
+      : [];
   // The design's dark "active path" card: the next talk that's live or being set up.
   const next = shown.filter((g) => g.stage === "live" || g.stage === "setting_up").at(-1);
   const rest = shown.filter((g) => g !== next);
@@ -112,7 +127,7 @@ export default function GoalsPage() {
       {isLoading && <div className="h-48 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}
       {error && <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />}
 
-      {data && goals.length === 0 && (
+      {data && goals.length === 0 && proposals.length === 0 && (
         <div className="rounded-[2rem] border border-dashed border-border p-8 text-center">
           <p className="font-serif text-xl font-semibold">No goals yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
@@ -127,7 +142,7 @@ export default function GoalsPage() {
           </Link>
         </div>
       )}
-      {data && goals.length > 0 && shown.length === 0 && (
+      {data && goals.length + proposals.length > 0 && shown.length + proposed.length === 0 && (
         <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           No goals match.
         </p>
@@ -141,6 +156,7 @@ export default function GoalsPage() {
           </li>
         ))}
       </ul>
+      <GoalProposals proposals={proposed} />
     </div>
   );
 }
@@ -197,6 +213,7 @@ function GoalCard({ goal }: { goal: GoalItem }) {
           ))}
         </ul>
       )}
+      {goal.stage === "saved" && <SavedGoalActions goal={goal} className="mt-5" />}
     </article>
   );
 }
@@ -215,6 +232,7 @@ function StepBox({ goal, step }: { goal: GoalItem; step: GoalStep }) {
       queryClient.setQueryData<GoalList>(["goals"], (old) =>
         old
           ? {
+              ...old,
               goals: old.goals.map((g) =>
                 g.id !== goal.id
                   ? g

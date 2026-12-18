@@ -17,6 +17,7 @@ import {
   DEFAULT_FACILITATOR_CONFIG,
   type TalkWizardFormData,
 } from "@/components/talk/wizard/wizard-provider";
+import { listGoals } from "@/lib/api/goals";
 import { getPreferences } from "@/lib/api/profile";
 import { useQuery } from "@tanstack/react-query";
 import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
@@ -215,6 +216,8 @@ function toLocalInput(iso: string): string {
 interface FromRequest {
   ready: boolean;
   from?: { talkId: string; requestId: string };
+  /** A goal you kept, and who it is with. */
+  savedGoal?: { id: string; partnerId: string };
   initialData?: Partial<TalkWizardFormData>;
   error?: string;
 }
@@ -223,7 +226,7 @@ interface FromRequest {
  * A talk set up from an accepted request (/talks/new?from=<talk>&request=<id>)
  * starts with the partner, context, goal and chosen time filled in. One
  * started from a partner's page (/talks/new?partner=<id>) starts with that
- * person picked.
+ * person picked, and with &goal=<id> the goal you kept for them filled in.
  */
 function useFromRequest(): FromRequest {
   const [state, setState] = useState<FromRequest>({ ready: false });
@@ -232,10 +235,15 @@ function useFromRequest(): FromRequest {
     const talkId = params.get("from");
     const requestId = params.get("request");
     const partnerParam = params.get("partner");
+    const goalParam = params.get("goal");
     let cancelled = false;
     if (partnerParam && (!talkId || !requestId)) {
-      getPartner(partnerParam)
-        .then((partner) => {
+      Promise.all([
+        getPartner(partnerParam),
+        // Without the kept goal the wizard still opens, just without its words.
+        goalParam ? listGoals().catch(() => null) : null,
+      ])
+        .then(([partner, list]) => {
           if (cancelled) return;
           // A goal Diadi suggested from your chat, handed over off the URL.
           let goal: string | undefined;
@@ -246,8 +254,13 @@ function useFromRequest(): FromRequest {
           } catch {
             goal = undefined;
           }
+          const saved = list?.goals.find(
+            (g) => g.stage === "saved" && g.id === goalParam && g.partner_id === partner.id
+          );
+          if (saved) goal = saved.goal;
           setState({
             ready: true,
+            savedGoal: saved && { id: saved.id, partnerId: partner.id },
             initialData: {
               partnerChoice: partner.id,
               partnerName: partner.name,
@@ -313,6 +326,7 @@ export default function NewTalkPage() {
   const router = useRouter();
   const fromRequest = useFromRequest();
   const from = fromRequest.from;
+  const savedGoal = fromRequest.savedGoal;
   // The facilitator role chosen in Settings, if any, starts picked.
   const preferences = useQuery({ queryKey: ["preferences"], queryFn: getPreferences, retry: false });
   const persona = preferences.data?.facilitator;
@@ -353,6 +367,8 @@ export default function NewTalkPage() {
         skip_consent: process.env.NODE_ENV === 'development',
         from_talk_id: from?.talkId,
         from_request_id: from?.requestId,
+        from_goal_id:
+          savedGoal && savedGoal.partnerId === formData.partnerChoice ? savedGoal.id : undefined,
       };
 
       // Create talk via API
@@ -362,7 +378,7 @@ export default function NewTalkPage() {
       const talkId = response.id || response.talk_id;
       router.push(`/talks/${talkId}`);
     },
-    [router, from]
+    [router, from, savedGoal]
   );
 
   return (

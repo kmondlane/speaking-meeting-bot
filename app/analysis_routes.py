@@ -27,7 +27,7 @@ from app.diadi_models import (
     JourneyPoint,
     PartnerJourney,
 )
-from core import chat_analysis
+from core import chat_analysis, goal_proposals
 from core.rate_limit import enforce
 
 router = APIRouter(include_in_schema=False)
@@ -39,7 +39,12 @@ async def _mine(partner_id: str, client_request: Request) -> dict:
     return await _my_partner_row(partner_id, client_request)
 
 
-async def _analysis(row: dict, again: bool = False) -> ChatAnalysis:
+async def _analysis(row: dict, client_request: Request, again: bool = False) -> ChatAnalysis:
+    dismissed = {
+        m["proposal_id"]
+        for m in await goal_proposals.marks_for(*me(client_request))
+        if m["partner_id"] == row["id"] and m["status"] == "dismissed"
+    }
     read = await chat_analysis.read(
         row["id"],
         row["name"],
@@ -47,7 +52,23 @@ async def _analysis(row: dict, again: bool = False) -> ChatAnalysis:
         again=again,
     )
     result = read.pop("result", None) or {}
-    return ChatAnalysis(**read, **result)
+    return ChatAnalysis(**read, **_without_dismissed_goals(result, dismissed))
+
+
+def _without_dismissed_goals(result: dict, dismissed: set[str]) -> dict:
+    """A goal the person dismissed isn't offered again anywhere the read
+    shows. A next step keeps its place without its goal."""
+    if not dismissed or not result:
+        return result
+    out = dict(result)
+    goal = out.get("proposed_goal")
+    if goal and goal_proposals.chat_goal_id(goal) in dismissed:
+        out["proposed_goal"] = None
+    out["next_steps"] = [
+        {**step, "goal": None} if goal_proposals.chat_goal_id(step) in dismissed else step
+        for step in out.get("next_steps") or []
+    ]
+    return out
 
 
 @router.get("/chats/glances", response_model=ChatGlances)
@@ -81,7 +102,7 @@ async def chat_glances(client_request: Request):
 @router.get("/partners/{partner_id}/analysis", response_model=ChatAnalysis)
 async def partner_analysis(partner_id: str, client_request: Request):
     """What Diadi makes of your chat with this person. Only you see it."""
-    return await _analysis(await _mine(partner_id, client_request))
+    return await _analysis(await _mine(partner_id, client_request), client_request)
 
 
 @router.post("/partners/{partner_id}/analysis/read", response_model=ChatAnalysis)
@@ -95,7 +116,7 @@ async def read_again(partner_id: str, client_request: Request):
         default_per_hour=12,
         message="Diadi has read this a lot just now. Try again in an hour.",
     )
-    return await _analysis(row, again=True)
+    return await _analysis(row, client_request, again=True)
 
 
 @router.get("/partners/{partner_id}/journey", response_model=PartnerJourney)

@@ -484,6 +484,12 @@ async def forget(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     # What the person said about its suggestions goes with the read.
     await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
+    # And which of its goals they dismissed. A goal they kept stays: it is theirs.
+    await db.execute(
+        "DELETE FROM partner_goals WHERE partner_id = ? AND status = 'dismissed' "
+        "AND proposal_id LIKE 'c%'",
+        (partner_id,),
+    )
     await db.commit()
 
 
@@ -639,6 +645,21 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     # Brought in before reads started by themselves, or the server restarted
     # mid-read: the next look at the partner or the home screen starts one.
     return "waiting"
+
+
+async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
+    """The kept read, without any point whose messages are gone. Never asks
+    the model and never opens the messages. None when the read is switched
+    off or there isn't one."""
+    if not analysis_enabled() or not chat_store.ready():
+        return None
+    result = (await _stored(partner_id) or {}).get("result")
+    if not result:
+        return None
+    cursor = await database.get_db().execute(
+        "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
+    )
+    return _still_true(result, {row[0]: True for row in await cursor.fetchall()})
 
 
 async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[str, Any]:
