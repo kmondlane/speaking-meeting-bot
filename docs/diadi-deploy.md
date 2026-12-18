@@ -61,6 +61,7 @@ Variables):
 | `DIADI_WHATSAPP_OWNERS` | with `WAHA_URL` | Nobody can link the phone from the account page. Comma-separated emails of the owner's own accounts. |
 | `DIADI_VPC_NETWORK`, `DIADI_VPC_SUBNET` | no | `default`. The network and subnet of WAHA's VM; with `WAHA_URL` set the backend runs as gen2 with Direct VPC egress (private ranges only) to reach it. |
 | `DIADI_CHAT_IMPORT` | no | Bringing people in from WhatsApp is on. Set to `off` to switch it off; the picker and import routes then answer 404. |
+| `DIADI_LIVE_SYNC` | no | Chats brought in from WhatsApp stay current by themselves (webhook plus a sweep every `DIADI_LIVE_SYNC_MINUTES`, default 10). Set to `off` for "Sync again" only. See docs/diadi-whatsapp.md, "Live sync". |
 | `DIADI_CHAT_ANALYSIS` | no | Diadi reads the chats people bring in and shows them (only them) an insight, next steps, a summary, a goal and the moments that mattered, each citing its messages. Set to `off` to switch only this off; `DIADI_CHAT_IMPORT=off` switches it off too. Needs `OPENAI_API_KEY`. The legal read on analysing the other person's messages is still open. |
 | `DIADI_ANALYSIS_MODEL` | no | `gpt-4o`. The OpenAI model that reads chats. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |

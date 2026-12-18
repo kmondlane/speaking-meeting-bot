@@ -24,7 +24,9 @@ export default function PartnerHistoryPage() {
     queryFn: () => getChatHistory(id),
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status === "queued" || status === "reading" ? 1500 : false;
+      if (status === "queued" || status === "reading") return 1500;
+      // A live chat changes by itself: look again now and then.
+      return query.state.data?.live ? 20_000 : false;
     },
   });
   const sync = useMutation({
@@ -148,8 +150,14 @@ function WhatsAppCard({
           <p className="text-sm text-muted-foreground">{syncLine(history)}</p>
         </div>
         {(history.from_phone || kept) && (
-          <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-secondary">
-            {history.from_phone ? "Connected" : "From export"}
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-secondary"
+            data-testid="chat-source"
+          >
+            {history.live && (
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+            )}
+            {history.live ? "Live" : history.from_phone ? "Connected" : "From export"}
           </span>
         )}
       </div>
@@ -171,6 +179,13 @@ function WhatsAppCard({
           </p>
         )}
       </div>
+
+      {history.live && (
+        <p className="mt-4 text-sm text-muted-foreground" data-testid="chat-live">
+          Diadi keeps this chat current by itself: new messages from either of you arrive within a
+          few minutes. Nothing to press.
+        </p>
+      )}
 
       {history.can_sync && (
         <button

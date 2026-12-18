@@ -227,9 +227,19 @@ def create_app() -> FastAPI:
             app.state.diadi_backups = Backups(DB_PATH, copy_path, backup_interval())
             app.state.diadi_backups.start()
 
+    @app.on_event("startup")
+    async def _keep_chats_current() -> None:
+        # Chats brought in from WhatsApp stay current by themselves.
+        from core import live_sync
+
+        live_sync.start()
+
     @app.on_event("shutdown")
     async def _diadi_db_shutdown() -> None:
+        from core import live_sync
         from core.database import close_db
+
+        await live_sync.stop()
 
         await close_db()
         backups = getattr(app.state, "diadi_backups", None)

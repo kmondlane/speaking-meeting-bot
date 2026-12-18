@@ -1059,6 +1059,9 @@ class ChatHistory(BaseModel):
         ..., description="They were brought in from the linked WhatsApp, which can sync again"
     )
     can_sync: bool = Field(..., description="You may sync again from the linked phone now")
+    live: bool = Field(
+        False, description="Diadi keeps this chat current by itself (core/live_sync.py)"
+    )
     status: Optional[str] = Field(None, description="'queued', 'reading', 'done' or 'failed'")
     messages: int = 0
     oldest_at: Optional[str] = None
@@ -1117,6 +1120,9 @@ class ManageSync(BaseModel):
     enabled: bool = Field(..., description="Bringing chats in is on and has a key")
     linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
     can_sync: bool = Field(..., description="This account may read the linked phone")
+    live: bool = Field(
+        False, description="Chats from the linked phone are kept current by themselves"
+    )
     phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
     people: List[ManagedPerson]
     words: List[str] = Field(..., description="Words whose messages aren't kept")

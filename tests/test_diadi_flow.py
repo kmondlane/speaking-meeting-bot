@@ -72,6 +72,10 @@ def client(tmp_path, monkeypatch):
     MEETING_DETAILS.clear()
     PIPECAT_PROCESSES.clear()
     chat_analysis._tasks.clear()
+    chat_analysis._later.clear()
+    from core import live_sync
+
+    live_sync.reset_for_tests()
 
 
 def _receive_until(ws, event_type, limit=20):

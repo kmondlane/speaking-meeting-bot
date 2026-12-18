@@ -79,7 +79,9 @@ export function usePartnerHistory(partner: Pick<PartnerDetail, "id" | "source">)
     retry: false,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      return status === "queued" || status === "reading" ? 1500 : false;
+      if (status === "queued" || status === "reading") return 1500;
+      // A live chat changes by itself: look again now and then.
+      return query.state.data?.live ? 20_000 : false;
     },
   });
 }

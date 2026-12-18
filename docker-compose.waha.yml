@@ -28,9 +28,12 @@ services:
       WHATSAPP_SWAGGER_PASSWORD: ${WAHA_DASHBOARD_PASSWORD:?Set WAHA_DASHBOARD_PASSWORD in .env}
       # Start the "default" session on boot; Diadi uses that one.
       WHATSAPP_START_SESSION: default
-      # Messages people write in a pair's chat go to the backend, signed.
+      # Messages go to the backend, signed: ones written in a pair's chat
+      # become notes, and ones in a chat Diadi keeps for its owner keep that
+      # chat current. message.any includes what the owner writes; plain
+      # "message" is only what comes in.
       WHATSAPP_HOOK_URL: http://host.docker.internal:7014/whatsapp/webhook
-      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_EVENTS: message.any
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?Set WAHA_WEBHOOK_HMAC_KEY in .env}
     extra_hosts:
       # Lets WAHA reach the backend on this machine (Linux needs this line;
