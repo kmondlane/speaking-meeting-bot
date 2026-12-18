@@ -252,7 +252,8 @@ F. Be invited: read what a facilitated call is, accept or decline, join, and
 
 Neither branch is the default. Where a read of the chat says a step suits a
 message or a call, Diadi says so and still offers both. When the subject is a
-disagreement or a decision for two, it says a call.
+disagreement or a decision for two, it says a call. When the chat shows that
+someone may be at risk, it recommends neither.
 
 Diadi has to be useful to someone who never has a call. Two things do need
 one: the status of the pair, and anything both people see.
@@ -643,8 +644,8 @@ WebSocket or SSE: `/sessions/{session_id}/events`
 ## 10. Analytics and Success Metrics
 
 The main question is whether people take a step with someone and find that it
-helped, by message or by call. Why, and the north star, are in
-[DIADI_STRATEGY.md](DIADI_STRATEGY.md), section 10.1.
+helped, by message or by call. Why, and the proposed north
+star (not decided), are in [DIADI_STRATEGY.md](DIADI_STRATEGY.md), section 10.1.
 
 None of these events is recorded today. This is what to record when they are.
 

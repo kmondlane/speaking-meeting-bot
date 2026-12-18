@@ -1032,7 +1032,7 @@ SESSION END
 
 ### 9.4 Pricing Strategy
 
-> **Status: proposal.** No one is charged today and no price has been tested. The price points are the ones from version 1.0; what each tier includes is new and needs a decision.
+> **Status: proposal.** No one is charged today and no price has been tested. The price points are the ones from version 1.0; what each tier includes is new and is an open question (13.5).
 
 **Model**: Free to start with the people who matter; pay for more help, by either path.
 
@@ -1094,6 +1094,8 @@ SESSION END
 ## 10. Success Metrics
 
 ### 10.1 North Star Metric
+
+> **Status: proposal, not decided.** Version 1.0's north star was "Conversations that felt better": the percentage of facilitated conversations that both people rate as better than they would have been without facilitation, with a target of >80%. Whether "Steps that helped" replaces it is an open question (13.5).
 
 **"Steps that helped"**: of the relationships people are active in this month, the percentage where someone took at least one step and said it helped.
 
@@ -1318,6 +1320,14 @@ Pre-launch verification:
 11. **LLM for interventions**: GPT-4 or fine-tuned model?
     - *Recommendation*: GPT-4 for alpha; consider fine-tuning if latency or cost issues
 
+### 13.5 Opened by Version 1.2 (not decided)
+
+12. **Pricing tiers**: Does each tier include what 9.4 proposes?
+    - *Open*: The size of the free message allowance, and whether Plus covers two accounts
+
+13. **North star**: Does "Steps that helped" (10.1) replace "Conversations that felt better"?
+    - *Open*: The definition itself, and how to ask whether a message helped, which isn't built
+
 ---
 
 ## 14. Appendices
@@ -1504,4 +1514,4 @@ escalation_voice:
 |---------|------|--------|---------|
 | 1.0 | December 2025 | Product Strategy | Initial unified alpha strategy |
 | 1.1 | January 2026 | Product Strategy | Consolidated from DYADIC_ALPHA_MASTER_STRATEGY.md |
-| 1.2 | December 2026 | Product Strategy | People first: rewrote 9.1 (positioning), 9.4 (pricing, proposal) and 10.1 (north star). Write and Call are equal ways to take a step; a goal is private until it's brought into a call |
+| 1.2 | December 2026 | Product Strategy | People first: rewrote 9.1 (positioning), 9.4 (pricing, proposal) and 10.1 (north star, proposal); both are open in 13.5. Write and Call are equal ways to take a step; a goal is private until it's brought into a call |
