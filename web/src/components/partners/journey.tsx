@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useIsFetching, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ChevronDown, MessageCircle, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getPartnerJourney } from "@/lib/api";
@@ -58,6 +58,9 @@ function byMonth(points: JourneyPoint[], read?: ChatAnalysis): { month: string; 
   return months;
 }
 
+/** How long the page may take to load its cards when opened at #journey. */
+const FOLLOW_MS = 10_000;
+
 export function Journey({ partner }: { partner: PartnerDetail }) {
   const [open, setOpen] = React.useState(true);
   const section = React.useRef<HTMLElement>(null);
@@ -67,15 +70,24 @@ export function Journey({ partner }: { partner: PartnerDetail }) {
     retry: false,
   });
   // The journey's old address leads here. The cards above load after the
-  // browser has looked for #journey and push it down, so go there once, when
-  // everything on the page has answered.
-  const settled = useIsFetching() === 0 && journey.isFetched;
-  const arrived = React.useRef(false);
+  // browser has looked for #journey and push it down, so stay with it while
+  // the page grows, until the person moves or the page has had time to load.
   React.useEffect(() => {
-    if (!settled || arrived.current) return;
-    arrived.current = true;
-    if (window.location.hash === "#journey") section.current?.scrollIntoView();
-  }, [settled]);
+    if (window.location.hash !== "#journey") return;
+    const go = () => section.current?.scrollIntoView();
+    const watch = new ResizeObserver(go);
+    const moves = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const stop = () => {
+      watch.disconnect();
+      window.clearTimeout(timer);
+      moves.forEach((m) => window.removeEventListener(m, stop));
+    };
+    const timer = window.setTimeout(stop, FOLLOW_MS);
+    moves.forEach((m) => window.addEventListener(m, stop, { passive: true }));
+    watch.observe(document.body);
+    go();
+    return stop;
+  }, []);
 
   return (
     <section ref={section} id="journey" aria-labelledby="journey-heading" className="scroll-mt-24 space-y-5">

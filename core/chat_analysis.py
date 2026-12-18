@@ -52,7 +52,7 @@ import os
 import re
 from datetime import datetime, timezone
 from statistics import median
-from typing import Any, Optional
+from typing import Any, Collection, Optional
 
 from loguru import logger
 
@@ -484,6 +484,12 @@ async def forget(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     # What the person said about its suggestions goes with the read.
     await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
+    # And which of its goals they dismissed. A goal they kept stays: it is theirs.
+    await db.execute(
+        "DELETE FROM partner_goals WHERE partner_id = ? AND status = 'dismissed' "
+        "AND proposal_id LIKE 'c%'",
+        (partner_id,),
+    )
     await db.commit()
 
 
@@ -641,11 +647,32 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     return "waiting"
 
 
-async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[str, Any]:
+async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
+    """The kept read, without any point whose messages are gone. Never asks
+    the model and never opens the messages. None when the read is switched
+    off or there isn't one."""
+    if not analysis_enabled() or not chat_store.ready():
+        return None
+    result = (await _stored(partner_id) or {}).get("result")
+    if not result:
+        return None
+    cursor = await database.get_db().execute(
+        "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
+    )
+    return _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+
+
+async def glance(
+    partner_id: str,
+    imported: Optional[dict[str, Any]],
+    dismissed: Collection[str] = (),
+) -> dict[str, Any]:
     """The kept read in one line, for a list of people: where the read
     stands, its insight and its first next step. Never asks the model and
     never opens the messages; a point citing a message that is no longer
-    kept is left out, as everywhere."""
+    kept is left out, as everywhere, and so is a goal the person dismissed."""
+    from core.goal_proposals import chat_goal_id
+
     where = await state(partner_id, imported)
     out: dict[str, Any] = {"read": where, "insight": None, "next_step": None, "suggestion": None}
     if where not in ("ready", "reading", "waiting"):
@@ -673,7 +700,8 @@ async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[st
         out["insight"] = kept["insight"]["text"]
     if kept.get("next_steps"):
         step = kept["next_steps"][0]
-        out["next_step"] = {"title": step["title"], "goal": step["goal"]}
+        goal = None if chat_goal_id(step) in dismissed else step["goal"]
+        out["next_step"] = {"title": step["title"], "goal": goal}
     return out
 
 

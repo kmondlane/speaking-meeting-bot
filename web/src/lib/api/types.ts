@@ -101,6 +101,8 @@ export interface CreateTalkRequest {
   from_talk_id?: string;
   /** With from_talk_id: the accepted request. */
   from_request_id?: string;
+  /** A goal you kept (GET /goals, stage saved) this talk is for. */
+  from_goal_id?: string;
 }
 
 export interface CreateTalkResponse {
@@ -620,7 +622,7 @@ export interface GoalStep {
   status: "open" | "done" | "needs_change" | string;
 }
 
-export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked";
+export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked" | "saved";
 
 export interface GoalItem {
   id: string;
@@ -639,8 +641,24 @@ export interface GoalItem {
   asked_by_you?: boolean | null;
 }
 
+/** A goal Diadi proposes with someone you have no open goal with. Only you see it. */
+export interface GoalProposal {
+  id: string;
+  partner_id: string;
+  partner_name: string;
+  goal: string;
+  why: string;
+  source: "talk" | "chat";
+  /** From a chat: the messages it comes from. */
+  quotes: CitedMessage[];
+  /** From a talk: when it was, and where to open it. */
+  talk_at?: string | null;
+  talk_path?: string | null;
+}
+
 export interface GoalList {
   goals: GoalItem[];
+  proposals: GoalProposal[];
 }
 
 /** A talk file on the partner page: shared with both of you, or yours. */
@@ -765,7 +783,7 @@ export interface ChatGlance {
   /** null while the chat is still being brought in. */
   read: "reading" | "ready" | "failed" | "too_few" | "off" | "no_model" | null;
   insight?: string | null;
-  next_step?: { title: string; goal: string } | null;
+  next_step?: { title: string; goal?: string | null } | null;
   /** The first message Diadi suggests sending, without its draft. */
   suggestion?: { id: string; kind: SuggestionKind; reason: string } | null;
   messages: number;

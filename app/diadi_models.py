@@ -417,6 +417,9 @@ class CreateTalkRequest(BaseModel):
     from_request_id: Optional[str] = Field(
         None, max_length=64, description="With from_talk_id: the accepted request"
     )
+    from_goal_id: Optional[str] = Field(
+        None, max_length=64, description="A goal you kept (GET /goals, stage saved) this talk is for"
+    )
 
     class Config:
         json_schema_extra = {
@@ -1228,7 +1231,8 @@ class GoalItem(BaseModel):
 
     stage: setting_up (not started yet), live (in progress or paused),
     follow_up (ended, with follow-ups not done), done (ended, nothing open),
-    or asked (a talk request not set up yet)."""
+    asked (a talk request not set up yet), or saved (a goal you kept from
+    Diadi's proposals, with no talk yet; only you see it)."""
 
     id: str
     goal: str
@@ -1248,21 +1252,60 @@ class GoalItem(BaseModel):
     asked_by_you: Optional[bool] = None
 
 
-class GoalList(BaseModel):
-    goals: List[GoalItem]
-
-
-# ---------------------------------------------------------------------------
-# What Diadi makes of a chat, for the person who brought it in
-# ---------------------------------------------------------------------------
-
-
 class CitedMessage(BaseModel):
     """A message a point comes from, as kept now, shortened."""
 
     from_me: bool
     sent_at: str
     text: str
+
+
+class GoalProposal(BaseModel):
+    """A goal Diadi proposes with someone you have no open goal with. Only
+    you see it. Always from a real talk or real messages."""
+
+    id: str
+    partner_id: str
+    partner_name: str
+    goal: str
+    why: str
+    source: str = Field(..., description="'talk' (one you finished) or 'chat'")
+    quotes: List[CitedMessage] = Field(
+        default_factory=list, description="From a chat: the messages it comes from"
+    )
+    talk_at: Optional[str] = Field(None, description="From a talk: when it was")
+    talk_path: Optional[str] = Field(None, description="From a talk: where to open it")
+
+
+class GoalList(BaseModel):
+    goals: List[GoalItem]
+    proposals: List[GoalProposal] = Field(
+        default_factory=list, description="For people with no open goal, best first for each"
+    )
+
+
+class ProposalAccept(BaseModel):
+    """Keep a proposed goal, in its own words or yours."""
+
+    partner_id: str = Field(..., max_length=64)
+    goal: str = Field(..., min_length=1, max_length=200)
+
+    @field_validator("goal")
+    @classmethod
+    def _has_words(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Write a goal first")
+        return value
+
+
+class ProposalDismiss(BaseModel):
+    partner_id: str = Field(..., max_length=64)
+
+
+# ---------------------------------------------------------------------------
+# What Diadi makes of a chat, for the person who brought it in
+# ---------------------------------------------------------------------------
 
 
 class AnalysisPoint(BaseModel):
@@ -1291,7 +1334,7 @@ class ChatCounts(BaseModel):
 
 class ChatGlanceStep(BaseModel):
     title: str
-    goal: str
+    goal: Optional[str] = Field(None, description="Null once you dismissed it")
 
 
 class ChatGlanceSuggestion(BaseModel):

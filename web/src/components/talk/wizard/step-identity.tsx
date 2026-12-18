@@ -69,8 +69,16 @@ export function StepIdentity() {
       ? pastPartners.find((p) => p.name.trim().toLowerCase() === typed)
       : undefined;
 
+  // A goal is private to you until you plan a call about it, and it was
+  // written about the person picked before: it must not go out on someone
+  // else's invite. So it goes when you pick someone else.
+  const choose = (id: string) => {
+    if (picked && picked.id !== id) setFieldValue("goal", "");
+    setFieldValue("partnerChoice", id);
+  };
+
   const pickPartner = (partner: PartnerSummary) => {
-    setFieldValue("partnerChoice", partner.id);
+    choose(partner.id);
     setFieldValue("partnerName", partner.name);
     if (!formData.relationshipContext) {
       setFieldValue("relationshipContext", partner.relationship_context);
@@ -138,7 +146,7 @@ export function StepIdentity() {
                   size="sm"
                   variant={formData.partnerChoice === "new" ? "default" : "outline"}
                   onClick={() => {
-                    setFieldValue("partnerChoice", "new");
+                    choose("new");
                     if (picked) setFieldValue("partnerName", "");
                   }}
                   aria-pressed={formData.partnerChoice === "new"}
