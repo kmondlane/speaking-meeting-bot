@@ -76,8 +76,11 @@ class _ChatRead:
     messages it was given, so the citations point at real messages."""
 
     async def create(self, **kwargs):
+        import asyncio
         import re
 
+        # A real model takes seconds; set this to see the loading states.
+        await asyncio.sleep(float(os.environ.get("STANDIN_READ_DELAY", "0")))
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
         first, last = ids[:1], ids[-1:]
         answer = {
@@ -211,6 +214,10 @@ STANDIN_CHATS = [
     {"id": "15550100022@c.us", "name": "Eli", "conversationTimestamp": 1765800000},
     {"id": "15550100023@c.us", "name": "Fran", "conversationTimestamp": 1765700000},
 ]
+MORE_NAMES = [
+    "Gus", "Hana", "Ivo", "Jude", "Kemi", "Lior", "Mina", "Noor", "Otis", "Priya",
+    "Quinn", "Rosa", "Sam", "Tomas", "Uma",
+]
 STANDIN_MESSAGES = {
     "15550100021@c.us": [
         {"id": "d1", "timestamp": 1741860000, "fromMe": False, "body": "Are we still on for Sunday?"},
@@ -300,7 +307,13 @@ class _Waha(BaseHTTPRequestHandler):
             return self._json(200, "StandinInvite123")
         if path == "/api/default/chats":
             self._record("list_chats")
-            return self._json(200, STANDIN_CHATS)
+            # STANDIN_MORE_CHATS adds that many made-up people, to look at a
+            # long list by hand. The walk leaves it unset.
+            more = [
+                {"id": f"155501001{n:02d}@c.us", "name": name, "conversationTimestamp": 1765600000 - n * 86400}
+                for n, name in enumerate(MORE_NAMES[: int(os.environ.get("STANDIN_MORE_CHATS", "0"))])
+            ]
+            return self._json(200, STANDIN_CHATS + more)
         if parts[:3] == ["api", "default", "chats"] and len(parts) == 5 and parts[4] == "messages":
             self._record("chat_messages", chat_id=parts[3])
             return self._json(200, STANDIN_MESSAGES.get(parts[3], []))

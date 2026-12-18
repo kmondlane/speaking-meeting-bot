@@ -13,7 +13,7 @@ import type { WhatsAppChatChoice } from "@/lib/api/types";
 /**
  * Pick who to bring in from WhatsApp (docs/diadi-first-run.md, step 3), after
  * the Stitch "Select WhatsApp History" screen (partner_profile_david_17).
- * Nothing is ticked to start with, groups never show, and the design's lines
+ * Nothing is ticked to start with, there's no cap on how many, groups never show, and the design's lines
  * that aren't true of Diadi ("Visible to AI only", Shared/Private per chat)
  * say what happens instead.
  */
@@ -36,25 +36,13 @@ export default function ImportPeoplePage() {
     },
   });
 
-  const max = data?.max_people ?? 10;
-  const slotsLeft = data?.slots_left ?? max;
-  // Someone already in Diadi can be picked again (their chat is read again)
-  // without taking one of the places left.
-  const alreadyIn = new Set(
-    (data?.chats ?? []).filter((c) => c.partner_id).map((c) => c.chat_id),
-  );
-  const newPicked = picked.filter((id) => !alreadyIn.has(id)).length;
-  const full = newPicked >= slotsLeft;
+  // As many people as you like: there is no cap (Kris, 2026-12-18).
   const shown = (data?.chats ?? []).filter((c) =>
     c.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   const toggle = (chatId: string) =>
     setPicked((now) =>
-      now.includes(chatId)
-        ? now.filter((id) => id !== chatId)
-        : full && !alreadyIn.has(chatId)
-          ? now
-          : [...now, chatId],
+      now.includes(chatId) ? now.filter((id) => id !== chatId) : [...now, chatId],
     );
 
   return (
@@ -82,8 +70,8 @@ export default function ImportPeoplePage() {
           Select WhatsApp History
         </h1>
         <p className="mt-3 max-w-[340px] text-base leading-relaxed text-muted-foreground">
-          Pick up to {max} people. Diadi brings in both sides of each chat you pick, and nothing
-          from the rest.
+          Pick the people who matter to you, as many as you like. Diadi brings in both sides of
+          each chat you pick, and nothing from the rest.
         </p>
       </div>
 
@@ -135,7 +123,7 @@ export default function ImportPeoplePage() {
           <div className="mt-8 flex items-baseline justify-between gap-3 px-1">
             <h2 className="font-serif text-xl font-bold sm:text-2xl">Recent Conversations</h2>
             <span className="shrink-0 whitespace-nowrap text-sm text-muted-foreground" aria-live="polite">
-              {newPicked} of {slotsLeft} picked
+              {picked.length} picked
             </span>
           </div>
 
@@ -150,7 +138,6 @@ export default function ImportPeoplePage() {
                   key={chat.chat_id}
                   chat={chat}
                   picked={picked.includes(chat.chat_id)}
-                  disabled={full && !picked.includes(chat.chat_id) && !alreadyIn.has(chat.chat_id)}
                   onToggle={() => toggle(chat.chat_id)}
                 />
               ))}
@@ -196,12 +183,10 @@ export default function ImportPeoplePage() {
 function ChatRow({
   chat,
   picked,
-  disabled,
   onToggle,
 }: {
   chat: WhatsAppChatChoice;
   picked: boolean;
-  disabled: boolean;
   onToggle: () => void;
 }) {
   const id = `chat-${chat.chat_id.replace(/[^A-Za-z0-9]/g, "")}`;
@@ -224,7 +209,6 @@ function ChatRow({
       <Switch
         id={id}
         checked={picked}
-        disabled={disabled}
         onCheckedChange={onToggle}
         aria-labelledby={`${id}-name`}
       />

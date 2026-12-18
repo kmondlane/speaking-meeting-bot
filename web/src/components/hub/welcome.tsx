@@ -66,8 +66,8 @@ export function Welcome() {
             Bring in my people from WhatsApp
           </span>
           <span className="mb-8 max-w-[280px] text-sm font-medium text-white/80">
-            Pick up to 10 people from your chats. What Diadi learns from them is shown only to
-            you.
+            Pick the people who matter from your chats. What Diadi learns from them is shown only
+            to you.
           </span>
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-primary shadow-2xl transition-transform duration-300 group-hover:scale-110">
             <ArrowRight className="h-6 w-6" aria-hidden="true" />

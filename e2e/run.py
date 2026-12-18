@@ -1521,10 +1521,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         for name in ("Dana", "Eli", "Fran"):
             await expect(chats.get_by_role("switch", name=name)).not_to_be_checked()
         await expect(alice.get_by_role("button", name="Pick who to bring in")).to_be_disabled()
+        await expect(alice.get_by_text("as many as you like")).to_be_visible()
         await _midshot(alice, walk, "pick")
         await chats.get_by_role("switch", name="Dana").check()
         await chats.get_by_role("switch", name="Eli").check()
-        await expect(alice.get_by_text("2 of 10 picked")).to_be_visible()
+        await expect(alice.get_by_text("2 picked", exact=True)).to_be_visible()
         await alice.get_by_role("button", name="Bring in 2 people").click()
         await alice.wait_for_url("**/partners/import/progress", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Your people are in")).to_be_visible(timeout=WAIT)
