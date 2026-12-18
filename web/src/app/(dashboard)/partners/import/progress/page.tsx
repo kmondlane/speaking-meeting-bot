@@ -10,10 +10,12 @@ import type { WhatsAppImportItem } from "@/lib/api/types";
 
 /**
  * Bringing your people in, after the Stitch "Syncing your history" screen
- * (partner_profile_david_14): a ring and one line per person. The ring counts
- * people finished; each line says what actually happened (messages kept, how
- * far back WhatsApp gave). There's no "Pause": the import carries on if you
- * leave, so the button says that instead.
+ * (partner_profile_david_14): a ring and one line per person. Each person
+ * takes two steps, both started by picking them: the chat is brought in,
+ * then Diadi reads it, so what it noticed is there when you open them. The
+ * ring counts steps finished; each line says what actually happened
+ * (messages kept, how far back WhatsApp gave, where the read stands).
+ * There's no "Pause": it carries on if you leave, so the button says that.
  */
 export default function ImportProgressPage() {
   const { data } = useQuery({
@@ -21,13 +23,16 @@ export default function ImportProgressPage() {
     queryFn: getWhatsAppImport,
     refetchInterval: (query) => {
       const people = query.state.data?.people ?? [];
-      return people.some((p) => p.status === "queued" || p.status === "reading") ? 1500 : false;
+      return people.some((p) => !settled(p)) ? 1500 : false;
     },
   });
   const people = data?.people ?? [];
-  const finished = people.filter((p) => p.status === "done" || p.status === "failed").length;
-  const allDone = people.length > 0 && finished === people.length;
-  const percent = people.length ? Math.round((finished / people.length) * 100) : 0;
+  // Two steps a person: the chat in, then Diadi's read of it.
+  const steps = people.length * 2;
+  const finished = people.reduce((n, p) => n + (broughtIn(p) ? 1 : 0) + (settled(p) ? 1 : 0), 0);
+  const allIn = people.length > 0 && people.every(broughtIn);
+  const allDone = people.length > 0 && people.every(settled);
+  const percent = steps ? Math.round((finished / steps) * 100) : 0;
 
   return (
     <div className="page page-narrow flex flex-col items-center">
@@ -51,15 +56,17 @@ export default function ImportProgressPage() {
         </Link>
       </header>
 
-      <Ring percent={percent} label={allDone ? "Done" : "Bringing in"} />
+      <Ring percent={percent} label={allDone ? "Done" : allIn ? "Reading" : "Bringing in"} />
 
       <h1 className="mt-10 text-center font-serif text-3xl font-bold">
-        {allDone ? "Your people are in" : "Syncing your history"}
+        {allDone ? "Your people are in" : allIn ? "Making sense of your chats" : "Syncing your history"}
       </h1>
       <p className="mt-3 max-w-[320px] text-center text-base leading-relaxed text-muted-foreground">
         {allDone
           ? "WhatsApp gives a newly linked device only part of each chat, so each line says how far back it reached."
-          : "Diadi is reading the chats you picked. You can leave this page; it carries on."}
+          : allIn
+            ? "The chats are in. Diadi is reading each one, so what it noticed is there when you open them. You can leave this page; it carries on."
+            : "Diadi is bringing in the chats you picked, then reads each one. You can leave this page; it carries on."}
       </p>
 
       <ul className="mt-10 w-full space-y-5" aria-label="People being brought in">
@@ -121,8 +128,19 @@ function Ring({ percent, label }: { percent: number; label: string }) {
   );
 }
 
+/** The chat itself has been brought in (or couldn't be). */
+function broughtIn(person: WhatsAppImportItem): boolean {
+  return person.status === "done" || person.status === "failed";
+}
+
+/** Nothing more will happen for this person by itself. */
+function settled(person: WhatsAppImportItem): boolean {
+  if (!broughtIn(person)) return false;
+  return person.status === "failed" || (person.read !== "reading" && person.read !== null);
+}
+
 function Step({ person }: { person: WhatsAppImportItem }) {
-  const done = person.status === "done";
+  const done = settled(person) && person.status === "done";
   const failed = person.status === "failed";
   return (
     <li className="flex items-start gap-4" data-testid="import-step">
@@ -144,14 +162,37 @@ function Step({ person }: { person: WhatsAppImportItem }) {
       <div>
         <p className="text-lg font-semibold">{person.name}</p>
         <p className="text-sm text-muted-foreground">{stepLine(person)}</p>
+        {person.status === "done" && readLine(person) && (
+          <p className="text-sm text-muted-foreground" data-testid="import-read">
+            {readLine(person)}
+          </p>
+        )}
       </div>
     </li>
   );
 }
 
+/** Where Diadi's read of the chat stands, once the chat is in. */
+function readLine(person: WhatsAppImportItem): string | null {
+  switch (person.read) {
+    case "reading":
+      return "Diadi is reading the chat…";
+    case "ready":
+      return "Read. What Diadi noticed is on their page.";
+    case "failed":
+      return "Diadi couldn't read the chat just now. It tries again when you open their page.";
+    case "too_few":
+      return person.messages === 0 ? null : "Too few messages to say anything yet.";
+    default:
+      // Reading is switched off on this Diadi: nothing to say.
+      return null;
+  }
+}
+
 function stepLine(person: WhatsAppImportItem): string {
-  if (person.status === "failed") return "Couldn't read this chat. Try again later.";
-  if (person.status !== "done") return "Reading messages…";
+  if (person.status === "failed") return "Couldn't bring in this chat. Try again later.";
+  if (person.status === "queued") return "Waiting its turn…";
+  if (person.status !== "done") return "Bringing in messages…";
   if (person.messages === 0) return "No messages came through from WhatsApp.";
   const count = `${person.messages.toLocaleString()} ${person.messages === 1 ? "message" : "messages"}`;
   if (!person.oldest_at) return count;

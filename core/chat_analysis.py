@@ -20,8 +20,11 @@ Rules the read keeps:
   replies) are computed in code, from the messages themselves.
 
 One model call per read. The result is kept encrypted with the chat key,
-under a fingerprint of the messages it read; a changed chat is read again
-when the person next opens the partner, at most once every few minutes.
+under a fingerprint of the messages it read. A chat is read as soon as it
+has been brought in or synced (start(), called by core/chat_store.py), so
+the read is there before the person opens the partner; opening the partner
+still starts one when it is missing or the chat changed, at most once every
+few minutes. A few chats are read at a time (READS_AT_ONCE).
 """
 
 from __future__ import annotations
@@ -53,11 +56,23 @@ NEW_CONVERSATION_HOURS = 8
 # Replies later than this aren't counted as replies.
 REPLY_WITHIN_HOURS = 24
 LLM_TIMEOUT_SECS = 90.0
+# Model calls running at the same time; the rest wait their turn.
+READS_AT_ONCE = 3
 
 # The OpenAI client; tests and the e2e stand-in replace it.
 client: Any = None
 
 _tasks: dict[str, asyncio.Task] = {}
+_gate: Optional[tuple[Any, asyncio.Semaphore]] = None
+
+
+def _reading_gate() -> asyncio.Semaphore:
+    """Lets READS_AT_ONCE reads ask the model at a time, on the running loop."""
+    global _gate
+    loop = asyncio.get_running_loop()
+    if _gate is None or _gate[0] is not loop:
+        _gate = (loop, asyncio.Semaphore(READS_AT_ONCE))
+    return _gate[1]
 
 
 def analysis_enabled() -> bool:
@@ -334,11 +349,14 @@ async def forget(partner_id: str) -> None:
 
 async def _run(partner_id: str, name: str, context: str) -> None:
     try:
+        await _save(partner_id, attempted_at=_now())
         messages = await chat_store.messages_for(partner_id)
         window = _window(messages)
         mark = fingerprint(window, name, context)
         user, ids = build_prompt(window, name, context)
-        result = parse(await _ask(user), ids)
+        async with _reading_gate():
+            answer = await _ask(user)
+        result = parse(answer, ids)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -386,8 +404,54 @@ def _recent(iso: Optional[str]) -> bool:
     return (datetime.now(timezone.utc) - _when(iso)).total_seconds() < REREAD_SECONDS
 
 
-async def read(partner_id: str, name: str, context: str, again: bool = False) -> dict[str, Any]:
+async def start(partner_id: str) -> None:
+    """Read a chat that was just brought in or synced, without waiting for
+    the person to open the partner. Does nothing when the read is switched
+    off, there is no model, the chat didn't change, or a read is running."""
+    cursor = await database.get_db().execute(
+        "SELECT name, relationship_context FROM partners WHERE id = ?", (partner_id,)
+    )
+    row = await cursor.fetchone()
+    if row:
+        await read(partner_id, row[0], row[1] or "", now=True)
+
+
+async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional[str]:
+    """Where the read of one chat stands, without opening the messages:
+    off, no_model, too_few, reading, ready or failed; None while the chat is
+    still being brought in. `imported` is the chat's row in chat_imports."""
+    if not analysis_enabled() or not chat_store.ready():
+        return "off"
+    if not model_available():
+        return "no_model"
+    if not imported or imported["status"] not in ("done", "failed"):
+        return None
+    if (imported["messages"] or 0) < MIN_MESSAGES:
+        return "too_few"
+    cursor = await database.get_db().execute(
+        "SELECT status, body IS NOT NULL FROM chat_analyses WHERE partner_id = ?",
+        (partner_id,),
+    )
+    row = await cursor.fetchone()
+    if running(partner_id):
+        return "reading"
+    if row and row[1]:
+        return "ready"
+    if row and row[0] == "failed":
+        return "failed"
+    # Brought in before reads started by themselves, or the server restarted
+    # mid-read: the next look at the partner or the home screen starts one.
+    return "waiting"
+
+
+async def read(
+    partner_id: str, name: str, context: str, again: bool = False, now: bool = False
+) -> dict[str, Any]:
     """The read for a partner, starting a new one when the chat changed.
+
+    `again` is the person asking for a new read; `now` is a chat that was
+    just brought in, read at once if it changed instead of waiting out
+    REREAD_SECONDS.
 
     status: off (switched off), no_model (no model on this Diadi), too_few
     (not enough messages), reading (first read under way), ready, failed.
@@ -405,12 +469,12 @@ async def read(partner_id: str, name: str, context: str, again: bool = False) ->
     current = fingerprint(_window(messages), name, context)
     stored = await _stored(partner_id)
     changed = stored is None or stored["fingerprint"] != current
-    if (
-        (changed or again)
-        and not running(partner_id)
-        and not (stored and _recent(stored["attempted_at"]) and not (again and changed))
-    ):
-        await _save(partner_id, attempted_at=_now())
+    fresh = bool(stored and _recent(stored["attempted_at"]))
+    wanted = (changed and (again or now or not fresh)) or (again and not fresh)
+    if wanted and not running(partner_id):
+        # The place is taken before the next await, so two requests that
+        # arrive together (the import finishing, the progress page asking)
+        # can't each start a read of the same chat.
         _tasks[partner_id] = asyncio.create_task(_run(partner_id, name, context))
 
     result = stored["result"] if stored else None

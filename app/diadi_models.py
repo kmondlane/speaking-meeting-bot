@@ -1017,6 +1017,12 @@ class WhatsAppImportItem(BaseModel):
     messages: int = Field(0, description="Messages kept so far")
     oldest_at: Optional[str] = Field(None, description="How far back WhatsApp gave")
     newest_at: Optional[str] = None
+    read: Optional[str] = Field(
+        None,
+        description="Diadi's read of the chat, which starts once it is in: 'reading', "
+        "'ready', 'failed', 'too_few' (messages), 'off' "
+        "or 'no_model'. Null while the chat is still being brought in.",
+    )
 
 
 class WhatsAppImportStatus(BaseModel):

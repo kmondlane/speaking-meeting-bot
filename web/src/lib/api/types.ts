@@ -508,6 +508,12 @@ export interface WhatsAppImportItem {
   /** How far back WhatsApp gave. */
   oldest_at: string | null;
   newest_at: string | null;
+  /**
+   * Diadi's read of the chat, which starts by itself once the chat is in.
+   * Null while the chat is still being brought in; "off" and "no_model"
+   * when this Diadi doesn't read chats.
+   */
+  read: "reading" | "ready" | "failed" | "too_few" | "off" | "no_model" | null;
 }
 
 export interface WhatsAppImportStatus {

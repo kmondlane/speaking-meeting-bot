@@ -121,11 +121,70 @@ def test_only_the_importer_sees_it(client, phone, model):
 @pytest.mark.parametrize("switch", ["DIADI_CHAT_ANALYSIS", "DIADI_CHAT_IMPORT"])
 def test_either_switch_turns_it_off(client, phone, model, monkeypatch, switch):
     ana = _ana(client)
+    _ready(client, ana)
     monkeypatch.setenv(switch, "off")
     body = client.get(f"/partners/{ana}/analysis").json()
     assert body["status"] == "off"
     assert body["insight"] is None and body["quotes"] == {}
+    # Nothing new is read while it's off, even when asked.
+    client.post(f"/partners/{ana}/analysis/read")
+    assert len(model.calls) == 1
+
+
+def test_a_chat_is_read_as_soon_as_it_is_brought_in(client, phone, model):
+    """Kris, 2026-12-18: the read used to start only when the person's
+    profile was opened. Now bringing the chat in starts it."""
+    _sign_in(client, OWNER)
+    sent = client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us", "29384756@lid"]})
+    assert sent.status_code == 202, sent.text
+    end = time.time() + 10
+    while time.time() < end:
+        people = {p["name"]: p for p in client.get("/whatsapp/import").json()["people"]}
+        if people["Ana"]["read"] == "ready":
+            break
+        # While the chat is still coming in there is nothing to read yet.
+        assert people["Ana"]["read"] in (None, "reading"), people
+        time.sleep(0.05)
+    assert people["Ana"]["read"] == "ready", people
+    # Ben's chat has one message: too few to say anything, and never sent.
+    assert people["Ben"]["read"] == "too_few"
+    assert len(model.calls) == 1
+    # Opening Ana's profile finds the read there; it doesn't start another.
+    body = client.get(f"/partners/{people['Ana']['partner_id']}/analysis").json()
+    assert body["status"] == "ready" and not body["updating"]
+    assert body["insight"]["text"] == "You two plan things together."
+    assert len(model.calls) == 1
+
+
+def test_nothing_is_read_by_itself_when_the_read_is_off(client, phone, model, monkeypatch):
+    monkeypatch.setenv("DIADI_CHAT_ANALYSIS", "off")
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    (ana,) = _wait_done(client)
+    assert ana["read"] == "off"
     assert model.calls == []
+
+
+def test_a_synced_chat_with_new_messages_is_read_again_at_once(client, phone, model):
+    from core.whatsapp_gateway import ChatMessage
+
+    ana = _ana(client)
+    _ready(client, ana)
+    # Nothing new: syncing again doesn't ask the model again.
+    client.post(f"/partners/{ana}/history/sync")
+    _wait_done(client)
+    assert _ready(client, ana)["status"] == "ready"
+    assert len(model.calls) == 1
+    phone.messages["447700900001@c.us"].append(
+        ChatMessage("m9", False, "2026-03-09T10:00:00+00:00", "Friday works for me")
+    )
+    client.post(f"/partners/{ana}/history/sync")
+    _wait_done(client)
+    end = time.time() + 10
+    while len(model.calls) < 2 and time.time() < end:
+        time.sleep(0.05)
+    assert len(model.calls) == 2
+    assert "Friday works for me" in model.calls[1]["messages"][1]["content"]
 
 
 def test_too_few_messages_say_so(client, phone, model):

@@ -31,6 +31,17 @@ def fail_instead_of_hanging():
     signal.signal(signal.SIGALRM, previous)
 
 
+class _NoModel:
+    """Stands in for the model in tests that don't ask for one: always down."""
+
+    def __init__(self):
+        self.chat = self
+        self.completions = self
+
+    async def create(self, **_kwargs):
+        raise RuntimeError("no model in this test")
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     from core import database
@@ -38,6 +49,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-flow.db"))
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.setenv("MEETING_BAAS_API_KEY", "test-api-key")
+    # A chat is read as soon as it is brought in. Tests that don't bring
+    # their own model get one that is down, never the real one.
+    from core import chat_analysis
+
+    monkeypatch.setattr(chat_analysis, "client", _NoModel())
 
     with patch("config.validation.run_startup_validation"), patch(
         "core.process.start_pipecat_warmup"
@@ -55,6 +71,7 @@ def client(tmp_path, monkeypatch):
 
     MEETING_DETAILS.clear()
     PIPECAT_PROCESSES.clear()
+    chat_analysis._tasks.clear()
 
 
 def _receive_until(ws, event_type, limit=20):
