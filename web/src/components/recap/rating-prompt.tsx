@@ -82,7 +82,7 @@ export function StarRating({
     <div
       className="flex items-center gap-1"
       role="radiogroup"
-      aria-label="Talk rating"
+      aria-label="Call rating"
     >
       {[1, 2, 3, 4, 5].map((star) => (
         <button
@@ -213,7 +213,7 @@ export function RatingPrompt({
   return (
     <Card className={cn(className)}>
       <CardHeader>
-        <CardTitle className="font-serif text-xl">How was your talk?</CardTitle>
+        <CardTitle className="font-serif text-xl">How was your call?</CardTitle>
         <CardDescription>
           Your feedback helps us improve the experience.
         </CardDescription>
@@ -330,7 +330,7 @@ export function RatingPromptCompact({
 
   return (
     <div className={cn('flex items-center gap-3', className)}>
-      <span className="text-sm text-muted-foreground">Rate this talk:</span>
+      <span className="text-sm text-muted-foreground">Rate this call:</span>
       <StarRating
         value={rating}
         onChange={handleSubmit}
@@ -377,7 +377,7 @@ export function RatingPromptDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-serif text-xl">
-            How was your talk?
+            How was your call?
           </DialogTitle>
           <DialogDescription>
             Your feedback helps us improve the experience.

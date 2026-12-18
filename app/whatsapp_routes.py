@@ -64,7 +64,7 @@ async def _talk_and_role(talk_id: str, invite_token: Optional[str], client_reque
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     return talk, _role_for(talk, invite_token, client_request)
 
 

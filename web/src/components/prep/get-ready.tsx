@@ -90,11 +90,11 @@ export function GetReady({
         className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-        Back to the talk
+        Back to the call
       </Link>
       <h1 className="mt-2 font-serif text-3xl font-bold tracking-tight">Get ready</h1>
       <p className="mt-1 text-muted-foreground">
-        For your talk with {otherName}: <span className="text-foreground">{goal}</span>
+        For your call with {otherName}: <span className="text-foreground">{goal}</span>
       </p>
       <p className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
         <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -164,7 +164,7 @@ function Friction({ talkId, otherName, inviteToken }: { talkId: string; otherNam
     <section aria-label="Where it could get hard" className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Diadi looks at your goal and private notes, and at your WhatsApp chat with {otherName} if you
-        brought them in, for the places this talk could get stuck and something you could say there.
+        brought them in, for the places this call could get stuck and something you could say there.
       </p>
       <Button type="button" onClick={() => ask.mutate()} disabled={ask.isPending}>
         {ask.isPending ? "Looking…" : result ? "Look again" : "Look for where it could get hard"}

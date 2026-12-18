@@ -88,13 +88,20 @@ export function ConsentForm({
     <div className={cn("w-full max-w-lg", className)}>
       <Card>
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Talk Details</CardTitle>
+          <CardTitle className="text-2xl">Call Details</CardTitle>
           <CardDescription>
             What {inviterName} wants to talk about, and how it will go
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-6">
+          {/* What a Diadi call is, for someone who has never had one */}
+          <p className="text-sm leading-relaxed" data-testid="what-facilitated-means">
+            This call is facilitated: Diadi, an AI, joins the two of you. It says hello, then mostly
+            listens. It speaks when one of you asks it to, or when things get heated or one-sided,
+            and afterwards it sums up what you agreed. It doesn&apos;t take sides.
+          </p>
+
           {/* Goal Section */}
           <div className="space-y-2">
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -195,8 +202,8 @@ export function ConsentForm({
               <li className="flex items-start gap-2">
                 <Lock className="h-4 w-4 mt-0.5 shrink-0" />
                 <span>
-                  Diadi keeps no transcript. It keeps the talk&apos;s details and an AI summary until
-                  the talk is deleted.
+                  Diadi keeps no transcript. It keeps the call&apos;s details and an AI summary until
+                  the call is deleted.
                 </span>
               </li>
             </ul>

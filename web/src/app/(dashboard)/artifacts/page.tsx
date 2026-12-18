@@ -31,7 +31,7 @@ export default function ArtifactsPage() {
       </header>
       <h1 className="font-serif text-4xl font-bold">Artifacts</h1>
       <p className="mt-2 text-base text-muted-foreground">
-        Files from your talks. Shared ones are visible to both of you; private ones only to you.
+        Files from your calls. Shared ones are visible to both of you; private ones only to you.
       </p>
 
       {isLoading && <div className="mt-8 h-32 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}
@@ -42,7 +42,7 @@ export default function ArtifactsPage() {
       )}
       {data && data.people.length === 0 && (
         <p className="mt-8 rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          Files you add to your talks show up here.
+          Files you add to your calls show up here.
         </p>
       )}
       <div className="mt-8 space-y-4">
@@ -85,7 +85,7 @@ function Person({ person, startOpen }: { person: PartnerArtifacts; startOpen: bo
       </button>
       {open && (
         <div id={panel} className="mt-4">
-          <ArtifactList files={person.files} emptyText="No files in your talks yet." />
+          <ArtifactList files={person.files} emptyText="No files in your calls yet." />
           <Link
             href={`/partners/${person.partner_id}`}
             className="mt-3 inline-flex min-h-11 items-center text-sm font-bold text-primary hover:underline"

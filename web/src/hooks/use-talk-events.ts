@@ -256,8 +256,8 @@ export function useTalkEvents(
         if (event.code === 4004) {
           fatalRef.current = true;
           setConnectionState('error');
-          setError('Talk not found');
-          handlersRef.current.onDisconnect?.('Talk not found');
+          setError('Call not found');
+          handlersRef.current.onDisconnect?.('Call not found');
           return;
         }
 

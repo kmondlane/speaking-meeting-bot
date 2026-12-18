@@ -797,7 +797,7 @@ async def close_event_connections(talk_id: str) -> None:
     connections = TALK_EVENTS.pop(talk_id, [])
     for ws in connections:
         try:
-            await ws.close(code=1000, reason="Talk ended")
+            await ws.close(code=1000, reason="Call ended")
         except Exception:
             pass  # Connection already closed
 

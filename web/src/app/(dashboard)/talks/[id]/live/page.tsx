@@ -155,23 +155,23 @@ function LiveTalkError({
 
 /** Plain words for why the live screen can't open, by talk status. */
 function notActiveTitle(status: string): string {
-  if (status === 'ended' || status === 'archived') return 'This talk has ended';
-  return "This talk hasn't started";
+  if (status === 'ended' || status === 'archived') return 'This call has ended';
+  return "This call hasn't started";
 }
 
 function notActiveText(status: string): string {
   switch (status) {
     case 'ended':
     case 'archived':
-      return 'You can read the summary from the talk page.';
+      return 'You can read the summary from the call page.';
     case 'pending_consent':
       return "Your partner hasn't accepted the invite yet.";
     case 'ready':
-      return 'Start it from the talk page when you are both ready.';
+      return 'Start it from the call page when you are both ready.';
     case 'draft':
-      return "The talk setup isn't finished yet.";
+      return "The call setup isn't finished yet.";
     default:
-      return "The live screen opens once the talk starts.";
+      return "The live screen opens once the call starts.";
   }
 }
 
@@ -215,7 +215,7 @@ function TalkHeader({
         status={facilitatorPaused ? 'paused' : (aiStatus as 'idle' | 'listening' | 'preparing' | 'intervening' | 'paused')}
         compact
       />
-      <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-white">Talk with {partnerName}</h1>
+      <h1 className="font-serif text-2xl sm:text-3xl font-semibold text-white">Call with {partnerName}</h1>
       <p
         className={cn(
           'rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-widest',
@@ -433,7 +433,7 @@ function TalkControls({
           className="flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-[1.25rem] bg-red-600 px-2 text-center text-xs font-semibold leading-tight text-white shadow-lg shadow-red-600/30 hover:bg-red-700 sm:min-h-12 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 disabled:opacity-60"
         >
           {isEnding ? <LoadingSpinner className="w-4 h-4" /> : <PhoneOffIcon className="w-4 h-4" />}
-          End Talk
+          End Call
         </button>
       </div>
 
@@ -769,7 +769,7 @@ export default function LiveTalkPage() {
       await queryClient.invalidateQueries({ queryKey: ['talk', talkId] });
       router.push(`/talks/${talkId}`);
     } catch (err) {
-      console.error('Failed to end talk:', err);
+      console.error('Failed to end call:', err);
       setEnding(false);
     }
   }, [talkId, setEnding, router, queryClient]);
@@ -804,7 +804,7 @@ export default function LiveTalkPage() {
 
   // Error state
   if (error) {
-    const errorObj = error instanceof Error ? error : new Error('Failed to load talk');
+    const errorObj = error instanceof Error ? error : new Error('Failed to load call');
     return (
       <LiveTalkError
         error={errorObj}

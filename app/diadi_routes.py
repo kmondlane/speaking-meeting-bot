@@ -157,7 +157,7 @@ def _check_capacity() -> None:
         logger.warning(f"[DIADI] At capacity: {running} talks running (cap {cap})")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Diadi is very busy right now. Try starting your talk again in a few minutes.",
+            detail="Diadi is very busy right now. Try starting your call again in a few minutes.",
             headers={"Retry-After": "120"},
         )
 
@@ -185,9 +185,9 @@ async def create_talk(
     if request.skip_consent and not is_development():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Your partner has to accept the invite before the talk can start",
+            detail="Your partner has to accept the invite before the call can start",
         )
-    _limit(client_request, "create_talk", 20, "You've made a lot of talks in the last hour. Try again later.")
+    _limit(client_request, "create_talk", 20, "You've made a lot of calls in the last hour. Try again later.")
     # Before anything is saved: without a web address there's no invite link.
     link_base = _app_url(client_request).rstrip("/")
     try:
@@ -257,7 +257,7 @@ async def create_talk(
         logger.error(f"Error creating talk: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to create talk",
+            detail="Failed to create call",
         )
 
 
@@ -348,7 +348,7 @@ async def get_talk_by_invite_token(invite_token: str):
     if not talk:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Talk not found for invite token",
+            detail="Call not found for invite token",
         )
 
     return _public_talk(talk)
@@ -385,7 +385,7 @@ async def get_talk(talk_id: str, client_request: Request):
     if not talk:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Talk not found",
+            detail="Call not found",
         )
 
     return _public_talk(talk)
@@ -507,7 +507,7 @@ async def start_talk(
     await _require_part_of_talk(talk_id, client_request)
     api_key = _meetingbaas_api_key(client_request)
     # Each start sends a paid bot into a meeting.
-    _limit(client_request, "start_talk", 6, "You've started a lot of talks in the last hour. Try again later.")
+    _limit(client_request, "start_talk", 6, "You've started a lot of calls in the last hour. Try again later.")
     _check_capacity()
 
     try:
@@ -545,7 +545,7 @@ async def start_talk(
         logger.error(f"Unexpected error starting talk {talk_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to start talk",
+            detail="Failed to start call",
         )
 
 
@@ -600,7 +600,7 @@ async def pause_talk(
         logger.error(f"Error pausing talk {talk_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to pause talk",
+            detail="Failed to pause call",
         )
 
 
@@ -659,7 +659,7 @@ async def resume_talk(
         logger.error(f"Error resuming talk {talk_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to resume talk",
+            detail="Failed to resume call",
         )
 
 
@@ -728,7 +728,7 @@ async def end_talk(
         logger.error(f"Error ending talk {talk_id}: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to end talk",
+            detail="Failed to end call",
         )
 
 
@@ -775,7 +775,7 @@ async def get_talk_summary(
     if not talk:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Talk not found",
+            detail="Call not found",
         )
 
     # Get the summary (checks in-memory first, falls back to SQLite)
@@ -813,7 +813,7 @@ async def get_check_in(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, invite_token, client_request)
     return CheckInResponse(
         talk_id=talk.id,
@@ -844,11 +844,11 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     if talk.status != TalkStatus.ENDED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Check-ins open once the talk has ended",
+            detail="Check-ins open once the call has ended",
         )
 
     role = _role_for(talk, body.invite_token, client_request)
@@ -1016,7 +1016,7 @@ async def get_health_by_invite_token(invite_token: str):
 
     talk = await get_talk_by_invite_token_async(invite_token)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found for invite token")
+        raise HTTPException(status_code=404, detail="Call not found for invite token")
     if not _is_remembered(talk):
         # The partner sees the pair's history only through a talk both of
         # them agreed Diadi may remember.
@@ -1164,7 +1164,7 @@ async def remove_partner(partner_id: str, client_request: Request):
     await _my_partner_row(partner_id, client_request)
     if partner_id in await _people(*_me(client_request)):
         raise HTTPException(
-            status_code=409, detail="Delete your talks with them first"
+            status_code=409, detail="Delete your calls with them first"
         )
     await delete_partner(partner_id)
     # Stop any chat still being read for them; what it read is dropped.
@@ -1287,11 +1287,11 @@ async def delete_talk(talk_id: str, client_request: Request):
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     if _role_for(talk, None, client_request) != "creator":
-        raise HTTPException(status_code=403, detail="Only the talk's creator can delete it")
+        raise HTTPException(status_code=403, detail="Only the call's creator can delete it")
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
-        raise HTTPException(status_code=409, detail="End the talk before deleting it")
+        raise HTTPException(status_code=409, detail="End the call before deleting it")
     await forget_talk(talk_id)
     # Someone known only from this talk (an older one, so never saved as one of
     # your people) is gone with it, and so are the goals kept for them.
@@ -1309,10 +1309,10 @@ async def _claim(talk: Talk, account_id: str) -> None:
     from core.talk_store import update_talk
 
     if account_id == talk.owner_account_id:
-        raise HTTPException(status_code=400, detail="You started this talk")
+        raise HTTPException(status_code=400, detail="You started this call")
     if talk.invitee_account_id and talk.invitee_account_id != account_id:
         raise HTTPException(
-            status_code=409, detail="Someone else already keeps this talk on their account"
+            status_code=409, detail="Someone else already keeps this call on their account"
         )
     if talk.invitee_account_id != account_id:
         talk.invitee_account_id = account_id
@@ -1338,13 +1338,13 @@ async def claim_talk(talk_id: str, body: ClaimRequest, client_request: Request):
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     _role_for(talk, body.invite_token or "", client_request)
     _session_id, account_id = _me(client_request)
     if not account_id:
         raise HTTPException(status_code=401, detail="Sign in first")
     if _role_of(talk, *_me(client_request)) == "creator":
-        raise HTTPException(status_code=400, detail="You started this talk")
+        raise HTTPException(status_code=400, detail="You started this call")
     await _claim(talk, account_id)
     return ClaimResponse(talk_id=talk.id, claimed=True)
 
@@ -1395,7 +1395,7 @@ async def set_talk_memory(talk_id: str, body: RememberRequest, client_request: R
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     roles = set(talk.remembered_by)
     if body.remember:
@@ -1492,7 +1492,7 @@ async def list_follow_ups(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, invite_token, client_request)
     talk = await _seed_follow_ups(talk)
     return _follow_up_list(talk, role)
@@ -1531,7 +1531,7 @@ async def mark_follow_ups_seen(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     talk.follow_ups_seen[role] = datetime.utcnow().isoformat()
     update_talk(talk.id, talk)
@@ -1554,7 +1554,7 @@ async def set_note_emails(talk_id: str, body: NotifyRequest, client_request: Req
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     email = (body.email or "").strip()
     _limit(client_request, "note_emails", 10, "Too many changes to email notices. Try again later.")
@@ -1615,7 +1615,7 @@ async def post_follow_up(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     text = (body.text or "").strip() or None
     if not text and not body.status:
@@ -1662,16 +1662,16 @@ async def _accepted_request(request, owner_session_id, account_id):
         raise HTTPException(status_code=400, detail="Give both from_talk_id and from_request_id")
     parent = await get_talk_async(request.from_talk_id)
     if not parent:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     if _role_of(parent, owner_session_id, account_id) != "creator":
         raise HTTPException(
-            status_code=403, detail="Only the person who started that talk can set up the next one"
+            status_code=403, detail="Only the person who started that call can set up the next one"
         )
     asked = next((r for r in parent.talk_requests if r.id == request.from_request_id), None)
     if not asked:
         raise HTTPException(status_code=404, detail="Request not found")
     if asked.status != "accepted":
-        raise HTTPException(status_code=409, detail="That request isn't accepted, or already has a talk")
+        raise HTTPException(status_code=409, detail="That request isn't accepted, or already has a call")
     return parent, asked
 
 
@@ -1714,7 +1714,7 @@ async def list_talk_requests(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, invite_token, client_request)
     return _talk_request_list(talk, role)
 
@@ -1742,10 +1742,10 @@ async def ask_for_a_talk(talk_id: str, body: TalkRequestCreate, client_request: 
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     if talk.status != TalkStatus.ENDED:
-        raise HTTPException(status_code=409, detail="Ask for the next talk once this one has ended")
+        raise HTTPException(status_code=409, detail="Ask for the next call once this one has ended")
     if any(r.from_role == role and r.status == "open" for r in talk.talk_requests):
         raise HTTPException(status_code=409, detail="You already have a request waiting for an answer")
     goal = body.goal.strip()
@@ -1754,7 +1754,7 @@ async def ask_for_a_talk(talk_id: str, body: TalkRequestCreate, client_request: 
     times = [_parse_time(t) for t in body.times if t and t.strip()]
     if len(times) > MAX_TALK_REQUEST_TIMES:
         raise HTTPException(status_code=400, detail="Suggest up to three times")
-    _limit(client_request, "talk_requests", 10, "Too many talk requests. Try again later.")
+    _limit(client_request, "talk_requests", 10, "Too many call requests. Try again later.")
     now = datetime.utcnow().isoformat()
     asked = TalkRequest(
         id="r_" + uuid.uuid4().hex[:12],
@@ -1795,7 +1795,7 @@ async def answer_talk_request(
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     asked = next((r for r in talk.talk_requests if r.id == request_id), None)
     if not asked:

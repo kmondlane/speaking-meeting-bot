@@ -173,7 +173,7 @@ export function Rehearsal({
           </Link>
           <h1 className="mt-2 font-serif text-3xl font-bold">Rehearse</h1>
           <p className="mt-1 text-muted-foreground">
-            Practise your talk with {otherName}: <span className="text-foreground">{goal}</span>
+            Practise your call with {otherName}: <span className="text-foreground">{goal}</span>
           </p>
           <p className="mt-3 rounded-2xl bg-muted/60 px-4 py-3 text-sm">
             Diadi plays {otherName} so you can practise. It&apos;s a rehearsal, not {otherName}: they never see

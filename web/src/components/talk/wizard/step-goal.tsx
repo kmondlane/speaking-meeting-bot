@@ -91,7 +91,7 @@ export function StepGoal() {
             htmlFor="goal"
             className="text-xs font-medium tracking-widest text-muted-foreground uppercase"
           >
-            Talk Goal
+            Call Goal
           </Label>
           <Textarea
             id="goal"
@@ -164,7 +164,7 @@ export function StepGoal() {
             className="text-xs font-medium tracking-widest text-muted-foreground uppercase flex items-center gap-2"
           >
             <Clock className="h-4 w-4" />
-            Talk Duration
+            Call Duration
           </Label>
           <div className="flex flex-wrap gap-2">
             {DURATION_OPTIONS.map((option) => (

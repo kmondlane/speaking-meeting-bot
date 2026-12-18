@@ -88,7 +88,7 @@ export function StepFacilitator() {
 
           {/* Helper text */}
           <p className="text-xs text-muted-foreground mt-4">
-            These settings can be adjusted during the talk via the
+            These settings can be adjusted during the call via the
             facilitator settings panel.
           </p>
         </div>

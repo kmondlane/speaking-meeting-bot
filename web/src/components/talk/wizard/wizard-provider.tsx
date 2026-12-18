@@ -118,7 +118,7 @@ export const WIZARD_STEPS: WizardStepConfig[] = [
   {
     id: 1,
     key: "goal",
-    title: "Talk Goal",
+    title: "Call Goal",
     description: "What do you want to accomplish?",
   },
   {
@@ -131,7 +131,7 @@ export const WIZARD_STEPS: WizardStepConfig[] = [
     id: 3,
     key: "review",
     title: "Review & Confirm",
-    description: "Review your talk details",
+    description: "Review your call details",
   },
   {
     id: 4,

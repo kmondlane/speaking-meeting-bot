@@ -303,7 +303,7 @@ export function WaitingRoom({
                 Starting...
               </>
             ) : (
-              "Start Talk"
+              "Start Call"
             )}
           </Button>
         )}
@@ -318,7 +318,7 @@ export function WaitingRoom({
             </CardTitle>
             <CardDescription className="text-base">
               {partnerReady
-                ? "Both participants are ready. You can start the facilitated talk."
+                ? "Both participants are ready. You can start the facilitated call."
                 : `${partnerName} hasn't accepted the invite yet. You can send them the invite link again.`}
             </CardDescription>
           </CardHeader>
@@ -388,7 +388,7 @@ export function WaitingRoom({
             {goal && (
               <div className="rounded-lg border border-border p-4">
                 <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-2">
-                  Talk Goal
+                  Call Goal
                 </p>
                 <p className="text-sm text-foreground line-clamp-2">{goal}</p>
               </div>
@@ -446,7 +446,7 @@ export function WaitingRoom({
                       Starting...
                     </>
                   ) : (
-                    "Start Talk"
+                    "Start Call"
                   )}
                 </Button>
               )}

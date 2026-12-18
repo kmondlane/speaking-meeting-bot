@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowRight,
   FileText,
   Headphones,
   Image as ImageIcon,
@@ -70,6 +69,17 @@ export function since(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** The latest you two were in touch that Diadi knows of: a call or a message. */
+export function lastContact(
+  callAt?: string | null,
+  messageAt?: string | null,
+): { at: string; by: "call" | "message" } | null {
+  const call = callAt ? new Date(callAt).getTime() : 0;
+  const message = messageAt ? new Date(messageAt).getTime() : 0;
+  if (callAt && call >= message) return { at: callAt, by: "call" };
+  return messageAt ? { at: messageAt, by: "message" } : null;
+}
+
 /** Your kept WhatsApp chat with someone; polls while a sync is running. */
 export function usePartnerHistory(partner: Pick<PartnerDetail, "id" | "source">) {
   return useQuery({
@@ -91,22 +101,22 @@ export function usePartnerHistory(partner: Pick<PartnerDetail, "id" | "source">)
  * step), it says only what's known for certain: when you last talked, and
  * when the last message was. No "AI" label on facts.
  */
-export function InsightCard({ partner }: { partner: PartnerDetail }) {
+export function InsightCard({ partner, children }: { partner: PartnerDetail; children?: React.ReactNode }) {
   const history = usePartnerHistory(partner).data;
   const lines: string[] = [];
   if (partner.last_talk_at) {
     const days = daysSince(partner.last_talk_at);
     lines.push(
       days <= 0
-        ? "You had a talk today."
-        : `It's been ${days === 1 ? "a day" : `${days} days`} since your last talk.`,
+        ? "You had a call today."
+        : `It's been ${days === 1 ? "a day" : `${days} days`} since your last call.`,
     );
   } else {
-    lines.push(`You haven't had a talk with ${partner.name} yet.`);
+    lines.push(`You haven't had a call with ${partner.name} yet.`);
   }
   if (partner.unread_follow_ups > 0) {
     lines.push(
-      `${partner.unread_follow_ups} ${partner.unread_follow_ups === 1 ? "follow-up is" : "follow-ups are"} waiting from your talks.`,
+      `${partner.unread_follow_ups} ${partner.unread_follow_ups === 1 ? "follow-up is" : "follow-ups are"} waiting from your calls.`,
     );
   }
   if (history?.latest_at) lines.push(`Your last WhatsApp message was ${since(history.latest_at)}.`);
@@ -126,13 +136,7 @@ export function InsightCard({ partner }: { partner: PartnerDetail }) {
           {line}
         </p>
       ))}
-      <Link
-        href={`/talks/new?partner=${encodeURIComponent(partner.id)}`}
-        className="mt-5 flex min-h-12 items-center justify-between rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        Start a talk
-        <ArrowRight className="h-5 w-5" aria-hidden="true" />
-      </Link>
+      {children && <div className="mt-5">{children}</div>}
     </section>
   );
 }
@@ -248,7 +252,7 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
       </div>
       <ArtifactList
         files={data?.files ?? []}
-        emptyText="Files you add to your talks together show up here."
+        emptyText="Files you add to your calls together show up here."
       />
     </section>
   );

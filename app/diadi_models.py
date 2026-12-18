@@ -1323,6 +1323,9 @@ class AnalysisPoint(BaseModel):
     text: Optional[str] = None
     why: Optional[str] = None
     goal: Optional[str] = None
+    way: Optional[str] = Field(
+        None, description="For a next step: better in a 'message' or on a 'call', when the read says"
+    )
     cites: List[str]
 
 
@@ -1343,6 +1346,7 @@ class ChatCounts(BaseModel):
 class ChatGlanceStep(BaseModel):
     title: str
     goal: Optional[str] = Field(None, description="Null once you dismissed it")
+    way: Optional[str] = Field(None, description="As AnalysisPoint.way")
 
 
 class ChatGlanceSuggestion(BaseModel):

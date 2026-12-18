@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Lightbulb, Lock, RefreshCw } from "lucide-react";
+import { ChevronDown, Lightbulb, Lock, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getPartnerAnalysis, parseError, readPartnerChatAgain } from "@/lib/api";
 import type { ChatAnalysis, CitedMessage, PartnerDetail } from "@/lib/api/types";
@@ -148,13 +148,20 @@ export function AnalysisState({ partner, analysis }: { partner: PartnerDetail; a
 
 /**
  * The design's "AI Insight" card, from the read: one thing to notice, where
- * it comes from, and a talk with the goal it suggests.
+ * it comes from, and what to do about it (`children`), unless the page already
+ * leads with something to do.
  */
-export function AnalysisInsightCard({ partner, analysis }: { partner: PartnerDetail; analysis: ChatAnalysis }) {
-  const start = useStartTalkWithGoal(partner.id);
+export function AnalysisInsightCard({
+  partner,
+  analysis,
+  children,
+}: {
+  partner: PartnerDetail;
+  analysis: ChatAnalysis;
+  children?: React.ReactNode;
+}) {
   const insight = analysis.insight;
   if (!insight?.text) return null;
-  const firstName = partner.name.trim().split(/\s+/)[0] || partner.name;
   const goal = analysis.proposed_goal?.goal ?? analysis.next_steps[0]?.goal ?? null;
   return (
     <section
@@ -172,14 +179,7 @@ export function AnalysisInsightCard({ partner, analysis }: { partner: PartnerDet
           A goal to start from: <span className="font-semibold text-foreground">{goal}</span>
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => start(goal)}
-        className="mt-5 flex min-h-12 w-full items-center justify-between rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-      >
-        Start talk with {firstName}
-        <ArrowRight className="h-5 w-5" aria-hidden="true" />
-      </button>
+      {children && <div className="mt-5">{children}</div>}
       <div className="mt-4">
         <OnlyYou name={partner.name} analysis={analysis} />
       </div>

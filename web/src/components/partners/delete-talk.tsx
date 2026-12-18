@@ -30,14 +30,14 @@ export function DeleteTalk({ talkId, partnerName }: { talkId: string; partnerNam
     return (
       <Button variant="ghost" size="sm" className="w-full text-muted-foreground" onClick={() => setConfirming(true)}>
         <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
-        Delete this talk
+        Delete this call
       </Button>
     );
   }
   return (
     <div className="space-y-2 rounded-card border p-4 text-sm">
       <p>
-        This deletes the talk&apos;s summary, follow-ups, notes and check-ins for you and {partnerName}, and
+        This deletes the call&apos;s summary, follow-ups, notes and check-ins for you and {partnerName}, and
         their invite link stops working. You can&apos;t undo it.
       </p>
       <div className="flex gap-2">

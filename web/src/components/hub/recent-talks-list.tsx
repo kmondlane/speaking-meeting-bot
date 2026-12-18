@@ -139,7 +139,7 @@ export function RecentTalksList({
               />
             </svg>
           }
-          title="No talks yet"
+          title="No calls yet"
           description="Plan a call with someone and Diadi keeps the conversation fair for both of you."
           action={{
             label: "Plan a call",
@@ -154,7 +154,7 @@ export function RecentTalksList({
     <div className={className}>
       {/* Section header */}
       <div className="flex items-center justify-between mb-4">
-        <h2 className="section-header">Recent Talks</h2>
+        <h2 className="section-header">Most recent first</h2>
         {showViewAll && hasMore && (
           <button
             type="button"

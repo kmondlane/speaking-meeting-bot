@@ -181,7 +181,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "talks",
                     "info",
-                    f"Diadi needs at least {MIN_TALKS} finished talks to see a pattern.",
+                    f"Diadi needs at least {MIN_TALKS} finished calls to see a pattern.",
                 )
             ],
             talks_considered=len(records),
@@ -199,7 +199,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "concern",
-                    f"Check-ins after recent talks are low ({_fmt(avg)} of 5): "
+                    f"Check-ins after recent calls are low ({_fmt(avg)} of 5): "
                     "at least one of you hasn't felt heard.",
                 )
             )
@@ -208,7 +208,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "concern",
-                    f"Check-ins after recent talks are middling ({_fmt(avg)} of 5).",
+                    f"Check-ins after recent calls are middling ({_fmt(avg)} of 5).",
                 )
             )
         elif avg >= STEADY_CHECK_IN:
@@ -216,7 +216,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "positive",
-                    f"You both felt heard in recent talks ({_fmt(avg)} of 5).",
+                    f"You both felt heard in recent calls ({_fmt(avg)} of 5).",
                 )
             )
     if gaps and mean(gaps) >= GAP_LIMIT:
@@ -224,7 +224,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "check_in_gap",
                 "concern",
-                "You two rated the same talks quite differently, so one of you "
+                "You two rated the same calls quite differently, so one of you "
                 "may be finding them harder than the other.",
             )
         )
@@ -235,7 +235,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 "escalation",
                 "concern",
                 f"Diadi stepped in to cool things down in {escalated} of your "
-                f"last {len(window)} talks.",
+                f"last {len(window)} calls.",
             )
         )
     elif escalated == 1:
@@ -243,7 +243,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "escalation",
                 "concern",
-                "Diadi stepped in to cool things down in one recent talk.",
+                "Diadi stepped in to cool things down in one recent call.",
             )
         )
 
@@ -253,7 +253,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 "balance",
                 "concern",
                 f"One of you did most of the talking in {severe} of your last "
-                f"{len(window)} talks.",
+                f"{len(window)} calls.",
             )
         )
     elif balanced == len(window):
@@ -268,13 +268,13 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "agreements",
                 "concern",
-                "Your last two talks ended without an agreement.",
+                "Your last two calls ended without an agreement.",
             )
         )
     elif last_two_summaries and (last_two_summaries[-1].agreements or 0) > 0:
         good.append(
             HealthReason(
-                "agreements", "positive", "Your last talk ended with an agreement."
+                "agreements", "positive", "Your last call ended with an agreement."
             )
         )
 
@@ -290,7 +290,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "check_in",
                 "info",
-                "Nothing worrying showed in your talks, but neither of you has "
+                "Nothing worrying showed in your calls, but neither of you has "
                 "checked in yet, so Diadi can't call it steady.",
             )
         ]
@@ -309,7 +309,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "check_in",
                 "info",
-                "No check-ins yet, so this rests only on what Diadi saw in the talks.",
+                "No check-ins yet, so this rests only on what Diadi saw in the calls.",
             )
         )
 
@@ -334,8 +334,8 @@ def not_remembered() -> HealthResult:
             HealthReason(
                 "memory",
                 "info",
-                "Diadi only looks across talks you've both agreed it can remember. "
-                "Turn on \"Remember our talks\" to see how things are going over time.",
+                "Diadi only looks across calls you've both agreed it can remember. "
+                "Turn on \"Remember our calls\" to see how things are going over time.",
             )
         ],
         talks_considered=0,

@@ -52,7 +52,7 @@ function Account() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Right now your talks live in this browser. Sign in with your email to keep them,
+              Right now your calls live in this browser. Sign in with your email to keep them,
               your partners and your check-ins on any device. If you lose this device, signing in
               again gets everything back.
             </p>
@@ -168,8 +168,8 @@ function SignedIn({ email, name }: { email: string; name: string }) {
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-muted-foreground">
-            This deletes every talk you started, with its summary, notes and check-ins, and their
-            invite links stop working. On talks you were invited to, it removes your check-ins,
+            This deletes every call you started, with its summary, notes and check-ins, and their
+            invite links stop working. On calls you were invited to, it removes your check-ins,
             your email address and your choice to remember them. Your partner keeps their side and
             the notes you both wrote.
           </p>

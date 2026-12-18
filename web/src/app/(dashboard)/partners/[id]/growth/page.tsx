@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, CheckCircle2, Compass, Flag, MessagesSquare } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Compass, Flag, MessagesSquare } from "lucide-react";
 import { getPartner } from "@/lib/api";
 import type { AnalysisPoint, ChatAnalysis, PartnerDetail } from "@/lib/api/types";
 import {
@@ -12,15 +12,16 @@ import {
   OnlyYou,
   Sources,
   usePartnerAnalysis,
-  useStartTalkWithGoal,
 } from "@/components/partners/analysis";
+import { WriteOrCall } from "@/components/partners/write-or-call";
 
 /**
  * The growth path, after the Stitch "AI Growth Path" screen
  * (partner_profile_david_25), with the dyad summary and the proposed goal.
  * Built from your chat alone, for you alone. Left out of the design: the
  * "Based on metrics" badge and "relationship score" (no score exists), and
- * "Start Exercise" (Diadi has talks, not exercises: each step starts one).
+ * "Start Exercise" (Diadi has no exercises: each step is a message to write
+ * or a call to plan, and the read says which suits it).
  */
 export default function GrowthPathPage() {
   const { id } = useParams<{ id: string }>();
@@ -99,7 +100,7 @@ function Path({ partner }: { partner: PartnerDetail }) {
             Next steps
           </h2>
           {analysis.next_steps.map((step, i) => (
-            <Step key={step.title ?? i} step={step} analysis={analysis} partner={partner} primary={i === 0} />
+            <Step key={step.title ?? i} step={step} analysis={analysis} partner={partner} />
           ))}
         </section>
       )}
@@ -133,14 +134,11 @@ function Step({
   step,
   analysis,
   partner,
-  primary,
 }: {
   step: AnalysisPoint;
   analysis: ChatAnalysis;
   partner: PartnerDetail;
-  primary: boolean;
 }) {
-  const start = useStartTalkWithGoal(partner.id);
   return (
     <article className="rounded-[2rem] bg-card p-6 shadow-sm" aria-label={step.title ?? "Next step"}>
       <h3 className="font-serif text-xl font-bold">{step.title}</h3>
@@ -154,18 +152,7 @@ function Step({
         </p>
       )}
       <Sources point={step} analysis={analysis} name={partner.name} className="mt-1" />
-      <button
-        type="button"
-        onClick={() => start(step.goal)}
-        className={
-          primary
-            ? "mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-base font-bold text-primary-foreground shadow-md transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            : "mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-border bg-card text-base font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        }
-      >
-        Start a talk about this
-        {primary && <ArrowRight className="h-5 w-5" aria-hidden="true" />}
-      </button>
+      <WriteOrCall partner={partner} about={step.goal} way={step.way} className="mt-3" />
     </article>
   );
 }
@@ -179,11 +166,10 @@ function ProposedGoal({
   analysis: ChatAnalysis;
   partner: PartnerDetail;
 }) {
-  const start = useStartTalkWithGoal(partner.id);
   return (
     <section aria-labelledby="goal-heading" className="space-y-3">
       <h2 id="goal-heading" className="font-serif text-2xl font-bold">
-        A goal to propose
+        A goal for the two of you
       </h2>
       <div className="rounded-[2rem] border border-primary/15 bg-card p-6 shadow-sm">
         <p className="flex items-start gap-3 font-serif text-xl font-semibold">
@@ -192,16 +178,9 @@ function ProposedGoal({
         </p>
         {goal.why && <p className="mt-2 text-sm text-muted-foreground">{goal.why}</p>}
         <Sources point={goal} analysis={analysis} name={partner.name} className="mt-1" />
-        <button
-          type="button"
-          onClick={() => start(goal.goal)}
-          className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Adopt this goal
-          <ArrowRight className="h-5 w-5" aria-hidden="true" />
-        </button>
+        <WriteOrCall partner={partner} about={goal.goal} className="mt-3" />
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          It starts a talk with this goal. You can change it before {partner.name} sees anything.
+          Only you see this goal, until you plan a call with it. You can change it before then.
         </p>
       </div>
     </section>

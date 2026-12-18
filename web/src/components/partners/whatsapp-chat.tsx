@@ -83,13 +83,13 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
   return (
     <Card className={className}>
       <CardHeader>
-        <p className="section-header">Between talks</p>
+        <p className="section-header">Between calls</p>
         <CardTitle className="flex items-center gap-2 text-xl">
           <MessageCircle className="h-5 w-5 text-primary" aria-hidden="true" />
           WhatsApp chat
         </CardTitle>
         <CardDescription>
-          A WhatsApp chat for you and {other}. Notes, things marked done, requests for a next talk and
+          A WhatsApp chat for you and {other}. Notes, things marked done, requests for a next call and
           summaries show up there, and what you write there shows up here for both of you.
         </CardDescription>
       </CardHeader>
@@ -177,7 +177,7 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
                 {consent && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
               </span>
               <label htmlFor={consentId} className="cursor-pointer text-sm">
-                Add me to a WhatsApp chat with {other} for messages between talks
+                Add me to a WhatsApp chat with {other} for messages between calls
               </label>
             </div>
             <Button type="submit" disabled={!phone.trim() || !consent || join.isPending}>
@@ -188,7 +188,7 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
 
         <p className="text-xs text-muted-foreground">
           Diadi uses your number only for this chat and never shows it to {other} here. It deletes your
-          number when you stop syncing or the talk is deleted, and it doesn&apos;t use the messages to score
+          number when you stop syncing or the call is deleted, and it doesn&apos;t use the messages to score
           or profile anyone.
         </p>
         {error && (

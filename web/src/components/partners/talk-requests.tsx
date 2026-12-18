@@ -35,7 +35,7 @@ const STATUS_TEXT: Record<TalkRequest["status"], string> = {
   accepted: "Accepted",
   declined: "Declined",
   withdrawn: "Withdrawn",
-  scheduled: "Talk set up",
+  scheduled: "Call set up",
 };
 
 function RequestItem({
@@ -123,15 +123,15 @@ function RequestItem({
             <Link
               href={`/talks/new?from=${encodeURIComponent(talkId)}&request=${encodeURIComponent(item.id)}`}
             >
-              Set up this talk
+              Set up this call
             </Link>
           </Button>
         ) : (
-          <p className="text-sm">{partnerName} will set up the talk and send you the link.</p>
+          <p className="text-sm">{partnerName} will set up the call and send you the link.</p>
         ))}
       {item.status === "scheduled" && item.next_talk_id && viewer === "creator" && (
         <Button asChild size="sm" variant="outline">
-          <Link href={`/talks/${encodeURIComponent(item.next_talk_id)}`}>Open the next talk</Link>
+          <Link href={`/talks/${encodeURIComponent(item.next_talk_id)}`}>Open the next call</Link>
         </Button>
       )}
       {mutation.error && (
@@ -261,10 +261,10 @@ export function TalkRequests({
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-xl">
           <CalendarClock className="h-5 w-5" aria-hidden="true" />
-          Ask for a talk
+          Ask for a call
         </CardTitle>
         <CardDescription>
-          Something to work through? Suggest a talk with {partnerName} instead of a long message. You both
+          Something to work through? Suggest a call with {partnerName} instead of a long message. You both
           see the same request.
         </CardDescription>
       </CardHeader>
@@ -294,7 +294,7 @@ export function TalkRequests({
             />
           ) : (
             <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
-              Ask {partnerName} for a talk
+              Ask {partnerName} for a call
             </Button>
           ))}
       </CardContent>

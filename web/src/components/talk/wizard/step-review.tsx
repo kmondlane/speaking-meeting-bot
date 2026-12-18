@@ -34,7 +34,7 @@ const LIVE_ANALYSIS: { key: ReviewSwitchKey; label: string; description: string 
   {
     key: "sentimentAnalysis",
     label: "Sentiment Analysis",
-    description: "Shows the room's tone, calm to tense, during the talk.",
+    description: "Shows the room's tone, calm to tense, during the call.",
   },
   {
     key: "tensionAlerts",
@@ -377,7 +377,7 @@ export function StepReview() {
               <span className="text-xs font-normal text-muted-foreground">(only you)</span>
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              Notes and files only you see, to get ready for the talk.
+              Notes and files only you see, to get ready for the call.
             </p>
           </div>
         </section>

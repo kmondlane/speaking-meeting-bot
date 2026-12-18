@@ -39,7 +39,7 @@ function SignIn() {
       <div className="space-y-2">
         <h1 className="font-serif text-3xl font-semibold">Sign in to Diadi</h1>
         <p className="text-muted-foreground">
-          We&apos;ll email you a link. Your talks, partners and check-ins then follow you to any
+          We&apos;ll email you a link. Your calls, partners and check-ins then follow you to any
           device where you sign in. There&apos;s no password.
         </p>
       </div>
@@ -103,7 +103,7 @@ function Verify({ token }: { token: string }) {
         </p>
         <p className="text-sm text-muted-foreground">
           The link was requested in a different browser. Continue only if you asked for it
-          yourself. Talks you started in this browser won&apos;t move to that account.
+          yourself. Calls you started in this browser won&apos;t move to that account.
         </p>
         <div className="flex gap-2">
           <Button onClick={applyLink}>{emailChange ? "Confirm new email" : "Sign in"}</Button>

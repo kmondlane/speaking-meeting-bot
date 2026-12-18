@@ -40,7 +40,7 @@ class FakeModel:
             "insight": {"text": "You two plan things together.", "cites": ids[:2]},
             "focus": {"title": "The move", "text": "Ana asked to talk about it.", "cites": ids[1:2]},
             "next_steps": [
-                {"title": "Talk about the move", "why": "Ana asked.", "goal": "Decide on the move", "cites": ids[1:2]},
+                {"title": "Talk about the move", "why": "Ana asked.", "goal": "Decide on the move", "way": "call", "cites": ids[1:2]},
                 {"title": "Made up", "why": "No source.", "goal": "x", "cites": ["m99"]},
                 {"title": "Scored", "why": "You're 85% in sync.", "goal": "y", "cites": ids[:1]},
             ],
@@ -283,6 +283,24 @@ def test_the_answer_must_cite():
     assert parsed["next_steps"] == [] and parsed["moments"] == []
 
 
+def test_each_step_says_if_a_message_or_a_call_suits_it():
+    def ways(heated=False, safety=False):
+        steps = [
+            {"title": "a", "why": "b", "goal": "c", "way": way, "cites": ["m1"]}
+            for way in ("message", "shout")
+        ]
+        answer = json.dumps({"next_steps": steps, "heated": heated, "safety": safety})
+        parsed = chat_analysis.parse(answer, {"m1": "real-1"})
+        return [step["way"] for step in parsed["next_steps"]]
+
+    # Anything else than the two leaves it open: both are offered alike.
+    assert ways() == ["message", None]
+    # An argument still going isn't settled by text, whatever the model said.
+    assert ways(heated=True) == ["call", "call"]
+    # Nobody is nudged towards either with someone they may not be safe with.
+    assert ways(heated=True, safety=True) == ways(safety=True) == [None, None]
+
+
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
 @patch("core.process.terminate_process_gracefully", return_value=True)
 @patch("app.routes.start_pipecat_process")
@@ -418,7 +436,11 @@ def test_the_home_screen_gets_each_kept_read_in_a_line(client, phone, model):
     assert line["partner_id"] == ana
     assert line["read"] == "ready"
     assert line["insight"] == "You two plan things together."
-    assert line["next_step"] == {"title": "Talk about the move", "goal": "Decide on the move"}
+    assert line["next_step"] == {
+        "title": "Talk about the move",
+        "goal": "Decide on the move",
+        "way": "call",
+    }
     assert line["messages"] >= 3 and line["newest_at"]
     # Looking at the home screen never asks the model.
     assert len(model.calls) == calls

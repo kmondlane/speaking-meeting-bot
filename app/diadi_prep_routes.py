@@ -135,7 +135,7 @@ def _author(role: str, client_request: Request) -> str:
         return f"account:{account_id}"
     if session_id:
         return f"session:{session_id}"
-    raise HTTPException(status_code=403, detail="Not part of this talk")
+    raise HTTPException(status_code=403, detail="Not part of this call")
 
 
 def _visible_to(row: dict, author: str) -> bool:
@@ -147,7 +147,7 @@ async def _talk_and_role(talk_id: str, invite_token: Optional[str], client_reque
 
     talk = await get_talk_async(talk_id)
     if not talk:
-        raise HTTPException(status_code=404, detail="Talk not found")
+        raise HTTPException(status_code=404, detail="Call not found")
     return talk, _role_for(talk, invite_token, client_request)
 
 
@@ -207,7 +207,7 @@ async def add_file(talk_id: str, body: TalkFileUpload, client_request: Request):
     if not _content_matches(kind, content_type, data):
         raise HTTPException(status_code=400, detail="The file's content doesn't match its type")
     if len(await list_talk_files(talk.id)) >= MAX_FILES_PER_TALK:
-        raise HTTPException(status_code=409, detail="A talk can hold up to 20 files")
+        raise HTTPException(status_code=409, detail="A call can hold up to 20 files")
     _limit(client_request, "talk_files", 40, "Too many files added. Try again later.")
     row = {
         "id": "f_" + uuid.uuid4().hex[:16],
@@ -381,7 +381,7 @@ async def _artifacts_of(talks, client_request: Request) -> list:
                     Artifact(
                         **_info(row, role).model_dump(),
                         talk_id=talk.id,
-                        talk_title=summary.goal or summary.title or "A talk",
+                        talk_title=summary.goal or summary.title or "A call",
                     )
                 )
     out.sort(key=lambda a: a.created_at, reverse=True)

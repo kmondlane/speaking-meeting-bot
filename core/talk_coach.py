@@ -67,7 +67,7 @@ RULES = (
 )
 
 FRICTION_SYSTEM = (
-    "You help one person get ready for a facilitated talk with someone close to them, "
+    "You help one person get ready for a facilitated call with someone close to them, "
     "by pointing out where it could get hard and what might help.\n" + RULES
 )
 
@@ -94,7 +94,7 @@ FRICTION_SHAPE_PLAIN = (
 )
 
 OPENERS_SYSTEM = (
-    "You help one person find the first words of a facilitated talk with someone close "
+    "You help one person find the first words of a facilitated call with someone close "
     "to them: calm, honest openings that invite the other person in.\n" + RULES
 )
 
@@ -106,7 +106,7 @@ OPENERS_SHAPE = (
 
 TONE_SYSTEM = (
     "You help one person check how something they want to say to someone close to them "
-    "might land, before a facilitated talk.\n" + RULES
+    "might land, before a facilitated call.\n" + RULES
 )
 
 TONE_SHAPE = (

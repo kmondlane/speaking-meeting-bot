@@ -6,59 +6,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, PenLine, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountChip } from "@/components/account";
-import { ActiveTalkCard, PeopleList, RecentTalksList, SearchBar, Welcome } from "@/components/hub";
+import { ActiveTalkCard, PeopleList, Welcome } from "@/components/hub";
 import { InlineErrorFallback } from "@/components/error";
 import { getChatGlances, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
-import type { Talk as ApiTalk } from "@/lib/api/types";
-import type { Talk, TalkStatus } from "@/types/talk";
-
-/**
- * Transform API talk (snake_case) to frontend talk (camelCase)
- */
-function transformTalk(apiTalk: ApiTalk): Talk {
-  return {
-    id: apiTalk.id,
-    title: apiTalk.title,
-    goal: apiTalk.goal,
-    relationshipContext: apiTalk.relationship_context,
-    platform: apiTalk.platform as Talk["platform"],
-    meetingUrl: apiTalk.meeting_url,
-    durationMinutes: apiTalk.duration_minutes,
-    scheduledAt: apiTalk.scheduled_at,
-    status: apiTalk.status as TalkStatus,
-    participants: apiTalk.participants.map((p) => ({
-      id: p.id,
-      name: p.name,
-      role: p.role as "creator" | "invitee",
-      consented: p.consented,
-    })),
-    facilitator: {
-      persona: apiTalk.facilitator.persona as Talk["facilitator"]["persona"],
-      interruptAuthority: apiTalk.facilitator.interrupt_authority,
-      anonymousMode: apiTalk.facilitator.anonymous_mode ?? false,
-      sentimentAnalysis: apiTalk.facilitator.sentiment_analysis ?? true,
-      tensionAlerts: apiTalk.facilitator.tension_alerts ?? true,
-      dialogueEquity: apiTalk.facilitator.dialogue_equity ?? true,
-      directInquiry: apiTalk.facilitator.direct_inquiry,
-      silenceDetection: apiTalk.facilitator.silence_detection,
-    },
-    createdAt: apiTalk.created_at,
-    inviteToken: apiTalk.invite_token,
-    botId: apiTalk.bot_id,
-    clientId: apiTalk.client_id,
-    viewerRole: apiTalk.viewer_role ?? undefined,
-  };
-}
+import { transformTalk } from "@/lib/transform-talk";
 
 /**
  * HubPage is home: the people you care about and how each pair is doing
- * come first; talks (the live one, starting one, recent ones) sit beside
- * them. A new account with nobody and no talks gets the welcome instead.
+ * come first; what's live, starting something and a link to your calls sit
+ * beside them. A new account with nobody and no talks gets the welcome instead.
  */
 export default function HubPage() {
-  const [searchQuery, setSearchQuery] = React.useState("");
-
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["talks"],
     queryFn: async () => {
@@ -113,16 +72,6 @@ export default function HubPage() {
     activeTalks.find((s) => s.status === "in_progress") ||
     activeTalks.find((s) => s.status === "paused") ||
     activeTalks.find((s) => s.status === "ready");
-  const recentTalks = talks.filter((s) => s.id !== primaryActiveTalk?.id);
-  const filteredRecentTalks = searchQuery
-    ? recentTalks.filter(
-        (s) =>
-          s.goal.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.participants.some((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase())),
-      )
-    : recentTalks;
-
   // Wait for people too, so the welcome doesn't flash for someone who has them.
   if (isLoading || partnersQuery.isLoading) {
     return (
@@ -144,7 +93,7 @@ export default function HubPage() {
         <HubHeader />
         <div className="mt-8">
           <InlineErrorFallback
-            title="Unable to load talks"
+            title="Unable to load calls"
             message={parsedError.message}
             error={error instanceof Error ? error : null}
             onRetry={parsedError.isRecoverable ? () => refetch() : undefined}
@@ -168,13 +117,13 @@ export default function HubPage() {
     <div className="page page-wide">
       <HubHeader />
 
-      {/* On a laptop: your people on the left, talks on the right. On a
-          phone: a talk that is live or ready first, then people, then talks. */}
+      {/* On a laptop: your people on the left, the rest on the right. On a
+          phone: a talk that is live or ready first, then people. */}
       <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
         {primaryActiveTalk && (
           <div className="order-1 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1">
             <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
-              Active Talk
+              Active Call
             </h2>
             <ActiveTalkCard talk={primaryActiveTalk} />
           </div>
@@ -196,23 +145,14 @@ export default function HubPage() {
         >
           <StartTalkCard />
 
-          {recentTalks.length > 0 && (
-            <div>
-              <SearchBar value={searchQuery} onChange={setSearchQuery} placeholder="Search talks" />
-              {/* With an active talk and nothing else there's nothing to
-                  list, so the "No talks yet" empty state stays hidden. */}
-              {searchQuery && filteredRecentTalks.length === 0 ? (
-                <p className="mt-6 text-sm text-muted-foreground" data-testid="no-search-results">
-                  No talks match &ldquo;{searchQuery}&rdquo;.
-                </p>
-              ) : (
-                (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
-                  <div className="mt-6">
-                    <RecentTalksList talks={filteredRecentTalks} limit={3} showViewAll={true} />
-                  </div>
-                )
-              )}
-            </div>
+          {talks.length > 0 && (
+            <Link
+              href="/talks"
+              className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
+            >
+              All your calls
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
           )}
         </div>
       </div>
@@ -226,8 +166,8 @@ function NoPeopleYet() {
     <section className="rounded-[24px] bg-card p-6 shadow-card">
       <h2 className="font-serif text-xl font-semibold">Add the people who matter</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-        Each person gets a page of their own: how you two are doing, your talks, and what to
-        talk about next.
+        Each person gets a page of their own: how you two are doing, what to say
+        next, and the calls you have together.
       </p>
       <Link
         href="/partners/new"

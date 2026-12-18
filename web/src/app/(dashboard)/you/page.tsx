@@ -50,8 +50,8 @@ function talkHref(talk: ProfileTalk): string {
 function Counts({ profile }: { profile: Profile }) {
   const c = profile.counts;
   const items = [
-    { label: "Talks held", value: String(c.talks_held) },
-    { label: "Time in talks", value: minutesWords(c.minutes_talked) },
+    { label: "Calls held", value: String(c.talks_held) },
+    { label: "Time in calls", value: minutesWords(c.minutes_talked) },
     { label: "People", value: String(c.people) },
     {
       label: "Agreements",
@@ -146,7 +146,7 @@ export default function YouPage() {
               <p className="mt-3 text-sm text-muted-foreground">
                 Nothing set up.{" "}
                 <Link href="/talks/new" className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
-                  Start a talk
+                  Plan a call
                 </Link>
               </p>
             ) : (
@@ -169,10 +169,10 @@ export default function YouPage() {
             )}
           </section>
 
-          <section aria-label="Recent talks" className="mt-8">
-            <h2 className="font-serif text-2xl">Recent talks</h2>
+          <section aria-label="Recent calls" className="mt-8">
+            <h2 className="font-serif text-2xl">Recent calls</h2>
             {data.recent.length === 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">Talks you&apos;ve had will show here, with their recaps.</p>
+              <p className="mt-3 text-sm text-muted-foreground">Calls you&apos;ve had will show here, with their recaps.</p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {data.recent.map((talk) => (

@@ -244,7 +244,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
               </Label>
               <p className="text-xs text-muted-foreground mt-1">
                 Share this link with {formData.partnerName || "your partner"} to
-                invite them to the talk.
+                invite them to the call.
               </p>
             </div>
 
@@ -277,7 +277,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Your partner will need to consent before the talk can begin.
+              Your partner will need to consent before the call can begin.
             </p>
           </div>
         </Card>
@@ -289,7 +289,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
               Meeting Platform
             </Label>
             <p className="text-xs text-muted-foreground mt-1">
-              Choose how you&apos;ll connect for your talk.
+              Choose how you&apos;ll connect for your call.
             </p>
           </div>
 
@@ -335,7 +335,7 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
             <p className="text-xs text-muted-foreground flex items-center gap-1">
               <ExternalLink className="h-3 w-3" />
               The AI facilitator will join this meeting when you start the
-              talk.
+              call.
             </p>
           </div>
         )}
@@ -360,9 +360,9 @@ export function StepLaunch({ onCreateTalk, isSubmitting }: StepLaunchProps) {
           disabled={submitting}
         >
           {submitting ? (
-            "Creating Talk..."
+            "Creating Call..."
           ) : isLastStep ? (
-            "Create Talk"
+            "Create Call"
           ) : (
             "Continue"
           )}

@@ -261,6 +261,12 @@ async def init_db() -> None:
         if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
         await _keep_people_from_talks(_db)
+        # Titles are made for you ("Talk with Bob"); the word is "call" now.
+        await _db.execute(
+            "UPDATE talks SET data = json_set(data, '$.title', "
+            "'Call with ' || substr(json_extract(data, '$.title'), 11)) "
+            "WHERE json_extract(data, '$.title') LIKE 'Talk with %'"
+        )
         await _db.commit()
         logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
     except Exception as e:

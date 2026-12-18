@@ -359,7 +359,7 @@ async def delete_my_account(client_request: Request, response: Response):
         started(t) and t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
         for t in talks
     ):
-        raise HTTPException(status_code=409, detail="End your talk in progress first")
+        raise HTTPException(status_code=409, detail="End your call in progress first")
 
     for talk in talks:
         if started(talk):

@@ -40,7 +40,7 @@ export default function PartnersPage() {
           </Link>
         </div>
         <p className="mt-2 max-w-prose text-muted-foreground">
-          How things are going with each person, from your check-ins and your talks.
+          How things are going with each person, from your check-ins and your calls.
         </p>
       </header>
 
@@ -60,7 +60,7 @@ export default function PartnersPage() {
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
           title="No partners yet"
-          description="Add the people you'd like to talk things through with, or start a talk and they show up here."
+          description="Add the people you'd like to talk things through with, or plan a call with someone and they show up here."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
@@ -95,8 +95,8 @@ export default function PartnersPage() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {partner.talk_count === 0
-                          ? "No talks yet"
-                          : `${partner.talk_count} ${partner.talk_count === 1 ? "talk" : "talks"}`}
+                          ? "No calls yet"
+                          : `${partner.talk_count} ${partner.talk_count === 1 ? "call" : "calls"}`}
                         {partner.last_talk_at ? ` · last on ${formatDate(partner.last_talk_at)}` : ""}
                       </p>
                     </div>

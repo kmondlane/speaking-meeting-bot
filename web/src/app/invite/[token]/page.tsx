@@ -153,7 +153,7 @@ export default function InvitePage() {
         <div className="page page-narrow space-y-4">
           <header className="pb-2">
             <h1 className="font-serif text-3xl font-semibold">
-              Your talk with {creator?.name || "your partner"}
+              Your call with {creator?.name || "your partner"}
             </h1>
             {talk.goal && <p className="mt-1 text-muted-foreground">{talk.goal}</p>}
           </header>
@@ -184,12 +184,12 @@ export default function InvitePage() {
             <AlertCircle className="h-6 w-6 text-status-warning" />
           </div>
           <h1 className="font-serif text-2xl font-semibold">
-            Talk No Longer Available
+            Call No Longer Available
           </h1>
           <p className="text-muted-foreground">
             {talk.status === "archived"
-              ? "This talk has been cancelled."
-              : "This talk has already started."}
+              ? "This call has been cancelled."
+              : "This call has already started."}
           </p>
           <Button asChild variant="outline">
             <Link href="/">Go to Home</Link>
@@ -232,8 +232,8 @@ export default function InvitePage() {
             )}
             <p className="text-sm text-muted-foreground">
               {talk.status === "in_progress" || talk.status === "paused"
-                ? "Your talk is under way. Join with the meeting link."
-                : "Come back to this link after the talk for the summary and what you agreed."}
+                ? "Your call is under way. Join with the meeting link."
+                : "Come back to this link after the call for the summary and what you agreed."}
             </p>
             {(talk.status === "in_progress" || talk.status === "paused") && (
               <PartnerControls
@@ -291,7 +291,7 @@ export default function InvitePage() {
             You&apos;re Invited.
           </h1>
           <p className="text-muted-foreground">
-            {getCreatorName()} has invited you to a facilitated talk on Diadi.
+            {getCreatorName()} has invited you to a facilitated call on Diadi.
           </p>
         </header>
 
@@ -322,8 +322,7 @@ export default function InvitePage() {
               You&apos;re Invited.
             </h1>
             <p className="text-lg text-muted-foreground mb-8">
-              {getCreatorName()} has invited you to a facilitated conversation
-              using Diadi&apos;s AI-powered communication assistant.
+              {getCreatorName()} has invited you to a facilitated call on Diadi.
             </p>
             <p className="text-sm text-muted-foreground">
               Diadi helps you have difficult conversations with the people you
@@ -410,7 +409,7 @@ function PartnerControls({
             : "The facilitator is paused. It comes back when you both agree.";
   const [error, setError] = React.useState<string | null>(null);
   const action = useMutation({
-    mutationFn: (kind: "pause" | "resume" | "end") =>
+    mutationFn: (kind: "pause" | "resume" | "end"): Promise<unknown> =>
       kind === "pause"
         ? pauseTalk(talkId, inviteToken)
         : kind === "resume"
@@ -453,7 +452,7 @@ function PartnerControls({
         onClick={() => action.mutate("end")}
       >
         <PhoneOff aria-hidden="true" />
-        End the talk
+        End the call
       </Button>
       {error && (
         <p className="text-sm text-status-error" role="alert">

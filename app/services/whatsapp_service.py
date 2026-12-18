@@ -228,11 +228,11 @@ def _welcome(talk: Talk) -> str:
     a, b = name_of(talk, "creator"), name_of(talk, "invitee")
     return (
         f"Hi {a} and {b}, this is Diadi. You both asked for a WhatsApp chat for "
-        "messages between your talks.\n\n"
-        "What syncs: notes and \"done\" on what you agreed, requests for a next talk, "
+        "messages between your calls.\n\n"
+        "What syncs: notes and \"done\" on what you agreed, requests for a next call, "
         "and a note when a summary is ready. Text you write here shows up in Diadi as "
         "a note you both see. Diadi never uses these messages to score or profile you.\n\n"
-        "Working through a disagreement goes better in a talk than in messages. "
+        "Working through a disagreement goes better in a call than in messages. "
         "Either of you can turn this off in Diadi at any time."
     )
 
@@ -240,7 +240,7 @@ def _welcome(talk: Talk) -> str:
 def _invite_dm(talk: Talk, role: str, link: str) -> str:
     return (
         f"Hi {name_of(talk, role)}, this is Diadi. You asked to join a WhatsApp chat with "
-        f"{name_of(talk, _other(role))} for messages between your talks, but WhatsApp "
+        f"{name_of(talk, _other(role))} for messages between your calls, but WhatsApp "
         f"didn't let us add you (probably your privacy settings). Join here: {link}"
     )
 
@@ -373,7 +373,7 @@ async def opt_in(talk: Talk, role: str, raw_phone: str) -> WhatsAppStatus:
     if not _accepted(talk, role):
         raise JoinRefused("Accept the invitation first")
     if talk.status == TalkStatus.ARCHIVED:
-        raise JoinRefused("This talk was cancelled")
+        raise JoinRefused("This call was cancelled")
     try:
         phone = gw.normalise_phone(raw_phone)
     except ValueError as exc:
@@ -450,7 +450,7 @@ async def forget_talk(talk: Talk) -> None:
         return
     await _stop(
         pair,
-        "One of your talks was deleted in Diadi, so Diadi has deleted both of your "
+        "One of your calls was deleted in Diadi, so Diadi has deleted both of your "
         "numbers and stopped syncing this chat. Diadi is leaving; the chat stays yours.",
     )
     await delete_whatsapp_pair(pair.id)
@@ -628,7 +628,7 @@ async def handle_event(event: dict) -> str:
         return "duplicate"
     talk = await _latest_talk(pair)
     if talk is None:
-        return "no talk"
+        return "no call"
     item = _thread(talk)
     item.messages.append(
         FollowUpMessage(role=role, text=body.strip()[:MAX_NOTE], created_at=datetime.utcnow().isoformat(), via="whatsapp")

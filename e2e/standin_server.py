@@ -93,6 +93,7 @@ class _ChatRead:
                 {
                     "title": "Fix a regular Sunday",
                     "why": "Sundays keep coming up, and settling one saves the back and forth.",
+                    "way": "message",
                     "goal": "Agree on a regular Sunday together",
                     "cites": last,
                 }
