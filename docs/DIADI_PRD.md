@@ -1,8 +1,13 @@
 # Diadi PRD
 
-Version: 1.0
-Date: 2026-01-06
-Status: Consolidated
+Version: 1.1
+Date: 2026-12-18
+Status: Consolidated; sections 4.1, 4.4, 5.2, 5.3, 7.1, 8 and 10 rewritten
+around people instead of sessions
+
+**Words used here.** A *person* is someone you have in Diadi. A *call* is the
+live event Diadi facilitates (older sections say "session" or "talk"). A
+*message* is something you send yourself, from your own WhatsApp.
 
 ## Document Purpose
 
@@ -136,15 +141,41 @@ directly than a summary does.
 ## 4. Scope and Phasing
 
 ### 4.1 Alpha (P0)
-- Hub with active sessions and history
-- Session creation wizard (lean flow)
-- Partner invitation and dual consent
-- External platform support (Zoom, Meet, Teams)
-- Waiting room and readiness checks
-- Live facilitation room with talk balance, timer, AI status
-- Visual interventions (balance, silence, time remaining, goal drift)
-- Kill switch or pause facilitation
-- Post-session summary and rating
+
+The product starts from a person, not from a call. Write and Call are two
+ways to take the next step with them, offered side by side.
+
+**People**
+- Add someone by hand, from WhatsApp, from an exported chat, or by planning a
+  call with them. A person exists in Diadi with or without a call
+- A page for each person: last contact, what to follow up, the next step,
+  goals, and the story so far
+- How the two of you are doing, in words and with reasons, never a score.
+  It comes only from calls and check-ins, and only from calls both of you
+  agreed Diadi may remember
+- What Diadi reads in a chat you brought in, shown only to you, with the
+  messages each point rests on
+
+**Write**
+- Suggested messages, each with its source, and a place to say it your way
+- A check on how a draft might land
+- Diadi never sends. You send from your own WhatsApp
+
+**Call**
+- Plan a call: person, goal, time and meeting link (Zoom, Meet or Teams)
+- Invite that says the call is facilitated and what that means; both people
+  consent before it starts
+- Private preparation for each person
+- Live facilitation: talk balance, timer, few interventions, visual first
+- Either person can pause the facilitator; it returns only when both agree
+- Summary, agreements and a private check-in for each person
+
+**Between calls**
+- Follow-ups on what was agreed, seen by both
+- Asking the other person for a call
+
+**Goals**
+- A goal is private to one person until they bring it into a call (8.3)
 
 ### 4.2 Alpha Stretch (P1)
 - Facilitator parameter tuning
@@ -154,19 +185,25 @@ directly than a summary does.
 - Limited artifact upload and export
 
 ### 4.3 Beta (P2)
-- Deep Prep studio (simulate dialogue, draft opening, friction audit)
-- Partner profiles and journey history
-- Dyad health score
+- Simulated dialogue, as part of preparing for a call
 - Cross-session memory (opt-in)
 - Native Diadi video chat
 - Watch complications
 - Translation
 
 ### 4.4 Out of Scope for Alpha
-- Group calls (3+ participants)
-- Therapy replacement or diagnosis
-- One-sided performance coaching
-- Persistent relationship CRM by default
+- Group calls (3 or more people, besides Diadi)
+- Therapy replacement, diagnosis or crisis support
+- Helping one person win: tactics, pressure, or working out how to get a
+  reaction. Private help to show up better is in scope (2.1)
+- Sending messages for someone: no auto-reply, no scheduled sending
+- Settling a disagreement by message. Diadi suggests a call for that
+- A score for a relationship, a ranking of people, or a prediction about them
+- A report on one person for the other
+- A contact manager. Diadi keeps the people you chose to bring in and what
+  helps the two of you; it doesn't collect your address book, and removing a
+  person removes their chat and Diadi's reading of it
+- Sharing a goal with the other person in any way except a call
 
 ---
 
@@ -179,30 +216,46 @@ directly than a summary does.
 
 ### 5.2 Navigation
 
-**Mobile bottom nav:**
-- Home (Hub)
-- Partners (beta)
-- New Session (primary CTA)
-- Profile
+Two things to start, then the places to go. The same items are on both
+sizes of screen.
 
-**Desktop side rail:**
-- Home
-- Partners (beta)
-- History
-- Artifacts (beta)
-- Settings
+**Start:**
+- Call: plan a call with someone
+- Write: write to someone
+
+**Places:**
+- Home ("Dashboard" on desktop): your people and the next step with each
+- Partners: everyone you have in Diadi
+- Events: calls and other dates coming up
+- Goals: your goals, and the calls they were brought into
+- Account: sign-in, WhatsApp, notifications and privacy
+
+Calls have no place of their own in the navigation. They are reached from the
+person they were with, from Events, and from "All your calls" on Home.
 
 ### 5.3 Primary User Journeys
-A. Create session and invite partner
-B. Accept invite and consent
-C. Launch and wait for partner
-D. Active session with facilitation
-E. Post-session recap and rating
+A. Bring in a person (by hand, from WhatsApp, or from an exported chat)
+B. Open their page and see where things stand and one next step
+C. Take the step by message: pick or write a draft, edit it, send it yourself
+D. Take the step by call: plan, invite, consent, prepare, call, check in
+E. Follow through on what was agreed, then back to B
+F. Be invited: read what a facilitated call is, accept or decline, join, and
+   keep the call on an account if you want to
 
 **High level flow:**
 ```
-[Hub] -> [New Session] -> [Invite] -> [Consent] -> [Launch] -> [Live Session] -> [Summary]
+                        +-> [Write] -> [Send it yourself] ------------+
+[Home] -> [Person] ->  -|                                             |-> [Follow through] -> [Person]
+                        +-> [Plan a call] -> [Consent] -> [Call]      |
+                                 -> [Summary + check-in] -------------+
 ```
+
+Neither branch is the default. Where a read of the chat says a step suits a
+message or a call, Diadi says so and still offers both. When the subject is a
+disagreement or a decision for two, it says a call.
+
+Diadi has to be useful to someone who never has a call. Two things do need
+one: the status of the pair, and anything both people see.
 
 ---
 
@@ -235,16 +288,27 @@ E. Post-session recap and rating
 
 ## 7. Functional Requirements (Alpha)
 
-### 7.1 Hub
+### 7.1 Home
 **Requirements:**
-- Show active sessions with status (ready, in progress, completed)
-- Primary CTA to start a new session
-- Show recent sessions list with date and partner
-- Show lightweight artifact area only if artifacts exist
+- Lead with people. For each: name, how the two of you are doing (in words),
+  last contact and whether it was a call or a message, and the next step if
+  there is one
+- Offer Write and Call for each person, the same size and side by side
+- Show a call that is live or coming up, for as long as it is
+- Search people by name
+- Past calls are one link away ("All your calls"), not a section of their own
 
 **Acceptance criteria:**
-- Empty states for no sessions and no artifacts
-- Search supports sessions and partners (no advanced filters in alpha)
+- With no people, a welcome offers the ways to bring someone in. Planning a
+  call is one of them, not the only one
+- A person with no calls shows everything else as normal: no empty call
+  counts, no prompt that assumes a call is missing
+- A call counts, and sets the last contact, only once it has started. Planned
+  and declined calls don't
+- A person named while planning a call is on Home straight away, and stays if
+  the call is deleted
+- With no source for a next step, none is shown. Nothing is made up
+- A search with no match says so
 
 ### 7.2 Session Creation Wizard (Alpha)
 **Core steps:**
@@ -336,24 +400,84 @@ E. Post-session recap and rating
 
 ## 8. Data Model and State
 
+The person is the centre. Calls, chats, goals and follow-ups belong to a
+person, or to the pair you make with them. The code still says `Talk` and
+`/talks` for a call; only the visible word changed.
+
 ### 8.1 Core Entities (TypeScript)
+
+Simplified from `app/diadi_models.py` and `core/database.py`, which win where
+they differ.
+
 ```ts
-type SessionStatus =
+// Someone you have in Diadi. Yours alone: the other person has no view of it.
+interface Person {
+  id: string;
+  name: string;
+  relationshipContext: string;
+  tags: string[];
+  source: "manual" | "whatsapp_import" | "talk"; // "talk": known only from calls
+  callCount: number;    // calls that started; planned and declined don't count
+  lastCallAt?: string;  // when the latest of those started
+  health: Health;
+}
+
+// The same for both people. From calls and check-ins, never from a chat.
+interface Health {
+  status: "steady" | "needs_care" | "strained" | "too_early";
+  trend: "improving" | "stable" | "declining" | "not_enough_data";
+  reasons: string[];
+}
+
+// What Diadi makes of a chat, for the person who brought it in.
+interface ChatReading {
+  personId: string;
+  nextSteps: NextStep[];
+  // ...and the other points, each with its sources
+}
+
+interface NextStep {
+  text: string;
+  way?: "message" | "call"; // which suits it; absent when unclear
+  sources: string[];        // ids of the messages it rests on
+}
+
+// Belongs to one person. Not on the pair, and not on the other's screen.
+interface PrivateGoal {
+  id: string;
+  personId: string;
+  goal: string;
+}
+
+type CallStatus =
   | "draft"
   | "pending_consent"
   | "ready"
   | "in_progress"
   | "paused"
+  | "ending"
   | "ended"
   | "archived";
 
-type Platform = "zoom" | "meet" | "teams" | "diadi";
-
-type FacilitatorPersona = "neutral_mediator" | "deep_empath" | "decision_catalyst";
-
-type InterventionType = "balance" | "silence" | "goal_drift" | "time_warning" | "escalation";
-
-type InterventionModality = "visual" | "voice";
+// Seen by both people.
+interface Call {
+  id: string;
+  personId?: string;        // older calls have none and are grouped by name
+  title?: string;
+  goal: string;             // a goal brought into a call is shared from here on
+  platform: "zoom" | "meet" | "teams" | "diadi";
+  meetingUrl?: string;
+  durationMinutes: number;
+  scheduledAt?: string;
+  startedAt?: string;       // set once, when it first starts
+  status: CallStatus;
+  participants: Participant[];
+  facilitator: FacilitatorConfig;
+  followUps: FollowUp[];
+  requests: CallRequest[];
+  checkIns: CheckIn[];      // each person's answers stay private
+  createdAt: string;
+}
 
 interface Participant {
   id: string;
@@ -363,25 +487,42 @@ interface Participant {
 }
 
 interface FacilitatorConfig {
-  persona: FacilitatorPersona;
+  persona: "neutral_mediator" | "deep_empath" | "decision_catalyst";
   interruptAuthority: boolean;
   directInquiry: boolean;
   silenceDetection: boolean;
 }
 
-interface Session {
+interface FollowUp {
   id: string;
+  kind: "agreement" | "action" | "whatsapp";
   title: string;
+  status: "open" | "done" | "needs_change";
+}
+
+// One person asking the other for a call. Its goal is shared by asking.
+interface CallRequest {
+  id: string;
+  fromRole: "creator" | "invitee";
   goal: string;
-  relationshipContext: string;
-  platform: Platform;
-  meetingUrl?: string;
+  times: string[];
+  status: "open" | "accepted" | "declined" | "withdrawn" | "scheduled";
+}
+
+interface CheckIn {
+  role: "creator" | "invitee";
+  feltHeard: number;  // 1-5
+  understood: number; // 1-5
+  progress: number;   // 1-5
+}
+
+interface CallSummary {
+  callId: string;
   durationMinutes: number;
-  scheduledAt?: string;
-  status: SessionStatus;
-  participants: Participant[];
-  facilitator: FacilitatorConfig;
-  createdAt: string;
+  consensusSummary: string;
+  actionItems: string[];
+  balance: TalkBalanceMetrics;
+  interventionCount: number;
 }
 
 interface TalkBalanceMetrics {
@@ -392,29 +533,69 @@ interface TalkBalanceMetrics {
 
 interface Intervention {
   id: string;
-  type: InterventionType;
-  modality: InterventionModality;
+  type: "balance" | "silence" | "goal_drift" | "time_warning" | "escalation";
+  modality: "visual" | "voice";
   message: string;
   targetParticipant?: string;
   createdAt: string;
 }
-
-interface SessionSummary {
-  sessionId: string;
-  durationMinutes: number;
-  consensusSummary: string;
-  actionItems: string[];
-  balance: TalkBalanceMetrics;
-  interventionCount: number;
-}
 ```
 
-### 8.2 Session State Machine
+Follow-ups and requests are stored on the call they came from. Keeping them,
+and shared goals, on the pair instead is proposed and not decided.
+
+### 8.2 States
+
+**A person** has no states. They are in Diadi or removed.
+
+**A call:**
 ```
-draft -> pending_consent -> ready -> in_progress -> ended
-                                  -> paused -> in_progress
-                          ended -> archived
+draft -> pending_consent -> ready -> in_progress <-> paused
+                |                         |
+                v                         v
+            archived                   ending -> ended
+           (declined)
 ```
+A call *took place* once it has been in progress. Counts and last contact use
+only calls that took place. The status of the pair uses fewer still: calls
+that ended and that both people agreed Diadi may remember.
+
+**A goal:**
+```
+suggested -> kept -> brought into a call
+    |          |
+    v          v
+dismissed   removed
+```
+Everything left of "brought into a call" is private. There is no way back
+from it: the other person has seen the goal.
+
+### 8.3 Who sees what
+
+**The goal rule (decided 2026-12-18): a goal is private to one person until
+it's brought into a call.**
+
+- Until then it appears only to the person who holds it. The other person
+  isn't told that it exists, or that there are goals about them.
+- Planning a call with it, or asking for a call about it, is what brings it
+  in. The screen must say so before the person does it.
+- Only the goal's words go in, as the person left them. Where it came from (a
+  chat, a suggestion, an earlier draft) stays private.
+- If the other person declines, they have still seen it. Diadi doesn't claim
+  otherwise.
+- The facilitator knows the goal of the call it is in and no others.
+
+| What | You | The other person |
+|---|---|---|
+| Your list of people, your tags and how you describe them | Yes | No |
+| A chat you brought in, and what Diadi makes of it | Yes | No |
+| Message suggestions and drafts | Yes | Only what you send |
+| A goal not brought into a call | Yes | No |
+| A goal brought into a call | Yes | Yes |
+| Private preparation for a call | Yes | No, and not the facilitator |
+| The call, its summary, agreements and follow-ups | Yes | Yes |
+| Your check-in answers | Yes | No; only that you checked in |
+| The status of the pair and its reasons | Yes | Yes, the same |
 
 ---
 
@@ -461,24 +642,53 @@ WebSocket or SSE: `/sessions/{session_id}/events`
 
 ## 10. Analytics and Success Metrics
 
-**Key events:**
-- session_created
-- invitation_sent
-- consent_accepted / consent_declined
-- session_started
-- intervention_triggered
-- kill_switch_used
-- session_ended
-- summary_viewed
-- rating_submitted
+The main question is whether people take a step with someone and find that it
+helped, by message or by call. Why, and the north star, are in
+[DIADI_STRATEGY.md](DIADI_STRATEGY.md), section 10.1.
 
-**Quality metrics:**
+None of these events is recorded today. This is what to record when they are.
+
+**People:**
+- person_added (how: by hand, WhatsApp, export, planning a call)
+- person_opened
+- person_removed
+
+**Write:**
+- suggestion_shown, suggestion_dismissed (with the reason given)
+- message_taken (copied or opened in WhatsApp; Diadi can't know it was sent)
+
+**Call:**
+- call_planned, invitation_sent
+- consent_accepted, consent_declined
+- call_started, call_ended
+- intervention_triggered, facilitator_paused
+- summary_viewed, check_in_submitted
+
+**Goals and follow-through:**
+- goal_kept, goal_dismissed, goal_brought_into_call
+- follow_up_done, call_requested
+
+**Rules for recording:**
+- No message text, goal text, names or phone numbers in an event
+- A private goal or reading is never counted anywhere the other person could
+  see, including a shared total
+- Nothing is recorded about how the other person writes or behaves
+
+**Product metrics:**
+- People with whom a step was taken this month, out of people in Diadi
+- Split of those steps between message and call. This is to watch, not to
+  push either way
+- Suggestions taken, out of suggestions shown; reasons for dismissing
+- Follow-ups done, out of follow-ups agreed
+- People added without a call who are still active after 30 days
+
+**Call quality metrics:**
 - Consent completion rate
-- Session completion rate
+- Calls that run to their end, out of calls started
 - Interventions per 30 minutes
 - Balance time within 40/60 to 60/40
-- User rating distribution
-- Kill switch rate (safety proxy)
+- Check-in answers, from both people
+- How often the facilitator is paused (a sign of safety problems)
 
 ---
 
