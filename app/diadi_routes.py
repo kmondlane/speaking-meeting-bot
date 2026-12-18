@@ -55,6 +55,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     BOTH_ROLES,
     app_url_for as _app_url,
     creator_name as _creator_name,
+    held_at as _held_at,
     inviter_id as _inviter_id,
     is_remembered as _is_remembered,
     limit as _limit,
@@ -219,6 +220,7 @@ async def create_talk(
         talk.partner_id = partner_id
         talk.owner_account_id = account_id
         update_talk(talk.id, talk)
+        await _keep_partner(talk)
         await _carry_over_creator_memory(talk)
         if parent and asked:
             from datetime import datetime
@@ -885,6 +887,36 @@ async def _choose_partner_id(
     return "p_" + uuid.uuid4().hex[:16]
 
 
+async def _keep_partner(talk: Talk) -> None:
+    """Save who a new talk is with as one of the creator's people, as if they
+    had added them, unless they already are. Only ids made for one person
+    ("p_") are saved: older talks' ids come from the typed name, and an
+    inviter's from their side, so other people can have the same ones."""
+    from datetime import datetime, timezone
+
+    from core.database import save_partner
+
+    if not talk.partner_id or not talk.partner_id.startswith("p_"):
+        return
+    stored = await _stored(talk.owner_session_id, talk.owner_account_id)
+    if talk.partner_id in stored or len(stored) >= MAX_PARTNERS:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    await save_partner(
+        dict(
+            id=talk.partner_id,
+            owner_session_id=talk.owner_session_id,
+            owner_account_id=talk.owner_account_id,
+            name=talk.partner_name,
+            relationship_context=talk.relationship_context.strip(),
+            tags=[],
+            source="manual",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+
+
 def _health_model(result) -> RelationshipHealth:
     return RelationshipHealth(
         status=result.status.value,
@@ -916,6 +948,7 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
         if t.status == TalkStatus.ENDED and _is_remembered(t)
     ]
     latest = talks[-1]
+    held = [at for at in map(_held_at, talks) if at]
     # The relationship context is the creator's own framing, so only talks you
     # started supply it.
     started = [t for t in talks if role(t) == "creator"]
@@ -923,8 +956,8 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
         id=partner_id,
         name=_other_name(latest, role(latest)),
         relationship_context=started[-1].relationship_context if started else "",
-        talk_count=len(talks),
-        last_talk_at=latest.created_at,
+        talk_count=len(held),
+        last_talk_at=max(held, default=None),
         health=_health_model(assess(remembered) if remembered else not_remembered()),
         you_remember=role(latest) in latest.remembered_by,
         remembered_talks=len(remembered),
@@ -1026,7 +1059,8 @@ def _partner_alone(row: dict, with_talks: bool):
 @router.get("/partners", tags=["partners"], response_model=PartnerListResponse)
 async def list_partners(client_request: Request):
     """Everyone you've had a talk with or added yourself, each with the pair's
-    health status. Most recent first: the last talk, or when you added them."""
+    health status. Most recent first: the last talk held or set up, or when
+    you added them."""
     me = _me(client_request)
     people = await _people(*me)
     stored = await _stored(*me)
@@ -1035,8 +1069,9 @@ async def list_partners(client_request: Request):
         for pid, (talks, roles) in people.items()
     ]
     partners += [_partner_alone(row, False) for pid, row in stored.items() if pid not in people]
-    added = {pid: row["created_at"] for pid, row in stored.items()}
-    partners.sort(key=lambda p: p.last_talk_at or added.get(p.id, ""), reverse=True)
+    recent = {pid: row["created_at"] for pid, row in stored.items()}
+    recent |= {pid: talks[-1].created_at for pid, (talks, _) in people.items()}
+    partners.sort(key=lambda p: max(p.last_talk_at or "", recent[p.id]), reverse=True)
     return PartnerListResponse(partners=partners)
 
 

@@ -439,7 +439,9 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     client.post(f"/talks/{second}/check-in", json=answers)
 
     partner = client.get("/partners").json()["partners"][0]
-    assert partner["talk_count"] == 3
+    # The one still waiting for an answer isn't a talk you had.
+    assert partner["talk_count"] == 2
+    assert partner["last_talk_at"] == client.get(f"/talks/{second}").json()["started_at"]
     assert partner["health"]["status"] == "steady", partner["health"]
     assert partner["health"]["label"] == "Steady"
 
@@ -644,8 +646,9 @@ def test_partners_are_people_not_just_names(client):
     # The same name joins the same partner unless the creator says otherwise.
     _create_talk(client)
     partners = client.get("/partners").json()["partners"]
-    assert len(partners) == 1 and partners[0]["talk_count"] == 2
+    assert len(partners) == 1
     bob = partners[0]["id"]
+    assert len(client.get(f"/partners/{bob}").json()["talks"]) == 2
 
     # A second Bob is someone new.
     _create_talk(client, new_partner=True)
@@ -656,9 +659,10 @@ def test_partners_are_people_not_just_names(client):
     # Picking a partner keeps talks together even if the name is typed differently.
     _create_talk(client, partner_name="Robert", partner_id=bob)
     partners = {p["id"]: p for p in client.get("/partners").json()["partners"]}
-    assert partners[bob]["talk_count"] == 3
-    assert partners[bob]["name"] == "Robert"
-    assert partners[other_bob]["talk_count"] == 1
+    assert len(client.get(f"/partners/{bob}").json()["talks"]) == 3
+    # They keep the name they were first saved with, like anyone you added.
+    assert partners[bob]["name"] == "Bob"
+    assert len(client.get(f"/partners/{other_bob}").json()["talks"]) == 1
 
     # Nobody can file a talk under someone else's partner.
     stranger = TestClient(client.app)
@@ -686,7 +690,9 @@ def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
     assert client.delete(f"/talks/{talk_id}").status_code == 204
     assert client.get(f"/talks/{talk_id}").status_code == 404
     assert client.get(f"/talks/invite/{token}").status_code == 404
-    assert client.get("/partners").json()["partners"] == []
+    # Who it was with stays one of your people, with no talks.
+    bob = client.get("/partners").json()["partners"][0]
+    assert client.get(f"/partners/{bob['id']}").json()["talks"] == []
     assert client.delete(f"/talks/{talk_id}").status_code == 404
 
 
@@ -751,7 +757,9 @@ def test_signing_in_keeps_your_talks_on_any_device(client, many_links):
     # A talk started on the phone shows on the laptop, with the same partner.
     second = _create_talk(phone)
     assert {t["id"] for t in laptop.get("/talks").json()["talks"]} == {first, second}
-    assert laptop.get("/partners").json()["partners"][0]["talk_count"] == 2
+    shared = laptop.get("/partners").json()["partners"]
+    assert len(shared) == 1
+    assert len(laptop.get(f"/partners/{shared[0]['id']}").json()["talks"]) == 2
     # No account details leak through a talk.
     shown = laptop.get(f"/talks/{second}").json()
     assert shown["owner_account_id"] is None and shown["owner_session_id"] is None
@@ -833,7 +841,8 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
         "claimed"
     ]
     ana_partners = client.get("/partners").json()["partners"]
-    assert len(ana_partners) == 1 and ana_partners[0]["talk_count"] == 2
+    assert len(ana_partners) == 1
+    assert len(client.get(f"/partners/{ana_partners[0]['id']}").json()["talks"]) == 2
 
 
 def test_deleting_an_account_removes_what_is_yours(client, many_links):
@@ -979,7 +988,8 @@ def test_either_person_can_ask_for_the_next_talk(
     done = client.get(f"/talks/{talk_id}/talk-requests?invite_token={token}").json()["requests"][0]
     assert (done["status"], done["next_talk_id"]) == ("scheduled", next_id)
     partners = client.get("/partners").json()["partners"]
-    assert len(partners) == 1 and partners[0]["talk_count"] == 2
+    assert len(partners) == 1 and partners[0]["talk_count"] == 1
+    assert len(client.get(f"/partners/{partners[0]['id']}").json()["talks"]) == 2
     # Only once, and only by the talk's creator.
     assert client.post("/talks", json={
         "goal": "Again", "relationship_context": "Co-founders", "partner_name": "Bob",

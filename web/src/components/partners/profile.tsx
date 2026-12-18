@@ -233,9 +233,9 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
   const { data } = useQuery({
     queryKey: ["artifacts", partner.id],
     queryFn: () => getPartnerArtifacts(partner.id),
-    enabled: partner.talk_count > 0,
+    enabled: partner.talks.length > 0,
   });
-  if (partner.talk_count === 0) return null;
+  if (partner.talks.length === 0) return null;
   return (
     <section aria-labelledby="artifacts-heading" className="space-y-3">
       <div className="flex items-baseline justify-between">

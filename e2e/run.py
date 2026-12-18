@@ -1083,8 +1083,10 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(journey.get_by_role("heading", name="What happened")).to_be_hidden()
         await journey.get_by_role("button", name="Show the journey").click()
         await expect(journey.get_by_role("heading", name="What happened")).to_be_visible()
-        # Bob is known only from talks: no chat of Alice's to show or read.
-        await expect(alice.get_by_role("region", name="WhatsApp history")).to_have_count(0)
+        # Naming Bob for the talk made him one of Alice's people, so she can
+        # write to him too. She hasn't brought a chat in, so nothing is read.
+        await expect(alice.get_by_role("link", name="Write to Bob")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("region", name="WhatsApp history")).to_contain_text("No messages with Bob kept yet")
         await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
 
         artifacts = alice.get_by_role("region", name="Artifacts")

@@ -19,12 +19,16 @@ from typing import Optional
 
 from fastapi import HTTPException, Request, status
 
-from app.diadi_models import Talk
+from app.diadi_models import Talk, TalkStatus
 from core.diadi_env import app_url, client_ip, is_development
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
 
 BOTH_ROLES = {"creator", "invitee"}
+
+# A talk took place once it has started. One being set up, waiting for an
+# answer, ready or declined is only a plan.
+HELD = {TalkStatus.IN_PROGRESS, TalkStatus.PAUSED, TalkStatus.ENDING, TalkStatus.ENDED}
 
 
 # =============================================================================
@@ -140,6 +144,14 @@ def app_url_for(client_request: Request) -> str:
 def is_remembered(talk: Talk) -> bool:
     """Both people chose 'Remember our talks' for this talk."""
     return BOTH_ROLES.issubset(talk.remembered_by)
+
+
+def held_at(talk: Talk) -> Optional[str]:
+    """When a talk took place, or None if it hasn't. Talks from before start
+    times were kept fall back to when they were set up."""
+    if talk.status not in HELD:
+        return None
+    return talk.started_at or talk.created_at
 
 
 def partner_id_of(talk) -> str:

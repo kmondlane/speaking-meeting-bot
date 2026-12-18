@@ -437,6 +437,7 @@ class TalkService:
 
         # Update talk state
         talk.status = TalkStatus.IN_PROGRESS
+        talk.started_at = talk.started_at or datetime.utcnow().isoformat()
         talk.meeting_url = meeting_url
         talk.bot_id = meetingbaas_bot_id
         talk.client_id = client_id

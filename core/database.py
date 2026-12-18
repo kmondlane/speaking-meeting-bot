@@ -239,11 +239,29 @@ async def init_db() -> None:
         cursor = await _db.execute("PRAGMA table_info(partners)")
         if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
+        await _keep_people_from_talks(_db)
         await _db.commit()
         logger.info(f"Database initialized at {DB_PATH} (WAL mode, foreign keys ON)")
     except Exception as e:
         logger.error(f"Failed to initialize database at {DB_PATH}: {e}")
         raise
+
+
+async def _keep_people_from_talks(db: aiosqlite.Connection) -> None:
+    """Save people who were named while setting up a talk, before that saved
+    them, with the name and words from their latest talk. Only ids made for
+    one person ("p_"); see _keep_partner in app/diadi_routes.py. Nobody who
+    was removed comes back: removing someone needs their talks gone first."""
+    await db.execute(
+        "INSERT OR IGNORE INTO partners (id, owner_session_id, owner_account_id, name, "
+        "relationship_context, tags, source, created_at, updated_at) "
+        "SELECT json_extract(data, '$.partner_id'), owner_session_id, "
+        "json_extract(data, '$.owner_account_id'), json_extract(data, '$.partner_name'), "
+        "TRIM(COALESCE(json_extract(data, '$.relationship_context'), '')), '[]', 'manual', "
+        "created_at, created_at FROM talks "
+        "WHERE json_extract(data, '$.partner_id') LIKE 'p\\_%' ESCAPE '\\' "
+        "ORDER BY created_at DESC"
+    )
 
 
 async def _give_private_prep_an_author(db: aiosqlite.Connection) -> None:

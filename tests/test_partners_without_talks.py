@@ -58,7 +58,7 @@ def test_a_talk_with_someone_you_added_joins_them(client):
     assert len(partners) == 1
     # What you wrote about them wins over the name typed for the talk.
     assert partners[0]["id"] == bob["id"] and partners[0]["name"] == "Bob Smith"
-    assert partners[0]["talk_count"] == 1 and partners[0]["source"] == "manual"
+    assert partners[0]["talk_count"] == 0 and partners[0]["source"] == "manual"
 
     # Someone you have talks with stays until those talks go.
     assert client.delete(f"/partners/{bob['id']}").status_code == 409
@@ -72,7 +72,67 @@ def test_typing_their_name_finds_someone_you_added(client):
     bob = _add(client)
     _create_talk(client, partner_name="bob")
     partners = client.get("/partners").json()["partners"]
-    assert [(p["id"], p["talk_count"]) for p in partners] == [(bob["id"], 1)]
+    assert [p["id"] for p in partners] == [bob["id"]]
+    assert len(client.get(f"/partners/{bob['id']}").json()["talks"]) == 1
+
+
+def test_someone_named_while_setting_up_a_talk_is_saved(client):
+    """They are one of your people from then on, not only while the talk is."""
+    talk_id = _create_talk(client)
+    bob = client.get("/partners").json()["partners"][0]
+    assert bob["source"] == "manual" and bob["relationship_context"]
+    described = client.put(
+        f"/partners/{bob['id']}/relationship",
+        json={"relationship_context": "Best friend", "tags": ["Friend"]},
+    )
+    assert described.status_code == 200, described.text
+
+    # Another talk doesn't write over what you said about them.
+    second = _create_talk(client, partner_id=bob["id"])
+    kept = client.get(f"/partners/{bob['id']}").json()
+    assert kept["relationship_context"] == "Best friend" and kept["tags"] == ["Friend"]
+    assert _another_browser(client).get("/partners").json()["partners"] == []
+
+    for talk in (talk_id, second):
+        assert client.delete(f"/talks/{talk}").status_code == 204
+    alone = client.get("/partners").json()["partners"]
+    assert [(p["id"], p["name"]) for p in alone] == [(bob["id"], "Bob")]
+    assert client.delete(f"/partners/{bob['id']}").status_code == 204
+    assert client.get("/partners").json()["partners"] == []
+
+
+def test_a_talk_that_hasnt_taken_place_is_not_counted(client):
+    waiting = _create_talk(client)
+    declined = _create_talk(client)
+    token = client.get(f"/talks/{declined}").json()["invite_token"]
+    assert client.post(
+        f"/talks/{declined}/consent", json={"invite_token": token, "invitee_name": "Bob", "consented": False}
+    ).status_code == 200
+    bob = client.get("/partners").json()["partners"][0]
+    assert bob["talk_count"] == 0 and bob["last_talk_at"] is None
+    # They're still there to open.
+    listed = client.get(f"/partners/{bob['id']}").json()["talks"]
+    assert {t["id"] for t in listed} == {waiting, declined}
+
+
+def test_people_from_talks_made_before_this_are_saved_at_startup(client):
+    from core import database
+
+    _create_talk(client)
+    bob = client.get("/partners").json()["partners"][0]
+
+    async def forget_then_start_again():
+        db = database.get_db()
+        await db.execute("DELETE FROM partners")
+        await database._keep_people_from_talks(db)
+        await database._keep_people_from_talks(db)
+        await db.commit()
+
+    client.portal.call(forget_then_start_again)
+    again = client.get("/partners").json()["partners"]
+    assert len(again) == 1
+    assert (again[0]["id"], again[0]["name"], again[0]["source"]) == (bob["id"], "Bob", "manual")
+    assert again[0]["relationship_context"] == bob["relationship_context"]
 
 
 def test_a_picture_for_someone_you_added(client):
