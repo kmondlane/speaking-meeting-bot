@@ -296,6 +296,9 @@ async def purge(partner_id: str) -> None:
     task = _tasks.pop(partner_id, None)
     if task is not None and task is not asyncio.current_task():
         task.cancel()
+    from core import live_sync
+
+    live_sync.forget(partner_id)
     db = database.get_db()
     await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))

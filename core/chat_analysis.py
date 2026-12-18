@@ -26,7 +26,9 @@ under a fingerprint of the messages it read. A chat is read as soon as it
 has been brought in or synced (start(), called by core/chat_store.py), so
 the read is there before the person opens the partner; opening the partner
 still starts one when it is missing or the chat changed, at most once every
-few minutes. A few chats are read at a time (READS_AT_ONCE).
+few minutes. A few chats are read at a time (READS_AT_ONCE). A chat that
+changes by itself, because live sync kept new messages (core/live_sync.py),
+is read again too: soon(), at most once every REREAD_SECONDS.
 """
 
 from __future__ import annotations
@@ -67,6 +69,8 @@ READS_AT_ONCE = 3
 client: Any = None
 
 _tasks: dict[str, asyncio.Task] = {}
+# Reads waiting out REREAD_SECONDS for a chat that changed by itself.
+_later: dict[str, asyncio.Task] = {}
 _gate: Optional[tuple[Any, asyncio.Semaphore]] = None
 
 
@@ -359,9 +363,10 @@ async def _save(partner_id: str, **fields: Any) -> None:
 
 async def forget(partner_id: str) -> None:
     """Delete the read, and stop one being made."""
-    task = _tasks.pop(partner_id, None)
-    if task is not None and task is not asyncio.current_task():
-        task.cancel()
+    for waiting in (_tasks, _later):
+        task = waiting.pop(partner_id, None)
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
     db = database.get_db()
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     await db.commit()
@@ -419,9 +424,9 @@ def running(partner_id: str) -> bool:
 
 
 async def wait() -> None:
-    """Tests: let every read finish."""
-    while _tasks:
-        await asyncio.gather(*list(_tasks.values()), return_exceptions=True)
+    """Tests: let every read finish, the ones waiting their turn too."""
+    while _tasks or _later:
+        await asyncio.gather(*_tasks.values(), *_later.values(), return_exceptions=True)
 
 
 def _recent(iso: Optional[str]) -> bool:
@@ -441,6 +446,49 @@ async def start(partner_id: str) -> None:
     row = await cursor.fetchone()
     if row:
         await read(partner_id, row[0], own_words(row[1], row[2]), now=True)
+
+
+async def soon(partner_id: str) -> None:
+    """Read a chat that changed by itself (core/live_sync.py): now if it
+    hasn't been read in the last REREAD_SECONDS, otherwise once that time is
+    up. However many messages arrive meanwhile, one read is waiting."""
+    if not analysis_enabled() or not chat_store.ready() or not model_available():
+        return
+    stored = await _stored(partner_id)
+    wait_for = 0.0
+    if stored and stored["attempted_at"]:
+        age = (datetime.now(timezone.utc) - _when(stored["attempted_at"])).total_seconds()
+        wait_for = REREAD_SECONDS - age
+    if wait_for <= 0 and not running(partner_id):
+        await _read_changed(partner_id)
+    elif partner_id not in _later:
+        _later[partner_id] = asyncio.create_task(_read_later(partner_id, max(wait_for, 1.0)))
+
+
+async def _read_changed(partner_id: str) -> None:
+    cursor = await database.get_db().execute(
+        "SELECT name, relationship_context, relationship_by FROM partners WHERE id = ?",
+        (partner_id,),
+    )
+    row = await cursor.fetchone()
+    if row:
+        await read(partner_id, row[0], own_words(row[1], row[2]))
+
+
+async def _read_later(partner_id: str, seconds: float) -> None:
+    try:
+        await asyncio.sleep(seconds)
+        if _later.get(partner_id) is asyncio.current_task():
+            _later.pop(partner_id, None)
+        # Reads now, or waits again if a read ran meanwhile.
+        await soon(partner_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning(f"[CHATS] Reading a changed chat failed: {type(exc).__name__}")
+    finally:
+        if _later.get(partner_id) is asyncio.current_task():
+            _later.pop(partner_id, None)
 
 
 def own_words(context: Optional[str], by: Optional[str]) -> str:

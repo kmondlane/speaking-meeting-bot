@@ -83,8 +83,10 @@ export default function HubPage() {
     queryFn: getChatGlances,
     enabled: hasChats,
     retry: false,
+    // Chats stay current by themselves, so the lines on home can change
+    // while it is open: look again now and then.
     refetchInterval: (query) =>
-      query.state.data?.people.some((p) => p.read === "reading" || p.read === null) ? 3000 : false,
+      query.state.data?.people.some((p) => p.read === "reading" || p.read === null) ? 3000 : 30_000,
   });
   const glances = React.useMemo(
     () => Object.fromEntries((glancesQuery.data?.people ?? []).map((g) => [g.partner_id, g])),

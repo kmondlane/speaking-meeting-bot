@@ -295,3 +295,24 @@ talk" card, and the three most recent talks.
 already kept; it never asks the model and never opens the messages. The
 chat line is private to the importer and stays apart from the pair's
 status, which still comes only from talks and check-ins.
+
+## Chats stay current (2026-12-18)
+
+Kris: "Live sync should be going all the time."
+
+A chat that was brought in used to be as old as its last "Sync again". Now
+Diadi keeps it current by itself: WAHA's webhook says when a kept chat has a
+new message, and every ten minutes Diadi asks the phone what changed, in
+case an event was missed (`core/live_sync.py`; docs/diadi-whatsapp.md,
+"Live sync"). New messages from either person arrive within seconds to a few
+minutes, and Diadi's read is made again at most once every ten minutes per
+chat.
+
+- The person's page and the history page say "Live". "Sync again" is still
+  there for reading the whole chat again.
+- Forgetting a chat stops it: a forgotten chat is not read again. Words left
+  out are still left out.
+- `DIADI_LIVE_SYNC=off` turns it off.
+- This reads the other person's new messages as they arrive, not only at the
+  moment of import. The open legal question (above) covers this too, with
+  more weight: the reading is now continuous.

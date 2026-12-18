@@ -99,6 +99,12 @@ function Manage({ data }: { data: ManageSync }) {
           <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
           Kept encrypted on Diadi&apos;s server, for you alone
         </p>
+        {data.live && data.people.length > 0 && (
+          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground" data-testid="sync-live">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+            Live: these chats stay current by themselves
+          </p>
+        )}
         {!data.enabled && (
           <p className="mt-3 text-sm text-muted-foreground">
             Bringing chats in is switched off on this Diadi.

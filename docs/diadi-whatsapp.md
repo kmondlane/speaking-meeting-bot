@@ -124,8 +124,10 @@ backend over HTTPS. Set on the backend: `WAHA_URL` (WAHA's address),
 `WAHA_API_KEY` and `WAHA_WEBHOOK_HMAC_KEY` (as secrets), and optionally
 `WAHA_SESSION`, `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` and
 `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES`. On WAHA, set `WHATSAPP_HOOK_URL` to
-`https://<backend address>/whatsapp/webhook`, `WHATSAPP_HOOK_EVENTS=message`
-and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
+`https://<backend address>/whatsapp/webhook`,
+`WHATSAPP_HOOK_EVENTS=message.any` (so Diadi hears about messages the owner
+writes as well as ones coming in; with plain `message`, the owner's own
+messages reach kept chats at the next sweep, see "Live sync" below) and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
 Keep WAHA's dashboard and API off the open internet, or behind its API key
 and dashboard password at the very least.
 
@@ -148,6 +150,32 @@ Swagger are off: the owner links the phone from Diadi's account page.
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | backend | 20 | New groups per rolling 24 hours. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | backend | 3 | Gap between messages to one group. |
 | `DIADI_LIMIT_WHATSAPP` | backend | 10 | Opt-ins per browser per hour. |
+| `DIADI_LIVE_SYNC` | backend | on | Chats brought in from the linked phone stay current by themselves. `off` goes back to "Sync again" only. |
+| `DIADI_LIVE_SYNC_MINUTES` | backend | 10 | How often Diadi asks the phone which kept chats have something new. |
+
+## Live sync
+
+Chats the owner brought in (docs/diadi-first-run.md) stay current all the
+time (`core/live_sync.py`):
+
+- **The webhook.** Each message event for a one-to-one chat Diadi keeps makes
+  Diadi read that chat's latest messages from WAHA a few seconds later. The
+  event only says which chat changed; its text is not used, so every message
+  is kept once, the same way as at import.
+- **A sweep**, every `DIADI_LIVE_SYNC_MINUTES`. Diadi asks WAHA for the chat
+  list and reads the kept chats whose last message is newer than what it
+  holds. This covers a restart, a lost event, and a WAHA set to
+  `WHATSAPP_HOOK_EVENTS=message`, which stays silent when the owner writes.
+- Only chats that are kept are read. A chat the owner told Diadi to forget
+  stays forgotten, words left out stay out, and a chat nobody picked is never
+  opened.
+- After new messages are kept, Diadi's read of the chat is made again, at
+  most once every ten minutes per chat. That is one model call each time, so
+  an active chat costs up to six reads an hour while it is active.
+
+**Production needs one change on the WAHA VM**: set
+`WHATSAPP_HOOK_EVENTS=message.any` in its startup script and restart WAHA.
+Until then live sync still works, through incoming messages and the sweep.
 
 ## Where it lives
 

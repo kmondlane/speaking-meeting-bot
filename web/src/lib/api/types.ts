@@ -536,6 +536,8 @@ export interface ChatHistory {
   from_phone: boolean;
   /** You may sync again from the linked phone now. */
   can_sync: boolean;
+  /** Diadi keeps this chat current by itself, as you two write. */
+  live: boolean;
   status: "queued" | "reading" | "done" | "failed" | null;
   messages: number;
   oldest_at: string | null;
@@ -802,6 +804,8 @@ export interface ManageSync {
   linked: boolean;
   /** This account may read the linked phone. */
   can_sync: boolean;
+  /** Chats from the linked phone are kept current by themselves. */
+  live: boolean;
   /** Last 4 digits, owner only. */
   phone_ending: string | null;
   people: ManagedPerson[];

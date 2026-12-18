@@ -5,7 +5,9 @@
   session or account, the invited partner by their invite token (or the
   account they kept the talk on), as for every other talk route.
 - POST /whatsapp/webhook: messages from WAHA. Only requests signed with
-  WAHA_WEBHOOK_HMAC_KEY get in; with no key set, none do.
+  WAHA_WEBHOOK_HMAC_KEY get in; with no key set, none do. A message in a
+  pair's group becomes a note; one in a one-to-one chat Diadi keeps for its
+  owner makes Diadi read that chat again (core/live_sync.py).
 - GET /whatsapp/status: whether this Diadi's WhatsApp number is linked, for
   the account page. Says nothing about anyone's number.
 - GET /whatsapp/link, POST /whatsapp/link/start, GET /whatsapp/link/qr:
@@ -152,6 +154,17 @@ async def whatsapp_webhook(request: Request):
     outcome = await whatsapp_service.handle_event(event)
     if outcome == "note added":
         logger.info("[WHATSAPP] A message from a pair's chat became a note")
+    elif outcome in ("not a group", "own message"):
+        # Maybe a one-to-one chat, written by either person: if Diadi keeps
+        # it, it is kept current (core/live_sync.py). The event's text is
+        # never used.
+        from core import live_sync
+
+        try:
+            if await live_sync.on_event(event) == "chat will be read":
+                outcome = "chat will be read"
+        except Exception as exc:
+            logger.warning(f"[WHATSAPP] Live sync couldn't take an event: {type(exc).__name__}")
     # WAHA retries anything but a 2xx, so an ignored event is still a 200.
     return {"ok": True, "outcome": outcome}
 
@@ -414,7 +427,7 @@ async def _may_sync(client_request: Request) -> bool:
 
 
 async def _history(row: dict, client_request: Request) -> ChatHistory:
-    from core import chat_store
+    from core import chat_store, live_sync
 
     (record,) = await chat_store.get_imports([row["id"]]) or [None]
     from_phone = chat_store.partner_chat_id(row) is not None
@@ -428,6 +441,7 @@ async def _history(row: dict, client_request: Request) -> ChatHistory:
         enabled=enabled,
         from_phone=from_phone,
         can_sync=enabled and from_phone and await _may_sync(client_request),
+        live=bool(record) and from_phone and live_sync.enabled(),
         status=record["status"] if record else None,
         messages=(record["messages"] or 0) if record else 0,
         oldest_at=record["oldest_at"] if record else None,
@@ -550,7 +564,7 @@ def _signed_in(client_request: Request) -> str:
 @router.get("/whatsapp/manage", response_model=ManageSync)
 async def manage_sync(client_request: Request):
     """The people whose chats Diadi keeps for you, and your words left out."""
-    from core import chat_store
+    from core import chat_store, live_sync
 
     account_id = _signed_in(client_request)
     rows = {r["id"]: r for r in await database.partners_for(None, account_id)}
@@ -580,6 +594,7 @@ async def manage_sync(client_request: Request):
         enabled=chat_store.import_enabled() and chat_store.ready(),
         linked=linked,
         can_sync=can_sync and linked,
+        live=linked and live_sync.enabled(),
         phone_ending=phone_ending,
         people=people,
         words=await chat_store.words_left_out(account_id),

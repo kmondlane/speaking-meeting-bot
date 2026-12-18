@@ -420,7 +420,15 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
         <p className="text-sm text-muted-foreground">No messages with {partner.name} kept yet.</p>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">{syncLine(history.status, history.synced_at)}</p>
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          {history.live && (
+            <span className="inline-flex items-center gap-1 font-bold text-secondary" data-testid="chat-live">
+              <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
+              Live ·
+            </span>
+          )}
+          {syncLine(history.status, history.synced_at)}
+        </p>
         {history.can_sync && (
           <button
             type="button"
