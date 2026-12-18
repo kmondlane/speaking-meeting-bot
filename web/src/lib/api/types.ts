@@ -689,6 +689,21 @@ export interface ChatAnalysis {
   quotes: Record<string, CitedMessage>;
 }
 
+/** One kept chat in a line, for the home screen. Only you see it. */
+export interface ChatGlance {
+  partner_id: string;
+  /** null while the chat is still being brought in. */
+  read: "reading" | "ready" | "failed" | "too_few" | "off" | "no_model" | null;
+  insight?: string | null;
+  next_step?: { title: string; goal: string } | null;
+  messages: number;
+  newest_at?: string | null;
+}
+
+export interface ChatGlances {
+  people: ChatGlance[];
+}
+
 export interface JourneyPoint {
   talk_id: string;
   created_at: string;

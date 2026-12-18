@@ -477,6 +477,31 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     return "waiting"
 
 
+async def glance(partner_id: str, imported: Optional[dict[str, Any]]) -> dict[str, Any]:
+    """The kept read in one line, for a list of people: where the read
+    stands, its insight and its first next step. Never asks the model and
+    never opens the messages; a point citing a message that is no longer
+    kept is left out, as everywhere."""
+    where = await state(partner_id, imported)
+    out: dict[str, Any] = {"read": where, "insight": None, "next_step": None}
+    if where not in ("ready", "reading", "waiting"):
+        return out
+    stored = await _stored(partner_id)
+    result = (stored or {}).get("result")
+    if not result:
+        return out
+    cursor = await database.get_db().execute(
+        "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
+    )
+    kept = _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    if kept.get("insight"):
+        out["insight"] = kept["insight"]["text"]
+    if kept.get("next_steps"):
+        step = kept["next_steps"][0]
+        out["next_step"] = {"title": step["title"], "goal": step["goal"]}
+    return out
+
+
 async def read(
     partner_id: str, name: str, context: str, again: bool = False, now: bool = False
 ) -> dict[str, Any]:

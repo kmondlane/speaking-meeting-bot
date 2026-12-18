@@ -5,9 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Lock, MessagesSquare, MessageCircle, UserPlus } from "lucide-react";
 import { AccountChip } from "@/components/account";
-import { PartnerAvatar } from "@/components/partners";
 import { getWhatsAppLink } from "@/lib/api";
-import type { PartnerSummary } from "@/lib/api/types";
 
 /**
  * The first screen of a new account, in place of an empty hub. Stitch has no
@@ -112,42 +110,5 @@ function QuietChoice({
       <span className="text-primary">{icon}</span>
       {children}
     </Link>
-  );
-}
-
-/** The people you've added, on a hub with no talks yet. */
-export function YourPeople({ partners }: { partners: PartnerSummary[] }) {
-  return (
-    <section aria-labelledby="your-people-title">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h2
-          id="your-people-title"
-          className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
-        >
-          Your people
-        </h2>
-        <Link href="/partners/new" className="-my-3 inline-flex min-h-11 items-center px-1 text-sm font-semibold text-secondary hover:underline">
-          Add someone
-        </Link>
-      </div>
-      <ul className="flex gap-4 overflow-x-auto pb-2">
-        {partners.map((partner) => (
-          <li key={partner.id} className="shrink-0">
-            <Link
-              href={`/partners/${partner.id}`}
-              className="flex w-20 flex-col items-center gap-2 rounded-card p-1 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <PartnerAvatar
-                partnerId={partner.id}
-                name={partner.name}
-                hasPhoto={partner.has_photo}
-                className="h-16 w-16 text-2xl shadow-card ring-2 ring-card"
-              />
-              <span className="w-full truncate text-sm font-medium">{partner.name}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }

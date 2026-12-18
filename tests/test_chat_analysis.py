@@ -403,3 +403,56 @@ def test_only_the_person_who_added_them_can_describe_them(client, phone, model):
     _sign_in(other, "stranger@example.com")
     refused = other.put(f"/partners/{ana}/relationship", json={"relationship_context": "Mine", "tags": []})
     assert refused.status_code == 404
+
+
+# --- The home screen's line per person ---
+
+
+def test_the_home_screen_gets_each_kept_read_in_a_line(client, phone, model):
+    ana = _ana(client)
+    _ready(client, ana)
+    calls = len(model.calls)
+    body = client.get("/chats/glances")
+    assert body.status_code == 200, body.text
+    (line,) = body.json()["people"]
+    assert line["partner_id"] == ana
+    assert line["read"] == "ready"
+    assert line["insight"] == "You two plan things together."
+    assert line["next_step"] == {"title": "Talk about the move", "goal": "Decide on the move"}
+    assert line["messages"] >= 3 and line["newest_at"]
+    # Looking at the home screen never asks the model.
+    assert len(model.calls) == calls
+    assert "%" not in body.text
+
+    # Only the person who brought the chat in gets a line about it.
+    other = _another_browser(client)
+    _sign_in(other, "stranger@example.com")
+    assert other.get("/chats/glances").json() == {"people": []}
+
+
+def test_the_home_line_says_when_a_chat_is_still_being_read(client, phone, model, monkeypatch):
+    import asyncio
+
+    gate = asyncio.Event()
+    asked = model.create
+
+    async def slow(**kwargs):
+        await gate.wait()
+        return await asked(**kwargs)
+
+    monkeypatch.setattr(model, "create", slow)
+    ana = _ana(client)
+    (line,) = client.get("/chats/glances").json()["people"]
+    assert line["read"] == "reading" and line["insight"] is None
+    client.portal.call(gate.set)
+    _ready(client, ana)
+    (line,) = client.get("/chats/glances").json()["people"]
+    assert line["read"] == "ready" and line["insight"]
+
+
+def test_the_home_line_is_empty_when_the_read_is_off(client, phone, model, monkeypatch):
+    ana = _ana(client)
+    _ready(client, ana)
+    monkeypatch.setenv("DIADI_CHAT_ANALYSIS", "off")
+    (line,) = client.get("/chats/glances").json()["people"]
+    assert line["read"] == "off" and line["insight"] is None and line["next_step"] is None

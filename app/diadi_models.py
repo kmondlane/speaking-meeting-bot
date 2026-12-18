@@ -1254,6 +1254,30 @@ class ChatCounts(BaseModel):
     their_reply_minutes: Optional[int] = None
 
 
+class ChatGlanceStep(BaseModel):
+    title: str
+    goal: str
+
+
+class ChatGlance(BaseModel):
+    """One person's kept read in a line, for the home screen. Only you see it."""
+
+    partner_id: str
+    read: Optional[str] = Field(
+        None,
+        description="reading, ready, failed, too_few, off or no_model; null "
+        "while the chat is still being brought in",
+    )
+    insight: Optional[str] = None
+    next_step: Optional[ChatGlanceStep] = None
+    messages: int = 0
+    newest_at: Optional[str] = Field(None, description="Your last kept message")
+
+
+class ChatGlances(BaseModel):
+    people: List[ChatGlance]
+
+
 class ChatAnalysis(BaseModel):
     """What Diadi makes of your chat with someone. Only you see it.
 

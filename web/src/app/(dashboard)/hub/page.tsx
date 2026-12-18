@@ -2,13 +2,13 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Sprout } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountChip } from "@/components/account";
-import { ActiveTalkCard, RecentTalksList, SearchBar, Welcome, YourPeople } from "@/components/hub";
+import { ActiveTalkCard, PeopleList, RecentTalksList, SearchBar, Welcome } from "@/components/hub";
 import { InlineErrorFallback } from "@/components/error";
-import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
+import { getChatGlances, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import type { Talk as ApiTalk } from "@/lib/api/types";
 import type { Talk, TalkStatus } from "@/types/talk";
@@ -52,104 +52,101 @@ function transformTalk(apiTalk: ApiTalk): Talk {
 }
 
 /**
- * HubPage is the main dashboard for Diadi.
- * Displays:
- * - Search bar
- * - Active session card (if any ready/in_progress session exists)
- * - Recent sessions list
+ * HubPage is home: the people you care about and how each pair is doing
+ * come first; talks (the live one, starting one, recent ones) sit beside
+ * them. A new account with nobody and no talks gets the welcome instead.
  */
 export default function HubPage() {
   const [searchQuery, setSearchQuery] = React.useState("");
 
-  // Fetch talks from API
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["talks"],
     queryFn: async () => {
       const response = await listTalks({});
       return response.talks.map(transformTalk);
     },
-    // Use smart retry logic based on error type
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
 
-  // The people you've added, so a hub with no talks yet isn't empty.
   const partnersQuery = useQuery({
     queryKey: ["partners"],
     queryFn: listPartners,
-    enabled: data?.length === 0,
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
   const partners = partnersQuery.data?.partners ?? [];
 
+  // What Diadi kept from each chat, in a line; asked again while any chat
+  // is still being read, so a line appears when its read finishes.
+  const hasChats = partners.some((partner) => partner.source !== "talk");
+  const glancesQuery = useQuery({
+    queryKey: ["chat-glances"],
+    queryFn: getChatGlances,
+    enabled: hasChats,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.people.some((p) => p.read === "reading" || p.read === null) ? 3000 : false,
+  });
+  const glances = React.useMemo(
+    () => Object.fromEntries((glancesQuery.data?.people ?? []).map((g) => [g.partner_id, g])),
+    [glancesQuery.data],
+  );
+  // A read that just finished may have filled in a relationship too.
+  const reading = glancesQuery.data?.people.filter((p) => p.read === "reading").length ?? 0;
+  const queryClient = useQueryClient();
+  const wasReading = React.useRef(0);
+  React.useEffect(() => {
+    if (reading < wasReading.current) {
+      void queryClient.invalidateQueries({ queryKey: ["partners"], exact: true });
+    }
+    wasReading.current = reading;
+  }, [reading, queryClient]);
+
   const talks = data || [];
 
-  // Find active talks (ready, in_progress, or paused)
   const activeTalks = talks.filter(
-    (s) =>
-      s.status === "ready" ||
-      s.status === "in_progress" ||
-      s.status === "paused"
+    (s) => s.status === "ready" || s.status === "in_progress" || s.status === "paused",
   );
-
-  // Get the most important active talk (prioritize in_progress, then paused, then ready)
-  const primaryActiveTalk = activeTalks.find(
-    (s) => s.status === "in_progress"
-  ) ||
+  // The one that matters most: in progress, then paused, then ready.
+  const primaryActiveTalk =
+    activeTalks.find((s) => s.status === "in_progress") ||
     activeTalks.find((s) => s.status === "paused") ||
     activeTalks.find((s) => s.status === "ready");
-
-  // Recent talks (excluding the primary active one)
-  const recentTalks = talks.filter(
-    (s) => s.id !== primaryActiveTalk?.id
-  );
-
-  // Filter talks based on search query
+  const recentTalks = talks.filter((s) => s.id !== primaryActiveTalk?.id);
   const filteredRecentTalks = searchQuery
     ? recentTalks.filter(
         (s) =>
           s.goal.toLowerCase().includes(searchQuery.toLowerCase()) ||
           s.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          s.participants.some((p) =>
-            p.name.toLowerCase().includes(searchQuery.toLowerCase())
-          )
+          s.participants.some((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase())),
       )
     : recentTalks;
 
-  // Loading state (with no talks, wait for partners too, so the welcome
-  // doesn't flash for someone who has added people)
-  if (isLoading || (talks.length === 0 && partnersQuery.isLoading)) {
+  // Wait for people too, so the welcome doesn't flash for someone who has them.
+  if (isLoading || partnersQuery.isLoading) {
     return (
-      <div className="page page-wide">
-        <div>
-          <div className="animate-pulse space-y-6">
-            <div className="h-10 bg-muted rounded-lg w-full max-w-md" />
-            <div className="h-48 bg-muted rounded-card" />
-            <div className="space-y-3">
-              <div className="h-6 bg-muted rounded w-32" />
-              <div className="h-20 bg-muted rounded-card" />
-              <div className="h-20 bg-muted rounded-card" />
-            </div>
-          </div>
+      <div className="page page-wide" aria-busy="true">
+        <div className="animate-pulse space-y-6">
+          <div className="h-10 w-full max-w-md rounded-lg bg-muted" />
+          <div className="h-36 rounded-card bg-muted" />
+          <div className="h-36 rounded-card bg-muted" />
+          <div className="h-20 rounded-card bg-muted" />
         </div>
       </div>
     );
   }
 
-  // Error state - use parsed error for better messages
   if (error) {
     const parsedError = parseError(error);
     return (
       <div className="page page-wide">
-        <div>
-          <HubHeader />
-          <div className="mt-8">
-            <InlineErrorFallback
-              title="Unable to load talks"
-              message={parsedError.message}
-              error={error instanceof Error ? error : null}
-              onRetry={parsedError.isRecoverable ? () => refetch() : undefined}
-            />
-          </div>
+        <HubHeader />
+        <div className="mt-8">
+          <InlineErrorFallback
+            title="Unable to load talks"
+            message={parsedError.message}
+            error={error instanceof Error ? error : null}
+            onRetry={parsedError.isRecoverable ? () => refetch() : undefined}
+          />
         </div>
       </div>
     );
@@ -165,81 +162,79 @@ export default function HubPage() {
     );
   }
 
-  // People added, no talks yet: the start card and your people.
-  if (talks.length === 0) {
-    return (
-      <div className="page page-wide">
-        <HubHeader />
-        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
-          <div className="min-w-0">
-            <StartSessionCard />
-          </div>
-          <div className="min-w-0">
-            <YourPeople partners={partners} />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="page page-wide">
-      {/* Header with title and search */}
       <HubHeader />
 
-      {/* On a laptop: starting and the live talk on the left, your talks on the right. */}
-      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-10">
-        <div className="min-w-0 space-y-8">
-          {/* Start a new session (Stitch home hub) */}
-          <StartSessionCard />
+      {/* On a laptop: your people on the left, talks on the right. On a
+          phone: a talk that is live or ready first, then people, then talks. */}
+      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
+        {primaryActiveTalk && (
+          <div className="order-1 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1">
+            <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
+              Active Talk
+            </h2>
+            <ActiveTalkCard talk={primaryActiveTalk} />
+          </div>
+        )}
 
-          {/* Active talk card */}
-          {primaryActiveTalk && (
-            <div>
-              <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
-                Active Talk
-              </h2>
-              <ActiveTalkCard talk={primaryActiveTalk} />
-            </div>
+        <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1">
+          {partners.length > 0 ? (
+            <PeopleList partners={partners} glances={glances} />
+          ) : (
+            <NoPeopleYet />
           )}
         </div>
 
-        <div className="min-w-0">
-          {/* Desktop search bar */}
-          <div className="hidden md:block">
-            <SearchBar
-              value={searchQuery}
-              onChange={setSearchQuery}
-            />
-          </div>
+        <div
+          className={cn(
+            "order-3 min-w-0 space-y-6 lg:order-none lg:col-start-2",
+            primaryActiveTalk ? "lg:row-start-2" : "lg:row-start-1",
+          )}
+        >
+          <StartTalkCard />
 
-          {/* Mobile search icon - simplified for mobile */}
-          <div className="md:hidden">
-            <SearchBar
-              value={searchQuery}
-              onChange={setSearchQuery}
-              placeholder="Search..."
-            />
-          </div>
-
-          {/* Recent talks. With an active talk and nothing else, there's
-              nothing to list, so the "No talks yet" empty state stays hidden. */}
-          {searchQuery && filteredRecentTalks.length === 0 ? (
-            <p className="mt-8 text-sm text-muted-foreground" data-testid="no-search-results">
-              No talks match &ldquo;{searchQuery}&rdquo;.
-            </p>
-          ) : (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
-            <div className="mt-8">
-              <RecentTalksList
-                talks={filteredRecentTalks}
-                limit={5}
-                showViewAll={true}
-              />
+          {recentTalks.length > 0 && (
+            <div>
+              <SearchBar value={searchQuery} onChange={setSearchQuery} placeholder="Search talks" />
+              {/* With an active talk and nothing else there's nothing to
+                  list, so the "No talks yet" empty state stays hidden. */}
+              {searchQuery && filteredRecentTalks.length === 0 ? (
+                <p className="mt-6 text-sm text-muted-foreground" data-testid="no-search-results">
+                  No talks match &ldquo;{searchQuery}&rdquo;.
+                </p>
+              ) : (
+                (filteredRecentTalks.length > 0 || !primaryActiveTalk) && (
+                  <div className="mt-6">
+                    <RecentTalksList talks={filteredRecentTalks} limit={3} showViewAll={true} />
+                  </div>
+                )
+              )}
             </div>
           )}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Talks but nobody listed (the list couldn't load, or every talk is archived). */
+function NoPeopleYet() {
+  return (
+    <section className="rounded-[24px] bg-card p-6 shadow-card">
+      <h2 className="font-serif text-xl font-semibold">Add the people who matter</h2>
+      <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        Each person gets a page of their own: how you two are doing, your talks, and what to
+        talk about next.
+      </p>
+      <Link
+        href="/partners/new"
+        className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-secondary hover:underline"
+      >
+        Add someone
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
+    </section>
   );
 }
 
@@ -260,7 +255,7 @@ function initialOf(text: string | null | undefined): string {
 
 /**
  * HubHeader, as in the Stitch home hub: an avatar that opens your account,
- * then "Talk." and a greeting. Signed out, the avatar's place goes to a
+ * then the page's name and a greeting. Signed out, the avatar's place goes to a
  * sign-in link instead.
  */
 function HubHeader() {
@@ -293,7 +288,7 @@ function HubHeader() {
           signedIn && "mt-6"
         )}
       >
-        Talk.
+        Your relationships.
       </h1>
       <p className="mt-2 min-h-5 text-sm font-medium text-muted-foreground">
         {part ? `Good ${part}${firstName ? `, ${firstName}` : ""}.` : "\u00a0"}
@@ -308,62 +303,29 @@ function HubHeader() {
 }
 
 /**
- * A small abstract picture for the start card: sage and sand shapes, in the
- * spirit of the Stitch card's artwork. Decorative only.
+ * Starting a talk, as the quiet dashed card at the foot of the Stitch
+ * "Conversations" list: there when wanted, not the headline.
  */
-function StartCardArt({ className }: { className?: string }) {
+function StartTalkCard() {
   return (
-    <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false" className={className}>
-      <rect width="120" height="120" rx="6" fill="#6F8A72" />
-      <path d="M58 0h62v74c-14 6-26-2-30-14-5-15-20-14-30-26C52 24 50 10 58 0Z" fill="#EDE3D1" />
-      <path d="M120 120H70c-4-14 2-30 14-36 8-4 10-14 6-22 10 2 22 8 30 18v40Z" fill="#D9BFA0" />
-      <path d="M0 78c16-6 30 0 36 14 4 10 12 18 22 28H0V78Z" fill="#5B7461" />
-    </svg>
-  );
-}
-
-/** The home hub's "Start a New Talk" card. */
-function StartSessionCard() {
-  return (
-    <section
-      aria-labelledby="start-session-title"
-      className="group relative overflow-hidden rounded-[24px] bg-card shadow-card transition-shadow hover:shadow-elevated"
+    <Link
+      href="/talks/new"
+      aria-label="Start a new talk"
+      className="group flex items-center gap-4 rounded-[24px] border-2 border-dashed border-border bg-transparent p-5 transition-colors hover:border-primary/50 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
-      {/* The Stitch card's warm wash and soft glows. The art stays above the
-          heading where the card is narrow: small phones and two columns. */}
-      <div
+      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
+        <Sprout className="h-6 w-6" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block font-serif text-lg font-semibold">Start a new talk</span>
+        <span className="block text-sm text-muted-foreground">
+          A guided conversation with someone, when you&apos;re both ready.
+        </span>
+      </span>
+      <ArrowRight
+        className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
         aria-hidden="true"
-        className="pointer-events-none absolute right-0 top-0 h-full w-2/3 bg-gradient-to-l from-[#F2EFE9] to-transparent opacity-50"
       />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-5 -top-5 h-48 w-48 rounded-full bg-[#F0EADD] opacity-60 blur-3xl"
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-2.5 right-10 h-32 w-32 rounded-full bg-primary/10 blur-2xl"
-      />
-      <StartCardArt className="pointer-events-none absolute right-4 top-4 h-20 w-20 opacity-90 sm:right-6 sm:top-6 sm:h-32 sm:w-32 lg:h-20 lg:w-20" />
-      <div className="relative flex flex-col gap-6 p-6 md:p-8">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
-          <Sprout className="h-7 w-7" aria-hidden="true" />
-        </div>
-        <div className="mt-2">
-          <h2 id="start-session-title" className="font-serif text-2xl font-bold">
-            Start a New Talk
-          </h2>
-          <p className="mt-2 max-w-[70%] text-base leading-relaxed text-muted-foreground">
-            Open a safe space for a new conversation.
-          </p>
-        </div>
-        <Link
-          href="/talks/new"
-          className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-base font-semibold text-primary-foreground transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98] sm:w-auto sm:min-w-60 sm:self-start sm:px-10"
-        >
-          Begin
-          <ArrowRight className="h-5 w-5" aria-hidden="true" />
-        </Link>
-      </div>
-    </section>
+    </Link>
   );
 }
