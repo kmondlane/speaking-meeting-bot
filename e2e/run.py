@@ -2135,6 +2135,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # It is about Dana: picking someone else doesn't carry it to them.
         await alice.get_by_role("button", name="Back", exact=True).click()
         await alice.get_by_role("button", name="Eli", exact=True).click()
+        # Neither is what she wrote about Dana: Eli has no description yet.
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
+        await alice.locator("#relationshipContext").fill("My neighbour")
         await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("", timeout=WAIT)
 
