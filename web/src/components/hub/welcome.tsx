@@ -77,11 +77,11 @@ export function Welcome() {
         <QuietChoice href="/partners/new" icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}>
           Add someone yourself
         </QuietChoice>
-        <QuietChoice href="/talks/new" icon={<Phone className="h-5 w-5" aria-hidden="true" />}>
-          Plan a call
-        </QuietChoice>
         <QuietChoice href="/write" icon={<PenLine className="h-5 w-5" aria-hidden="true" />}>
           Write a message
+        </QuietChoice>
+        <QuietChoice href="/talks/new" icon={<Phone className="h-5 w-5" aria-hidden="true" />}>
+          Plan a call
         </QuietChoice>
       </div>
 

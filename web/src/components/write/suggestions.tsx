@@ -45,6 +45,15 @@ export function suggestionAction(kind: SuggestionKind, name: string): string {
   }
 }
 
+/**
+ * The suggestions a call is warranted for: an argument to mend, or something
+ * open that the suggestion itself asks to talk about. For the rest a message
+ * is enough, and no call is put next to it.
+ */
+export function callWarranted(kind: SuggestionKind): boolean {
+  return kind === "repair" || kind === "ask_talk";
+}
+
 const KIND_WORDS: Record<SuggestionKind, string> = {
   reply: "Reply",
   thanks: "Thanks",
@@ -198,13 +207,15 @@ export function SuggestionsState({
 
 /**
  * The person's page leads with this: the one best thing to write next, why,
- * where it comes from, and the way to write it or to make it a call.
+ * where it comes from, and the way to write it. A call is offered beside it
+ * only when the suggestion is about something that needs one.
  */
 export function NextWith({ partner, analysis }: { partner: PartnerDetail; analysis: ChatAnalysis }) {
   const startTalk = useStartTalkWithGoal(partner.id);
   const suggestion = analysis.suggestions[0];
   if (!suggestion) return null;
   const first = firstNameOf(partner.name);
+  const call = callWarranted(suggestion.kind);
   const more = analysis.suggestions.length - 1;
   return (
     <section
@@ -232,14 +243,16 @@ export function NextWith({ partner, analysis }: { partner: PartnerDetail; analys
           <PenLine className="h-4 w-4 shrink-0" aria-hidden="true" />
           Write it
         </Link>
-        <button
-          type="button"
-          onClick={() => startTalk(suggestion.goal ?? null)}
-          className="inline-flex min-h-12 w-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-5 text-base font-bold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
-          Call instead
-        </button>
+        {call && (
+          <button
+            type="button"
+            onClick={() => startTalk(suggestion.goal ?? null)}
+            className="inline-flex min-h-12 w-full flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary/10 px-5 text-base font-bold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Plan a call
+          </button>
+        )}
       </div>
       {more > 0 && (
         <Link

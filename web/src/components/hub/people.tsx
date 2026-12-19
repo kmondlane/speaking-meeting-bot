@@ -7,7 +7,7 @@ import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { useStartTalkWithGoal } from "@/components/partners/analysis";
 import { lastContact, since } from "@/components/partners/profile";
 import { WriteOrCall } from "@/components/partners/write-or-call";
-import { suggestionAction, writePath } from "@/components/write/suggestions";
+import { callWarranted, suggestionAction, writePath } from "@/components/write/suggestions";
 import type { ChatGlance, HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { SearchBar } from "./search-bar";
 
@@ -42,8 +42,8 @@ export function byAttention(
 /**
  * The home screen's main list: each person with how the two of you are
  * doing (in words), when you were last in touch, what Diadi noticed in your
- * chat (only you see that line), and what to do next: write to them or plan
- * a call, offered alike.
+ * chat (only you see that line), and what to do next: write to them, or plan
+ * a call when what's open needs one.
  * Laid out after the Stitch "Conversations" list (session_setup_identity_5).
  */
 export function PeopleList({
@@ -205,17 +205,19 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
               <PenLine className="h-4 w-4" aria-hidden="true" />
               {suggestionAction(suggestion.kind, partner.name)}
             </Link>
-            <button
-              type="button"
-              className={cta}
-              onClick={() => startTalk(glance?.next_step?.goal ?? null)}
-            >
-              <Phone className="h-4 w-4" aria-hidden="true" />
-              Call instead
-            </button>
+            {callWarranted(suggestion.kind) && (
+              <button
+                type="button"
+                className={cta}
+                onClick={() => startTalk(glance?.next_step?.goal ?? null)}
+              >
+                <Phone className="h-4 w-4" aria-hidden="true" />
+                Plan a call
+              </button>
+            )}
           </>
         ) : (
-          <WriteOrCall partner={partner} about={step?.goal} way={step?.way} small />
+          <WriteOrCall partner={partner} about={step?.goal} way={step?.way} either={glance?.safety} small />
         )}
       </div>
     </li>

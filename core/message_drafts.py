@@ -60,9 +60,10 @@ DRAFT_SYSTEM = (
     "- Claim nothing the reader didn't say. Where the message needs something only "
     "the reader knows, leave a gap in square brackets, like [day].\n"
     "- Text is poor for working things out. If what the reader wants to say is a "
-    'disagreement, a serious apology or a decision for the two of them, set "live" '
-    "and make each draft a short message that names the subject kindly and asks for "
-    "a time to talk, not the argument itself.\n"
+    'disagreement, a serious apology or a hard decision for the two of them, set '
+    '"live" and make each draft a short message that names the subject kindly and '
+    "asks for a time to talk, not the argument itself. Everything else is fine as a "
+    'message, an everyday plan such as a day or a place included: leave "live" null.\n'
     "- No diagnoses or labels about anyone. No scores or percentages.\n"
     '- If the reader\'s words or the messages show someone afraid of the other, '
     'threatened, controlled, hurt, or thinking of harming themselves, set "safety" '

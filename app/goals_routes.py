@@ -12,6 +12,8 @@ chat you brought in (core/goal_proposals.py), never from anything else:
 - POST /goals/proposals/{id}/accept: keep it, as it is or in your own words.
   It joins your goals, for you alone, until a talk is set up with it.
 - POST /goals/proposals/{id}/dismiss: put it away for good.
+- POST /goals/saved: keep a goal of your own with someone, in your words.
+  No call is planned, and only you see it.
 - DELETE /goals/saved/{id}: stop keeping a goal. It isn't proposed again.
 """
 
@@ -26,6 +28,7 @@ from app.diadi_models import (
     GoalList,
     GoalProposal,
     GoalStep,
+    OwnGoal,
     ProposalAccept,
     ProposalDismiss,
     TalkStatus,
@@ -204,8 +207,28 @@ async def dismiss_proposal(proposal_id: str, body: ProposalDismiss, client_reque
     await goal_proposals.mark(*me(client_request), body.partner_id, proposal_id, "dismissed")
 
 
+# Goals of your own have no proposal behind them, so nothing else bounds them.
+MAX_SAVED_GOALS = 100
+
+
+@router.post("/goals/saved", status_code=204)
+async def add_own_goal(body: OwnGoal, client_request: Request):
+    """Keep a goal of your own with someone. Only you see it, and no call is
+    planned."""
+    limit(client_request, "goal_proposal", 120, "Too many changes. Try again later.")
+    who = me(client_request)
+    if body.partner_id not in _names(await people(*who), await stored_partners(*who)):
+        raise HTTPException(status_code=404, detail="Partner not found")
+    kept = [m for m in await goal_proposals.marks_for(*who) if m["status"] == "saved"]
+    if len(kept) >= MAX_SAVED_GOALS:
+        raise HTTPException(
+            status_code=409, detail="You're keeping a lot of goals. Remove one first."
+        )
+    await goal_proposals.add_own(*who, body.partner_id, body.goal)
+
+
 @router.delete("/goals/saved/{goal_id}", status_code=204)
 async def remove_saved_goal(goal_id: str, client_request: Request):
-    """Stop keeping a goal you accepted. Its words are deleted."""
+    """Stop keeping a goal you accepted or wrote. Its words are deleted."""
     if not await goal_proposals.let_go(*me(client_request), goal_id, "dismissed"):
         raise HTTPException(status_code=404, detail="Goal not found")

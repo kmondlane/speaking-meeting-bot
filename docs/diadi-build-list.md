@@ -30,7 +30,7 @@ judgment call that is Kris's to make.
   helps one person win. It drafts and never sends. Limits: PRD section 2.1.
 - **Chats stay current by themselves** (2026-12-18): live sync is always on
   (`core/live_sync.py`); `DIADI_LIVE_SYNC=off` to stop it.
-- **The navigation has two buttons, Call and Write**, where "New Talk" was
+- **The navigation has two buttons, Write and Call**, where "New Talk" was
   (2026-12-18).
 - **The WhatsApp QR code is on the account page's Integrations card.**
 - **Replace untrue privacy lines** with what's true. The plan's wording: "Diadi keeps the

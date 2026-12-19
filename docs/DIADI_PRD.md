@@ -142,8 +142,8 @@ directly than a summary does.
 
 ### 4.1 Alpha (P0)
 
-The product starts from a person, not from a call. Write and Call are two
-ways to take the next step with them, offered side by side.
+The product starts from a person, not from a call. Writing to them is the
+default next step. Diadi suggests a call only when one is needed (5.3).
 
 **People**
 - Add someone by hand, from WhatsApp, from an exported chat, or by planning a
@@ -176,6 +176,7 @@ ways to take the next step with them, offered side by side.
 
 **Goals**
 - A goal is private to one person until they bring it into a call (8.3)
+- Add a goal of your own with someone, without planning a call
 
 ### 4.2 Alpha Stretch (P1)
 - Facilitator parameter tuning
@@ -220,8 +221,8 @@ Two things to start, then the places to go. The same items are on both
 sizes of screen.
 
 **Start:**
-- Call: plan a call with someone
 - Write: write to someone
+- Call: plan a call with someone
 
 **Places:**
 - Home ("Dashboard" on desktop): your people and the next step with each
@@ -250,10 +251,17 @@ F. Be invited: read what a facilitated call is, accept or decline, join, and
                                  -> [Summary + check-in] -------------+
 ```
 
-Neither branch is the default. Where a read of the chat says a step suits a
-message or a call, Diadi says so and still offers both. When the subject is a
-disagreement or a decision for two, it says a call. When the chat shows that
-someone may be at risk, it recommends neither.
+Writing is the default (Kris, 2026-12-18: a lot of what Diadi pushed to a
+call "should be messages"). A call is suggested only when:
+- the read of the chat says a step or a goal needs the two of them talking: a
+  disagreement still open, a hard decision for both, a serious apology, bad
+  news; or the last exchange is an argument still going
+- the suggested message is itself about mending an argument or asking to talk
+- what someone asks for help writing goes better out loud, and Diadi says why
+
+Everywhere else a call is there when the person wants one (the navigation, a
+link on the person's page, a goal they keep) but isn't put in front of them.
+When the chat shows that someone may be at risk, Diadi recommends neither.
 
 Diadi has to be useful to someone who never has a call. Two things do need
 one: the status of the pair, and anything both people see.
@@ -294,7 +302,8 @@ one: the status of the pair, and anything both people see.
 - Lead with people. For each: name, how the two of you are doing (in words),
   last contact and whether it was a call or a message, and the next step if
   there is one
-- Offer Write and Call for each person, the same size and side by side
+- Offer Write for each person, and a call beside it only when one is needed
+  (5.3)
 - Show a call that is live or coming up, for as long as it is
 - Search people by name
 - Past calls are one link away ("All your calls"), not a section of their own

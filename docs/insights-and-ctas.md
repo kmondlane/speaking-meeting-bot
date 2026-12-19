@@ -26,7 +26,15 @@ and three more pieces are built on top of #50:
 |---|---|
 | Chats stay current by themselves (webhook and a sweep) | `core/live_sync.py` |
 | Suggested messages, the Write screen, a tone check, "Next with" on the person's page, the message action on home | `core/chat_analysis.py`, `core/message_drafts.py`, `/write` |
-| The navigation's "New Talk" button is two: Call and Write | `components/navigation` |
+| The navigation's "New Talk" button is two: Write and Call | `components/navigation` |
+
+**Messages first, 2026-12-18.** Kris: "the goals and a lot of other features
+are constantly pushing the user to open a talk or a call when a lot of it
+should be messages." So Write is the action everywhere, and a call is put
+next to it only when the read marks it as needed (`way: "call"`), or the
+suggestion is to mend something or to ask to talk. The rule is in the PRD,
+section 5.3; in code, `components/partners/write-or-call.tsx` and
+`callWarranted` in `components/write/suggestions.tsx`.
 
 Everything below that isn't marked *built* is a recommendation, not code.
 
@@ -114,7 +122,7 @@ Next:
   with a message suggestion once those exist. A first talk is rarely the
   right first step with someone you just imported. *Built:* when Diadi has
   a message to suggest, the card's action is that message ("Reply to
-  Dana"), with "Call instead" beside it, and people with something to
+  Dana"), with a call beside it only when one is needed, and people with something to
   answer come before the rest.
 
 ### Partners list
@@ -133,7 +141,8 @@ growth path, journey, history, counts, all at once.
   to an open question, send a thank-you, follow up on an agreement, or
   have a talk), why, and the source. Everything else sits below it.
   *Built* for messages: the card shows the first suggestion, its reason,
-  its sources and its draft, with "Write it" and "Call instead".
+  its sources and its draft, with "Write it" (and "Plan a call" when one
+  is needed).
 - **Explain "Too early to tell"** by saying what would change it: "After
   one talk and a check-in from each of you, Diadi can say how you two are
   doing." Right now it reads as a dead end for anyone who hasn't had a

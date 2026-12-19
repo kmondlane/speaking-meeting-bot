@@ -1239,8 +1239,8 @@ class GoalItem(BaseModel):
 
     stage: setting_up (not started yet), live (in progress or paused),
     follow_up (ended, with follow-ups not done), done (ended, nothing open),
-    asked (a talk request not set up yet), or saved (a goal you kept from
-    Diadi's proposals, with no talk yet; only you see it)."""
+    asked (a talk request not set up yet), or saved (a goal you wrote, or kept
+    from Diadi's proposals, with no talk yet; only you see it)."""
 
     id: str
     goal: str
@@ -1307,6 +1307,10 @@ class ProposalAccept(BaseModel):
         return value
 
 
+class OwnGoal(ProposalAccept):
+    """A goal of your own with someone, in your words."""
+
+
 class ProposalDismiss(BaseModel):
     partner_id: str = Field(..., max_length=64)
 
@@ -1324,7 +1328,9 @@ class AnalysisPoint(BaseModel):
     why: Optional[str] = None
     goal: Optional[str] = None
     way: Optional[str] = Field(
-        None, description="For a next step: better in a 'message' or on a 'call', when the read says"
+        None,
+        description="For a next step or a goal: better in a 'message' or on a 'call', "
+        "when the read says. Null: a message is offered, unless `safety`",
     )
     cites: List[str]
 
@@ -1382,6 +1388,9 @@ class ChatGlance(BaseModel):
     next_step: Optional[ChatGlanceStep] = None
     suggestion: Optional[ChatGlanceSuggestion] = Field(
         None, description="The first message Diadi suggests sending, without its draft"
+    )
+    safety: bool = Field(
+        False, description="The chat shows someone may be at risk: Diadi recommends nothing"
     )
     messages: int = 0
     newest_at: Optional[str] = Field(None, description="Your last kept message")

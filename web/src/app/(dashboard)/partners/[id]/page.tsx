@@ -196,16 +196,23 @@ export default function PartnerPage() {
 /**
  * The cards under the header. First the one best thing to do next with this
  * person, when Diadi has a message to suggest; then the insight from your
- * chat when Diadi has read it, otherwise what's known for certain. Writing
- * and calling are offered alike, once: in the suggestion, or else in the card.
+ * chat when Diadi has read it, otherwise what's known for certain. Writing is
+ * the thing to do, offered once: in the suggestion, or else in the card. A call
+ * stands beside it only when the read says one is needed; otherwise it is a
+ * quiet link.
  */
 function Lead({ partner }: { partner: PartnerDetail }) {
   const analysis = usePartnerAnalysis(partner).data;
   const ready = analysis?.status === "ready" ? analysis : undefined;
   const suggests = ready !== undefined && ready.suggestions.length > 0;
-  const step = ready?.next_steps[0];
+  const point = ready?.proposed_goal ?? ready?.next_steps[0];
   const actions = suggests ? null : (
-    <WriteOrCall partner={partner} about={ready?.proposed_goal?.goal ?? step?.goal} />
+    <WriteOrCall
+      partner={partner}
+      about={point?.goal}
+      way={point?.way === "call" ? "call" : null}
+      either={ready?.safety}
+    />
   );
   return (
     <>
@@ -267,7 +274,7 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
   );
 }
 
-/** Someone you have no calls with yet: the two ways to start. */
+/** Someone you have no calls with yet: start with a message. */
 function FirstStep({ partner, children }: { partner: PartnerDetail; children: React.ReactNode }) {
   const firstName = partner.name.trim().split(/\s+/)[0] || partner.name;
   return (
@@ -279,8 +286,8 @@ function FirstStep({ partner, children }: { partner: PartnerDetail; children: Re
         Start with {firstName}
       </h2>
       <p className="mt-2 text-muted-foreground">
-        Find the words for a message, which you send yourself. Or plan a call: Diadi invites{" "}
-        {firstName} and keeps it fair for both of you.
+        Say what you&apos;d like to tell {firstName} and Diadi helps you find the words. You send
+        the message yourself.
       </p>
       <div className="mt-6">{children}</div>
     </section>

@@ -123,6 +123,42 @@ def test_accepting_keeps_the_goal_in_your_words_until_a_talk_has_it(client, phon
     assert (goal["id"], goal["stage"]) == (talk.json()["id"], "setting_up")
 
 
+def test_a_goal_of_your_own_is_kept_without_a_call(client):
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+
+    def add(who, goal, partner_id=carol):
+        return who.post("/goals/saved", json={"partner_id": partner_id, "goal": goal})
+
+    assert add(client, "  Talk  every Sunday ").status_code == 204
+    (goal,) = _goals(client)["goals"]
+    assert (goal["goal"], goal["stage"]) == ("Talk every Sunday", "saved")
+    assert (goal["partner_id"], goal["talk_id"]) == (carol, None)
+    assert client.get("/talks").json()["talks"] == []  # no call was planned
+
+    assert add(client, "   ").status_code == 422
+    assert add(client, "x" * 201).status_code == 422
+    assert add(client, "Something", "p_nobody").status_code == 404
+    stranger = _another_browser(client)
+    assert add(stranger, "Something").status_code == 404
+    assert _goals(stranger)["goals"] == []
+
+    assert client.delete(f"/goals/saved/{goal['id']}").status_code == 204
+    assert _goals(client)["goals"] == []
+
+
+def test_goals_of_your_own_have_a_limit(client, monkeypatch):
+    from app import goals_routes
+
+    monkeypatch.setattr(goals_routes, "MAX_SAVED_GOALS", 2)
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    codes = [
+        client.post("/goals/saved", json={"partner_id": carol, "goal": f"Goal {n}"}).status_code
+        for n in range(3)
+    ]
+    assert codes == [204, 204, 409]
+    assert len(_goals(client)["goals"]) == 2
+
+
 def test_a_dismissed_goal_stays_away_everywhere(client, phone, model):
     ana = _ana(client)
     read = _ready(client, ana)

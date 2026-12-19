@@ -695,7 +695,7 @@ export interface AnalysisPoint {
   text?: string | null;
   why?: string | null;
   goal?: string | null;
-  /** On a next step: the way that suits it, when the read says. */
+  /** On a next step or a goal: the way that suits it, when the read says. */
   way?: StepWay | null;
   /** Ids of the messages it comes from; their text is in `quotes`. */
   cites: string[];
@@ -790,6 +790,8 @@ export interface ChatGlance {
   next_step?: { title: string; goal?: string | null; way?: StepWay | null } | null;
   /** The first message Diadi suggests sending, without its draft. */
   suggestion?: { id: string; kind: SuggestionKind; reason: string } | null;
+  /** The chat shows someone may be at risk: Diadi recommends nothing. */
+  safety: boolean;
   messages: number;
   newest_at?: string | null;
 }

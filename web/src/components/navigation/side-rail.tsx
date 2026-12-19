@@ -26,12 +26,12 @@ interface SideRailProps {
 
 /**
  * The two things to start, where "New Talk" used to be (Kris, 2026-12-18):
- * a call (Diadi joins you both and facilitates) or a message (found with Diadi's
- * help, sent by you).
+ * a message (found with Diadi's help, sent by you), which comes first because
+ * most things only need one, or a call (Diadi joins you both and facilitates).
  */
 export const START_ACTIONS = [
-  { href: "/talks/new", icon: Phone, label: "Call", hint: "Plan a call with someone" },
   { href: "/write", icon: PenLine, label: "Write", hint: "Write to someone" },
+  { href: "/talks/new", icon: Phone, label: "Call", hint: "Plan a call with someone" },
 ] as const;
 
 const NAV_ITEMS = [
@@ -108,7 +108,7 @@ export function SideRail({
         ))}
       </nav>
 
-      {/* Call and Write */}
+      {/* Write and Call */}
       <div
         role="group"
         aria-label="Start something"

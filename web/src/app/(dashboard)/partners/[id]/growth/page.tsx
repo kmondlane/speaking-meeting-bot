@@ -20,8 +20,8 @@ import { WriteOrCall } from "@/components/partners/write-or-call";
  * (partner_profile_david_25), with the dyad summary and the proposed goal.
  * Built from your chat alone, for you alone. Left out of the design: the
  * "Based on metrics" badge and "relationship score" (no score exists), and
- * "Start Exercise" (Diadi has no exercises: each step is a message to write
- * or a call to plan, and the read says which suits it).
+ * "Start Exercise" (Diadi has no exercises: each step is a message to write,
+ * or a call to plan when the read says it needs one).
  */
 export default function GrowthPathPage() {
   const { id } = useParams<{ id: string }>();
@@ -152,7 +152,7 @@ function Step({
         </p>
       )}
       <Sources point={step} analysis={analysis} name={partner.name} className="mt-1" />
-      <WriteOrCall partner={partner} about={step.goal} way={step.way} className="mt-3" />
+      <WriteOrCall partner={partner} about={step.goal} way={step.way} either={analysis.safety} className="mt-3" />
     </article>
   );
 }
@@ -178,9 +178,9 @@ function ProposedGoal({
         </p>
         {goal.why && <p className="mt-2 text-sm text-muted-foreground">{goal.why}</p>}
         <Sources point={goal} analysis={analysis} name={partner.name} className="mt-1" />
-        <WriteOrCall partner={partner} about={goal.goal} className="mt-3" />
+        <WriteOrCall partner={partner} about={goal.goal} way={goal.way} either={analysis.safety} className="mt-3" />
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          Only you see this goal, until you plan a call with it. You can change it before then.
+          Only you see this goal. It stays yours unless you bring it into a call.
         </p>
       </div>
     </section>

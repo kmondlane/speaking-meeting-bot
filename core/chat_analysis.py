@@ -58,7 +58,7 @@ from loguru import logger
 
 from core import chat_store, database
 
-VERSION = 3
+VERSION = 4
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -229,14 +229,18 @@ SHAPE = (
     '  "focus": {"title": a few words, "text": one or two sentences on what to focus on '
     'next, "cites": [ids]} or null,\n'
     '  "next_steps": up to 2 of {"title": a few words, "why": one sentence on how it '
-    'helps, "way": "message" when writing to them is enough (an answer, a thank-you, a '
-    'plan to settle, staying in touch) or "call" when it needs the two of them talking (a '
-    'disagreement, a hard decision, something tender), "goal": what the reader wants from '
-    'it, in their words (under 15 words), "cites": [ids]},\n'
+    'helps, "way": "message" unless it truly needs the two of them talking (an answer, a '
+    'thank-you, a plan to settle, a date to pick, staying in touch and checking in are all '
+    'messages), or "call" only when writing would likely make it worse (a disagreement '
+    'still open, a hard decision for both of them, a serious apology, bad news), "goal": '
+    'what the reader wants from it, in their words (under 15 words), "cites": [ids]}. '
+    'Word the title and why for that way: don\'t tell the reader to talk or call when a '
+    'message is enough,\n'
     '  "summary": {"text": 2 or 3 sentences on how the two of you talk and what keeps '
     'coming up, "cites": [ids]} or null,\n'
     '  "proposed_goal": {"goal": a goal for the two of them, in the reader\'s words '
-    '(under 15 words), "why": one sentence, "cites": [ids]} or null,\n'
+    '(under 15 words), "why": one sentence, "way": as for next_steps, "cites": [ids]} '
+    'or null,\n'
     '  "moments": up to 6 of {"title": a few words, "text": one sentence on what happened, '
     '"cites": [ids]}, the moments that mattered, oldest first,\n'
     '  "relationship": {"tag": one of "Life Partner", "Co-Parent", "Family", "Professional", '
@@ -256,8 +260,8 @@ DRAFTS_SHAPE = (
     '"reach_out" (the last message is weeks old: a hello tied to something real in the '
     'messages), "repair" (the last exchange was tense: a short message that owns the '
     "reader's part or names the moment, and offers to talk it through out loud), "
-    '"ask_talk" (a disagreement or a decision is open: a short message asking for a time '
-    'to talk), "reason": one sentence saying what was said and when, "draft": the '
+    '"ask_talk" (a disagreement or a hard decision for both of them is open, not an '
+    'everyday plan like a day or a place: a short message asking for a time to talk), "reason": one sentence saying what was said and when, "draft": the '
     'message itself, "goal": for "repair" and "ask_talk" a goal for that talk in the '
     "reader's words (under 15 words), otherwise null, \"cites\": [ids]}. An empty list "
     "when nothing is open.\n"
@@ -348,38 +352,50 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         points = [_point(i, ids, fields) for i in items] if isinstance(items, list) else []
         return [p for p in points if p][:cap]
 
+    heated, safety = data.get("heated") is True, data.get("safety") is True
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
-        "next_steps": _next_steps(
-            data.get("next_steps"), ids, data.get("heated") is True, data.get("safety") is True
-        ),
+        "next_steps": _next_steps(data.get("next_steps"), ids, heated, safety),
         "summary": _point(data.get("summary"), ids, {"text": 700}),
-        "proposed_goal": _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
+        "proposed_goal": _with_way(
+            _point(data.get("proposed_goal"), ids, {"goal": 200, "why": 300}),
+            data.get("proposed_goal"),
+            heated,
+            safety,
+        ),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
         "relationship": _relationship(data.get("relationship"), ids),
         "suggestions": _suggestions(data.get("suggestions"), ids),
-        "heated": data.get("heated") is True,
-        "safety": data.get("safety") is True,
+        "heated": heated,
+        "safety": safety,
     }
+
+
+def _with_way(
+    point: Optional[dict[str, Any]], item: Any, heated: bool, safety: bool
+) -> Optional[dict[str, Any]]:
+    """The point, marked as better done in a message or on a call. An argument
+    still going isn't settled by text, whatever the model said. Without a
+    clear mark it is None, and the screens offer a message: a call is
+    suggested only when the read says one is needed (Kris, 2026-12-18). It is
+    None too when someone may be at risk: there Diadi recommends neither."""
+    if point is None:
+        return None
+    way = "call" if heated else item.get("way")
+    point["way"] = way if way in ("message", "call") and not safety else None
+    return point
 
 
 def _next_steps(
     items: Any, ids: dict[str, str], heated: bool, safety: bool
 ) -> list[dict[str, Any]]:
-    """Steps to take, each marked as better done in a message or on a call.
-    An argument still going isn't settled by text, whatever the model said.
-    Without a clear mark both ways are offered alike, as for older reads. So
-    they are when someone may be at risk: Diadi doesn't nudge anyone into a
-    call, or a message, there."""
+    """Steps to take, each marked as better done in a message or on a call."""
     out: list[dict[str, Any]] = []
     for item in items if isinstance(items, list) else []:
         point = _point(item, ids, {"title": 80, "why": 300, "goal": 200})
-        if point is None:
-            continue
-        way = "call" if heated else item.get("way")
-        point["way"] = way if way in ("message", "call") and not safety else None
-        out.append(point)
+        if point is not None:
+            out.append(_with_way(point, item, heated, safety))
     return out[:2]
 
 
@@ -698,7 +714,13 @@ async def glance(
     from core.goal_proposals import chat_goal_id
 
     where = await state(partner_id, imported)
-    out: dict[str, Any] = {"read": where, "insight": None, "next_step": None, "suggestion": None}
+    out: dict[str, Any] = {
+        "read": where,
+        "insight": None,
+        "next_step": None,
+        "suggestion": None,
+        "safety": False,
+    }
     if where not in ("ready", "reading", "waiting"):
         return out
     stored = await _stored(partner_id)
@@ -720,6 +742,7 @@ async def glance(
     if suggestions:
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
+    out["safety"] = bool(kept.get("safety"))
     if kept.get("insight"):
         out["insight"] = kept["insight"]["text"]
     if kept.get("next_steps"):
