@@ -74,6 +74,5 @@ async def hide_point(partner_id: str, point_id: str, client_request: Request):
     chat is read again."""
     await my_partner_row(partner_id, client_request)
     limit(client_request, "partner_note", 200, _TOO_MANY)
-    if not _POINT_ID.fullmatch(point_id):
+    if not _POINT_ID.fullmatch(point_id) or not await chat_analysis.hide(partner_id, point_id):
         raise HTTPException(status_code=404, detail="Not found")
-    await chat_analysis.hide(partner_id, point_id)

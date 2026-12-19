@@ -29,20 +29,41 @@ FURTHEST_DAYS = 730
 
 _HEALTH = re.compile(
     r"\b("
-    r"health\w*|unwell|ill|illness\w*|sick\w*|disease\w*|disorder\w*|syndrome|symptom\w*|"
-    r"diagnos\w*|prognosis|condition|chronic\w*|infection\w*|virus|covid|flu|fever|migraine\w*|"
-    r"headache\w*|pain|pains|painful|injur\w*|fracture\w*|surger\w*|surgeon\w*|operation|"
-    r"hospital\w*|clinic\w*|doctor\w*|gp|nurse\w*|dentist\w*|dental|physio\w*|therap\w*|"
-    r"counsell?ing|counsell?or\w*|psychiatr\w*|psycholog\w*|rehab\w*|medic\w*|meds|pill|pills|"
-    r"tablets|prescri\w*|antibiotic\w*|antidepress\w*|insulin|inhaler|vaccin\w*|chemo\w*|"
-    r"radiotherapy|dialysis|transplant\w*|scan|scans|mri|x-ray\w*|biops\w*|blood test\w*|"
-    r"blood pressure|cancer\w*|tumou?r\w*|diabet\w*|asthma\w*|epilep\w*|seizure\w*|stroke|"
-    r"dementia|alzheimer\w*|parkinson\w*|arthritis|hiv|aids|allerg\w*|intoleran\w*|coeliac|"
-    r"celiac|anaphyla\w*|epipen|pregnan\w*|miscarr\w*|abortion\w*|fertility|infertil\w*|ivf|"
-    r"menopaus\w*|contracepti\w*|depress\w*|anxiety|panic attack\w*|bipolar|schizo\w*|ptsd|"
-    r"adhd|autis\w*|ocd|anorexi\w*|bulimi\w*|eating disorder\w*|self-harm\w*|suicid\w*|"
-    r"addict\w*|alcoholi\w*|sober|sobriety|overdos\w*|disab\w*|wheelchair\w*|hearing aid\w*"
-    r")\b",
+    r"health\w*|unwell|poorly|ill|illness\w*|sick\w*|disease\w*|disorder\w*|syndrome|symptom\w*|"
+    r"diagnos\w*|prognosis|condition|chronic\w*|infect\w*|contagious|virus|covid|corona|flu|"
+    r"fever\w*|migraine\w*|headache\w*|pain|pains|painful|painkiller\w*|ache|aches|aching|"
+    r"backache|sore|nause\w*|vomit\w*|diarrh\w*|dizzy|dizziness|faint\w*|cough\w*|rash|"
+    r"swollen|swelling|inflam\w*|bleed\w*|wound\w*|stitches|injur\w*|concuss\w*|sprain\w*|"
+    r"fracture\w*|crutch\w*|surger\w*|surgeon\w*|surgical|operation|an[a]?esthe\w*|"
+    r"hospital\w*|hospice|palliative|clinic\w*|doctor\w*|gp|nurse\w*|paramedic\w*|"
+    r"ambulance\w*|a&e|icu|dentist\w*|dental|orthodont\w*|optician\w*|optometr\w*|"
+    r"physio\w*|chiropract\w*|osteopath\w*|therap\w*|counsell?ing|counsell?or\w*|"
+    r"psychiatr\w*|psycholog\w*|oncolog\w*|cardiolog\w*|cardiac|neurolog\w*|"
+    r"dermatolog\w*|gyna?ecolog\w*|urolog\w*|pa?ediatric\w*|specialist\w*|rehab\w*|"
+    r"medic\w*|meds|pill|pills|tablets|dose|doses|dosage|prescri\w*|pharmac\w*|"
+    r"antibiotic\w*|antidepress\w*|antihistamine\w*|ibuprofen|paracetamol|aspirin|"
+    r"steroid\w*|ssris?|insulin|inhaler|injection\w*|vaccin\w*|jab|jabs|chemo\w*|"
+    r"radiotherapy|radiation|dialysis|transplant\w*|scan|scans|mri|x-ray\w*|ultrasound\w*|"
+    r"biops\w*|mammogram\w*|colonoscop\w*|endoscop\w*|blood test\w*|bloods|test results|"
+    r"blood pressure|blood sugar|cholesterol|hypertension|cancer\w*|tumou?r\w*|leuka?emi\w*|"
+    r"lymphoma|melanoma|remission|terminal|diabet\w*|asthma\w*|epilep\w*|seizure\w*|stroke|"
+    r"heart attack\w*|heart condition|pacemaker|dementia|alzheimer\w*|parkinson\w*|"
+    r"sclerosis|palsy|arthritis|lupus|crohn\w*|ibs|colitis|ulcer\w*|hernia|thyroid|eczema|"
+    r"psoriasis|ana?emi\w*|pneumonia|bronchitis|hiv|aids|sti|stis|std|stds|herpes|allerg\w*|"
+    r"intoleran\w*|coeliac|celiac|gluten\w*|lactose|anaphyla\w*|epipen|pregnan\w*|"
+    r"trimester|antenatal|prenatal|postnatal|postpartum|midwi\w*|maternity|miscarr\w*|"
+    r"abortion\w*|fertility|infertil\w*|ivf|menopaus\w*|contracepti\w*|endometri\w*|pcos|"
+    r"depress\w*|anxiety|anxious|panic attack\w*|mental|breakdown\w*|burnout|burnt out|"
+    r"burned out|trauma\w*|insomnia|bipolar|schizo\w*|ptsd|adhd|autis\w*|asperger\w*|ocd|"
+    r"dyslex\w*|dysprax\w*|neurodiver\w*|tourette\w*|special needs|anorexi\w*|bulimi\w*|"
+    r"eating disorder\w*|obes\w*|self[- ]harm\w*|suicid\w*|addict\w*|alcoholi\w*|sober|"
+    r"sobriety|relaps\w*|detox\w*|withdrawal\w*|overdos\w*|disab\w*|wheelchair\w*|"
+    r"hearing aid\w*|hearing loss|deaf\w*|impair\w*|amput\w*|paraly\w*|prosthe\w*"
+    r")\b"
+    # Signs that say it without a word.
+    r"|[\U0001F912\U0001F915\U0001F922\U0001F92E\U0001F927\U0001F637\U0001F3E5"
+    r"\U0001F48A\U0001F489\U0001FA7A\U0001FA79\U0001FA78\U0001F691\U0001F930"
+    r"\U0001F9BD\U0001F9BC\u267F]",
     re.IGNORECASE,
 )
 
@@ -84,6 +105,15 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
     return not named or day.weekday() in named
 
 
+def clear_of_health(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
+    """Whether neither a point's words nor the messages it rests on (those
+    among by_id) touch on health. Checked when a read is made, again when an
+    older point is carried into a newer read, and again when it is shown, so
+    a word added to the list later also covers what was kept before."""
+    words = point.get("text") or point.get("title") or ""
+    return not about_health(words, *(by_id[c]["text"] for c in point["cites"] if c in by_id))
+
+
 def apply(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
     """Drop what may not be kept from a new read's points and dates."""
     by_id = {m["message_id"]: m for m in window}
@@ -92,8 +122,7 @@ def apply(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
         return [by_id[c] for c in point["cites"] if c in by_id]
 
     def healthy(point: dict[str, Any]) -> bool:
-        words = point.get("text") or point.get("title") or ""
-        return not about_health(words, *(m["text"] for m in cited(point)))
+        return clear_of_health(point, by_id)
 
     result["keep_in_mind"] = [p for p in result["keep_in_mind"] if healthy(p)]
     dates = [p for p in result["dates"] if healthy(p) and _plain_date(p, cited(p))]

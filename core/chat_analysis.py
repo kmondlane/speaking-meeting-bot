@@ -465,15 +465,20 @@ def _keep_halves(point_id: str) -> tuple[str, str]:
 
 
 def _carry_over(
-    result: dict[str, Any], before: Optional[dict[str, Any]], window: list[dict[str, Any]]
+    result: dict[str, Any],
+    before: Optional[dict[str, Any]],
+    window: list[dict[str, Any]],
+    messages: Optional[list[dict[str, Any]]] = None,
 ) -> None:
     """Keep what an earlier read found to keep in mind once its messages are
     too old for this one to see: a read covers only the latest messages, and
     what matters about someone doesn't stop mattering. What this read could
-    still see and left out is dropped."""
+    still see and left out is dropped. So is anything the health rule would
+    not let in today (`messages`: every kept message, to check it against)."""
     if result["safety"]:
         return
     seen = {m["message_id"] for m in window}
+    by_id = {m["message_id"]: m for m in messages or []}
     for key, words, most in (
         ("keep_in_mind", "text", MAX_KEEP),
         ("dates", "title", MAX_DATES),
@@ -485,6 +490,7 @@ def _carry_over(
             for p in (before or {}).get(key) or []
             if not any(c in seen for c in p["cites"]) and _words(p[words]) not in again
         ]
+        older = [p for p in older if keep_rules.clear_of_health(p, by_id)]
         if key == "dates":
             older = [p for p in older if keep_rules.still_ahead(p)]
         result[key] = (result[key] + older)[:most]
@@ -663,7 +669,9 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         result = parse(answer, ids)
         _draft_rules(result, window)
         keep_rules.apply(result, window)
-        _carry_over(result, (await _stored(partner_id) or {}).get("result"), window)
+        _carry_over(
+            result, (await _stored(partner_id) or {}).get("result"), window, messages
+        )
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -918,7 +926,13 @@ async def read(
     ]
     hidden = await _hidden(partner_id)
     for key in ("keep_in_mind", "dates"):
-        shown[key] = [p for p in shown[key] if hidden.isdisjoint(_keep_halves(p["id"]))]
+        shown[key] = [
+            p
+            for p in shown[key]
+            if hidden.isdisjoint(_keep_halves(p["id"]))
+            # Checked again here, so a change to the rule covers kept reads too.
+            and keep_rules.clear_of_health(p, by_id)
+        ]
     shown["dates"] = [p for p in shown["dates"] if keep_rules.still_ahead(p)]
     return {
         "status": "ready",
@@ -930,8 +944,13 @@ async def read(
     }
 
 
-async def hide(partner_id: str, point_id: str) -> None:
-    """Put away one thing to keep in mind, for good."""
+async def hide(partner_id: str, point_id: str) -> bool:
+    """Put away one thing to keep in mind, for good. False when the kept read
+    has no such thing: only what Diadi showed can be put away."""
+    result = (await _stored(partner_id) or {}).get("result") or {}
+    known = {p["id"] for key in ("keep_in_mind", "dates") for p in result.get(key) or []}
+    if point_id not in known:
+        return False
     db = database.get_db()
     await db.executemany(
         "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
@@ -939,6 +958,7 @@ async def hide(partner_id: str, point_id: str) -> None:
         [(partner_id, half, _now()) for half in _keep_halves(point_id)],
     )
     await db.commit()
+    return True
 
 
 async def _hidden(partner_id: str) -> set[str]:
