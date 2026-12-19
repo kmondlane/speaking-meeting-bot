@@ -7,7 +7,8 @@ and send it from your own WhatsApp.
 
 - POST /partners/{id}/write/draft: say what you want to say, get up to two
   messages in your voice. Reads your kept chat with them, if you brought it
-  in, for how you write and what was last said. Nothing is kept.
+  in, for how you write and what the message can be about, with what there
+  is to keep in mind from it (never your own notes). Nothing is kept.
 - POST /partners/{id}/write/check: how a message you wrote might land.
   Nothing is kept.
 - POST /partners/{id}/suggestions/{suggestion_id}/mark: you copied a
@@ -65,6 +66,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
                 row.get("relationship_context"), row.get("relationship_by")
             ),
             messages=messages,
+            facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
             reply_to=body.reply_to,
         )
     except Exception as exc:
@@ -77,6 +79,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         uses_chat=bool(messages),
         drafts=result["drafts"],
         live=result["live"],
+        missing=result["missing"],
         quotes=result["quotes"],
     )
 

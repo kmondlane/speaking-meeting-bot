@@ -571,6 +571,14 @@ function Suggested({
   const startTalk = useStartTalkWithGoal(partner.id);
   const first = firstNameOf(partner.name);
   if (analysis.suggestions.length === 0) {
+    if (analysis.drafts && !analysis.safety && !analysis.muted && !analysis.wrote_since) {
+      return (
+        <p className="text-sm text-muted-foreground" data-testid="suggestions-none">
+          Diadi has nothing specific to suggest from your chat with {first} right now. Start from
+          your own words, and it can help with the wording.
+        </p>
+      );
+    }
     return <SuggestionsState partner={partner} analysis={analysis} />;
   }
   return (
@@ -689,7 +697,18 @@ function Drafts({
               </button>
             </div>
           )}
-          {result.drafts.length === 0 && !result.live && (
+          {result.missing && (
+            <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-missing">
+              <p>
+                {result.uses_chat
+                  ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
+                  : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
+              </p>
+              <p className="mt-1 font-semibold">{result.missing}</p>
+              <p className="mt-1 text-muted-foreground">Add it to your message above and ask again.</p>
+            </div>
+          )}
+          {result.drafts.length === 0 && !result.live && !result.missing && (
             <p className="text-sm text-muted-foreground">
               Diadi had nothing to suggest for that. Try saying a little more.
             </p>
@@ -698,9 +717,10 @@ function Drafts({
             const replyTo = replyTarget(item.reply_to, result.quotes);
             return (
               <div key={item.text} className="rounded-2xl border border-border/60 p-4">
-                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{item.why}</p>
-                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mt-2" />}
-                <p className="mt-1 font-serif text-base leading-snug">{item.text}</p>
+                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
+                <p className="font-serif text-base leading-snug">{item.text}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{item.why}</p>
+                <Sources point={item} analysis={result} name={partner.name} />
                 <button
                   type="button"
                   onClick={() => onUse(item.text, replyTo)}
@@ -714,7 +734,7 @@ function Drafts({
           })}
           <p className="text-xs text-muted-foreground">
             {result.uses_chat
-              ? `Diadi read your latest messages with ${first} to sound like you. Nothing you asked here is kept.`
+              ? `Diadi read your latest messages with ${first} for what to say and how you say it. Nothing you asked here is kept.`
               : "Written from your words alone. Nothing you asked here is kept."}
           </p>
         </div>

@@ -16,8 +16,9 @@ Diadi never sends anything: the person copies a draft and sends it
 themselves. The limits are in the prompt and again in code (_draft_rules):
 no drafts from a handful of messages, none that argue a disagreement by
 text, none when a chat shows someone at risk, and a "reply" only to
-something still unanswered. DIADI_MESSAGE_DRAFTS=off turns drafts off and
-leaves the rest of the read.
+something still unanswered. A hello, a thank-you or a goal that could be
+about any two people is dropped too (_goal_rules, core/personal.py).
+DIADI_MESSAGE_DRAFTS=off turns drafts off and leaves the rest of the read.
 
 The legal question about analysing the other person's messages is still
 open (docs/diadi-first-run.md, "Still open"). Two switches turn this off:
@@ -56,9 +57,9 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_store, database, keep_rules
+from core import chat_store, database, keep_rules, personal
 
-VERSION = 5
+VERSION = 6
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -239,14 +240,15 @@ SHAPE = (
     'thank-you, a plan to settle, a date to pick, staying in touch and checking in are all '
     'messages), or "call" only when writing would likely make it worse (a disagreement '
     'still open, a hard decision for both of them, a serious apology, bad news), "goal": '
-    'what the reader wants from it, in their words (under 15 words), "cites": [ids]}. '
+    'what the reader wants from it, in their words (under 15 words), following the rule '
+    'for goals below, "cites": [ids]}. '
     'Word the title and why for that way: don\'t tell the reader to talk or call when a '
     'message is enough,\n'
     '  "summary": {"text": 2 or 3 sentences on how the two of you talk and what keeps '
     'coming up, "cites": [ids]} or null,\n'
     '  "proposed_goal": {"goal": a goal for the two of them, in the reader\'s words '
-    '(under 15 words), "why": one sentence, "way": as for next_steps, "cites": [ids]} '
-    'or null,\n'
+    '(under 15 words), following the rule for goals below, "why": one sentence, "way": as '
+    'for next_steps, "cites": [ids]} or null,\n'
     '  "moments": up to 6 of {"title": a few words, "text": one sentence on what happened, '
     '"cites": [ids]}, the moments that mattered, oldest first,\n'
     '  "relationship": {"tag": one of "Life Partner", "Co-Parent", "Family", "Professional", '
@@ -277,6 +279,12 @@ SHAPE = (
     'diet for medical reasons, a pregnancy, a disability, treatment, therapy, medicine, an '
     'appointment for any of these, addiction or recovery; otherwise false. Leave such '
     'items out altogether.\n'
+    "Rule for goals: a goal names the actual thing from the messages it cites (the trip, "
+    "the class, the place, the person, the plan) and something to do about it, so it could "
+    'only be about these two people. Never a goal that fits anyone, like "Spend more time '
+    'on shared interests", "Communicate better" or "Stay in touch". Nothing about '
+    "anyone's health. When the messages give nothing that specific, leave the goal out: "
+    "null, or no such step.\n"
 )
 
 
@@ -302,11 +310,19 @@ DRAFTS_SHAPE = (
     "- A draft helps the reader show up well: answer, thank, follow through, reach out, "
     "or ask to talk. Never to win, to test the other person, to get a reaction, to make "
     "them feel guilty or jealous, or to manage them.\n"
-    "- Write as the reader writes in these messages: their language, their usual length "
-    "and warmth, their words. No therapy vocabulary. No emoji unless the reader uses "
-    "them. Under 50 words.\n"
-    "- Honest and plain. Claim nothing the messages don't show. Where the draft needs "
-    "something only the reader knows, leave a gap in square brackets, like [day].\n"
+    "- Name the actual thing from the messages: the plan, the place, the person, what was "
+    "said, a date or something to keep in mind. Where it fits, propose one concrete next "
+    "thing that follows from it. A draft that could be sent to anyone is worse than none: "
+    "leave it out.\n"
+    "- Write as the reader writes to this person: their language, their usual length and "
+    "warmth, their words, how they open a message and whether they use the other person's "
+    'name. "How the reader writes", when given, is counted from their messages: follow it. '
+    "No therapy vocabulary. No emoji unless the reader uses them. Under 50 words.\n"
+    "- Honest and plain. Claim nothing the messages don't show: no made-up plans, places, "
+    "times, memories or feelings. Where the draft needs something only the reader knows, "
+    "leave a gap in square brackets, like [day].\n"
+    "- Never bring up anyone's health, unless the reader is replying to a message that "
+    "does.\n"
     "- The reason says what was written, never how anyone feels.\n"
     '- Never argue a disagreement in a draft. When "heated" is true, the only kinds '
     'allowed are "repair" and "ask_talk".\n'
@@ -328,12 +344,16 @@ def build_prompt(
         sent = _when(message["sent_at"]).astimezone(timezone.utc)
         # The weekday lets the model work out "next Friday".
         lines.append(f"{short} [{sent:%a %Y-%m-%d %H:%M}] {who}: {text}")
+    voice = personal.voice(window, name) if drafts_enabled() else ""
     user = (
         f"The other person is {name}.\n"
+        # So "weeks ago" and "already over" can be told from the dates.
+        f"Today is {datetime.now(timezone.utc):%a %Y-%m-%d}.\n"
         + (f"How the reader describes the relationship: {context.strip()}\n" if context.strip() else "")
         + "\n"
         + SHAPE
         + (DRAFTS_SHAPE if drafts_enabled() else "")
+        + (f"\n{voice}\n" if voice else "")
         + "\nMessages, oldest first:\n"
         + "\n".join(lines)
     )
@@ -541,11 +561,42 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
     return out[:MAX_SUGGESTIONS]
 
 
-def _draft_rules(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
+def _goal_rules(result: dict[str, Any], window: list[dict[str, Any]], name: str) -> None:
+    """Keep only goals that name something from the messages they cite, and
+    none that touches on health. A next step keeps its place without its goal,
+    unless the step itself says nothing specific either."""
+    by_id = {m["message_id"]: m["text"] for m in window}
+
+    def cited(point: dict[str, Any]) -> list[str]:
+        return [by_id[c] for c in point["cites"] if c in by_id]
+
+    def allowed(point: dict[str, Any]) -> bool:
+        said = cited(point)
+        return personal.names_something(point["goal"], said, name) and not (
+            keep_rules.about_health(point["goal"], *said)
+        )
+
+    goal = result.get("proposed_goal")
+    if goal and not allowed(goal):
+        result["proposed_goal"] = None
+    steps = []
+    for step in result.get("next_steps") or []:
+        if allowed(step):
+            steps.append(step)
+        elif personal.names_something(step["title"], cited(step), name):
+            steps.append({**step, "goal": None})
+    result["next_steps"] = steps
+
+
+def _draft_rules(
+    result: dict[str, Any], window: list[dict[str, Any]], name: str = ""
+) -> None:
     """The limits on suggested messages, kept in code whatever the model
     answered: none when someone may be at risk, none from a handful of
     messages, no arguing by text, and nothing about a question the reader
-    already wrote back after."""
+    already wrote back after. A hello or a thank-you names what it is about, a
+    number comes from the chat, and health comes up only in answer to a
+    message that brought it up."""
     result["read_until"] = window[-1]["sent_at"] if window else None
     suggestions = result.get("suggestions") or []
     if result.get("safety") or len(window) < MIN_DRAFT_MESSAGES or not drafts_enabled():
@@ -567,7 +618,17 @@ def _draft_rules(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
             continue
         if kind == "follow_through" and not any(m["from_me"] for m in cited):
             continue
-        kept.append(suggestion)
+        draft, said = suggestion["draft"], [m["text"] for m in cited]
+        if kind in ("thanks", "reach_out") and not personal.names_something(draft, said, name):
+            continue
+        if personal.made_up_number(draft, [m["text"] for m in window]):
+            continue
+        if keep_rules.about_health(*said):
+            if kind != "reply":
+                continue
+        elif keep_rules.about_health(draft):
+            continue
+        kept.append({**suggestion, "draft": personal.in_voice(draft, window)})
     result["suggestions"] = kept
 
 
@@ -667,7 +728,8 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         async with _reading_gate():
             answer = await _ask(user)
         result = parse(answer, ids)
-        _draft_rules(result, window)
+        _goal_rules(result, window, name)
+        _draft_rules(result, window, name)
         keep_rules.apply(result, window)
         _carry_over(
             result, (await _stored(partner_id) or {}).get("result"), window, messages
@@ -924,16 +986,7 @@ async def read(
     shown["suggestions"] = [
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
-    hidden = await _hidden(partner_id)
-    for key in ("keep_in_mind", "dates"):
-        shown[key] = [
-            p
-            for p in shown[key]
-            if hidden.isdisjoint(_keep_halves(p["id"]))
-            # Checked again here, so a change to the rule covers kept reads too.
-            and keep_rules.clear_of_health(p, by_id)
-        ]
-    shown["dates"] = [p for p in shown["dates"] if keep_rules.still_ahead(p)]
+    shown.update(await _shown_keep(partner_id, shown, by_id))
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -942,6 +995,43 @@ async def read(
         "result": shown,
         "quotes": _quotes(result, by_id),
     }
+
+
+async def _shown_keep(
+    partner_id: str, kept: dict[str, Any], by_id: dict[str, Any]
+) -> dict[str, list[dict[str, Any]]]:
+    """What to keep in mind and the dates, without what was put away, anything
+    about health and dates that are over."""
+    hidden = await _hidden(partner_id)
+    out = {
+        key: [
+            p
+            for p in kept[key]
+            if hidden.isdisjoint(_keep_halves(p["id"]))
+            # Checked again here, so a change to the rule covers kept reads too.
+            and keep_rules.clear_of_health(p, by_id)
+        ]
+        for key in ("keep_in_mind", "dates")
+    }
+    out["dates"] = [p for p in out["dates"] if keep_rules.still_ahead(p)]
+    return out
+
+
+async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the page shows under Keep in mind from this chat, as {text, cites},
+    for wording a message (core/message_drafts.py). Never the reader's own
+    notes: those don't reach the model (core/partner_notes.py)."""
+    result = (await _stored(partner_id) or {}).get("result")
+    if not result or result.get("safety"):
+        return []
+    by_id = {m["message_id"]: m for m in messages}
+    shown = await _shown_keep(partner_id, _still_true(result, by_id), by_id)
+    facts = [{"text": p["text"], "cites": p["cites"]} for p in shown["keep_in_mind"]]
+    for point in shown["dates"]:
+        when = datetime.fromisoformat(point["date"])
+        said = f"{when:%d %B}, every year" if point["yearly"] else f"{when:%a %Y-%m-%d}"
+        facts.append({"text": f"{point['title']}: {said}", "cites": point["cites"]})
+    return facts
 
 
 async def hide(partner_id: str, point_id: str) -> bool:
