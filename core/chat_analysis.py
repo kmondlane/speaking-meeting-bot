@@ -319,7 +319,8 @@ DRAFTS_SHAPE = (
     'name. "How the reader writes", when given, is counted from their messages: follow it. '
     "No therapy vocabulary. No emoji unless the reader uses them. Under 50 words.\n"
     "- Honest and plain. Claim nothing the messages don't show: no made-up plans, places, "
-    "times, memories or feelings. Where the draft needs something only the reader knows, "
+    "times, memories or feelings. Something only planned or talked about hasn't happened: "
+    "never write as if it had. Where the draft needs something only the reader knows, "
     "leave a gap in square brackets, like [day].\n"
     "- Never bring up anyone's health, unless the reader is replying to a message that "
     "does.\n"

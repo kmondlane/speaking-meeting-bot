@@ -66,7 +66,8 @@ DRAFT_SYSTEM = (
     'ask for what is missing in "missing". No message is better than one that could be '
     "sent to anyone.\n"
     "- Claim nothing the reader or the messages didn't say: no made-up plans, places, "
-    "times, memories or feelings. Where the message needs something only the reader "
+    "times, memories or feelings. Something only planned or talked about hasn't happened: "
+    "never write as if it had. Where the message needs something only the reader "
     "knows, leave a gap in square brackets, like [day].\n"
     "- The reader's voice, as they write to this person: their language, their words, "
     "their usual length and warmth, how they open a message, whether they use the other "
