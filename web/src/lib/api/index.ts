@@ -1,6 +1,7 @@
 export * from "./analysis";
 export * from "./auth";
 export * from "./client";
+export * from "./coming-up";
 export * from "./errors";
 export * from "./goals";
 export * from "./partners";

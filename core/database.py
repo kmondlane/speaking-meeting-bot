@@ -188,7 +188,8 @@ async def init_db() -> None:
             -- partner (core/message_drafts.py): copied, opened in WhatsApp
             -- or dismissed, with the reason given. suggestion_id '*' with
             -- action 'muted' means: suggest nothing for this person. 'hidden'
-            -- puts away a thing to keep in mind (core/chat_analysis.py). Marks
+            -- puts away a thing to keep in mind (core/chat_analysis.py), and 'seen'
+            -- an insight that is no longer news (core/coming_up.py). Marks
             -- of the person's own actions only; no message text.
             CREATE TABLE IF NOT EXISTS chat_suggestion_marks (
                 partner_id TEXT NOT NULL,

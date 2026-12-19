@@ -1052,6 +1052,124 @@ async def hide(partner_id: str, point_id: str) -> bool:
     return True
 
 
+async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    """Only these kept messages, decrypted, by id. One kept with another key
+    is left out."""
+    fernet = chat_store._fernet()
+    if fernet is None or not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    cursor = await database.get_db().execute(
+        "SELECT message_id, from_me, sent_at, body FROM chat_messages "
+        f"WHERE partner_id = ? AND message_id IN ({marks})",
+        (partner_id, *ids),
+    )
+    out = {}
+    for message_id, from_me, sent_at, body in await cursor.fetchall():
+        try:
+            text = fernet.decrypt(bytes(body)).decode()
+        except Exception:
+            continue
+        out[message_id] = {
+            "message_id": message_id,
+            "from_me": bool(from_me),
+            "sent_at": sent_at,
+            "text": text,
+        }
+    return out
+
+
+def _insight_id(point: dict[str, Any]) -> str:
+    """As _keep_id: the messages it rests on, then its words."""
+    halves = (
+        "insight\n" + "\n".join(sorted(point["cites"])),
+        "insight words\n" + _words(point["text"]),
+    )
+    return "".join(hashlib.sha256(half.encode()).hexdigest()[:12] for half in halves)
+
+
+async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
+    """What "Coming up" takes from the kept read (core/coming_up.py): its
+    dates, an insight not seen yet, and the suggested reply. None when the
+    read is switched off. Never asks the model, and opens only the messages
+    the dates cite."""
+    if not analysis_enabled() or not chat_store.ready():
+        return None
+    from core import message_drafts
+
+    out: dict[str, Any] = {
+        "dates": [],
+        "insight": None,
+        "reply_id": None,
+        "heated": False,
+        "safety": False,
+        "muted": message_drafts.MUTED in await message_drafts.marks_for(partner_id),
+    }
+    stored = await _stored(partner_id)
+    if not stored or not stored["result"]:
+        return out
+    cursor = await database.get_db().execute(
+        "SELECT message_id, from_me, sent_at FROM chat_messages WHERE partner_id = ?",
+        (partner_id,),
+    )
+    rows = [
+        {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
+        for row in await cursor.fetchall()
+    ]
+    kept = _still_true(stored["result"], {m["message_id"]: m for m in rows})
+    out["heated"], out["safety"] = kept["heated"], kept["safety"]
+    if out["safety"]:
+        return out
+    cited = {c for point in kept["dates"] for c in point["cites"]}
+    opened = await open_messages(partner_id, cited)
+    # A message that can't be opened can't be checked for health.
+    readable = [p for p in kept["dates"] if all(c in opened for c in p["cites"])]
+    shown = await _shown_keep(partner_id, {"keep_in_mind": [], "dates": readable}, opened)
+    out["dates"] = shown["dates"]
+    suggestions = (
+        await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
+    )["suggestions"]
+    out["reply_id"] = next((s["id"] for s in suggestions if s["kind"] == "reply"), None)
+    insight = kept["insight"]
+    if insight and stored["analysed_at"]:
+        insight_id = _insight_id(insight)
+        steps = kept["next_steps"]
+        if (await _seen(partner_id)).isdisjoint(_keep_halves(insight_id)):
+            out["insight"] = {
+                "id": insight_id,
+                "text": insight["text"],
+                "at": stored["analysed_at"],
+                "way": (steps[0].get("way") if steps else None) or "message",
+            }
+    return out
+
+
+async def _seen(partner_id: str) -> set[str]:
+    cursor = await database.get_db().execute(
+        "SELECT suggestion_id FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action = 'seen'",
+        (partner_id,),
+    )
+    return {row[0] for row in await cursor.fetchall()}
+
+
+async def see_insight(partner_id: str, insight_id: str) -> bool:
+    """The person has seen this insight: it's no longer news, also when the
+    next read words it differently or rests it on other messages. False when
+    it isn't the kept read's insight."""
+    insight = ((await _stored(partner_id) or {}).get("result") or {}).get("insight")
+    if not insight or _insight_id(insight) != insight_id:
+        return False
+    db = database.get_db()
+    await db.executemany(
+        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "VALUES (?, ?, 'seen', ?)",
+        [(partner_id, half, _now()) for half in _keep_halves(insight_id)],
+    )
+    await db.commit()
+    return True
+
+
 async def _hidden(partner_id: str) -> set[str]:
     cursor = await database.get_db().execute(
         "SELECT suggestion_id FROM chat_suggestion_marks "

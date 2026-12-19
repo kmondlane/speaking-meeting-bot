@@ -661,6 +661,37 @@ export interface GoalList {
   proposals: GoalProposal[];
 }
 
+/** One thing that needs your attention with someone. Only you see it. */
+export interface ComingUpItem {
+  id: string;
+  type: "date" | "call" | "drifting" | "open_thread" | "insight";
+  /** For an open thread: their message, a call they asked for, or your goal. */
+  kind?: "message" | "request" | "goal" | null;
+  partner_id: string;
+  partner_name: string;
+  has_photo: boolean;
+  /** False for someone you only know from a call. */
+  can_write: boolean;
+  title?: string | null;
+  at?: string | null;
+  /** YYYY-MM-DD, a day in your own calendar. */
+  date?: string | null;
+  yearly: boolean;
+  stage?: GoalStage | null;
+  talk_status?: string | null;
+  open_path?: string | null;
+  last_at?: string | null;
+  /** The usual number of days between times you two are in touch. */
+  usual_days?: number | null;
+  by?: "contact" | "call" | null;
+  suggestion_id?: string | null;
+  way?: StepWay | null;
+}
+
+export interface ComingUp {
+  items: ComingUpItem[];
+}
+
 /** A talk file on the partner page: shared with both of you, or yours. */
 export interface Artifact extends TalkFileInfo {
   talk_id: string;

@@ -59,6 +59,9 @@ def is_diadi_path(path: str) -> bool:
         # Your talks' goals, and the ones Diadi proposes.
         or path == "/goals"
         or path.startswith("/goals/")
+        # What needs your attention, across everyone.
+        or path == "/coming-up"
+        or path.startswith("/coming-up/")
         # Every talk file you can see, by person.
         or path == "/artifacts"
         # The home screen's line about each chat you keep.

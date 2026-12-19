@@ -22,7 +22,7 @@ const ICON_BUTTON =
 
 /** The next time a date comes: itself, or this year's or next year's day for a
  * yearly one. Null once it has passed. By the reader's own calendar. */
-function nextTime({ date, yearly }: KeepInMindDate, today: Date): Date | null {
+export function nextTime({ date, yearly }: Pick<KeepInMindDate, "date" | "yearly">, today: Date): Date | null {
   const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
   if (!yearly) {
     const when = new Date(year, month - 1, day);

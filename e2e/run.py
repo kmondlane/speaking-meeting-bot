@@ -1377,17 +1377,17 @@ async def goals(alice: Page, walk: Walk, state: dict) -> None:
 
 
 async def events(alice: Page, walk: Walk, state: dict) -> None:
-    """Events and scheduling, from Alice's own talks (Stitch diadi_home_hub_5,
-    _8). No calendar sync: only talks with a time."""
+    """Coming up and scheduling (Stitch diadi_home_hub_8), here from Alice's own
+    talks. No calendar sync: only talks with a time."""
 
     async def alice_sees_the_next_talk():
-        await alice.get_by_role("link", name="Events").first.click()
-        await alice.wait_for_url("**/events", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Events", exact=True)).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("link", name="Coming up").first.click()
+        await alice.wait_for_url("**/coming-up", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
         later = alice.get_by_role("region", name="Later")
-        card = later.get_by_role("article", name=f"{NEXT_GOAL} with Bob")
-        await expect(card.get_by_test_id("event-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
-        await expect(card.get_by_role("link", name="Open call")).to_be_visible()
+        card = later.get_by_role("article", name=f"{NEXT_GOAL}, Bob")
+        await expect(card.get_by_test_id("coming-up-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
+        await expect(card.get_by_role("link", name="Open the call with Bob")).to_be_visible()
 
     async def alice_schedules_a_talk():
         await alice.get_by_role("link", name="Schedule a call").click()
@@ -1417,12 +1417,13 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         assert talk["goal"] == "Weekly check-in", talk
         assert talk["facilitator"]["persona"] == "deep_empath", talk["facilitator"]
         assert talk["scheduled_at"], talk
+        # The old address still works.
         await alice.goto(f"{WEB}/events")
-        card = alice.get_by_role("article", name="Weekly check-in with Bob")
-        await expect(card.get_by_test_id("event-when")).to_contain_text("Tomorrow, 6:30", timeout=WAIT)
-        await _midshot(alice, walk, "events")
+        card = alice.get_by_role("article", name="Weekly check-in, Bob")
+        await expect(card.get_by_test_id("coming-up-when")).to_contain_text("Tomorrow, 6:30", timeout=WAIT)
+        await _midshot(alice, walk, "coming-up")
 
-    await walk.step("Alice's Events show the next talk at its agreed time", alice_sees_the_next_talk)
+    await walk.step("Alice's Coming up shows the next talk at its agreed time", alice_sees_the_next_talk)
     await walk.step("Alice schedules a talk with Bob for tomorrow", alice_schedules_a_talk)
 
 
@@ -2501,7 +2502,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
-        await expect(alice.get_by_role("link", name="Events")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Coming up")).to_be_visible()
         # Where the round "New Talk" button was: one button for Write and Call.
         await alice.get_by_role("button", name="New message or call").click()
         start = alice.get_by_role("group", name="Start something")
