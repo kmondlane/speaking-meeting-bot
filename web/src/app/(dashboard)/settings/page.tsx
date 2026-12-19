@@ -66,7 +66,9 @@ function FacilitatorRole() {
         Facilitator
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        The role new calls start with. You can still change it for each call.
+        Diadi joins your calls as a facilitator, for the conversations that are harder to have
+        on your own. This is the role new calls start with; you can still change it for each
+        call.
       </p>
       <div role="radiogroup" aria-labelledby="facilitator-heading" className="mt-3 space-y-2">
         {ROLES.map((role) => (

@@ -1,13 +1,21 @@
 # Diadi PRD
 
-Version: 1.1
+Version: 1.2
 Date: 2026-12-18
 Status: Consolidated; sections 4.1, 4.4, 5.2, 5.3, 7.1, 8 and 10 rewritten
-around people instead of sessions
+around people instead of sessions (1.1). Sections 1 and 3 rewritten around
+relationship health, with mediation as the tool for harder conversations
+(1.2, proposal; what is still to decide is in section 13)
 
 **Words used here.** A *person* is someone you have in Diadi. A *call* is the
 live event Diadi facilitates (older sections say "session" or "talk"). A
 *message* is something you send yourself, from your own WhatsApp.
+*Relationship health* means how things are between you and one person, and
+what you do to keep it good. It is never a score, and it has nothing to do
+with medical health, which Diadi doesn't read or keep (4.1). *Mediation* is
+what a call is for: a neutral facilitator joins the two of you for a
+conversation that is hard to have alone. Diadi is not a professional or legal
+mediator, and the app says "facilitator" and "call".
 
 ## Document Purpose
 
@@ -42,16 +50,43 @@ This PRD defines **WHAT** Diadi builds for Alpha. It is the authoritative source
 
 ## 1. Executive Summary
 
-Diadi is the AI that helps two people have the conversations they are avoiding. It serves the relationship, not either individual, and intervenes rarely with symmetric visibility.
+Diadi helps you look after the relationships that matter to you: a partner,
+a co-parent, family, friends, the people you work with. For each person you
+bring in, it shows where things stand and one good next step. Most steps are
+small: a reply, a thank-you, following through, getting back in touch. When a
+conversation is harder than that (a disagreement, a decision for two, a
+serious apology, something that keeps being put off), Diadi joins the two of
+you on a call as a neutral facilitator.
+
+Until version 1.2 this section read: "Diadi is the AI that helps two people
+have the conversations they are avoiding." That is still what a call is for.
+It is no longer the whole product, because most of what keeps a relationship
+in good shape happens between hard conversations, and the first step
+shouldn't need the other person's agreement.
+
+What doesn't change: Diadi serves the relationship, not either individual. In
+a call it intervenes rarely, with the same information visible to both.
+
+**Three things Diadi does, from everyday to hard:**
+
+| | Keep up | Write | Call (mediation) |
+|---|---|---|---|
+| **When** | All the time | When there is something to say | When writing won't do |
+| **What it is** | A page for each person: last contact, what to remember, dates, goals, follow-ups | A message Diadi helps with; you send it yourself | A call with a neutral AI facilitator, a summary and what you agreed |
+| **Who is involved** | You | You | Both of you, with consent |
+| **Section** | 4.1 People | 4.1 Write | 4.1 Call, 7.2 to 7.7 |
 
 **Alpha scope:**
-- Two-person voice sessions
-- Visual feedback and minimal interventions
+- People, their pages, goals and follow-ups
+- Suggested messages and help writing one; Diadi never sends
+- Two-person facilitated calls, with visual feedback and minimal interventions
 - Meeting platform integration (Zoom, Meet, Teams) via MeetingBaas
 - Session-only memory by default
 - Web app that works on desktop and mobile
 
-**Alpha success criteria:**
+**Alpha success criteria (calls).** These measure the call only. A measure for
+the rest is proposed, not decided ([DIADI_STRATEGY.md](DIADI_STRATEGY.md),
+section 10.1):
 - >= 80% of pairs rate the session 4/5 or higher
 - < 3 interventions per 30 minutes
 - Talk balance within 40/60 to 60/40 for at least 60% of the session
@@ -71,6 +106,10 @@ Diadi is the AI that helps two people have the conversations they are avoiding. 
   party")
 - No hidden AI presence in a talk, and no report about one person given to
   the other
+- Relationship health is described in words, with reasons, never as a score
+  or a ranking of people (docs/diadi-relationship-health.md)
+- A call is offered for a harder conversation, not pushed. Most steps are a
+  message (5.3)
 - Session-only data by default
 - Minimal intervention, visual first, voice only when necessary
 - Do not present as therapy or crisis support
@@ -124,13 +163,36 @@ directly than a summary does.
 
 ## 3. Target Users and Jobs
 
-**Primary personas (alpha):**
-- Couples in conflict
-- Parent and adult child
-- Co-founders
-- Close professional partners
+**Who it is for.** Someone with a few relationships they want to keep in good
+shape, and who will put a little effort into it. Not only someone in the
+middle of a conflict.
 
-**Jobs to be done:**
+**Relationship types.** The five the product already names when you add a
+person or Diadi reads a chat (`RELATIONSHIP_TAGS`, `core/chat_analysis.py`).
+A person can also be described in the user's own words.
+
+| Type | Who | A call is typically for |
+|---|---|---|
+| Life Partner | Spouse or partner | A recurring disagreement, a decision for two |
+| Co-Parent | Someone you raise children with, together or apart | Arrangements and decisions about the children |
+| Family | Parent, adult child, sibling, other relatives | Something long unsaid, getting back in touch after a gap |
+| Friend | Close friends | Clearing the air after a falling-out |
+| Professional | Co-founder, colleague, manager or report, mentor | A disagreement about direction, feedback that is hard to give |
+
+The right-hand column gives examples, not rules: any type can have any kind
+of conversation. Version 1.1 listed four personas, all at the hard end
+(couples in conflict, parent and adult child, co-founders, close professional
+partners). They are still served, by the call. Friend and Co-Parent are new
+to this list but not to the product.
+
+**Jobs to be done, everyday:**
+- See where things stand with someone without rereading the whole chat
+- Remember what matters to them, and the dates they mentioned
+- Answer what was left open, say thanks, follow through on what I said I'd do
+- Get back in touch after a gap
+- Keep a goal of my own for a relationship
+
+**Jobs to be done, in a harder conversation (the call):**
 - Set a shared goal for a difficult conversation
 - Keep turn-taking fair and visible
 - De-escalate tension when it rises
@@ -320,13 +382,18 @@ one: the status of the pair, and anything both people see.
   there is one
 - Offer Write for each person, and a call beside it only when one is needed
   (5.3)
+- Show who each person is to you (their relationship type) under their name
+- The two things to start each say when they fit: Write under "Keeping in
+  touch", the call apart from it under "For a harder conversation"
 - Show a call that is live or coming up, for as long as it is
 - Search people by name
 - Past calls are one link away ("All your calls"), not a section of their own
 
 **Acceptance criteria:**
-- With no people, a welcome offers the ways to bring someone in. Planning a
-  call is one of them, not the only one
+- With no people, a welcome says what Diadi is for (looking after the
+  relationships that matter, across the types in section 3), offers the ways
+  to bring someone in, and says where a call fits: for the harder
+  conversations. Planning a call is one way in, not the only one
 - A person with no calls shows everything else as normal: no empty call
   counts, no prompt that assumes a call is missing
 - A call counts, and sets the last contact, only once it has started. Planned
@@ -764,6 +831,25 @@ For detailed implementation, see [DIADI_TECHNICAL_SPEC.md](DIADI_TECHNICAL_SPEC.
 
 ## 13. Open Questions and Risks
 
+**Opened by version 1.2 (relationship health), not decided:**
+- How things stand with someone who never has a call. The pair's status
+  comes only from calls and check-ins both people agreed to (4.1), so for
+  most people it reads "Too early to tell". Options: leave it; hide the
+  status until there is a call; or add a private, one-person read that the
+  other never sees and that stays out of the shared status. No score either
+  way
+- "Partners" as the name of the list in the navigation (5.2). It reads as
+  romantic or business; friends and family are in it too. "People" is the
+  word the rest of the app uses
+- Whether the app ever says "mediation", or only "facilitator" and "call" as
+  it does now. Mediation is also a profession, with legal meaning in some
+  places
+- Which relationship type, if any, to lead with outside the product
+  (DIADI_STRATEGY.md, section 13.6)
+- The first-person welcome line. Now: "Diadi helps you look after the
+  relationships that matter to you"
+
+**Earlier:**
 - Authentication approach (email link, SSO, or internal only)
 - First meeting platform to support (Zoom vs Meet vs Teams)
 - Data retention policy for summaries and transcripts

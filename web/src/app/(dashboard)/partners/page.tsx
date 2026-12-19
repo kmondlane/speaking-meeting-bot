@@ -62,7 +62,7 @@ export default function PartnersPage() {
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
           title="No partners yet"
-          description="Add the people who matter to you. Each gets a page of their own, with what to say next."
+          description="Add the people who matter to you: a partner, family, friends, people you work with. Each gets a page of their own, with how things stand and what to say next."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}

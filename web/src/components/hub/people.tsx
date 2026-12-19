@@ -110,13 +110,10 @@ export function PeopleList({
   );
 }
 
+/** When you were last in touch, and how. Who they are to you sits under their name. */
 function facts(partner: PartnerSummary, glance?: ChatGlance): string {
-  const out: string[] = [];
-  const tag = partner.tags[0];
-  if (tag) out.push(tag);
   const contact = lastContact(partner.last_talk_at, glance?.newest_at);
-  if (contact) out.push(`Last contact ${since(contact.at)} (${contact.by})`);
-  return out.join(" · ");
+  return contact ? `Last contact ${since(contact.at)} (${contact.by})` : "";
 }
 
 function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: ChatGlance }) {
@@ -150,6 +147,11 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
         />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-serif text-xl font-semibold">{partner.name}</span>
+          {partner.tags[0] && (
+            <span className="mt-0.5 block truncate text-sm text-muted-foreground">
+              {partner.tags[0]}
+            </span>
+          )}
         </span>
         <HealthBadge health={partner.health} className="shrink-0" />
       </Link>
