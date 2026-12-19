@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { CalendarDays, ChevronRight, Clock, Timer } from "lucide-react";
+import { PersonPicture } from "@/components/partners/person-picture";
 import { cn } from "@/lib/utils";
 import type { Talk } from "@/types/talk";
-import { getStatusLabel, otherPersonName, talkHref, talkTitle } from "@/types/talk";
+import { getStatusLabel, otherPersonId, otherPersonName, talkHref, talkTitle } from "@/types/talk";
 
 interface ActiveTalkCardProps {
   talk: Talk;
@@ -60,9 +61,18 @@ function whenParts(iso?: string): { day: string; time: string } | null {
 function PairAvatars({ talk }: { talk: Talk }) {
   const people = talk.participants.slice(0, 2);
   if (people.length === 0) return null;
+  const other = talk.viewerRole === "invitee" ? "creator" : "invitee";
   return (
     <div className="flex shrink-0 -space-x-3 pt-1" aria-hidden="true">
-      {people.map((person, index) => (
+      {people.map((person, index) =>
+        person.role === other ? (
+          <PersonPicture
+            key={person.id}
+            partnerId={otherPersonId(talk)}
+            name={person.name}
+            className="h-10 w-10 bg-primary/20 text-sm ring-2 ring-card"
+          />
+        ) : (
         <span
           key={person.id}
           className={cn(
@@ -72,7 +82,8 @@ function PairAvatars({ talk }: { talk: Talk }) {
         >
           {person.name.trim().charAt(0).toUpperCase() || "?"}
         </span>
-      ))}
+        ),
+      )}
     </div>
   );
 }

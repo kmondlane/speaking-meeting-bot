@@ -7,6 +7,7 @@ import { CalendarClock, ChevronLeft, ChevronRight, Plus, Radio, Search } from "l
 import { cn } from "@/lib/utils";
 import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
+import { PersonPicture } from "@/components/partners";
 import { listGoals, parseError } from "@/lib/api";
 import type { GoalItem } from "@/lib/api/types";
 
@@ -240,9 +241,12 @@ function EventCard({ event, today }: { event: Event; today: Date }) {
         </span>
         <span data-testid="event-when">{whenLine(event, today)}</span>
       </p>
-      <h3 className="mt-3 font-serif text-xl font-bold">
-        {item.goal} <span className="font-sans text-base font-normal text-muted-foreground">with {item.partner_name}</span>
-      </h3>
+      <div className="mt-3 flex items-start gap-3">
+        <PersonPicture partnerId={item.partner_id} name={item.partner_name} className="h-10 w-10 text-base" />
+        <h3 className="min-w-0 flex-1 self-center font-serif text-xl font-bold [overflow-wrap:anywhere]">
+          {item.goal} <span className="font-sans text-base font-normal text-muted-foreground">with {item.partner_name}</span>
+        </h3>
+      </div>
       <p className="mt-1 text-sm text-muted-foreground">
         {item.stage === "asked"
           ? "The time you agreed. The call isn't set up yet."
