@@ -275,7 +275,9 @@ it.
 **Kris chose option 1 on 2026-12-18.** The rule is rewritten in the PRD
 (section 2.1) and the strategy doc, and the "must not" list above is
 enforced in the prompt and again in code (`_draft_rules` in
-`core/chat_analysis.py`). The three options, as they were put:
+`core/chat_analysis.py`). Since 2026-12-19 so is being specific: goals and
+drafts that would fit any two people are dropped (`core/personal.py`).
+The three options, as they were put:
 
 1. **Change the rule on purpose.** Say that helping one person show up
    better (reply, thank, follow through, propose a talk) is allowed, and

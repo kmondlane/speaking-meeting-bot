@@ -100,6 +100,12 @@ What keeps it on the right side of the line:
 - **Sourced or silent.** A suggestion made from a chat cites the messages it
   rests on. From a handful of messages, or when nothing is open, Diadi
   suggests nothing.
+- **Personal or silent.** A suggested message or goal names something real
+  from the chat (a plan, a place, a person, a date) and is worded the way
+  the person writes to that someone. When what they want to say would fit
+  anyone and the chat gives nothing to make it specific, Diadi says so and
+  asks. It must not fill the gap with a made-up detail or anyone's health, and
+  the person's own notes are never sent to the model.
 - **What was said, not what someone feels.** No guessing feelings, no
   diagnoses or labels, no scores.
 - **Safety first.** When a chat or a request shows someone afraid,

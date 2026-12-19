@@ -1978,6 +1978,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")
         await alice.get_by_role("button", name="Don't send it as a reply").click()
         await expect(replying).to_have_count(0)
+        # Words that fit anyone, with nothing from the chat to make them about
+        # Dana: Diadi asks rather than padding.
+        await message.fill("Spend more time on shared interests")
+        await alice.get_by_role("button", name="Help me word it").click()
+        missing = drafts.get_by_test_id("draft-missing")
+        await expect(missing).to_contain_text("What would you like to do with Dana?", timeout=WAIT)
+        await expect(drafts).not_to_contain_text("We should spend more time together!")
+        await _midshot(alice, walk, "write-missing")
         await message.fill("Tell Dana she was wrong about the rota")
         await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)
