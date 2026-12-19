@@ -3,8 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Lock, Paperclip, Users } from "lucide-react";
-import { KindIcon, download, formatSize } from "@/components/common/files";
+import { ArrowRight, FileAudio, FileImage, FileText, Lock, Paperclip, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -22,6 +21,19 @@ import {
 import type { TalkFileInfo, TalkFileVisibility } from "@/lib/api/types";
 
 const MAX_NOTE = 5000;
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function KindIcon({ kind }: { kind: TalkFileInfo["kind"] }) {
+  const className = "h-4 w-4 shrink-0 text-muted-foreground";
+  if (kind === "audio") return <FileAudio className={className} aria-hidden="true" />;
+  if (kind === "image") return <FileImage className={className} aria-hidden="true" />;
+  return <FileText className={className} aria-hidden="true" />;
+}
 
 function FileRow({
   talkId,
@@ -53,7 +65,12 @@ function FileRow({
         setAudioUrl(url);
         return;
       }
-      download(url, file.name);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
     },
     onError: (err) => setError(parseError(err).message),

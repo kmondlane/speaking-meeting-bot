@@ -41,8 +41,8 @@ class Reader:
                 {"text": "The model didn't say.", "cites": ids[1:2]},
             ],
             "getting_on": [
-                {"kind": "works", "text": "Thanking Ana for the keys went down well.",
-                 "cites": ids[2:3], "health": False},
+                {"kind": "works", "text": "Ana said yes to a catch-up at once.",
+                 "cites": ids[1:2], "health": False},
                 {"kind": "open", "text": "Ana asked about Sunday.", "cites": ids[4:5],
                  "health": False},
                 {"kind": "weakness", "text": "Not a kind.", "cites": ids[:1], "health": False},

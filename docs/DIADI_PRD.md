@@ -171,10 +171,12 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   question about analysing the other person's messages is answered
 - "Getting on with" them, in the same section: what went down well, what
   bothered them, how they like to be in touch and what was left open, each
-  with its source, and when they usually write. For being considerate, never
-  for winning, and under the same health rule
-- Your own files about them there too: text, pictures, voice memos and PDFs.
-  Encrypted, private to you, and not read by Diadi
+  with the message it rests on. For being considerate, never for winning
+- What Diadi says there keeps to what was said: no labels, no guessed feelings,
+  nothing about health, sexuality, religion, politics, crime, immigration or
+  money trouble, and nothing told in confidence (`core/keep_rules.py`)
+- Links you save about them, next to your notes. Private, encrypted, and never
+  opened or read by Diadi
 
 **Write**
 - One section: your message, where Diadi can help with the words, with the

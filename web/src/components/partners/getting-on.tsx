@@ -1,91 +1,73 @@
 "use client";
 
 import * as React from "react";
-import { Button } from "@/components/ui/button";
+import { CircleDashed, Feather, MessageCircle, Sprout, type LucideIcon } from "lucide-react";
 import type { ChatAnalysis, GettingOnPoint, PartnerDetail } from "@/lib/api/types";
+import { Evidence, PutAway, ShowAll, type Away } from "./keep-parts";
 
 const SHOWN = 4;
-// Too few messages from them, or too even a spread, and the time of day says nothing.
-const MIN_MESSAGES = 20;
-const MOSTLY = 0.5;
 
-const KINDS: Record<GettingOnPoint["kind"], string> = {
-  careful: "Take care with",
-  works: "Goes down well",
-  reach: "Staying in touch",
-  open: "Still open",
+const KINDS: Record<GettingOnPoint["kind"], { label: string; icon: LucideIcon }> = {
+  careful: { label: "Take care with", icon: Feather },
+  works: { label: "Goes down well", icon: Sprout },
+  reach: { label: "Staying in touch", icon: MessageCircle },
+  open: { label: "Still open", icon: CircleDashed },
 };
 const ORDER = Object.keys(KINDS) as GettingOnPoint["kind"][];
 
-const TIMES = [
-  { words: "in the morning", from: 6, to: 12 },
-  { words: "in the afternoon", from: 12, to: 18 },
-  { words: "in the evening", from: 18, to: 24 },
-  { words: "late at night", from: 0, to: 6 },
-];
-
-/** When most of their messages come, by the reader's own clock; null when
- * there are too few, or no one time stands out. Counted, not a model's guess. */
-export function usualTime(hours: number[] | undefined): string | null {
-  const total = (hours ?? []).reduce((sum, n) => sum + n, 0);
-  if (!hours || hours.length !== 24 || total < MIN_MESSAGES) return null;
-  const behind = new Date().getTimezoneOffset() / 60;
-  for (const { words, from, to } of TIMES) {
-    const inTime = hours.reduce((sum, n, utc) => {
-      const local = (utc - behind + 24) % 24;
-      return local >= from && local < to ? sum + n : sum;
-    }, 0);
-    if (inTime / total > MOSTLY) return words;
-  }
-  return null;
-}
-
 /**
- * What can help you get on with someone, from your chat: what went down well,
- * what bothered them, how they like to be in touch, what was left open. Each
- * opens onto its messages and can be put away (`row`). With it, when they
- * usually write, counted from the messages.
+ * What can help you get on with someone, from your chat, gathered by kind.
+ * Their own words sit under each point, with the day they wrote them, so you
+ * can judge for yourself whether it holds and whether it still does.
  */
 export function GettingOn({
   partner,
   analysis,
-  row,
+  onAway,
 }: {
   partner: PartnerDetail;
   analysis: ChatAnalysis;
-  row: (point: GettingOnPoint, label: string) => React.ReactNode;
+  onAway: (away: Away) => void;
 }) {
   const [all, setAll] = React.useState(false);
-  const points = [...analysis.getting_on].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
-  const time = analysis.safety ? null : usualTime(analysis.counts?.their_hours);
-  if (points.length === 0 && !time) return null;
-  const shown = all ? points : points.slice(0, SHOWN);
+  const sorted = [...analysis.getting_on].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  if (sorted.length === 0) return null;
+  const shown = all ? sorted : sorted.slice(0, SHOWN);
   return (
-    <div className="mt-4">
-      <h3 className="text-xs font-semibold text-muted-foreground">Getting on with {partner.name}</h3>
-      {time && (
-        <p className="mt-2 text-sm" data-testid="usual-time">
-          Most of {partner.name}&apos;s messages come {time}.{" "}
-          <span className="text-muted-foreground">Counted from your chat.</span>
-        </p>
-      )}
-      {points.length > 0 && (
-        <ul className="divide-y divide-border/60" aria-label={`Getting on with ${partner.name}`}>
-          {shown.map((point) => row(point, KINDS[point.kind]))}
-        </ul>
-      )}
-      {points.length > SHOWN && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="min-h-11"
-          aria-expanded={all}
-          onClick={() => setAll((v) => !v)}
-        >
-          {all ? "Show fewer" : `Show all ${points.length}`}
-        </Button>
-      )}
-    </div>
+    <section aria-labelledby="getting-on-heading">
+      <h3 id="getting-on-heading" className="text-lg font-semibold">
+        Getting on with {partner.name}
+      </h3>
+      <div className="mt-1 divide-y divide-border/60">
+        {ORDER.map((kind) => {
+          const points = shown.filter((point) => point.kind === kind);
+          if (points.length === 0) return null;
+          const { label, icon: Icon } = KINDS[kind];
+          return (
+            <div key={kind} className="grid gap-x-6 gap-y-2 py-5 last:pb-0 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+              <h4
+                id={`getting-on-${kind}`}
+                className="flex items-center gap-2 self-start font-sans text-sm font-semibold text-secondary sm:pt-0.5"
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {label}
+              </h4>
+              <ul aria-labelledby={`getting-on-${kind}`} className="space-y-5">
+                {points.map((point) => (
+                  <li key={point.id} className="flex items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-pretty font-medium leading-snug [overflow-wrap:anywhere]">{point.text}</p>
+                      <Evidence cites={point.cites} analysis={analysis} name={partner.name} />
+                    </div>
+                    <PutAway partnerId={partner.id} id={point.id} words={point.text} onAway={onAway} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+      <ShowAll all={all} total={sorted.length} shown={SHOWN} onToggle={() => setAll((v) => !v)} />
+    </section>
   );
 }

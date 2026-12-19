@@ -1,10 +1,12 @@
 """Data models for Diadi talks (facilitated conversations) layered on the bot API."""
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # =============================================================================
@@ -1364,51 +1366,60 @@ class KeepInMindDate(BaseModel):
 
 
 class PartnerNoteText(BaseModel):
-    text: str = Field(..., min_length=1, max_length=500)
+    """A note, a link, or a link with a few words on what it is."""
+
+    text: str = Field("", max_length=500)
+    url: Optional[str] = Field(None, max_length=2000, description="http or https")
 
     @field_validator("text")
     @classmethod
-    def _not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Write something first")
+    def _tidy(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("url")
+    @classmethod
+    def _web_address(cls, value: Optional[str]) -> Optional[str]:
+        """Only what opens a web page: never javascript: or a local file, and
+        no name or password hidden in front of the site."""
+        value = (value or "").strip()
+        if not value:
+            return None
+        if "://" not in value:
+            value = "https://" + value
+        try:
+            parts = urlsplit(value)
+            host, _port = parts.hostname or "", parts.port
+        except ValueError:
+            host, parts = "", None
+        if (
+            not parts
+            or parts.scheme.lower() not in ("http", "https")
+            or "." not in host.strip(".")
+            or parts.username is not None
+            or re.search(r"[\s\\\x00-\x1f]", value)
+        ):
+            raise ValueError("That doesn't look like a web address")
+        return value
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "PartnerNoteText":
+        if not self.text and not self.url:
+            raise ValueError("Write something first")
+        return self
 
 
 class PartnerNote(BaseModel):
-    """Your own note about someone. Only you see it."""
+    """Your own note or link about someone. Only you see it."""
 
     id: str
     text: str
+    url: Optional[str] = None
     created_at: str
     updated_at: str
 
 
 class PartnerNotes(BaseModel):
     notes: List[PartnerNote]
-
-
-class PartnerFileUpload(BaseModel):
-    """A file to keep about someone, its content base64-encoded."""
-
-    name: str = Field(..., min_length=1, max_length=255)
-    content_type: str = Field("", max_length=100)
-    data_base64: str = Field(..., min_length=1)
-
-
-class PartnerFile(BaseModel):
-    """Your own file about someone. Only you see it, and Diadi doesn't read it."""
-
-    id: str
-    name: str
-    kind: Literal["text", "audio", "pdf", "image"]
-    content_type: str
-    size: int
-    created_at: str
-
-
-class PartnerFiles(BaseModel):
-    files: List[PartnerFile]
-    max_bytes: int = Field(..., description="Largest file accepted, in bytes")
 
 
 class ChatCounts(BaseModel):
@@ -1423,10 +1434,6 @@ class ChatCounts(BaseModel):
     they_started: int
     your_reply_minutes: Optional[int] = None
     their_reply_minutes: Optional[int] = None
-    their_hours: List[int] = Field(
-        default_factory=list,
-        description="Their messages by the hour they were sent, 24 counts from 00:00 UTC",
-    )
 
 
 class ChatGlanceStep(BaseModel):

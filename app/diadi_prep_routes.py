@@ -11,9 +11,13 @@ partner's private preparation: the creator has the link too. So that also
 needs the browser or the signed-in account that wrote it.
 """
 
+import base64
+import binascii
+import os
 import uuid
 from datetime import datetime
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
@@ -26,12 +30,84 @@ from app.diadi_models import (
     TalkFileUpload,
 )
 from app.diadi_routes import _limit, _me, _role_for
-from app.uploads import MAX_FILE_BYTES, file_response, read_upload
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
 
+MAX_FILE_BYTES = 4 * 1024 * 1024
 MAX_FILES_PER_TALK = 20
+
+# Content types accepted, by kind. Chat exports are plain text; voice memos
+# are the audio formats phones record in.
+_KINDS = {
+    "text": {"text/plain", "text/markdown", "text/csv"},
+    "audio": {
+        "audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac",
+        "audio/wav", "audio/x-wav", "audio/wave", "audio/webm", "audio/ogg",
+    },
+    "pdf": {"application/pdf"},
+    "image": {"image/png", "image/jpeg", "image/webp"},
+}
+_EXTENSIONS = {
+    ".txt": ("text", "text/plain"),
+    ".md": ("text", "text/markdown"),
+    ".csv": ("text", "text/csv"),
+    ".mp3": ("audio", "audio/mpeg"),
+    ".m4a": ("audio", "audio/mp4"),
+    ".aac": ("audio", "audio/aac"),
+    ".wav": ("audio", "audio/wav"),
+    ".webm": ("audio", "audio/webm"),
+    ".ogg": ("audio", "audio/ogg"),
+    ".opus": ("audio", "audio/ogg"),
+    ".pdf": ("pdf", "application/pdf"),
+    ".png": ("image", "image/png"),
+    ".jpg": ("image", "image/jpeg"),
+    ".jpeg": ("image", "image/jpeg"),
+    ".webp": ("image", "image/webp"),
+}
+ACCEPTED_EXTENSIONS = sorted(_EXTENSIONS)
+
+
+def _kind_of(name: str, content_type: str) -> tuple[str, str]:
+    """The file's kind and the content type to store, from its type or, when
+    the browser gave none or a generic one, its extension. 415 otherwise."""
+    content_type = content_type.split(";")[0].strip().lower()
+    for kind, types in _KINDS.items():
+        if content_type in types:
+            return kind, content_type
+    extension = os.path.splitext(name.lower())[1]
+    if extension in _EXTENSIONS:
+        return _EXTENSIONS[extension]
+    raise HTTPException(
+        status_code=415,
+        detail="Add a text file, chat export, voice memo, PDF or picture",
+    )
+
+
+def _content_matches(kind: str, content_type: str, data: bytes) -> bool:
+    """A light check that the bytes are what the type says, so a file can't
+    pass for something else."""
+    if kind == "text":
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
+        return b"\x00" not in data
+    if kind == "pdf":
+        return data.startswith(b"%PDF")
+    if content_type == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if content_type == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if content_type == "image/webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return True  # audio formats vary too much to check by their first bytes
+
+
+def _clean_name(name: str) -> str:
+    base = os.path.basename(name.replace("\\", "/")).strip()
+    base = "".join(ch for ch in base if ch.isprintable() and ch not in '"<>')
+    return base[:120] or "file"
 
 
 def _info(row: dict, role: str) -> TalkFileInfo:
@@ -116,9 +192,20 @@ async def add_file(talk_id: str, body: TalkFileUpload, client_request: Request):
     from core.database import list_talk_files, save_talk_file
 
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
-    name, kind, content_type, data = read_upload(
-        body.name, body.content_type, body.data_base64
-    )
+    name = _clean_name(body.name)
+    kind, content_type = _kind_of(name, body.content_type)
+    if len(body.data_base64) > (MAX_FILE_BYTES * 4) // 3 + 8:
+        raise HTTPException(status_code=413, detail="Files can be up to 4 MB")
+    try:
+        data = base64.b64decode(body.data_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="The file's content couldn't be read")
+    if not data:
+        raise HTTPException(status_code=400, detail="The file is empty")
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="Files can be up to 4 MB")
+    if not _content_matches(kind, content_type, data):
+        raise HTTPException(status_code=400, detail="The file's content doesn't match its type")
     if len(await list_talk_files(talk.id)) >= MAX_FILES_PER_TALK:
         raise HTTPException(status_code=409, detail="A call can hold up to 20 files")
     _limit(client_request, "talk_files", 40, "Too many files added. Try again later.")
@@ -154,7 +241,19 @@ async def file_content(
     row = await get_talk_file(talk.id, file_id, with_data=True)
     if not row or not _visible_to(row, _author(role, client_request)):
         raise HTTPException(status_code=404, detail="File not found")
-    return file_response(row["name"], row["kind"], row["content_type"], row["data"])
+    content_type = row["content_type"]
+    if row["kind"] == "text":
+        content_type = "text/plain; charset=utf-8"
+    return Response(
+        content=row["data"],
+        media_type=content_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(row['name'])}",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+            "Content-Security-Policy": "sandbox",
+        },
+    )
 
 
 @router.delete(

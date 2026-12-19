@@ -201,7 +201,7 @@ async def init_db() -> None:
             );
 
             -- Your own notes on what to keep in mind about a partner, text
-            -- encrypted with the chat key (core/partner_notes.py).
+            -- and link encrypted with the chat key (core/partner_notes.py).
             CREATE TABLE IF NOT EXISTS partner_notes (
                 id TEXT PRIMARY KEY,
                 partner_id TEXT NOT NULL,
@@ -212,20 +212,6 @@ async def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_partner_notes_partner
                 ON partner_notes(partner_id);
-
-            -- Your own files about a partner. about (name, kind, type) and
-            -- data are encrypted with the chat key (core/partner_files.py).
-            CREATE TABLE IF NOT EXISTS partner_files (
-                id TEXT PRIMARY KEY,
-                partner_id TEXT NOT NULL,
-                about BLOB NOT NULL,
-                data BLOB NOT NULL,
-                size INTEGER NOT NULL,
-                created_at TEXT NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_partner_files_partner
-                ON partner_files(partner_id);
 
             -- When someone whose chat is kept called the owner on WhatsApp
             -- (core/whatsapp_calls.py).
@@ -298,6 +284,10 @@ async def init_db() -> None:
         cursor = await _db.execute("PRAGMA table_info(partners)")
         if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
+        # A note can carry a link (core/partner_notes.py).
+        cursor = await _db.execute("PRAGMA table_info(partner_notes)")
+        if "url" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE partner_notes ADD COLUMN url BLOB")
         await _keep_people_from_talks(_db)
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
         await _db.execute(
@@ -1039,14 +1029,13 @@ PARTNER_TABLES = (
     "chat_analyses",
     "chat_suggestion_marks",
     "partner_notes",
-    "partner_files",
     "whatsapp_calls",
 )
 
 
 async def delete_partner(partner_id: str) -> None:
     """The partner, everything brought in from WhatsApp for them, and your
-    notes and files."""
+    notes."""
     db = get_db()
     for table in PARTNER_TABLES:
         await db.execute(f"DELETE FROM {table} WHERE partner_id = ?", (partner_id,))

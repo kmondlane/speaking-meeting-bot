@@ -2,7 +2,6 @@ export * from "./analysis";
 export * from "./auth";
 export * from "./client";
 export * from "./errors";
-export * from "./files";
 export * from "./goals";
 export * from "./partners";
 export * from "./prep";

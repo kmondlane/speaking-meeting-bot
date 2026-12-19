@@ -713,8 +713,6 @@ export interface ChatCounts {
   they_started: number;
   your_reply_minutes?: number | null;
   their_reply_minutes?: number | null;
-  /** Their messages by the hour sent: 24 counts from 00:00 UTC. */
-  their_hours?: number[];
 }
 
 export type ChatAnalysisStatus = "off" | "no_model" | "too_few" | "reading" | "ready" | "failed";
@@ -774,31 +772,21 @@ export interface KeepInMindDate {
   cites: string[];
 }
 
-/** Your own note about someone. Only you see it. */
-export interface PartnerNote {
-  id: string;
+/** What you write for a note, or a link with a few words or none. */
+export interface NoteWords {
   text: string;
+  url: string | null;
+}
+
+/** Your own note or link about someone. Only you see it. */
+export interface PartnerNote extends NoteWords {
+  id: string;
   created_at: string;
   updated_at: string;
 }
 
 export interface PartnerNotes {
   notes: PartnerNote[];
-}
-
-/** Your own file about someone. Only you see it, and Diadi doesn't read it. */
-export interface PartnerFile {
-  id: string;
-  name: string;
-  kind: TalkFileKind;
-  content_type: string;
-  size: number;
-  created_at: string;
-}
-
-export interface PartnerFiles {
-  files: PartnerFile[];
-  max_bytes: number;
 }
 
 export type SuggestionKind =
