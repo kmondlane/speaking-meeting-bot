@@ -88,6 +88,9 @@ def test_what_you_put_away_stays_away(client, phone, reader):
     left = client.get(f"/partners/{ana}/analysis").json()["keep_in_mind"]
     assert [p["id"] for p in left] == [second["id"]]
     assert client.post(f"/partners/{ana}/keep-in-mind/*/hide").status_code == 404
+    # Only what Diadi showed can be put away: no mark is kept for anything else.
+    assert client.post(f"/partners/{ana}/keep-in-mind/{'0' * 24}/hide").status_code == 404
+    assert len(client.portal.call(chat_analysis._hidden, ana)) == 2
     # It isn't counted as something done with a suggested message, or muting.
     counts = client.get("/chats/suggestion-counts").json()
     assert counts == {"copied": 0, "opened": 0, "dismissed": 0}
@@ -148,6 +151,69 @@ def test_nothing_about_health_is_kept():
     )
     assert [p["text"] for p in kept["keep_in_mind"]] == ["Ana loves jazz."]
     assert kept["dates"] == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "I'm so anxious about it",
+        "on painkillers since Tuesday",
+        "the cut got infected",
+        "she's 20 weeks, second trimester",
+        "gluten free for me please",
+        "back from the hospice",
+        "seeing the cardiologist again",
+        "my blood sugar was off",
+        "burnt out, honestly",
+        "feeling rough \U0001F912",
+        "they kept him in overnight \U0001F3E5",
+    ],
+)
+def test_the_word_list_knows_health_when_the_model_does_not(words):
+    kept = _read(points=[("Ana is having a hard week.", "a")], a=words)
+    assert kept["keep_in_mind"] == []
+    assert _read(points=[(words, "a")], a="See you there")["keep_in_mind"] == []
+
+
+@pytest.mark.parametrize(
+    "words", ["I'll bring the cake", "Jazz is my thing", "Still at work", "We painted the hall"]
+)
+def test_the_word_list_leaves_everyday_things(words):
+    assert len(_read(points=[("Ana said so.", "a")], a=words)["keep_in_mind"]) == 1
+
+
+def test_an_older_fact_is_checked_for_health_again_when_carried_over():
+    """Its messages are too old for the read to see, but they are still kept."""
+    window = [{"message_id": "new", "text": "ok"}]
+    kept = [
+        {"message_id": "new", "text": "ok"},
+        {"message_id": "old1", "text": "No nuts for me, I'm allergic"},
+        {"message_id": "old2", "text": "Jazz is my thing"},
+    ]
+    before = {
+        "keep_in_mind": [
+            {"id": "a", "text": "Ana avoids nuts.", "cites": ["old1"]},
+            {"id": "b", "text": "Ana loves jazz.", "cites": ["old2"]},
+            {"id": "c", "text": "Ana is in therapy.", "cites": ["old2"]},
+        ],
+        "dates": [
+            {"id": "d", "title": "Ana's scan", "date": "2099-01-09", "yearly": False,
+             "cites": ["old2"]},
+        ],
+    }
+    result = {"safety": False, "keep_in_mind": [], "dates": []}
+    chat_analysis._carry_over(result, before, window, kept)
+    assert [p["id"] for p in result["keep_in_mind"]] == ["b"]
+    assert result["dates"] == []
+
+
+def test_a_kept_fact_is_checked_for_health_again_when_shown(client, phone, reader, monkeypatch):
+    """A word added to the list covers reads made before it was."""
+    ana = _ana(client)
+    assert len(_ready(client, ana)["keep_in_mind"]) == 2
+    monkeypatch.setattr(keep_rules, "_HEALTH", re.compile(r"\bcoffee\b", re.IGNORECASE))
+    left = client.get(f"/partners/{ana}/analysis").json()["keep_in_mind"]
+    assert [p["text"] for p in left] == ["Ana brings back what you forget."]
 
 
 @pytest.mark.parametrize(

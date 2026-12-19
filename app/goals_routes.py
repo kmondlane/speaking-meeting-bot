@@ -207,6 +207,10 @@ async def dismiss_proposal(proposal_id: str, body: ProposalDismiss, client_reque
     await goal_proposals.mark(*me(client_request), body.partner_id, proposal_id, "dismissed")
 
 
+# Goals of your own have no proposal behind them, so nothing else bounds them.
+MAX_SAVED_GOALS = 100
+
+
 @router.post("/goals/saved", status_code=204)
 async def add_own_goal(body: OwnGoal, client_request: Request):
     """Keep a goal of your own with someone. Only you see it, and no call is
@@ -215,6 +219,11 @@ async def add_own_goal(body: OwnGoal, client_request: Request):
     who = me(client_request)
     if body.partner_id not in _names(await people(*who), await stored_partners(*who)):
         raise HTTPException(status_code=404, detail="Partner not found")
+    kept = [m for m in await goal_proposals.marks_for(*who) if m["status"] == "saved"]
+    if len(kept) >= MAX_SAVED_GOALS:
+        raise HTTPException(
+            status_code=409, detail="You're keeping a lot of goals. Remove one first."
+        )
     await goal_proposals.add_own(*who, body.partner_id, body.goal)
 
 
