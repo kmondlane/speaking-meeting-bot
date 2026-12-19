@@ -153,7 +153,8 @@ These lines can't ship as drawn, because they would be untrue:
 
 Replace with what happens: "Diadi keeps the messages of the people you
 bring in, encrypted on its server, and analyses them for you. Only you see
-the analysis. Remove someone and Diadi deletes their messages."
+the analysis. It also keeps when they call you on WhatsApp. Remove someone and
+Diadi deletes all of it."
 
 The chat analysis feeds the AI insight, the next steps, the dyad summary
 and the goal proposal. It is shown only to the person who imported the chat.

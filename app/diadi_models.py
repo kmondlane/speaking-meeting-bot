@@ -1540,10 +1540,22 @@ class JourneyPoint(BaseModel):
     open_path: str
 
 
+class WhatsAppCall(BaseModel):
+    """A call this person made to you on WhatsApp. Whether you answered, and
+    how long it lasted, isn't known (core/whatsapp_calls.py)."""
+
+    at: str
+    video: bool = False
+
+
 class PartnerJourney(BaseModel):
     partner_id: str
     name: str
     points: List[JourneyPoint]
+    whatsapp_calls: List[WhatsAppCall] = Field(
+        default_factory=list,
+        description="Only for a person you brought in, and only you see them",
+    )
 
 
 # =============================================================================

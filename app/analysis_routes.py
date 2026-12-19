@@ -11,7 +11,8 @@
   starts a read that should have run and hasn't.
 - GET /partners/{id}/journey: the pair's health status after each linked
   talk, in words. Built from talks, so both people may see it, like the
-  status itself.
+  status itself. With it, for the owner of the partner alone, when that
+  person called them on WhatsApp.
 
 The legal question about analysing the other person's messages is open;
 DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off turns the read off.
@@ -27,7 +28,7 @@ from app.diadi_models import (
     JourneyPoint,
     PartnerJourney,
 )
-from core import chat_analysis, goal_proposals
+from core import chat_analysis, goal_proposals, whatsapp_calls
 from core.rate_limit import enforce
 
 router = APIRouter(include_in_schema=False)
@@ -134,10 +135,17 @@ async def partner_journey(partner_id: str, client_request: Request):
     me = _me(client_request)
     people = await _people(*me)
     stored = await _stored(*me)
+    # Only a partner you added yourself has calls, so nobody sees another's.
+    calls = await whatsapp_calls.calls_for(partner_id) if partner_id in stored else []
     if partner_id not in people:
         if partner_id not in stored:
             raise HTTPException(status_code=404, detail="Partner not found")
-        return PartnerJourney(partner_id=partner_id, name=stored[partner_id]["name"], points=[])
+        return PartnerJourney(
+            partner_id=partner_id,
+            name=stored[partner_id]["name"],
+            points=[],
+            whatsapp_calls=calls,
+        )
     talks, roles = people[partner_id]
     records = []
     points = []
@@ -162,4 +170,4 @@ async def partner_journey(partner_id: str, client_request: Request):
         if partner_id in stored
         else _other_name(latest, roles.get(latest.id, "creator"))
     )
-    return PartnerJourney(partner_id=partner_id, name=name, points=points)
+    return PartnerJourney(partner_id=partner_id, name=name, points=points, whatsapp_calls=calls)

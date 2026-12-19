@@ -213,6 +213,16 @@ async def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_partner_notes_partner
                 ON partner_notes(partner_id);
 
+            -- When someone whose chat is kept called the owner on WhatsApp
+            -- (core/whatsapp_calls.py).
+            CREATE TABLE IF NOT EXISTS whatsapp_calls (
+                partner_id TEXT NOT NULL,
+                call_id TEXT NOT NULL,
+                at TEXT NOT NULL,
+                video INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (partner_id, call_id)
+            );
+
             -- Goals Diadi proposed for a partner that the person accepted
             -- or dismissed (core/goal_proposals.py). goal is the accepted
             -- words, theirs to edit first; empty for a dismissed one, and
@@ -1015,6 +1025,7 @@ PARTNER_TABLES = (
     "chat_analyses",
     "chat_suggestion_marks",
     "partner_notes",
+    "whatsapp_calls",
 )
 
 

@@ -172,6 +172,11 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 - A check on how a draft might land
 - Diadi never sends. You send from your own WhatsApp
 
+**WhatsApp calls**
+- When someone whose chat you brought in calls you on WhatsApp, it goes on your
+  Journey with them, for you alone. Diadi can't see calls you make, or whether
+  a call was answered
+
 **Call**
 - Plan a call: person, goal, time and meeting link (Zoom, Meet or Teams)
 - Invite that says the call is facilitated and what that means; both people

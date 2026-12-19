@@ -87,13 +87,17 @@ def _when(iso: str) -> datetime:
     return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 
-async def kept_chats() -> dict[str, list[str]]:
-    """Each WhatsApp chat id Diadi keeps, with the partners it belongs to."""
+async def kept_chats(while_reading: bool = False) -> dict[str, list[str]]:
+    """Each WhatsApp chat id Diadi keeps, with the partners it belongs to.
+    while_reading also counts chats being brought in or synced right now."""
+    statuses = ("done", "failed", "queued", "reading") if while_reading else ("done", "failed")
+    marks = ", ".join("?" for _ in statuses)
     cursor = await database.get_db().execute(
         "SELECT p.whatsapp_chat_id, p.id FROM partners p "
         "JOIN chat_imports i ON i.partner_id = p.id "
         "WHERE p.whatsapp_chat_id IS NOT NULL AND p.whatsapp_chat_id != '' "
-        "AND i.status IN ('done', 'failed')"
+        f"AND i.status IN ({marks})",
+        statuses,
     )
     out: dict[str, list[str]] = {}
     for chat_id, partner_id in await cursor.fetchall():
@@ -109,6 +113,53 @@ def _same_person(chat_id: str) -> list[str]:
     return [chat_id]
 
 
+def own_ids(event: dict) -> set[str]:
+    """The linked phone's own ids, as an event names them."""
+    me = event.get("me") if isinstance(event.get("me"), dict) else {}
+    out: set[str] = set()
+    for key in ("id", "lid"):
+        own = _one_to_one_id(me.get(key))
+        if own:
+            out.update(_same_person(own))
+    return out
+
+
+def _one_to_one_id(value: Any) -> Optional[str]:
+    """A one-to-one chat's id without a device suffix, or None."""
+    serialized = whatsapp_gateway._serialized_id(value)
+    if not serialized or not whatsapp_gateway.is_one_to_one(serialized):
+        return None
+    user, server = whatsapp_gateway._id_parts(serialized)
+    return f"{user}@{server}"
+
+
+async def find_kept(ids: list[Any], own: set[str], kept: dict[str, list[str]]) -> list[str]:
+    """Which kept chats these WhatsApp ids name, leaving out the owner's own."""
+    candidates: list[str] = []
+    for value in ids:
+        chat_id = _one_to_one_id(value)
+        if chat_id and chat_id not in own:
+            candidates.extend(c for c in _same_person(chat_id) if c not in candidates)
+    found = [c for c in candidates if c in kept]
+    if found:
+        return found
+    # WhatsApp may name the same person by a private id (a LID) in the
+    # event and by their number in the chat list, or the other way round.
+    gateway = whatsapp_gateway.get_gateway()
+    for candidate in candidates:
+        if not candidate.endswith("@lid") or gateway is None:
+            continue
+        try:
+            phone = await gateway.phone_for(candidate)
+        except whatsapp_gateway.WhatsAppError:
+            phone = None
+        if phone:
+            found = [c for c in _same_person(f"{phone}@c.us") if c in kept and c not in own]
+        if found:
+            return found
+    return []
+
+
 async def on_event(event: dict) -> str:
     """One verified webhook event. If it is a message in a one-to-one chat
     Diadi keeps, that chat is looked at again shortly. Returns what happened,
@@ -122,35 +173,11 @@ async def on_event(event: dict) -> str:
     payload = event.get("payload")
     if not isinstance(payload, dict):
         return "no payload"
-    me = event.get("me") if isinstance(event.get("me"), dict) else {}
-    own = whatsapp_gateway._serialized_id(me.get("id"))
-    own_ids = set(_same_person(own)) if own else set()
     # The chat is the sender for a message coming in and the receiver for one
     # the owner wrote; engines differ, so try both and skip the owner's own id.
-    candidates: list[str] = []
-    for key in ("from", "to", "chatId"):
-        value = whatsapp_gateway._serialized_id(payload.get(key))
-        if value and value not in own_ids and whatsapp_gateway.is_one_to_one(value):
-            candidates.extend(c for c in _same_person(value) if c not in candidates)
-    if not candidates:
-        return "not a one-to-one chat"
     kept = await kept_chats()
-    found = [c for c in candidates if c in kept]
-    if not found:
-        # WhatsApp may name the same person by a private id (a LID) in the
-        # event and by their number in the chat list, or the other way round.
-        gateway = whatsapp_gateway.get_gateway()
-        for candidate in candidates:
-            if not candidate.endswith("@lid") or gateway is None:
-                continue
-            try:
-                phone = await gateway.phone_for(candidate)
-            except whatsapp_gateway.WhatsAppError:
-                phone = None
-            if phone:
-                found = [c for c in _same_person(f"{phone}@c.us") if c in kept]
-            if found:
-                break
+    ids = [payload.get(key) for key in ("from", "to", "chatId")]
+    found = await find_kept(ids, own_ids(event), kept)
     if not found:
         return "not a kept chat"
     for chat_id in found:
