@@ -249,12 +249,14 @@ sizes of screen.
 **Places:**
 - Home ("Dashboard" on desktop): your people and the next step with each
 - Partners: everyone you have in Diadi
-- Events: calls and other dates coming up
+- Coming up: what needs you across everyone, soonest first: planned calls,
+  birthdays and plans, people it has been quiet with for longer than is usual
+  for the two of you, open threads and new insights. Only you see it
 - Goals: your goals, and the calls they were brought into
 - Account: sign-in, WhatsApp, notifications and privacy
 
 Calls have no place of their own in the navigation. They are reached from the
-person they were with, from Events, and from "All your calls" on Home.
+person they were with, from Coming up, and from "All your calls" on Home.
 
 ### 5.3 Primary User Journeys
 A. Bring in a person (by hand, from WhatsApp, or from an exported chat)
