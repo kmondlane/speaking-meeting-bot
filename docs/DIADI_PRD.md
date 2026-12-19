@@ -177,8 +177,8 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   Encrypted, private to you, and not read by Diadi
 
 **Write**
-- Suggested messages, each with its source, and one place for your message,
-  where Diadi can help with the words
+- One section: your message, where Diadi can help with the words, with the
+  suggested messages it can start from in it, each with its source
 - A message that answers one of theirs is a reply: their message is shown above
   it, and goes along as a quote when you copy it or open WhatsApp
 - A check on how a draft might land

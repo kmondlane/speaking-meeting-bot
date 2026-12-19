@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Heart, Scale, Target, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PartnerAvatar } from "@/components/partners";
 import { createTalk, getAccount, listPartners, parseError } from "@/lib/api";
 import type { FacilitatorPersona, Platform } from "@/types/talk";
 
@@ -144,10 +145,16 @@ export default function ScheduleTalkPage() {
                   aria-pressed={who === p.id}
                   onClick={() => setWho(p.id)}
                   className={cn(
-                    "min-h-11 rounded-full px-5 text-sm font-semibold transition-colors",
+                    "inline-flex min-h-11 items-center gap-2 rounded-full pl-2 pr-5 text-sm font-semibold transition-colors",
                     who === p.id ? "bg-primary text-primary-foreground" : "bg-primary/10 text-secondary hover:bg-primary/20",
                   )}
                 >
+                  <PartnerAvatar
+                    partnerId={p.id}
+                    name={p.name}
+                    hasPhoto={p.has_photo}
+                    className="h-7 w-7 bg-card text-sm"
+                  />
                   {p.name}
                 </button>
               ))}

@@ -13,6 +13,7 @@ import {
   removeSavedGoal,
 } from "@/lib/api";
 import type { GoalItem, GoalProposal, PartnerDetail } from "@/lib/api/types";
+import { PersonPicture } from "@/components/partners";
 import { usePartnerAnalysis } from "@/components/partners/analysis";
 import { WRITE_ABOUT_KEY, firstNameOf, writePath } from "@/components/write/suggestions";
 
@@ -132,7 +133,10 @@ export function GoalProposalCard({ proposal }: { proposal: GoalProposal }) {
           <Flag className="h-3.5 w-3.5" aria-hidden="true" />
           Suggested goal
         </span>
-        <span>With {proposal.partner_name}</span>
+        <span className="flex items-center gap-2 text-sm">
+          <PersonPicture partnerId={proposal.partner_id} name={proposal.partner_name} className="h-9 w-9 text-base" />
+          With {proposal.partner_name}
+        </span>
       </div>
       {editing ? (
         <form
@@ -297,7 +301,7 @@ export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
           className="rounded-[2rem] bg-card p-6 shadow-sm"
         >
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-secondary">
-            <Flag className="h-4 w-4" aria-hidden="true" />
+            <PersonPicture partnerId={partner.id} name={partner.name} className="h-9 w-9 text-base normal-case tracking-normal" />
             Your goal with {partner.name}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Only you see it, unless you bring it into a call.</p>

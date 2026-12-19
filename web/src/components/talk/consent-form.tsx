@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Shield, Eye, Pause, Lock } from "lucide-react";
+import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
 
 interface ConsentFormProps {
@@ -41,7 +43,10 @@ export function ConsentForm({
   isSubmitting = false,
   className,
 }: ConsentFormProps) {
-  const [inviteeName, setInviteeName] = React.useState("");
+  // Signed in, your account's name is there to start with, until you type.
+  const account = useQuery({ queryKey: ["account"], queryFn: getAccount, retry: false });
+  const [typedName, setTypedName] = React.useState<string | null>(null);
+  const inviteeName = typedName ?? account.data?.name ?? "";
   const fieldId = React.useId();
   const nameId = `invitee-name-${fieldId}`;
   const errorId = `name-error-${fieldId}`;
@@ -223,7 +228,8 @@ export function ConsentForm({
                 id={nameId}
                 placeholder="Enter your name"
                 value={inviteeName}
-                onChange={(e) => setInviteeName(e.target.value)}
+                autoComplete="name"
+                onChange={(e) => setTypedName(e.target.value)}
                 disabled={isSubmitting}
                 aria-describedby={error ? errorId : undefined}
               />

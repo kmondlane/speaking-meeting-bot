@@ -38,6 +38,8 @@ export interface Talk {
   goal: string;
   relationship_context: string;
   partner_name: string;
+  /** The creator's id for their partner; none on older calls. */
+  partner_id?: string | null;
   platform: Platform;
   meeting_url?: string;
   duration_minutes: number;
