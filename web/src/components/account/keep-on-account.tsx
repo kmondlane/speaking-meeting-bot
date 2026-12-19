@@ -42,7 +42,7 @@ export function KeepOnAccount({ talkId, inviteToken }: { talkId: string; inviteT
     return (
       <p className="flex items-center gap-2 rounded-card border p-4 text-sm">
         <CheckCircle2 className="h-4 w-4 text-status-active" aria-hidden="true" />
-        Kept on your account ({account.data.email}). You&apos;ll find it under Partners on any device.
+        Kept on your account ({account.data.email}). You&apos;ll find it under People on any device.
       </p>
     );
   }

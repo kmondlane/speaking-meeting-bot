@@ -16,7 +16,7 @@ interface SideRailProps {
 
 const NAV_ITEMS = [
   { href: "/hub", icon: Home, label: "Dashboard" },
-  { href: "/partners", icon: Users, label: "Partners" },
+  { href: "/partners", icon: Users, label: "People" },
   { href: "/events", icon: CalendarDays, label: "Events" },
   { href: "/goals", icon: Flag, label: "Goals" },
 ] as const;

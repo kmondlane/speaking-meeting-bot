@@ -47,17 +47,17 @@ This strategy document defines **WHO** Diadi serves and **WHY**. It is the autho
 
 **"Look after the relationships that matter to you."**
 
-*Proposed in version 1.3. Until then the vision line was "The AI that helps you have the conversations you've been avoiding." That line stays, as the message for the facilitated call (9.1, 9.2).*
+*Version 1.3. Until then the vision line was "The AI that helps you have the conversations you've been avoiding." That is still part of the vision, not the whole of it (decided 2026-12-19): it is the part the facilitated call is for (9.1, 9.2).*
 
 Diadi is for relationship health: how things are between you and each person you choose to bring in, and the small things that keep it good. Most of that is ordinary: answering, thanking, remembering, following through, getting back in touch. Some of it is hard: a disagreement, a decision for two, an apology, something put off for months. Diadi helps with the ordinary part privately, by message, and with the hard part by mediating: it joins the two people on a call as a neutral facilitator.
 
-**Where mediation sits.** It is one tool, for the harder conversations, and it is the part nobody else does (1.3). It was the whole product in version 1.0. The rest of this section describes it.
+**Where mediation sits.** It is one tool, for the harder conversations, and it is the part nobody else does (1.3). It is for when things are dire or very serious, so in a relationship that is going well it will rarely be used, and some pairs will never use it (decided 2026-12-19). It was the whole product in version 1.0. The rest of this section describes it.
 
 We are building the first real-time communication assistant that serves *relationships*, not individuals. When two people who care about each other struggle to communicate effectively—whether romantic partners, family members, or trusted colleagues—our product creates the conditions for better conversations by observing both participants and intervening only when genuinely helpful.
 
 ### 1.2 The Problem We Solve
 
-**The everyday problem.** Relationships are rarely lost in one conversation. They thin out: a message left unanswered, a thank-you not sent, something promised and not done, a gap that gets harder to close the longer it runs. The tools people have for this are their own memory and a chat history too long to reread. *This document has no figures for the everyday problem yet. The numbers below were gathered for version 1.0 and are all about the hard end; the everyday case needs its own research before anyone quotes a number for it (13.6).*
+**The everyday problem.** Relationships are rarely lost in one conversation. They thin out: a message left unanswered, a thank-you not sent, something promised and not done, a gap that gets harder to close the longer it runs. The tools people have for this are their own memory and a chat history too long to reread. *The numbers below were gathered for version 1.0 and are all about the hard end. What published research says about the everyday case is collected in [diadi-relationship-health-research.md](diadi-relationship-health-research.md), with how far each finding can be trusted. None of it is quoted here yet: several figures were checked against press coverage only, and it is evidence about the problem, not that Diadi helps (13.6).*
 
 **The hard-conversation problem.** People avoid difficult conversations with the people they care about most. This avoidance compounds into relationship damage:
 
@@ -251,7 +251,7 @@ The cells are examples, not rules. Friend and Co-Parent are in the product but w
 *Secondary (include if resources allow)*:
 4. **Close professional partners** (manager-report with difficult dynamics, mentors)
 
-Whether to lead with one relationship type outside the product is open (13.6).
+Whether to name one kind of relationship first when describing Diadi to people who haven't used it is open (13.6, item 15).
 
 **Explicitly OUT of Alpha Scope**:
 - Casual relationships (acquaintances, new connections). Close friends are in
@@ -1021,9 +1021,11 @@ SESSION END
 | **Diadi's part** | Keeps it in one place, with sources | Suggests and checks; never sends | Mostly listens; steps in rarely; never takes a side |
 | **What the other person needs** | Nothing | Nothing | To consent and join |
 
-**Where mediation sits:** at the far end, on purpose. It is offered when a step needs the two people talking (PRD 5.3), and it is there whenever someone wants it, but it is not what a new person is asked to do first. The facilitator's default role is the neutral one.
+**Where mediation sits:** at the far end, on purpose. It is for when things are dire or very serious. It is offered when a step needs the two people talking (PRD 5.3), and it is there whenever someone wants it, but it is not what a new person is asked to do first, and a relationship that is going well may never need it. The facilitator's default role is the neutral one.
 
-**Words.** "Relationship health" is the category, used in this document and outside the product. In the app the same thing is said plainly: "how things stand", "how you two are doing". It is a status in words with reasons, never a score (docs/diadi-relationship-health.md), and it is not medical health, which Diadi doesn't read or keep. "Mediation" describes what the call does; the app says "facilitator" and "call", and Diadi is not a professional or legal mediator. Whether the app should ever say "mediation" is open (13.6).
+**What follows from calls being rare** (decided 2026-12-19): nothing Diadi says about how things stand with someone can depend on calls alone, and nothing in the product should treat "no calls" as something missing. The status a pair shares still comes from their calls and check-ins (docs/diadi-relationship-health.md); how things stand for one person, day to day, has to be built from more than that (PRD 13). The same goes for how success is measured and what is charged for (13.6, item 20).
+
+**Words.** "Relationship health" is the category, used in this document and outside the product. In the app the same thing is said plainly: "how things stand", "how you two are doing". It is a status in words with reasons, never a score (docs/diadi-relationship-health.md), and it is not medical health, which Diadi doesn't read or keep. "Mediation" describes what the call does; the app says "facilitator" and "call", and Diadi is not a professional or legal mediator. The app does not say "mediation" (decided 2026-12-19).
 
 **What stays the same:** Diadi serves the relationship, not one side of it. The facilitated call is still what nobody else does (1.3). It is no longer the only way in: most days the right step is smaller than a call, and the first step shouldn't need the other person's agreement.
 
@@ -1371,27 +1373,36 @@ Pre-launch verification:
 13. **North star**: Does "Steps that helped" (10.1) replace "Conversations that felt better"?
     - *Open*: The definition itself, and how to ask whether a message helped, which isn't built
 
-### 13.6 Opened by Version 1.3 (not decided)
+### 13.6 Opened by Version 1.3
+
+Items 14, 16, 17 and 19 were decided on 2026-12-19. Items 15, 18 and 20 are open.
 
 14. **Relationship health without a call**: the pair's status comes only from calls and check-ins that both people agreed Diadi may remember. Someone who never has a call sees "Too early to tell" for everyone, under a product positioned on relationship health.
-    - *Options*: leave it as it is; hide the status until there is a call; or add a private read for one person, never shown to the other and never part of the shared status. No score in any of them
-    - *Recommendation*: decide before any public description of Diadi leans on "how you two are doing"
+    - *Decided*: calls are for when things are dire or very serious and will be rare in a good relationship, so how things stand has to rest on more than calls
+    - *Done so far*: Home and the People list no longer show "Too early to tell"; they say nothing until there is something to say
+    - *Not built, and still to design*: what "more than calls" is. A proposal is in PRD 13: a private read for one person, in facts with their sources, kept apart from the status the pair shares
 
-15. **Which relationship type to lead with outside the product**: section 4 keeps version 1.0's order for the call. The product itself now treats the five types the same.
-    - *Open*: one type to start with in go-to-market, or none
+15. **Who to describe Diadi to first** (open): when Diadi is described to people who haven't used it (a landing page, an invitation to test it, a first sentence said aloud), does it name one kind of relationship first, such as couples, or say "the relationships that matter to you" and list them all? The app treats the five types the same either way. Section 4 keeps version 1.0's order, which was drawn up for the call.
+    - *Why it matters*: one kind is easier to find people for and to write for; all five is truer to the product but harder to make specific
+    - *This week's user tests can inform it*: which relationships people bring in first (research page, section 8)
 
 16. **The word "mediation"**: used here for what the call does. It is also a profession, with legal meaning in some places.
-    - *Recommendation*: keep "facilitator" and "call" in the app; use "mediation" only in strategy and, if at all, in marketing after a legal read
+    - *Decided*: the app says "facilitator" and "call". "Mediation" stays in strategy, and goes into marketing only after a legal read
 
 17. **"Partners" in the navigation**: the list holds friends, family and colleagues too.
-    - *Recommendation*: rename it "People", the word the rest of the app uses
+    - *Decided and done*: it is called "People"
 
-18. **The everyday case has no evidence in this document**: sections 1.2 and 2 quote figures about conflict and avoided conversations only, and section 5 has no everyday personas.
-    - *Need*: research on the everyday problem and talks with early users before sections 2 and 5 are rewritten. Nothing was added to them in version 1.3
+18. **Evidence for the everyday case** (open): sections 1.2 and 2 quote figures about conflict and avoided conversations only, and section 5 has no everyday personas.
+    - *Done*: published research is collected in [diadi-relationship-health-research.md](diadi-relationship-health-research.md), with what each finding was checked against
+    - *Still needed*: the originals behind the figures marked "secondary" there, and what early users say, before sections 2 and 5 are rewritten. Nothing has been added to those sections
 
-19. **Vision line**: does "Look after the relationships that matter to you" replace "The AI that helps you have the conversations you've been avoiding" (1.1)?
+19. **Vision line**:
+    - *Decided*: "Look after the relationships that matter to you." The conversations people have been avoiding are still part of the vision, not the whole of it (1.1)
 
-20. **North star and pricing** (13.5) are still open. Relationship health makes "Steps that helped" the closer fit of the two north stars, and makes charging by call alone harder to justify; neither is decided here.
+20. **How success is measured, and what is charged for** (open; both are also in 13.5). Calls being rare bears on both:
+    - *The main measure* (10.1): version 1.0's was the share of calls that felt better than usual. If most people seldom or never have a call, that measure is silent about most of what Diadi does. Version 1.2 proposed "Steps that helped", which counts messages as well as calls; how to ask whether a message helped isn't built
+    - *Pricing* (9.4): the proposal limits the free tier partly by number of calls. If calls happen when things are at their worst, a limit on calls meets people at that moment. The alternative is to leave calls unmetered, or lightly metered, and charge for something used every day
+    - Neither is decided here
 
 ---
 
@@ -1582,4 +1593,4 @@ escalation_voice:
 | 1.0 | December 2025 | Product Strategy | Initial unified alpha strategy |
 | 1.1 | January 2026 | Product Strategy | Consolidated from DYADIC_ALPHA_MASTER_STRATEGY.md |
 | 1.2 | December 2026 | Product Strategy | People first: rewrote 9.1 (positioning), 9.4 (pricing, proposal) and 10.1 (north star, proposal); both are open in 13.5. Write and Call are equal ways to take a step; a goal is private until it's brought into a call |
-| 1.3 | December 2026 | Product Strategy | Relationship health (proposal): rewrote the purpose, 1.1 (vision), 4 (who it is for and the five relationship types) and 9.1 (positioning, the core promise, where mediation sits); notes on 1.2, 1.3, 5 and 9.2 that version 1.0's figures, map, personas and messages describe the facilitated call; open questions in 13.6. No figures or personas added |
+| 1.3 | December 2026 | Product Strategy | Relationship health (proposal): rewrote the purpose, 1.1 (vision), 4 (who it is for and the five relationship types) and 9.1 (positioning, the core promise, where mediation sits); notes on 1.2, 1.3, 5 and 9.2 that version 1.0's figures, map, personas and messages describe the facilitated call; open questions in 13.6. No figures or personas added. Decisions of 2026-12-19 recorded: calls are rare and for serious moments, so how things stand rests on more than calls; the list is "People"; the app doesn't say "mediation"; the avoided conversations are part of the vision, not all of it. Research for the everyday case collected in diadi-relationship-health-research.md |

@@ -153,7 +153,11 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
             </span>
           )}
         </span>
-        <HealthBadge health={partner.health} className="shrink-0" />
+        {/* How your calls have gone. Calls are rare, so for most people there is
+            nothing to say yet, and the card says nothing rather than "too early". */}
+        {partner.health.status !== "too_early" && (
+          <HealthBadge health={partner.health} className="shrink-0" />
+        )}
       </Link>
       {known && <p className="mt-3 text-xs font-medium text-muted-foreground">{known}</p>}
 

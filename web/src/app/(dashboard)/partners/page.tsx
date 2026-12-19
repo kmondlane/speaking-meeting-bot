@@ -31,7 +31,7 @@ export default function PartnersPage() {
     <div className="page page-wide space-y-6">
       <header>
         <div className="flex items-center gap-3">
-          <h1 className="mr-auto font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
+          <h1 className="mr-auto font-serif text-3xl font-semibold md:text-4xl">People</h1>
           <Link
             href="/partners/new"
             className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary text-sm sm:px-4 font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -42,7 +42,7 @@ export default function PartnersPage() {
           <AccountAvatar />
         </div>
         <p className="mt-2 max-w-prose text-muted-foreground">
-          How things are going with each person, from your check-ins and your calls.
+          Everyone you&apos;ve brought into Diadi. Open someone to see where things stand with them.
         </p>
       </header>
 
@@ -61,7 +61,7 @@ export default function PartnersPage() {
       {data && data.partners.length === 0 && (
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
-          title="No partners yet"
+          title="Nobody here yet"
           description="Add the people who matter to you: a partner, family, friends, people you work with. Each gets a page of their own, with how things stand and what to say next."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
@@ -85,7 +85,10 @@ export default function PartnersPage() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">{partner.name}</span>
-                        <HealthBadge health={partner.health} />
+                        {/* From calls only, so it shows once calls have something to say. */}
+                        {partner.health.status !== "too_early" && (
+                          <HealthBadge health={partner.health} />
+                        )}
                         {partner.unread_follow_ups > 0 && (
                           <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
                             {partner.unread_follow_ups} new {partner.unread_follow_ups === 1 ? "note" : "notes"}

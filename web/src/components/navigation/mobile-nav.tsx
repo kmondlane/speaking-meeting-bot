@@ -15,7 +15,7 @@ interface MobileNavProps {
 
 const BEFORE = [
   { href: "/hub", icon: Home, label: "Home" },
-  { href: "/partners", icon: Users, label: "Partners" },
+  { href: "/partners", icon: Users, label: "People" },
 ] as const;
 
 const AFTER = [

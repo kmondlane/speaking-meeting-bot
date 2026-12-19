@@ -53,7 +53,7 @@ function Account() {
           <CardContent className="space-y-3">
             <p className="text-sm text-muted-foreground">
               Right now your calls live in this browser. Sign in with your email to keep them,
-              your partners and your check-ins on any device. If you lose this device, signing in
+              your people and your check-ins on any device. If you lose this device, signing in
               again gets everything back.
             </p>
             {data.sign_in_available ? (
