@@ -109,7 +109,7 @@ export default function SettingsPage() {
   });
 
   return (
-    <div className="page page-narrow space-y-5">
+    <div className="page page-wide space-y-5">
       <Link
         href="/you"
         aria-label="Back to your profile"
@@ -119,34 +119,38 @@ export default function SettingsPage() {
       </Link>
       <h1 className="font-serif text-4xl font-bold">Settings</h1>
 
-      <Group title="Account">
-        <Row
-          href="/account"
-          icon={UserRound}
-          label="Personal info"
-          detail={account.data?.signed_in ? account.data.email ?? undefined : "Not signed in"}
-        />
-      </Group>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className="min-w-0 space-y-5">
+          <Group title="Account">
+            <Row
+              href="/account"
+              icon={UserRound}
+              label="Personal info"
+              detail={account.data?.signed_in ? account.data.email ?? undefined : "Not signed in"}
+            />
+          </Group>
 
-      <Group title="Data and privacy">
-        <Row href="/account#whatsapp" icon={Link2} label="Manage integrations" detail="WhatsApp" />
-        <div className="flex gap-3 py-3 text-sm">
-          <Lock className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <p>
-            Diadi keeps the messages of the people you bring in, encrypted on its server, and analyses
-            them for you. Only you see the analysis. It also keeps when they call you on WhatsApp.
-            Remove someone and Diadi deletes all of it.
-          </p>
+          <Group title="Data and privacy">
+            <Row href="/account#whatsapp" icon={Link2} label="Manage integrations" detail="WhatsApp" />
+            <div className="flex gap-3 py-3 text-sm">
+              <Lock className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p>
+                Diadi keeps the messages of the people you bring in, encrypted on its server, and analyses
+                them for you. Only you see the analysis. It also keeps when they call you on WhatsApp.
+                Remove someone and Diadi deletes all of it.
+              </p>
+            </div>
+          </Group>
         </div>
-      </Group>
 
-      <FacilitatorRole />
+        <FacilitatorRole />
+      </div>
 
       {account.data?.signed_in && (
         <>
           <Button
             type="button"
-            className="h-14 w-full rounded-full text-base"
+            className="h-14 w-full rounded-full text-base lg:w-auto lg:px-12"
             disabled={leave.isPending}
             onClick={() => leave.mutate()}
           >

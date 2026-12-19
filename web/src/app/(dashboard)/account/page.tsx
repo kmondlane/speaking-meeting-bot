@@ -27,8 +27,8 @@ function Account() {
   const { data, isLoading } = useQuery({ queryKey: ["account"], queryFn: getAccount });
 
   return (
-    <div className="page page-narrow space-y-6">
-      <h1 className="font-serif text-3xl font-semibold">Your account</h1>
+    <div className="page page-wide space-y-6">
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Your account</h1>
       <nav aria-label="You" className="-my-2 -ml-1 flex gap-2 text-sm">
         <Link href="/you" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
           Your profile
@@ -45,7 +45,7 @@ function Account() {
       {isLoading || !data ? null : data.signed_in ? (
         <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
       ) : (
-        <>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
         <Card>
           <CardHeader>
             <CardTitle className="font-serif text-xl">Sign in</CardTitle>
@@ -63,8 +63,11 @@ function Account() {
             )}
           </CardContent>
         </Card>
-        <WhatsAppIntegration />
-        </>
+        {/* Its heading sits above, so the two cards line up. */}
+        <div className="min-w-0 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-7">
+          <WhatsAppIntegration />
+        </div>
+        </div>
       )}
     </div>
   );
@@ -124,7 +127,7 @@ function SignedIn({ email, name }: { email: string; name: string }) {
   });
 
   return (
-    <>
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
       <Card>
         <CardContent className="space-y-4 pt-6">
           <p className="text-sm">
@@ -160,7 +163,9 @@ function SignedIn({ email, name }: { email: string; name: string }) {
       </Card>
 
       {/* Integrations before the delete card, which stays last. */}
-      <WhatsAppIntegration />
+      <div className="min-w-0 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-7">
+        <WhatsAppIntegration />
+      </div>
 
       <Card>
         <CardHeader>
@@ -200,7 +205,7 @@ function SignedIn({ email, name }: { email: string; name: string }) {
           )}
         </CardContent>
       </Card>
-    </>
+    </div>
   );
 }
 

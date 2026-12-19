@@ -1,5 +1,5 @@
-export { NavItem, NavItemButton } from "./nav-item";
-export type { NavItemProps, NavItemButtonProps } from "./nav-item";
+export { NavItem } from "./nav-item";
+export type { NavItemProps } from "./nav-item";
 
 export { SideRail } from "./side-rail";
 

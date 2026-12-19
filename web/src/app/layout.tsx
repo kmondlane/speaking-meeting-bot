@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Manrope, Noto_Serif } from "next/font/google";
 import "./globals.css";
 import { QueryProvider } from "@/providers/query-provider";
+import { RAIL_SCRIPT } from "@/components/navigation/rail-script";
 
 // Typefaces from the Stitch design export: Noto Serif for display, Manrope for body.
 const notoSerif = Noto_Serif({
@@ -35,10 +36,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    // The script below marks <html> before React sees it.
+    <html lang="en" suppressHydrationWarning>
       <body
         className={`${notoSerif.variable} ${manrope.variable} font-sans antialiased`}
       >
+        <script dangerouslySetInnerHTML={{ __html: RAIL_SCRIPT }} />
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

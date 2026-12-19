@@ -13,9 +13,7 @@
 'use client';
 
 import { useEffect, useCallback, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { ArrowLeft } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, endTalk, pauseTalk, resumeTalk, logError } from '@/lib/api';
 import { useTalkEvents } from '@/hooks/use-talk-events';
@@ -382,7 +380,7 @@ function TalkControls({
           ? `${partnerName} paused the facilitator. It comes back when you both agree.`
           : 'The facilitator is paused. It comes back when you both agree.';
   return (
-    <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
+    <div className="px-4 pb-2 pt-2 md:pb-[max(1rem,env(safe-area-inset-bottom))]">
       {pausedNote && (
         <p className="mb-2 text-center text-xs text-white/70" role="status">
           {pausedNote}
@@ -839,20 +837,12 @@ export default function LiveTalkPage() {
       }}
       onReturnToHub={() => router.push('/hub')}
     >
-    <div className="dark live-room flex h-[100dvh] flex-col bg-[#0e1012] text-white md:h-screen">
+    <div className="dark live-room flex h-full flex-col bg-[#0e1012] text-white md:h-screen">
       {/* Connection Status Banner */}
       <ConnectionStatusBanner connectionState={connectionState} reconnectCount={reconnectCount} />
 
       <div className="flex-1 overflow-y-auto">
-        {/* Phones have no app bar in here, so this is the way out that leaves the talk running. */}
-        <Link
-          href="/hub"
-          className="ml-2 mt-2 inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-medium text-white/80 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 md:hidden"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Home
-        </Link>
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 max-md:pt-1 sm:p-6 md:min-h-full md:justify-center">
+        <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 p-4 sm:p-6 md:min-h-full md:justify-center">
           {/* The room: no video tiles, the call itself is in the meeting app. */}
           <section
             aria-label="The room"

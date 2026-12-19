@@ -50,8 +50,8 @@ export default function PartnerHistoryPage() {
   };
 
   return (
-    <div className="page page-narrow flex flex-col">
-      <header className="flex items-center justify-between pb-6">
+    <div className="page page-wide flex flex-col">
+      <header className="flex items-center justify-between pb-6 lg:justify-start lg:gap-4">
         <Link
           href={`/partners/${id}`}
           aria-label={`Back to ${name}`}
@@ -68,7 +68,7 @@ export default function PartnerHistoryPage() {
       <h1 className="font-serif text-3xl font-bold leading-tight md:text-4xl">
         Sync history with <span className="text-primary">{name}</span>
       </h1>
-      <p className="mt-3 text-base leading-relaxed text-muted-foreground">
+      <p className="mt-3 max-w-prose text-base leading-relaxed text-muted-foreground">
         The more of your chat Diadi has, the better it can help you prepare. Only you see it.
       </p>
 
@@ -84,42 +84,46 @@ export default function PartnerHistoryPage() {
       )}
 
       {data && data.enabled && (
-        <>
-          <WhatsAppCard
-            history={data}
-            syncing={sync.isPending}
-            onSync={startSync}
-          />
-          {sync.error && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {parseError(sync.error).message}
-            </p>
-          )}
+        <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-x-10">
+          <div className="min-w-0">
+            <WhatsAppCard
+              history={data}
+              syncing={sync.isPending}
+              onSync={startSync}
+            />
+            {sync.error && (
+              <p role="alert" className="mt-3 text-sm text-destructive">
+                {parseError(sync.error).message}
+              </p>
+            )}
+          </div>
 
-          <Link
-            href={`/partners/${id}/history/export`}
-            className="mt-4 flex items-center gap-4 rounded-[2rem] border border-border/60 bg-card p-5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
-              <FileText className="h-6 w-6" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-lg font-bold">Add a chat export</span>
-              <span className="block text-sm text-muted-foreground">
-                {data.from_phone
-                  ? "For messages from before your phone was linked."
-                  : `Export your WhatsApp chat with ${name} and add it here.`}
+          <div className="min-w-0">
+            <Link
+              href={`/partners/${id}/history/export`}
+              className="flex items-center gap-4 rounded-[2rem] border border-border/60 bg-card p-5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
+                <FileText className="h-6 w-6" aria-hidden="true" />
               </span>
-            </span>
-          </Link>
+              <span className="min-w-0 flex-1">
+                <span className="block text-lg font-bold">Add a chat export</span>
+                <span className="block text-sm text-muted-foreground">
+                  {data.from_phone
+                    ? "For messages from before your phone was linked."
+                    : `Export your WhatsApp chat with ${name} and add it here.`}
+                </span>
+              </span>
+            </Link>
 
-          <p className="mt-8 flex gap-3 px-1 text-sm leading-relaxed text-muted-foreground">
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-            Diadi keeps these messages encrypted on its server, and only you see what it makes of
-            them. {name === "them" ? "They aren't" : `${name} isn't`} told. Remove{" "}
-            {name === "them" ? "them" : name} and Diadi deletes the messages.
-          </p>
-        </>
+            <p className="mt-8 flex gap-3 px-1 lg:mt-6 text-sm leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              Diadi keeps these messages encrypted on its server, and only you see what it makes of
+              them. {name === "them" ? "They aren't" : `${name} isn't`} told. Remove{" "}
+              {name === "them" ? "them" : name} and Diadi deletes the messages.
+            </p>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -139,7 +143,7 @@ function WhatsAppCard({
   return (
     <section
       aria-label="WhatsApp"
-      className="mt-8 rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
+      className="rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
     >
       <div className="flex items-center gap-4">
         <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#25D366]/15 text-[#128C4A]">

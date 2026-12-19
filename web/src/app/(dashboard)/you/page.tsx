@@ -96,7 +96,7 @@ export default function YouPage() {
   const { data, error, isLoading } = useQuery({ queryKey: ["profile"], queryFn: getProfile });
 
   return (
-    <div className="page page-narrow">
+    <div className="page page-wide">
       <header className="flex items-center justify-between">
         <Link
           href="/hub"
@@ -121,8 +121,10 @@ export default function YouPage() {
       )}
       {isLoading && <p className="mt-6 text-muted-foreground">Loading…</p>}
       {data && (
-        <>
-          <div className="mt-4 flex flex-col items-center text-center">
+        // On a laptop: you and your counts on the left, your calls on the right.
+        <div className="lg:mt-4 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
+          <div className="min-w-0 lg:row-span-2">
+          <div className="mt-4 flex flex-col items-center text-center lg:mt-0">
             <span
               aria-hidden="true"
               className="flex h-28 w-28 items-center justify-center rounded-full bg-primary/15 font-serif text-3xl text-primary ring-4 ring-background"
@@ -139,15 +141,16 @@ export default function YouPage() {
           </div>
 
           <Counts profile={data} />
+          </div>
 
-          <section aria-label="Coming up" className="mt-8">
+          <section aria-label="Coming up" className="mt-8 min-w-0 lg:col-start-2 lg:mt-0">
             <h2 className="font-serif text-2xl">Coming up</h2>
             {data.active.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">No calls set up.</p>
             ) : (
-              <ul className="-mx-4 mt-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+              <ul className="-mx-4 mt-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 lg:mx-0 lg:grid lg:grid-cols-2 lg:overflow-visible lg:px-0">
                 {data.active.map((talk) => (
-                  <li key={talk.talk_id} className="w-64 shrink-0 snap-start">
+                  <li key={talk.talk_id} className="w-64 shrink-0 snap-start lg:w-auto">
                     <Link
                       href={talkHref(talk)}
                       className="flex h-full flex-col rounded-3xl bg-card p-5 shadow-sm hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -164,7 +167,7 @@ export default function YouPage() {
             )}
           </section>
 
-          <section aria-label="Recent calls" className="mt-8">
+          <section aria-label="Recent calls" className="mt-8 min-w-0 lg:col-start-2">
             <h2 className="font-serif text-2xl">Recent calls</h2>
             {data.recent.length === 0 ? (
               <p className="mt-3 text-sm text-muted-foreground">Calls you&apos;ve had will show here, with their recaps.</p>
@@ -188,7 +191,7 @@ export default function YouPage() {
               </ul>
             )}
           </section>
-        </>
+        </div>
       )}
     </div>
   );

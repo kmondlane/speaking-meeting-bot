@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus, Users } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/common";
+import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
 import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { listPartners, parseError, shouldRetryQuery } from "@/lib/api";
@@ -27,17 +28,18 @@ export default function PartnersPage() {
   });
 
   return (
-    <div className="page page-default space-y-6">
+    <div className="page page-wide space-y-6">
       <header>
-        <div className="flex items-center justify-between gap-4">
-          <h1 className="font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
+        <div className="flex items-center gap-3">
+          <h1 className="mr-auto font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
           <Link
             href="/partners/new"
-            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary text-sm sm:px-4 font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add someone
+            <Plus className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Add someone</span>
           </Link>
+          <AccountAvatar />
         </div>
         <p className="mt-2 max-w-prose text-muted-foreground">
           How things are going with each person, from your check-ins and your calls.
@@ -66,14 +68,14 @@ export default function PartnersPage() {
       )}
 
       {data && data.partners.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
           {data.partners.map((partner) => (
             <li key={partner.id}>
               <Link
                 href={`/partners/${partner.id}`}
-                className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="block h-full rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Card className="hover:bg-muted/40 transition-colors">
+                <Card className="h-full hover:bg-muted/40 transition-colors">
                   <CardContent className="flex items-center gap-4 py-4">
                     <PartnerAvatar
                       partnerId={partner.id}

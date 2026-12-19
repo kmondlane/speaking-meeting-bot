@@ -44,14 +44,14 @@ export function SearchBar({
 }: SearchBarProps) {
   return (
     <div className={cn("relative", className)}>
-      <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" />
       <Input
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="pl-10"
+        className="rounded-full border-border bg-card pl-11 shadow-sm"
       />
     </div>
   );

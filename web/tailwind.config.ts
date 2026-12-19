@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   darkMode: ["class"],
@@ -135,7 +136,17 @@ const config: Config = {
   		}
   	}
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    // The side rail is open: because you opened it, or because the window is
+    // wide and you haven't chosen (components/navigation/use-rail.ts).
+    plugin(({ addVariant }) =>
+      addVariant("rail-open", [
+        'html[data-rail="open"] &',
+        "@media (min-width: 1400px) { html:not([data-rail]) & }",
+      ]),
+    ),
+  ],
 };
 
 export default config;

@@ -2494,10 +2494,13 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
         await expect(alice.get_by_role("link", name="Events")).to_be_visible()
-        # Where the round "New Talk" button was: Call and Write.
+        # Where the round "New Talk" button was: one button for Write and Call.
+        await alice.get_by_role("button", name="New message or call").click()
         start = alice.get_by_role("group", name="Start something")
         await expect(start.get_by_role("link", name="Call")).to_have_attribute("href", "/talks/new")
         await expect(start.get_by_role("link", name="Write")).to_have_attribute("href", "/write")
+        await alice.keyboard.press("Escape")
+        await expect(start).to_have_count(0)
         await expect(alice.get_by_role("link", name="New Talk")).to_have_count(0)
         await expect(alice.get_by_role("navigation", name="Main navigation")).to_be_hidden()
 
