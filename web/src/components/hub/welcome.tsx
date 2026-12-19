@@ -12,6 +12,10 @@ import { getWhatsAppLink } from "@/lib/api";
  * welcome design, so this follows its first-run Integrations screen
  * (partner_profile_david_10): a serif headline, a line of explanation, one
  * green card for the main step, and a quiet privacy note at the foot.
+ *
+ * The order is the product's: bringing people in leads, the two everyday
+ * ways in sit under it, and the call stands apart below them as the step for
+ * a harder conversation.
  */
 export function Welcome() {
   // Once this Diadi's WhatsApp is linked, its owner goes straight to picking
@@ -34,9 +38,9 @@ export function Welcome() {
         Welcome to Diadi
       </h1>
       <p className="mt-3 max-w-[340px] text-sm leading-relaxed text-muted-foreground">
-        Start with the people who matter. Diadi helps you talk things through with the people
-        closest to you, and each one gets a page of their own: how you&apos;re doing, what
-        to say next, and the calls you have together.
+        Diadi helps you look after the relationships that matter to you: a partner, family,
+        friends, the people you work with. Each person gets a page of their own: how things
+        stand between you, what&apos;s worth remembering, and what to say next.
       </p>
       <div className="mt-2">
         <AccountChip />
@@ -58,9 +62,6 @@ export function Welcome() {
           <span className="mb-6 rounded-2xl border border-white/10 bg-white/20 p-4 backdrop-blur-sm">
             <MessageCircle className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />
           </span>
-          <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.2em] opacity-70">
-            Get started
-          </span>
           <span className="mb-3 font-serif text-2xl font-bold">
             Bring in my people from WhatsApp
           </span>
@@ -74,17 +75,34 @@ export function Welcome() {
         </span>
       </Link>
 
-      <div className="mt-6 grid w-full grid-cols-3 gap-3">
+      <div className="mt-4 grid w-full grid-cols-2 gap-3">
         <QuietChoice href="/partners/new" icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}>
           Add someone yourself
         </QuietChoice>
         <QuietChoice href="/write" icon={<PenLine className="h-5 w-5" aria-hidden="true" />}>
           Write a message
         </QuietChoice>
-        <QuietChoice href="/talks/new" icon={<Phone className="h-5 w-5" aria-hidden="true" />}>
-          Plan a call
-        </QuietChoice>
       </div>
+
+      {/* Apart from the everyday ways in, and quieter: most days a message is enough. */}
+      <Link
+        href="/talks/new"
+        className="group mt-8 flex w-full items-center gap-4 rounded-2xl border border-border bg-accent/60 px-5 py-4 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      >
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-card text-primary">
+          <Phone className="h-5 w-5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Plan a call</span>
+          <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">
+            For the harder conversations. Diadi joins you both as a neutral facilitator.
+          </span>
+        </span>
+        <ArrowRight
+          className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          aria-hidden="true"
+        />
+      </Link>
 
       <p className="mt-12 flex max-w-[300px] flex-col items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
         <Lock className="h-5 w-5" aria-hidden="true" />

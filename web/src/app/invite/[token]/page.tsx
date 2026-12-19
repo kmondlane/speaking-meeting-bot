@@ -307,6 +307,12 @@ export default function InvitePage() {
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
           />
+          {/* Who is asking, for someone who has never heard of Diadi. */}
+          <p className="mt-8 max-w-lg text-center text-sm leading-relaxed text-muted-foreground">
+            Diadi helps people look after the relationships that matter to them. A facilitated
+            call gives the two of you a neutral third party: an AI that mostly listens, steps in
+            rarely, and shows you both the same thing.
+          </p>
         </main>
       </div>
 
@@ -325,10 +331,10 @@ export default function InvitePage() {
               {getCreatorName()} has invited you to a facilitated call on Diadi.
             </p>
             <p className="text-sm text-muted-foreground">
-              Diadi helps you have difficult conversations with the people you
-              care about. Our AI facilitator observes your conversation and
-              offers gentle guidance when needed&mdash;always visible to both of
-              you.
+              Diadi helps people look after the relationships that matter to
+              them. A facilitated call gives the two of you a neutral third
+              party: an AI that mostly listens, steps in rarely, and shows you
+              both the same thing.
             </p>
           </div>
         </div>
