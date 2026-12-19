@@ -1124,7 +1124,9 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     opened = await open_messages(partner_id, cited)
     # A message that can't be opened can't be checked for health.
     readable = [p for p in kept["dates"] if all(c in opened for c in p["cites"])]
-    shown = await _shown_keep(partner_id, {"keep_in_mind": [], "dates": readable}, opened)
+    # Only the dates are wanted: every other kind of point goes in empty.
+    only_dates = {**dict.fromkeys(kept, []), "dates": readable}
+    shown = await _shown_keep(partner_id, only_dates, opened)
     out["dates"] = shown["dates"]
     suggestions = (
         await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
