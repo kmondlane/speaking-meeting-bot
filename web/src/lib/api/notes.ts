@@ -1,6 +1,7 @@
 /** What to keep in mind about someone. Only you see any of it. */
 import { apiRequest } from "./client";
-import type { PartnerNote, PartnerNotes } from "./types";
+import { fetchFile, fileBody } from "./files";
+import type { PartnerFile, PartnerFiles, PartnerNote, PartnerNotes } from "./types";
 
 function path(partnerId: string, rest: string): string {
   return `/partners/${encodeURIComponent(partnerId)}/${rest}`;
@@ -25,6 +26,22 @@ export function removePartnerNote(partnerId: string, noteId: string): Promise<vo
   return apiRequest<void>(path(partnerId, `notes/${encodeURIComponent(noteId)}`), {
     method: "DELETE",
   });
+}
+
+export function listPartnerFiles(partnerId: string): Promise<PartnerFiles> {
+  return apiRequest<PartnerFiles>(path(partnerId, "files"));
+}
+
+export async function addPartnerFile(partnerId: string, file: File): Promise<PartnerFile> {
+  return apiRequest<PartnerFile>(path(partnerId, "files"), { method: "POST", body: await fileBody(file) });
+}
+
+export function fetchPartnerFile(partnerId: string, file: PartnerFile): Promise<Blob> {
+  return fetchFile(path(partnerId, `files/${encodeURIComponent(file.id)}/content`), file);
+}
+
+export function removePartnerFile(partnerId: string, fileId: string): Promise<void> {
+  return apiRequest<void>(path(partnerId, `files/${encodeURIComponent(fileId)}`), { method: "DELETE" });
 }
 
 /** Put away, for good, something Diadi took from your chat. */

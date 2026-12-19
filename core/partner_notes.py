@@ -2,8 +2,9 @@
 
 The "Keep in mind" section of a person's page (Kris, 2026-12-18) has two
 kinds of line. Some come from your chat with them: they are part of Diadi's
-read (core/chat_analysis.py, "keep_in_mind"), each citing the messages it
-rests on. The others you write yourself, and those live here.
+read (core/chat_analysis.py, "getting_on", "keep_in_mind" and "dates"), each
+citing the messages it rests on. The others you write yourself, and those live
+here; files you add are in core/partner_files.py.
 
 Notes are kept encrypted with the chat key, and go when the person is
 removed. Forgetting someone's chat leaves them: they are your words, not the
