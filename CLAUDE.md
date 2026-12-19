@@ -133,6 +133,9 @@ FastAPI Server (app/main.py:7014)
 │   └── your own encrypted notes about a partner; what the chat shows comes
 │       with the read (core/chat_analysis.py, "keep_in_mind" and "dates").
 │       core/keep_rules.py: no health facts, and only dates a message gives
+├── Personal suggestions (core/personal.py)
+│   └── suggested messages, drafts and goals must name something from the chat,
+│       in the owner's own voice there; otherwise Diadi says there isn't enough
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)

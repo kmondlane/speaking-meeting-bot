@@ -3,10 +3,11 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, Check, ArrowRight, PenLine, Plus, Search, UserRound } from "lucide-react";
+import { CalendarDays, Check, ArrowRight, PenLine, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
+import { PersonPicture } from "@/components/partners";
 import { AddGoal } from "@/components/goals/add-goal";
 import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
 import { listGoals, parseError, postFollowUp } from "@/lib/api";
@@ -203,9 +204,12 @@ function NextGoal({ goal }: { goal: GoalItem }) {
   return (
     <section aria-label="Next up" className="rounded-[2rem] bg-foreground p-6 text-background shadow-lg">
       <p className="text-xs font-bold uppercase tracking-widest opacity-70">Next up · {where(goal)}</p>
-      <h2 className="mt-3 font-serif text-2xl font-bold">
-        {goal.partner_name}: {goal.goal}
-      </h2>
+      <div className="mt-3 flex items-start gap-4">
+        <PersonPicture partnerId={goal.partner_id} name={goal.partner_name} className="bg-background text-foreground" />
+        <h2 className="min-w-0 flex-1 self-center font-serif text-2xl font-bold [overflow-wrap:anywhere]">
+          {goal.partner_name}: {goal.goal}
+        </h2>
+      </div>
       <Link
         href={goal.open_path}
         className="mt-5 inline-flex min-h-12 items-center gap-2 rounded-full bg-background px-6 text-sm font-bold uppercase tracking-wide text-foreground hover:opacity-90"
@@ -225,8 +229,8 @@ function GoalCard({ goal }: { goal: GoalItem }) {
       className={cn("rounded-[2rem] bg-card p-6 shadow-sm", done && "opacity-70")}
     >
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1">
-          <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="flex items-center gap-2 text-sm">
+          <PersonPicture partnerId={goal.partner_id} name={goal.partner_name} className="h-9 w-9 text-base" />
           With {goal.partner_name}
         </span>
         <span className="flex items-center gap-1">

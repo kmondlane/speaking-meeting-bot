@@ -68,7 +68,7 @@ export function KindTag({ kind, className }: { kind: SuggestionKind; className?:
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider text-secondary",
+        "inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-secondary",
         className,
       )}
     >

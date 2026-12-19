@@ -38,6 +38,8 @@ export interface Talk {
   goal: string;
   relationship_context: string;
   partner_name: string;
+  /** The creator's id for their partner; none on older calls. */
+  partner_id?: string | null;
   platform: Platform;
   meeting_url?: string;
   duration_minutes: number;
@@ -804,8 +806,10 @@ export interface MessageDrafts {
   /** "help": your words or the chat show someone may be at risk. */
   status: "ready" | "no_model" | "failed" | "help";
   uses_chat: boolean;
-  drafts: { text: string; why: string; reply_to?: string | null }[];
-  /** The messages the drafts answer, by id. */
+  drafts: { text: string; why: string; reply_to?: string | null; cites: string[] }[];
+  /** Set when there was nothing specific to write from: what to add. */
+  missing?: string | null;
+  /** The messages the drafts answer or were made from, by id. */
   quotes: Record<string, CitedMessage>;
   /** Set when this goes better out loud: the drafts then ask for a talk. */
   live: { reason: string; goal: string } | null;

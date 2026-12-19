@@ -1837,6 +1837,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("link", name="Plan a call with Dana").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        # Typing the start of a name offers your people; picking one fills it in.
+        # Until then it's someone else, who doesn't get Dana's description.
+        await alice.locator("#partnerName").fill("Da")
+        await expect(alice.get_by_role("button", name="Dana", exact=True)).to_have_attribute("aria-pressed", "false")
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
+        await alice.get_by_role("option", name=re.compile("Dana")).click()
+        await expect(alice.locator("#partnerName")).to_have_value("Dana")
         if not await alice.locator("#creatorName").input_value():
             await alice.locator("#creatorName").fill("Alice")
         # What Alice wrote about Dana is already there for her to edit.
@@ -1940,7 +1947,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
         message = alice.locator("#your-message")
         await expect(message).to_have_value("Yes, still on for Sunday! We'll bring the kids.", timeout=WAIT)
+        # One section: what Diadi suggests is in with the message, and the
+        # words it started from aren't shown a second time.
+        section = alice.get_by_role("region", name="Your message")
+        await expect(section.get_by_test_id("suggestion")).to_have_count(1)
         await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
+        await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens WhatsApp with the text, and no
         # number is in the link (phone numbers never go in URLs).
@@ -1978,6 +1990,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")
         await alice.get_by_role("button", name="Don't send it as a reply").click()
         await expect(replying).to_have_count(0)
+        # Words that fit anyone, with nothing from the chat to make them about
+        # Dana: Diadi asks rather than padding.
+        await message.fill("Spend more time on shared interests")
+        await alice.get_by_role("button", name="Help me word it").click()
+        missing = drafts.get_by_test_id("draft-missing")
+        await expect(missing).to_contain_text("What would you like to do with Dana?", timeout=WAIT)
+        await expect(drafts).not_to_contain_text("We should spend more time together!")
+        await _midshot(alice, walk, "write-missing")
         await message.fill("Tell Dana she was wrong about the rota")
         await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)
@@ -2115,6 +2135,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # It is about Dana: picking someone else doesn't carry it to them.
         await alice.get_by_role("button", name="Back", exact=True).click()
         await alice.get_by_role("button", name="Eli", exact=True).click()
+        # Neither is what she wrote about Dana: Eli has no description yet.
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
+        await alice.locator("#relationshipContext").fill("My neighbour")
         await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("", timeout=WAIT)
 

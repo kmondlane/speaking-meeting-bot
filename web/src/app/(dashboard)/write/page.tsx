@@ -14,6 +14,7 @@ import {
   MessageCircle,
   PenLine,
   Phone,
+  RotateCcw,
   Sparkles,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
   SuggestionsState,
   WRITE_ABOUT_KEY,
   YouSend,
+  callWarranted,
   firstNameOf,
   suggestionAction,
   writePath,
@@ -63,9 +65,9 @@ const MAX_MESSAGE = 1500;
 
 /**
  * Write: the first of the navigation's two buttons (Write and Call).
- * Pick someone, then find the words with Diadi's help: what it suggests from
- * your chat, and one place for your message, where Diadi can word it for you
- * and check how it might land. A message that answers one of theirs is shown,
+ * Pick someone, then find the words with Diadi's help, all in one section:
+ * what it suggests from your chat is where your message can start, and Diadi
+ * can word it for you and check how it might land. A message that answers one of theirs is shown,
  * copied and opened as a reply to it. Diadi never sends anything; you send it from your own
  * WhatsApp. Only you see any of it.
  */
@@ -286,8 +288,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     edit(words);
     setFrom(suggestion);
     setReplyTo(to);
-    box.current?.focus();
-    box.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+    box.current?.focus({ preventScroll: true });
+    // The other suggestions move below the message: scroll once they have.
+    requestAnimationFrame(() =>
+      box.current?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
   };
 
   // Arriving from a suggestion ("Write it" on the person's page or home):
@@ -341,11 +346,25 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const outgoing = withQuote(text, quoting ? replyTo : null);
   const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
 
-  // On a laptop: what Diadi suggests on the left, the message itself beside it.
-  // With nothing suggested, the message has the page to itself.
+  // The suggestion the message started from stays with it, above the box; the
+  // others wait below. With none picked, they're all where you could start.
+  const suggestions = ready?.suggestions ?? [];
+  const picked = suggestions.find((s) => s.id === from?.id);
+  const others = suggestions.filter((s) => s !== picked);
+  const ideas = ready && others.length > 0 && (
+    <Ideas
+      partner={partner}
+      analysis={ready}
+      suggestions={others}
+      title={picked ? "Or start from" : "Diadi suggests"}
+      onUse={use}
+      onCall={startTalk}
+    />
+  );
+
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-x-10 lg:has-[>[data-ideas]:empty]:max-w-3xl lg:has-[>[data-ideas]:empty]:grid-cols-1">
-      <header className="flex items-center gap-4 lg:col-span-full">
+    <div className="max-w-3xl space-y-6">
+      <header className="flex items-center gap-4">
         <PartnerAvatar
           partnerId={partner.id}
           name={partner.name}
@@ -360,27 +379,55 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         </div>
       </header>
 
-      <div data-ideas className="min-w-0 space-y-6 empty:hidden">
-      {ready && <Suggested partner={partner} analysis={ready} picked={from?.id} onUse={use} />}
-      {analysis?.status === "reading" && (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-          <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-          Diadi is reading your chat with {first}…
-        </p>
-      )}
-
-      </div>
-
       <section
         aria-labelledby="your-message-title"
-        className="min-w-0 rounded-[2rem] border border-primary/20 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)] lg:sticky lg:top-10"
+        className="rounded-[2rem] border border-primary/20 bg-card p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] sm:p-6"
       >
-        <Label htmlFor="your-message" id="your-message-title" className="font-serif text-xl font-semibold">
-          Your message
-        </Label>
+        <h2 id="your-message-title">
+          <Label htmlFor="your-message" className="font-serif text-xl font-semibold">
+            Your message
+          </Label>
+        </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Write it as it comes. Diadi can help with the words.
         </p>
+        <div className="mt-4 space-y-4 empty:hidden">
+          {analysis?.status === "reading" && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+              Diadi is reading your chat with {first}…
+            </p>
+          )}
+          {ready && suggestions.length === 0 && <NoIdeas partner={partner} analysis={ready} />}
+          {ready?.heated && suggestions.length > 0 && (
+            <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
+              Your last messages with {first} are tense. Working that out by text tends to make it
+              worse, so Diadi only suggests ways to mend it or to talk.
+            </p>
+          )}
+          {ready && picked && (
+            <div data-testid="suggestion" className="rounded-2xl bg-primary/5 p-4">
+              <IdeaReason partner={partner} analysis={ready} suggestion={picked} />
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                {text !== picked.draft && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      use(picked.draft, picked, replyTarget(picked.reply_to, ready.quotes))
+                    }
+                    className={IDEA_ACTION}
+                  >
+                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                    Put it back
+                  </button>
+                )}
+                <PlanCall suggestion={picked} onCall={startTalk} />
+                <Dismiss partnerId={partner.id} suggestion={picked} />
+              </div>
+            </div>
+          )}
+          {!picked && ideas}
+        </div>
         {about && (
           <p className="mt-3 flex items-start gap-2 rounded-2xl bg-muted/60 px-4 py-2 text-sm" data-testid="write-about">
             <span className="min-w-0 flex-1 self-center">
@@ -524,6 +571,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             )}
           </div>
         )}
+        {picked && ideas && <div className="mt-6 border-t border-border pt-6">{ideas}</div>}
         <YouSend name={partner.name} className="mt-4" />
       </section>
     </div>
@@ -556,57 +604,96 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
   );
 }
 
-/** What Diadi suggests from your chat, each with its reason and its sources. */
-function Suggested({
+const IDEA_ACTION =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** Why there is nothing to start from, when there is a reason to give. */
+function NoIdeas({ partner, analysis }: { partner: PartnerDetail; analysis: ChatAnalysis }) {
+  if (analysis.drafts && !analysis.safety && !analysis.muted && !analysis.wrote_since) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="suggestions-none">
+        Diadi has nothing specific to suggest from your chat with {firstNameOf(partner.name)} right
+        now. Start from your own words, and it can help with the wording.
+      </p>
+    );
+  }
+  return <SuggestionsState partner={partner} analysis={analysis} />;
+}
+
+/** What a suggestion is for, why, and the messages it comes from. */
+function IdeaReason({
   partner,
   analysis,
-  picked,
-  onUse,
+  suggestion,
 }: {
   partner: PartnerDetail;
   analysis: ChatAnalysis;
-  picked?: string;
-  onUse: (draft: string, suggestion: MessageSuggestion, replyTo: ReplyTarget | null) => void;
+  suggestion: MessageSuggestion;
 }) {
-  const startTalk = useStartTalkWithGoal(partner.id);
-  const first = firstNameOf(partner.name);
-  if (analysis.suggestions.length === 0) {
-    return <SuggestionsState partner={partner} analysis={analysis} />;
-  }
   return (
-    <section aria-labelledby="suggested-title" className="space-y-3">
-      <h2
-        id="suggested-title"
-        className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
-      >
-        Diadi suggests
-      </h2>
-      {analysis.heated && (
-        <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
-          Your last messages with {first} are tense. Working that out by text tends to make it
-          worse, so Diadi only suggests ways to mend it or to talk.
-        </p>
-      )}
-      <ul className="space-y-3">
-        {analysis.suggestions.map((suggestion) => {
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <KindTag kind={suggestion.kind} />
+        <h3 className="font-serif text-lg font-semibold">
+          {suggestionAction(suggestion.kind, partner.name)}
+        </h3>
+      </div>
+      <p className="mt-2 text-sm leading-relaxed">{suggestion.reason}</p>
+      <Sources point={suggestion} analysis={analysis} name={partner.name} />
+    </>
+  );
+}
+
+/** A call, beside the suggestions that need one. */
+function PlanCall({
+  suggestion,
+  onCall,
+}: {
+  suggestion: MessageSuggestion;
+  onCall: (goal?: string | null) => void;
+}) {
+  if (!callWarranted(suggestion.kind)) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onCall(suggestion.goal ?? null)}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Phone className="h-4 w-4" aria-hidden="true" />
+      Plan the call
+    </button>
+  );
+}
+
+/** Messages your own could start from, each with its reason and its sources. */
+function Ideas({
+  partner,
+  analysis,
+  suggestions,
+  title,
+  onUse,
+  onCall,
+}: {
+  partner: PartnerDetail;
+  analysis: ChatAnalysis;
+  suggestions: MessageSuggestion[];
+  title: string;
+  onUse: (draft: string, suggestion: MessageSuggestion, replyTo: ReplyTarget | null) => void;
+  onCall: (goal?: string | null) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm font-semibold text-muted-foreground">{title}</p>
+      <ul aria-label={title} className="space-y-3">
+        {suggestions.map((suggestion) => {
           const replyTo = replyTarget(suggestion.reply_to, analysis.quotes);
           return (
             <li
               key={suggestion.id}
               data-testid="suggestion"
-              className={cn(
-                "rounded-[24px] bg-card p-5 shadow-card",
-                picked === suggestion.id && "ring-2 ring-primary/40",
-              )}
+              className="rounded-2xl border border-border/60 p-4"
             >
-              <div className="flex flex-wrap items-center gap-2">
-                <KindTag kind={suggestion.kind} />
-                <h3 className="font-serif text-lg font-semibold">
-                  {suggestionAction(suggestion.kind, partner.name)}
-                </h3>
-              </div>
-              <p className="mt-2 text-sm leading-relaxed">{suggestion.reason}</p>
-              <Sources point={suggestion} analysis={analysis} name={partner.name} />
+              <IdeaReason partner={partner} analysis={analysis} suggestion={suggestion} />
               <blockquote className="mt-2 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
                 {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
                 {suggestion.draft}
@@ -615,28 +702,19 @@ function Suggested({
                 <button
                   type="button"
                   onClick={() => onUse(suggestion.draft, suggestion, replyTo)}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className={IDEA_ACTION}
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   Use this
                 </button>
-                {(suggestion.kind === "ask_talk" || suggestion.kind === "repair") && (
-                  <button
-                    type="button"
-                    onClick={() => startTalk(suggestion.goal ?? null)}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Phone className="h-4 w-4" aria-hidden="true" />
-                    Plan the call
-                  </button>
-                )}
+                <PlanCall suggestion={suggestion} onCall={onCall} />
                 <Dismiss partnerId={partner.id} suggestion={suggestion} />
               </div>
             </li>
           );
         })}
       </ul>
-    </section>
+    </div>
   );
 }
 
@@ -689,7 +767,18 @@ function Drafts({
               </button>
             </div>
           )}
-          {result.drafts.length === 0 && !result.live && (
+          {result.missing && (
+            <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-missing">
+              <p>
+                {result.uses_chat
+                  ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
+                  : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
+              </p>
+              <p className="mt-1 font-semibold">{result.missing}</p>
+              <p className="mt-1 text-muted-foreground">Add it to your message above and ask again.</p>
+            </div>
+          )}
+          {result.drafts.length === 0 && !result.live && !result.missing && (
             <p className="text-sm text-muted-foreground">
               Diadi had nothing to suggest for that. Try saying a little more.
             </p>
@@ -698,9 +787,10 @@ function Drafts({
             const replyTo = replyTarget(item.reply_to, result.quotes);
             return (
               <div key={item.text} className="rounded-2xl border border-border/60 p-4">
-                <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">{item.why}</p>
-                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mt-2" />}
-                <p className="mt-1 font-serif text-base leading-snug">{item.text}</p>
+                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
+                <p className="font-serif text-base leading-snug">{item.text}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{item.why}</p>
+                <Sources point={item} analysis={result} name={partner.name} />
                 <button
                   type="button"
                   onClick={() => onUse(item.text, replyTo)}
@@ -714,7 +804,7 @@ function Drafts({
           })}
           <p className="text-xs text-muted-foreground">
             {result.uses_chat
-              ? `Diadi read your latest messages with ${first} to sound like you. Nothing you asked here is kept.`
+              ? `Diadi read your latest messages with ${first} for what to say and how you say it. Nothing you asked here is kept.`
               : "Written from your words alone. Nothing you asked here is kept."}
           </p>
         </div>

@@ -1505,6 +1505,9 @@ class MessageDraft(BaseModel):
     text: str
     why: str
     reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
+    cites: List[str] = Field(
+        default_factory=list, description="Ids of the messages it was made from"
+    )
 
 
 class BetterLive(BaseModel):
@@ -1520,8 +1523,11 @@ class MessageDrafts(BaseModel):
     uses_chat: bool = False
     drafts: List[MessageDraft] = Field(default_factory=list)
     live: Optional[BetterLive] = None
+    missing: Optional[str] = Field(
+        None, description="Set when nothing specific was found to write from: what to add"
+    )
     quotes: Dict[str, CitedMessage] = Field(
-        default_factory=dict, description="The messages the drafts answer, by id"
+        default_factory=dict, description="The messages the drafts answer or cite, by id"
     )
 
 

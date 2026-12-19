@@ -88,6 +88,10 @@ class _ChatRead:
         await asyncio.sleep(float(os.environ.get("STANDIN_READ_DELAY", "0")))
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
         first, last = ids[:1], ids[-1:]
+        # A goal must name something from the message it cites.
+        sunday = re.findall(
+            r"^(m\d+) .*Sunday", kwargs["messages"][1]["content"], re.MULTILINE
+        )[-1:] or last
         answer = {
             "insight": {"text": "Plans with the kids come up most between you.", "cites": first + last},
             "focus": {"title": "Sunday plans", "text": "Agree the next family Sunday early.", "cites": last},
@@ -97,14 +101,14 @@ class _ChatRead:
                     "why": "Sundays keep coming up, and settling one saves the back and forth.",
                     "way": "message",
                     "goal": "Agree on a regular Sunday together",
-                    "cites": last,
+                    "cites": sunday,
                 }
             ],
             "summary": {"text": "You make plans together, often about the kids.", "cites": first + last},
             "proposed_goal": {
                 "goal": "Agree on a regular Sunday together",
                 "why": "It keeps coming up.",
-                "cites": last,
+                "cites": sunday,
             },
             "keep_in_mind": [
                 {"text": "Dana plans ahead and likes to know the time.", "cites": last, "health": False},
@@ -159,7 +163,20 @@ class _Coach:
         if "write a WhatsApp message" in system:
             # Drafting what someone wants to say (core/message_drafts.py).
             hard = "wrong" in user.lower()
+            if "wants to say: Spend more time" in user:
+                # What a model that missed the rule might say to a goal that
+                # fits anyone: it must never show.
+                answer = {
+                    "vague": False,
+                    "drafts": [{"text": "We should spend more time together!", "why": "Warm", "uses": []}],
+                    "missing": "What would you like to do with Dana?",
+                    "live": None,
+                    "safety": False,
+                }
+                content = json.dumps(answer)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
             answer = {
+                "vague": False,
                 "drafts": [
                     {"text": "Could we find a time to talk it through this week?", "why": "Asks to talk"}
                 ]

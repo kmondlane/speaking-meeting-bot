@@ -144,7 +144,7 @@ def test_a_suggestion_must_be_an_allowed_kind_and_cite(client, phone, model):
         {"kind": "win_the_argument", "reason": "x", "draft": "y", "cites": ids[:1]},
         {"kind": "thanks", "reason": "No source.", "draft": "Thanks!", "cites": ["m99"]},
         {"kind": "thanks", "reason": "You're 90% in sync.", "draft": "Thanks!", "cites": ids[2:3]},
-        {"kind": "thanks", "reason": "Ana dropped the keys.", "draft": "Thanks!", "cites": ids[2:3]},
+        {"kind": "thanks", "reason": "Ana dropped the keys.", "draft": "Thanks for the keys!", "cites": ids[2:3]},
     ]
     ana = _ana(client)
     (only,) = _ready(client, ana)["suggestions"]
@@ -272,6 +272,7 @@ class Writer:
     def __init__(self):
         self.calls = []
         self.answer = {
+            "vague": False,
             "drafts": [
                 {"text": "I can't make Sunday. Could we do [day] instead?", "why": "Plain"},
                 {"text": "Sunday's off for me, sorry! Another day?", "why": "Lighter"},
@@ -329,16 +330,16 @@ def test_a_draft_says_which_message_it_answers(client, phone, model, writer):
         {"text": "a", "why": "b", "reply_to": "m4"},
         {"text": "c", "why": "d", "reply_to": "m99"},
     ]
-    body = client.post(path, json={"about": "x"}).json()
+    body = client.post(path, json={"about": "the cake"}).json()
     assert [d["reply_to"] for d in body["drafts"]] == [None, None] and body["quotes"] == {}
 
     # Already answering a message: every draft answers that one.
-    body = client.post(path, json={"about": "x", "reply_to": "a6"}).json()
+    body = client.post(path, json={"about": "the cake", "reply_to": "a6"}).json()
     assert [d["reply_to"] for d in body["drafts"]] == ["a6", "a6"]
     asked = writer.calls[-1]["messages"][1]["content"]
     assert "replying to this message from Ana: Can you bring the cake?" in asked
     # An id that isn't a message of theirs in this chat says nothing.
-    body = client.post(path, json={"about": "x", "reply_to": "a4"}).json()
+    body = client.post(path, json={"about": "the cake", "reply_to": "a4"}).json()
     assert [d["reply_to"] for d in body["drafts"]] == [None, None]
 
 
@@ -355,6 +356,7 @@ def test_a_draft_for_someone_added_by_hand_uses_only_your_words(client, writer):
 def test_a_disagreement_is_handed_to_a_talk(client, writer):
     carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
     writer.answer = {
+        "vague": False,
         "drafts": [{"text": "Can we find a time to talk about the fence?", "why": "Asks to talk"}],
         "live": {"reason": "A disagreement goes better out loud.", "goal": "Agree on the fence"},
         "safety": False,
@@ -368,7 +370,8 @@ def test_no_draft_when_someone_may_be_at_risk(client, writer):
     carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
     writer.answer = {"drafts": [{"text": "x", "why": "y"}], "live": None, "safety": True}
     body = client.post(f"/partners/{carol}/write/draft", json={"about": "I'm scared of her"}).json()
-    assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None, "quotes": {}}
+    assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None,
+                    "missing": None, "quotes": {}}
 
 
 def test_a_message_can_be_checked_before_sending(client, writer):
