@@ -22,6 +22,20 @@ four talks with check-ins. Both people see the same status: the creator on
 the Partners page, the partner on their invite link. Neither sees the
 other's individual answers.
 
+### Everyone at a glance
+
+`/partners` opens with a circle for each kind of relationship (Life Partner,
+Co-Parent, Family, Friend, Professional), drawn as a cut-paper wreath with
+one stretch per person. The leaves show the status by shape as well as
+colour: open and green, drooping and amber, thin and curled, or still in
+bud. A circle says its mix in words ("1 steady, 1 strained"), never just its
+worst status. Picking a circle or a status narrows the list below.
+
+Someone tagged with two kinds is in both circles and counted once in the
+status filter. People with no tag, or only one in your own words, are under
+"Everyone else". The code is `web/src/components/partners/people-health.tsx`
+and `wreath.ts`.
+
 ## Why not a percentage
 
 - **False precision.** Every input here is noisy (a 3-question self-report,
