@@ -1838,7 +1838,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
         # Typing the start of a name offers your people; picking one fills it in.
+        # Until then it's someone else, who doesn't get Dana's description.
         await alice.locator("#partnerName").fill("Da")
+        await expect(alice.get_by_role("button", name="Dana", exact=True)).to_have_attribute("aria-pressed", "false")
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
         await alice.get_by_role("option", name=re.compile("Dana")).click()
         await expect(alice.locator("#partnerName")).to_have_value("Dana")
         if not await alice.locator("#creatorName").input_value():

@@ -214,6 +214,23 @@ function toLocalInput(iso: string): string {
   )}:${pad(date.getMinutes())}`;
 }
 
+/**
+ * Whether the call is still with the person it was started for. After another
+ * name it isn't, so the request they accepted must not be used up by it, and
+ * the server must not put the call with them because of that request.
+ */
+function stillWith(
+  start: Partial<TalkWizardFormData> | undefined,
+  formData: Pick<TalkFormData, "partnerChoice" | "partnerName">
+): boolean {
+  if (formData.partnerChoice === "new") return false;
+  if (formData.partnerChoice && start?.partnerChoice) {
+    return formData.partnerChoice === start.partnerChoice;
+  }
+  const plain = (name?: string) => (name ?? "").trim().toLowerCase();
+  return plain(formData.partnerName) === plain(start?.partnerName);
+}
+
 interface FromRequest {
   ready: boolean;
   from?: { talkId: string; requestId: string };
@@ -295,7 +312,8 @@ function useFromRequest(): FromRequest {
           ready: true,
           from: { talkId, requestId },
           initialData: {
-            creatorName: creator?.name,
+            // The name they already know you by, unless none was given.
+            creatorName: creator?.name === "Your partner" ? undefined : creator?.name,
             partnerChoice: partnerId || undefined,
             partnerName: talk.partner_name,
             relationshipContext: talk.relationship_context,
@@ -331,19 +349,24 @@ export default function NewTalkPage() {
   // The facilitator role chosen in Settings, if any, starts picked.
   const preferences = useQuery({ queryKey: ["preferences"], queryFn: getPreferences, retry: false });
   const persona = preferences.data?.facilitator;
-  // Signed in, "Your Name" starts as your account's name.
+  // Signed in, "Your Name" starts as your account's name, unless the call
+  // follows one where you gave them another.
   const account = useQuery({ queryKey: ["account"], queryFn: getAccount, retry: false });
-  const creatorName = account.data?.name?.trim() || fromRequest.initialData?.creatorName;
+  const creatorName = fromRequest.initialData?.creatorName || account.data?.name?.trim();
   const initialData: Partial<TalkWizardFormData> = {
     ...fromRequest.initialData,
     ...(creatorName ? { creatorName } : {}),
     ...(persona ? { facilitator: { ...DEFAULT_FACILITATOR_CONFIG, persona } } : {}),
   };
-  const ready = fromRequest.ready && !preferences.isPending && !account.isPending;
+  // isFetched, not isPending: a failed request is pending again while it is
+  // retried (a phone back online), and the wizard would lose what you typed.
+  const ready = fromRequest.ready && preferences.isFetched && account.isFetched;
 
   // Handle talk creation
+  const startedWith = fromRequest.initialData;
   const handleCreateTalk = useCallback(
     async (formData: TalkFormData) => {
+      const answering = from && stillWith(startedWith, formData) ? from : undefined;
       // Transform wizard form data to API request format
       const request: CreateTalkRequest = {
         goal: formData.goal,
@@ -371,8 +394,8 @@ export default function NewTalkPage() {
         meeting_url: formData.platform !== "diadi" ? formData.meetingUrl : undefined,
         // Skip consent flow in dev mode for testing without a partner
         skip_consent: process.env.NODE_ENV === 'development',
-        from_talk_id: from?.talkId,
-        from_request_id: from?.requestId,
+        from_talk_id: answering?.talkId,
+        from_request_id: answering?.requestId,
         from_goal_id:
           savedGoal && savedGoal.partnerId === formData.partnerChoice ? savedGoal.id : undefined,
       };
@@ -384,7 +407,7 @@ export default function NewTalkPage() {
       const talkId = response.id || response.talk_id;
       router.push(`/talks/${talkId}`);
     },
-    [router, from, savedGoal]
+    [router, from, savedGoal, startedWith]
   );
 
   return (

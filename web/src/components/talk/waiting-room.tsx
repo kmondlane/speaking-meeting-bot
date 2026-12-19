@@ -37,7 +37,6 @@ export type PartnerStatus =
 export interface WaitingRoomProps {
   /** Partner's name */
   partnerName: string;
-  /** Partner's avatar URL (optional) */
   /** The other person among your people, for their picture. */
   partnerId?: string;
   /** Current partner status */

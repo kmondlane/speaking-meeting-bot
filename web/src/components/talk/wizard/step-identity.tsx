@@ -70,15 +70,23 @@ export function StepIdentity() {
       ? pastPartners.find((p) => p.name.trim().toLowerCase() === typed)
       : undefined;
 
+  // Who the call is with comes from the form, not from your people: that list
+  // can still be loading, or have failed, when the call starts with someone.
+  const withId = formData.partnerChoice === "new" ? "" : (formData.partnerChoice ?? "");
+  const describesPicked =
+    !!picked && formData.relationshipContext === picked.relationship_context;
+
   // A goal is private to you until you plan a call about it, and it was
   // written about the person picked before: it must not go out on someone
   // else's invite. So it goes when you pick someone else, and comes back if
   // you pick them again.
   const setAside = useRef<{ id: string; goal: string } | null>(null);
   const choose = (id: string) => {
-    if (picked && picked.id !== id) {
-      if (formData.goal) setAside.current = { id: picked.id, goal: formData.goal };
+    if (withId && withId !== id) {
+      if (formData.goal) setAside.current = { id: withId, goal: formData.goal };
       setFieldValue("goal", "");
+      // Their description goes too, unless you made it your own words.
+      if (describesPicked) setFieldValue("relationshipContext", "");
     }
     if (setAside.current?.id === id) {
       setFieldValue("goal", setAside.current.goal);
@@ -90,15 +98,16 @@ export function StepIdentity() {
   const pickPartner = (partner: PartnerSummary) => {
     choose(partner.id);
     setFieldValue("partnerName", partner.name);
-    if (!formData.relationshipContext) {
+    if (!formData.relationshipContext || describesPicked) {
       setFieldValue("relationshipContext", partner.relationship_context);
     }
   };
 
   // Another name is another person: the call must not stay with the one
-  // picked before.
+  // picked before. A space at the end, as phone keyboards add, is not one.
   const typeName = (name: string) => {
-    if (picked && name !== picked.name) choose("");
+    const current = picked?.name ?? formData.partnerName;
+    if (withId && name.trim() !== current.trim()) choose("");
     setFieldValue("partnerName", name);
   };
   const relationshipContextError = getFieldError("relationshipContext");
@@ -171,7 +180,7 @@ export function StepIdentity() {
                   variant={formData.partnerChoice === "new" ? "default" : "outline"}
                   onClick={() => {
                     choose("new");
-                    if (picked) setFieldValue("partnerName", "");
+                    if (withId) setFieldValue("partnerName", "");
                   }}
                   aria-pressed={formData.partnerChoice === "new"}
                   className={CHIP}
