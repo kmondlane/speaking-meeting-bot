@@ -15,6 +15,8 @@ import {
 } from "@/lib/api";
 import type { ChatAnalysis, KeepInMindDate, PartnerDetail, PartnerNote } from "@/lib/api/types";
 import { Sources, usePartnerAnalysis } from "./analysis";
+import { GettingOn } from "./getting-on";
+import { AddPartnerFiles, PartnerFileList, usePartnerFiles } from "./partner-files";
 
 const NOTE_MAX = 500;
 const ICON_BUTTON =
@@ -47,11 +49,11 @@ function dayLabel(when: Date, today: Date): string {
 }
 
 /**
- * What's worth remembering about someone: what they said about themselves in
- * your chat, dates either of you mentioned there (the soonest first), each
- * opening onto the messages it comes from, and your own notes. Nothing about
- * health is taken from the chat (core/keep_rules.py). Nothing is made up: with no chat and no notes it only offers a place
- * to write. Only you see it, and it never goes into a call.
+ * What's worth remembering about someone: what can help you get on with them
+ * (./getting-on.tsx), what they said about themselves in your chat, dates either of you mentioned there (the soonest first), each
+ * opening onto the messages it comes from, and your own notes and files.
+ * Nothing about health is taken from the chat (core/keep_rules.py). Nothing
+ * is made up: with no chat and no notes it only offers a place to write. Only you see it, and it never goes into a call.
  */
 export function KeepInMind({ partner }: { partner: PartnerDetail }) {
   const queryClient = useQueryClient();
@@ -63,6 +65,7 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
     enabled: partner.source !== "talk",
     retry: false,
   });
+  const files = usePartnerFiles(partner);
   const [adding, setAdding] = React.useState(false);
   const add = useMutation({
     mutationFn: (text: string) => addPartnerNote(partner.id, text),
@@ -84,6 +87,9 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
     })
     .sort((a, b) => a.when.getTime() - b.when.getTime());
   const mine = notes.data?.notes ?? [];
+  const kept = files.data?.files ?? [];
+  const tips = analysis?.status === "ready" ? analysis.getting_on : [];
+  const nothing = [mine, kept, tips, points, dates].every((list) => list.length === 0);
 
   return (
     <section aria-labelledby="keep-in-mind-heading" className="rounded-[2rem] bg-card p-6 shadow-sm">
@@ -94,6 +100,23 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
         <Bookmark className="h-4 w-4" aria-hidden="true" />
         Keep in mind
       </h2>
+
+      {analysis?.status === "ready" && (
+        <GettingOn
+          partner={partner}
+          analysis={analysis}
+          row={(point, label) => (
+            <Point
+              key={point.id}
+              point={point}
+              words={point.text}
+              label={label}
+              analysis={analysis}
+              partner={partner}
+            />
+          )}
+        />
+      )}
 
       {dates.length > 0 && analysis && (
         <div className="mt-4">
@@ -133,15 +156,22 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
         </div>
       )}
 
-      {notes.error && (
+      {kept.length > 0 && (
+        <div className="mt-4">
+          <h3 className="text-xs font-semibold text-muted-foreground">Your files</h3>
+          <PartnerFileList partner={partner} files={kept} />
+        </div>
+      )}
+
+      {(notes.error ?? files.error) && (
         <p role="alert" className="mt-3 text-sm text-destructive">
-          {parseError(notes.error).message}
+          {parseError(notes.error ?? files.error).message}
         </p>
       )}
-      {notes.data && mine.length + points.length + dates.length === 0 && !adding && (
+      {notes.data && files.data && nothing && !adding && (
         <p className="mt-3 text-sm text-muted-foreground">
           What matters to {partner.name}, what they like, how they like things done. Anything
-          you&apos;d want to remember next time.
+          you&apos;d want to remember next time, in a note, a picture, a voice memo or a PDF.
         </p>
       )}
 
@@ -157,22 +187,25 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
           }}
         />
       ) : (
-        notes.data && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-4 min-h-11 rounded-full"
-            onClick={() => setAdding(true)}
-          >
-            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-            Add a note
-          </Button>
-        )
+        <div className="mt-4 flex flex-wrap gap-2">
+          {notes.data && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-11 rounded-full"
+              onClick={() => setAdding(true)}
+            >
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Add a note
+            </Button>
+          )}
+          {files.data && <AddPartnerFiles partner={partner} />}
+        </div>
       )}
       <p className="mt-4 flex items-start gap-1.5 text-xs text-muted-foreground">
         <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        Only you see this. It&apos;s never brought into a call.
+        Only you see this. It&apos;s never brought into a call, and Diadi doesn&apos;t read your notes or files.
       </p>
     </section>
   );
@@ -182,12 +215,15 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
 function Point({
   point,
   words,
+  label,
   analysis,
   partner,
   children,
 }: {
   point: { id: string; cites: string[] };
   words: string;
+  /** What kind of point it is, above its words. */
+  label?: string;
   analysis: ChatAnalysis;
   partner: PartnerDetail;
   children?: React.ReactNode;
@@ -201,6 +237,7 @@ function Point({
     <li className="py-2">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1 pt-2.5">
+          {label && <p className="text-xs font-semibold text-secondary">{label}</p>}
           <p className="leading-snug [overflow-wrap:anywhere]">{words}</p>
           {children}
           <Sources point={point} analysis={analysis} name={partner.name} />

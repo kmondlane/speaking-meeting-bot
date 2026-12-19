@@ -213,6 +213,20 @@ async def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_partner_notes_partner
                 ON partner_notes(partner_id);
 
+            -- Your own files about a partner. about (name, kind, type) and
+            -- data are encrypted with the chat key (core/partner_files.py).
+            CREATE TABLE IF NOT EXISTS partner_files (
+                id TEXT PRIMARY KEY,
+                partner_id TEXT NOT NULL,
+                about BLOB NOT NULL,
+                data BLOB NOT NULL,
+                size INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_partner_files_partner
+                ON partner_files(partner_id);
+
             -- When someone whose chat is kept called the owner on WhatsApp
             -- (core/whatsapp_calls.py).
             CREATE TABLE IF NOT EXISTS whatsapp_calls (
@@ -1025,12 +1039,14 @@ PARTNER_TABLES = (
     "chat_analyses",
     "chat_suggestion_marks",
     "partner_notes",
+    "partner_files",
     "whatsapp_calls",
 )
 
 
 async def delete_partner(partner_id: str) -> None:
-    """The partner, everything brought in from WhatsApp for them and your notes."""
+    """The partner, everything brought in from WhatsApp for them, and your
+    notes and files."""
     db = get_db()
     for table in PARTNER_TABLES:
         await db.execute(f"DELETE FROM {table} WHERE partner_id = ?", (partner_id,))

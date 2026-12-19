@@ -711,6 +711,8 @@ export interface ChatCounts {
   they_started: number;
   your_reply_minutes?: number | null;
   their_reply_minutes?: number | null;
+  /** Their messages by the hour sent: 24 counts from 00:00 UTC. */
+  their_hours?: number[];
 }
 
 export type ChatAnalysisStatus = "off" | "no_model" | "too_few" | "reading" | "ready" | "failed";
@@ -729,6 +731,8 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   /** Things to remember about them, from the chat. */
   keep_in_mind: KeepInMindPoint[];
+  /** What can help you get on with them, from the chat. */
+  getting_on: GettingOnPoint[];
   /** Dates mentioned in the chat: still to come, or yearly. */
   dates: KeepInMindDate[];
   counts?: ChatCounts | null;
@@ -753,6 +757,11 @@ export interface KeepInMindPoint {
   cites: string[];
 }
 
+/** Went down well, bothered them, how they like to be in touch, or not settled. */
+export interface GettingOnPoint extends KeepInMindPoint {
+  kind: "works" | "careful" | "reach" | "open";
+}
+
 /** A date from your chat. For a yearly one only the day and month count. */
 export interface KeepInMindDate {
   id: string;
@@ -773,6 +782,21 @@ export interface PartnerNote {
 
 export interface PartnerNotes {
   notes: PartnerNote[];
+}
+
+/** Your own file about someone. Only you see it, and Diadi doesn't read it. */
+export interface PartnerFile {
+  id: string;
+  name: string;
+  kind: TalkFileKind;
+  content_type: string;
+  size: number;
+  created_at: string;
+}
+
+export interface PartnerFiles {
+  files: PartnerFile[];
+  max_bytes: number;
 }
 
 export type SuggestionKind =

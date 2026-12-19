@@ -1343,6 +1343,15 @@ class KeepInMindPoint(BaseModel):
     cites: List[str]
 
 
+class GettingOnPoint(KeepInMindPoint):
+    """Something in your chat that can help you get on with them.
+
+    kind: works (went down well), careful (bothered them), reach (how or when
+    they like to be in touch) or open (raised and not settled)."""
+
+    kind: Literal["works", "careful", "reach", "open"]
+
+
 class KeepInMindDate(BaseModel):
     """A date someone mentioned in your chat, with its messages. For a yearly
     one only the day and month count."""
@@ -1378,6 +1387,30 @@ class PartnerNotes(BaseModel):
     notes: List[PartnerNote]
 
 
+class PartnerFileUpload(BaseModel):
+    """A file to keep about someone, its content base64-encoded."""
+
+    name: str = Field(..., min_length=1, max_length=255)
+    content_type: str = Field("", max_length=100)
+    data_base64: str = Field(..., min_length=1)
+
+
+class PartnerFile(BaseModel):
+    """Your own file about someone. Only you see it, and Diadi doesn't read it."""
+
+    id: str
+    name: str
+    kind: Literal["text", "audio", "pdf", "image"]
+    content_type: str
+    size: int
+    created_at: str
+
+
+class PartnerFiles(BaseModel):
+    files: List[PartnerFile]
+    max_bytes: int = Field(..., description="Largest file accepted, in bytes")
+
+
 class ChatCounts(BaseModel):
     """Counted from the messages, without a model."""
 
@@ -1390,6 +1423,10 @@ class ChatCounts(BaseModel):
     they_started: int
     your_reply_minutes: Optional[int] = None
     their_reply_minutes: Optional[int] = None
+    their_hours: List[int] = Field(
+        default_factory=list,
+        description="Their messages by the hour they were sent, 24 counts from 00:00 UTC",
+    )
 
 
 class ChatGlanceStep(BaseModel):
@@ -1464,6 +1501,9 @@ class ChatAnalysis(BaseModel):
     moments: List[AnalysisPoint] = Field(default_factory=list)
     keep_in_mind: List[KeepInMindPoint] = Field(
         default_factory=list, description="Things to remember about them, from the chat"
+    )
+    getting_on: List[GettingOnPoint] = Field(
+        default_factory=list, description="What can help you get on with them, from the chat"
     )
     dates: List[KeepInMindDate] = Field(
         default_factory=list, description="Dates mentioned in the chat, still to come or yearly"

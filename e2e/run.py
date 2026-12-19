@@ -2056,7 +2056,30 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await keep.get_by_label("Your note about Dana").fill("Loves lemon cake")
         await keep.get_by_role("button", name="Save note").click()
         await expect(notes).to_contain_text("Loves lemon cake", timeout=WAIT)
+        # What helps in getting on with Dana, from the chat, with its source.
+        tips = keep.get_by_role("list", name="Getting on with Dana")
+        await expect(tips).to_contain_text("Goes down well")
+        await expect(tips).to_contain_text("Giving Dana a time as well as a day")
+        await expect(keep).not_to_contain_text("therapy")
+        # Files of her own: one opens in place, and one Diadi doesn't take is
+        # refused by name without losing the other.
+        await keep.get_by_label("Files about Dana").set_input_files(
+            [
+                {"name": "dana.md", "mimeType": "text/markdown", "buffer": b"Her sister is Maya"},
+                {"name": "dana.zip", "mimeType": "application/zip", "buffer": b"PK"},
+            ]
+        )
+        files = keep.get_by_role("list", name="Your files")
+        await expect(files).to_contain_text("dana.md", timeout=WAIT)
+        await expect(keep.get_by_role("alert")).to_contain_text("dana.zip: Add a text file")
+        await files.get_by_role("button", name="Open dana.md").click()
+        await expect(files.get_by_role("region", name="dana.md")).to_have_text("Her sister is Maya", timeout=WAIT)
         await _midshot(alice, walk, "keep-in-mind")
+        await files.get_by_role("button", name="Remove file: dana.md").click()
+        await files.get_by_role("button", name="Delete", exact=True).click()
+        await expect(files).to_have_count(0, timeout=WAIT)
+        await tips.get_by_role("button", name=re.compile("Don't keep: Giving Dana")).click()
+        await expect(tips).to_have_count(0, timeout=WAIT)
         await keep.get_by_role("button", name=re.compile("Don't keep: Dana plans ahead")).click()
         await expect(learned).to_have_count(0, timeout=WAIT)
         await keep.get_by_role("button", name="Don't keep: Maya's recital").click()
@@ -2250,7 +2273,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
-    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes", keeps_dana_in_mind)
+    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and files", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)

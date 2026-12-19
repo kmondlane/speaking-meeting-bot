@@ -169,6 +169,12 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   message makes the day plain; one that has passed goes, unless it comes round
   every year. Nothing about health is taken from the chat until the legal
   question about analysing the other person's messages is answered
+- "Getting on with" them, in the same section: what went down well, what
+  bothered them, how they like to be in touch and what was left open, each
+  with its source, and when they usually write. For being considerate, never
+  for winning, and under the same health rule
+- Your own files about them there too: text, pictures, voice memos and PDFs.
+  Encrypted, private to you, and not read by Diadi
 
 **Write**
 - Suggested messages, each with its source, and one place for your message,

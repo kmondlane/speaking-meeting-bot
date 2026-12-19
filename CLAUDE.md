@@ -129,9 +129,10 @@ FastAPI Server (app/main.py:7014)
 │   └── me, role_for, limit, people, ... - who is asking and who they talk
 │       with. Feature route modules import these at the top; don't import
 │       underscore helpers from app/diadi_routes.py (kept only as aliases)
-├── Keep in mind (app/notes_routes.py, core/partner_notes.py)
-│   └── your own encrypted notes about a partner; what the chat shows comes
-│       with the read (core/chat_analysis.py, "keep_in_mind" and "dates").
+├── Keep in mind (app/notes_routes.py, core/partner_notes.py, core/partner_files.py)
+│   └── your own encrypted notes and files about a partner, never read by the
+│       model; what the chat shows comes with the read (core/chat_analysis.py,
+│       "getting_on", "keep_in_mind" and "dates"). Uploads: app/uploads.py.
 │       core/keep_rules.py: no health facts, and only dates a message gives
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,

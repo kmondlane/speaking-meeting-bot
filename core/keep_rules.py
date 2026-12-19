@@ -124,7 +124,8 @@ def apply(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
     def healthy(point: dict[str, Any]) -> bool:
         return clear_of_health(point, by_id)
 
-    result["keep_in_mind"] = [p for p in result["keep_in_mind"] if healthy(p)]
+    for key in ("getting_on", "keep_in_mind"):
+        result[key] = [p for p in result.get(key) or [] if healthy(p)]
     dates = [p for p in result["dates"] if healthy(p) and _plain_date(p, cited(p))]
     # The words were only needed for the check.
     result["dates"] = [{k: v for k, v in p.items() if k != "said"} for p in dates]
