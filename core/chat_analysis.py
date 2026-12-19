@@ -56,9 +56,9 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_store, database
+from core import chat_store, database, keep_rules
 
-VERSION = 4
+VERSION = 5
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -67,6 +67,12 @@ CALM_KINDS = ("repair", "ask_talk")
 # Fewer messages than this and Diadi suggests nothing to write.
 MIN_DRAFT_MESSAGES = 6
 MAX_SUGGESTIONS = 3
+# Things to keep in mind about the person: a read's, and kept over reads.
+MAX_KEEP_NEW = 8
+MAX_KEEP = 20
+# Dates people mentioned, likewise.
+MAX_DATES_NEW = 8
+MAX_DATES = 20
 # How the bond can be tagged, as on the "Add someone" screen.
 RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Friend")
 # The most recent messages the model reads, and at most this many characters.
@@ -248,6 +254,29 @@ SHAPE = (
     'write it, on who this person is to them (like "My sister. We plan family Sundays '
     'together."), "cites": [ids]} or null. Only when the messages make it plain; never a '
     'guess from a name. This is how they are related, not a label about the person.\n'
+    '  "keep_in_mind": up to 8 of {"text": one short sentence (under 20 words) on '
+    'something about the other person worth remembering, "cites": [ids]}. Only what they '
+    'said about themselves or plainly showed: what they like or can\'t stand, the people '
+    'and things that matter to them, what they are busy with, how they asked to be treated. '
+    'Useful for being considerate a month from now. Leave out plans, appointments and '
+    'anything tied to a date, jokes, what others said about them, guesses, and anything '
+    'they asked to keep secret. An empty list when there is nothing,\n'
+    '  "dates": up to 8 of {"title": a few words on what it is and whose (like "Maya\'s '
+    'recital"), "date": "YYYY-MM-DD", "said": the exact words in a cited message that give '
+    'the date, copied as written, "yearly": true for a birthday, an anniversary or anything '
+    'else that comes round every year on the same date, otherwise false, "cites": [ids]}: '
+    'dates either of them mentioned that matter to the other person or to both. Each '
+    'message starts with the day and time it was sent, in UTC: work out words like "next '
+    'Friday" from that. Only when the messages make the day plain. Leave out anything '
+    'vague ("soon", "in spring"), already over and not yearly, only suggested and not '
+    'agreed, or called off. When a later message moves it, give the new date and cite that '
+    'message. For a yearly date with no year given, use the year the message was sent. An '
+    'empty list when there is nothing.\n'
+    'Every item in "keep_in_mind" and "dates" also has "health": true when it is about, or '
+    "hints at, anyone's physical or mental health: an illness, an injury, an allergy, a "
+    'diet for medical reasons, a pregnancy, a disability, treatment, therapy, medicine, an '
+    'appointment for any of these, addiction or recovery; otherwise false. Leave such '
+    'items out altogether.\n'
 )
 
 
@@ -296,7 +325,9 @@ def build_prompt(
         ids[short] = message["message_id"]
         who = "You" if message["from_me"] else name
         text = " ".join(message["text"].split())[:MAX_MESSAGE_CHARS]
-        lines.append(f"{short} [{message['sent_at'][:16].replace('T', ' ')}] {who}: {text}")
+        sent = _when(message["sent_at"]).astimezone(timezone.utc)
+        # The weekday lets the model work out "next Friday".
+        lines.append(f"{short} [{sent:%a %Y-%m-%d %H:%M}] {who}: {text}")
     user = (
         f"The other person is {name}.\n"
         + (f"How the reader describes the relationship: {context.strip()}\n" if context.strip() else "")
@@ -366,10 +397,103 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         ),
         "moments": many("moments", {"title": 80, "text": 300}, 6),
         "relationship": _relationship(data.get("relationship"), ids),
+        "keep_in_mind": [] if safety else _keep_points(data.get("keep_in_mind"), ids),
+        "dates": [] if safety else _dates(data.get("dates"), ids),
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
         "safety": safety,
     }
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.casefold()))
+
+
+def _keep_id(point: dict[str, Any], shared: bool = False) -> str:
+    """Two halves: the messages it rests on, and its words. Something put away
+    stays away when a later read matches either: the same messages worded
+    differently, or the same words resting on newer messages. When two points
+    of a read rest on the same messages (shared), the messages don't say which
+    one was put away, so only the words count."""
+    if "date" in point:
+        kind, words = "date", _words(point["title"])
+        if not point["yearly"]:
+            # "Dinner" put away once isn't every dinner.
+            words += "\n" + point["date"]
+    else:
+        kind, words = "keep", _words(point["text"])
+    rests_on = kind + "\n" + "\n".join(sorted(point["cites"]))
+    if shared:
+        rests_on += "\n" + words
+    halves = (rests_on, kind + " words\n" + words)
+    return "".join(hashlib.sha256(half.encode()).hexdigest()[:12] for half in halves)
+
+
+def _with_ids(points: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rests = [frozenset(p["cites"]) for p in points]
+    return [
+        {**p, "id": _keep_id(p, shared=rests.count(on) > 1)}
+        for p, on in zip(points, rests, strict=True)
+    ]
+
+
+def _keep_points(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
+    """Cited facts about the person that the model says aren't about health."""
+    points = [
+        _point(item, ids, {"text": 240})
+        for item in (items if isinstance(items, list) else [])
+        if isinstance(item, dict) and item.get("health") is False
+    ]
+    return _with_ids([p for p in points if p][:MAX_KEEP_NEW])
+
+
+def _dates(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
+    """Cited dates, likewise. core/keep_rules.py checks them against the
+    messages next."""
+    points = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or item.get("health") is not False:
+            continue
+        point = _point(item, ids, {"title": 80, "date": 10, "said": 200})
+        if point:
+            points.append({**point, "yearly": item.get("yearly") is True})
+    return _with_ids(points[:MAX_DATES_NEW])
+
+
+def _keep_halves(point_id: str) -> tuple[str, str]:
+    return point_id[:12], point_id[12:]
+
+
+def _carry_over(
+    result: dict[str, Any],
+    before: Optional[dict[str, Any]],
+    window: list[dict[str, Any]],
+    messages: Optional[list[dict[str, Any]]] = None,
+) -> None:
+    """Keep what an earlier read found to keep in mind once its messages are
+    too old for this one to see: a read covers only the latest messages, and
+    what matters about someone doesn't stop mattering. What this read could
+    still see and left out is dropped. So is anything the health rule would
+    not let in today (`messages`: every kept message, to check it against)."""
+    if result["safety"]:
+        return
+    seen = {m["message_id"] for m in window}
+    by_id = {m["message_id"]: m for m in messages or []}
+    for key, words, most in (
+        ("keep_in_mind", "text", MAX_KEEP),
+        ("dates", "title", MAX_DATES),
+    ):
+        # Said again since, or a date that moved: the newer one stands.
+        again = {_words(p[words]) for p in result[key]}
+        older = [
+            p
+            for p in (before or {}).get(key) or []
+            if not any(c in seen for c in p["cites"]) and _words(p[words]) not in again
+        ]
+        older = [p for p in older if keep_rules.clear_of_health(p, by_id)]
+        if key == "dates":
+            older = [p for p in older if keep_rules.still_ahead(p)]
+        result[key] = (result[key] + older)[:most]
 
 
 def _with_way(
@@ -462,7 +586,7 @@ async def _ask(user: str) -> str:
         model=_model(),
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-        max_tokens=2000,
+        max_tokens=3000,
         temperature=0.3,
     )
     return response.choices[0].message.content or ""
@@ -544,6 +668,10 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             answer = await _ask(user)
         result = parse(answer, ids)
         _draft_rules(result, window)
+        keep_rules.apply(result, window)
+        _carry_over(
+            result, (await _stored(partner_id) or {}).get("result"), window, messages
+        )
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -796,6 +924,16 @@ async def read(
     shown["suggestions"] = [
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
+    hidden = await _hidden(partner_id)
+    for key in ("keep_in_mind", "dates"):
+        shown[key] = [
+            p
+            for p in shown[key]
+            if hidden.isdisjoint(_keep_halves(p["id"]))
+            # Checked again here, so a change to the rule covers kept reads too.
+            and keep_rules.clear_of_health(p, by_id)
+        ]
+    shown["dates"] = [p for p in shown["dates"] if keep_rules.still_ahead(p)]
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -804,6 +942,32 @@ async def read(
         "result": shown,
         "quotes": _quotes(result, by_id),
     }
+
+
+async def hide(partner_id: str, point_id: str) -> bool:
+    """Put away one thing to keep in mind, for good. False when the kept read
+    has no such thing: only what Diadi showed can be put away."""
+    result = (await _stored(partner_id) or {}).get("result") or {}
+    known = {p["id"] for key in ("keep_in_mind", "dates") for p in result.get(key) or []}
+    if point_id not in known:
+        return False
+    db = database.get_db()
+    await db.executemany(
+        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "VALUES (?, ?, 'hidden', ?)",
+        [(partner_id, half, _now()) for half in _keep_halves(point_id)],
+    )
+    await db.commit()
+    return True
+
+
+async def _hidden(partner_id: str) -> set[str]:
+    cursor = await database.get_db().execute(
+        "SELECT suggestion_id FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action = 'hidden'",
+        (partner_id,),
+    )
+    return {row[0] for row in await cursor.fetchall()}
 
 
 def _answers(suggestion: dict[str, Any], by_id: dict[str, Any]) -> Optional[str]:
@@ -857,7 +1021,7 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out = dict(result)
     for key in ("insight", "focus", "summary", "proposed_goal"):
         out[key] = result.get(key) if ok(result.get(key)) else None
-    for key in ("next_steps", "moments", "suggestions"):
+    for key in ("next_steps", "moments", "suggestions", "keep_in_mind", "dates"):
         out[key] = [p for p in result.get(key) or [] if ok(p)]
     out["heated"] = bool(result.get("heated"))
     out["safety"] = bool(result.get("safety"))
@@ -872,7 +1036,7 @@ def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str
     for key in ("insight", "focus", "summary", "proposed_goal"):
         if result.get(key):
             cited.update(result[key]["cites"])
-    for key in ("next_steps", "moments", "suggestions"):
+    for key in ("next_steps", "moments", "suggestions", "keep_in_mind", "dates"):
         for point in result.get(key) or []:
             cited.update(point["cites"])
     return {

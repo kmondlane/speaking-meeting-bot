@@ -27,6 +27,7 @@ import {
   ComingUpPanel,
   GrowthPanel,
 } from "@/components/partners/dashboard";
+import { KeepInMind } from "@/components/partners/keep-in-mind";
 import { Journey } from "@/components/partners/journey";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
 import type { PartnerDetail, PartnerTalk } from "@/lib/api/types";
@@ -126,6 +127,7 @@ export default function PartnerPage() {
           <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:min-w-0 lg:space-y-6">
             <div className="order-2 min-w-0 space-y-6 lg:order-none">
               <AtAGlance partner={data} />
+              <KeepInMind partner={data} />
               {/* Two panels a row where there's room: a tablet, and a
                   laptop wide enough for its right column to hold them. */}
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-1 min-[1400px]:grid-cols-2">

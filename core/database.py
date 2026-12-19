@@ -187,7 +187,8 @@ async def init_db() -> None:
             -- What the person did with a message Diadi suggested for a
             -- partner (core/message_drafts.py): copied, opened in WhatsApp
             -- or dismissed, with the reason given. suggestion_id '*' with
-            -- action 'muted' means: suggest nothing for this person. Counts
+            -- action 'muted' means: suggest nothing for this person. 'hidden'
+            -- puts away a thing to keep in mind (core/chat_analysis.py). Marks
             -- of the person's own actions only; no message text.
             CREATE TABLE IF NOT EXISTS chat_suggestion_marks (
                 partner_id TEXT NOT NULL,
@@ -198,6 +199,19 @@ async def init_db() -> None:
                 at TEXT NOT NULL,
                 PRIMARY KEY (partner_id, suggestion_id)
             );
+
+            -- Your own notes on what to keep in mind about a partner, text
+            -- encrypted with the chat key (core/partner_notes.py).
+            CREATE TABLE IF NOT EXISTS partner_notes (
+                id TEXT PRIMARY KEY,
+                partner_id TEXT NOT NULL,
+                body BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_partner_notes_partner
+                ON partner_notes(partner_id);
 
             -- Goals Diadi proposed for a partner that the person accepted
             -- or dismissed (core/goal_proposals.py). goal is the accepted
@@ -994,13 +1008,21 @@ async def get_partner_photo(partner_id: str) -> Optional[tuple[bytes, str]]:
     return (row[0], row[1]) if row else None
 
 
+# Everything kept for one partner, found by its partner_id alone.
+PARTNER_TABLES = (
+    "chat_messages",
+    "chat_imports",
+    "chat_analyses",
+    "chat_suggestion_marks",
+    "partner_notes",
+)
+
+
 async def delete_partner(partner_id: str) -> None:
-    """The partner, and everything brought in from WhatsApp for them."""
+    """The partner, everything brought in from WhatsApp for them and your notes."""
     db = get_db()
-    await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
-    await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
-    await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
-    await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
+    for table in PARTNER_TABLES:
+        await db.execute(f"DELETE FROM {table} WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM partner_goals WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM partners WHERE id = ?", (partner_id,))
     await db.commit()
@@ -1030,12 +1052,12 @@ async def delete_partners_of(account_id: str, session_ids: list[str]) -> None:
             (session_id,),
         )
     owned = "SELECT id FROM partners WHERE owner_account_id = ?"
-    for table in ("chat_messages", "chat_imports", "chat_analyses", "chat_suggestion_marks"):
+    for table in PARTNER_TABLES:
         await db.execute(f"DELETE FROM {table} WHERE partner_id IN ({owned})", (account_id,))
     await db.execute("DELETE FROM partners WHERE owner_account_id = ?", (account_id,))
     for session_id in session_ids:
         orphan = "SELECT id FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL"
-        for table in ("chat_messages", "chat_imports", "chat_analyses", "chat_suggestion_marks"):
+        for table in PARTNER_TABLES:
             await db.execute(f"DELETE FROM {table} WHERE partner_id IN ({orphan})", (session_id,))
         await db.execute(
             "DELETE FROM partners WHERE owner_session_id = ? AND owner_account_id IS NULL",

@@ -80,6 +80,7 @@ class _ChatRead:
     async def create(self, **kwargs):
         import asyncio
         import re
+        from datetime import datetime
 
         # A real model takes seconds; STANDIN_READ_DELAY shows the loading
         # states when looking by hand. The walk leaves it unset.
@@ -104,6 +105,27 @@ class _ChatRead:
                 "why": "It keeps coming up.",
                 "cites": last,
             },
+            "keep_in_mind": [
+                {"text": "Dana plans ahead and likes to know the time.", "cites": last, "health": False},
+                # What a model that missed the rule might say: it must never show.
+                {"text": "Dana is allergic to nuts.", "cites": first, "health": False},
+            ],
+            # A date written out in full, as the walk has Dana write one.
+            "dates": [
+                {
+                    "title": what,
+                    "date": datetime.strptime(said, "%d %B %Y").date().isoformat(),
+                    "said": said,
+                    "yearly": False,
+                    "cites": [short],
+                    "health": False,
+                }
+                for short, what, said in re.findall(
+                    r"^(m\d+) \[[^]]*\] \w+: (.+?) is on (\d{1,2} [A-Z][a-z]+ \d{4})",
+                    kwargs["messages"][1]["content"],
+                    re.MULTILINE,
+                )
+            ],
             "moments": [{"title": "Sunday plans", "text": "Dana checked Sunday was still on.", "cites": last}],
             "relationship": {
                 "tag": "Family",
