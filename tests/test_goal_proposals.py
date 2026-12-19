@@ -146,6 +146,19 @@ def test_a_goal_of_your_own_is_kept_without_a_call(client):
     assert _goals(client)["goals"] == []
 
 
+def test_goals_of_your_own_have_a_limit(client, monkeypatch):
+    from app import goals_routes
+
+    monkeypatch.setattr(goals_routes, "MAX_SAVED_GOALS", 2)
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    codes = [
+        client.post("/goals/saved", json={"partner_id": carol, "goal": f"Goal {n}"}).status_code
+        for n in range(3)
+    ]
+    assert codes == [204, 204, 409]
+    assert len(_goals(client)["goals"]) == 2
+
+
 def test_a_dismissed_goal_stays_away_everywhere(client, phone, model):
     ana = _ana(client)
     read = _ready(client, ana)
