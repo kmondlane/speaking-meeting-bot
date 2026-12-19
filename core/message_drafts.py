@@ -204,8 +204,13 @@ async def draft(
         uses = item.get("uses") if isinstance(item.get("uses"), list) else []
         uses = [u for u in uses if isinstance(u, str) and u in sources]
         words = [word for u in uses for word in sources[u][1]]
-        if needs_source and not personal.names_something(made["text"], words, other):
-            return None
+        cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
+        if needs_source:
+            found = personal.sources_for(made["text"], cites, recent, other, words)
+            if found is None:
+                return None
+            cites = found
+            words += [by_id[c]["text"] for c in cites]
         if personal.made_up_number(made["text"], material):
             return None
         named = item.get("reply_to")
@@ -215,7 +220,7 @@ async def draft(
         if not keep_rules.about_health(about, theirs.get(made["reply_to"] or "", "")):
             if keep_rules.about_health(made["text"], *words):
                 return None
-        made["cites"] = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
+        made["cites"] = cites
         made["text"] = personal.in_voice(made["text"], recent)
         return made
 

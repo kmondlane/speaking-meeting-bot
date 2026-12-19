@@ -108,6 +108,16 @@ async def test_a_general_goal_becomes_something_from_the_chat(writer):
 
 
 @pytest.mark.asyncio
+async def test_the_message_that_names_the_thing_is_found_next_to_the_cited_one(writer):
+    # m4 is "Any Thursday works for me"; m1, just before, says what for.
+    text = "we havent tried pottery yet, what night works"
+    made = await _draft(writer, [{"text": text, "uses": ["m4"]}])
+    assert made["drafts"][0]["cites"] == ["p4", "p1"]
+    # Not from across the chat, where the same word may be chance.
+    assert (await _draft(writer, [{"text": text, "uses": ["m7"]}]))["drafts"] == []
+
+
+@pytest.mark.asyncio
 async def test_it_can_come_from_something_to_keep_in_mind(writer):
     fact = {"text": "Jonas plays the cello.", "cites": ["p10"]}
     made = await _draft(
@@ -202,7 +212,7 @@ def test_only_goals_about_something_in_the_chat_are_kept():
     assert left("Book the pottery evening we keep forgetting", "p12")
     assert left(GOAL, "p1", "p2") is None
     # It must be about the messages it cites, and never about health.
-    assert left("Book the pottery evening", "p6") is None
+    assert left("Go to the pottery evening", "p7") is None
     assert left("Help with the migraine", "p8") is None
 
     result = {

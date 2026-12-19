@@ -568,23 +568,21 @@ def _goal_rules(result: dict[str, Any], window: list[dict[str, Any]], name: str)
     unless the step itself says nothing specific either."""
     by_id = {m["message_id"]: m["text"] for m in window}
 
-    def cited(point: dict[str, Any]) -> list[str]:
-        return [by_id[c] for c in point["cites"] if c in by_id]
-
-    def allowed(point: dict[str, Any]) -> bool:
-        said = cited(point)
-        return personal.names_something(point["goal"], said, name) and not (
-            keep_rules.about_health(point["goal"], *said)
-        )
+    def sourced(point: dict[str, Any]) -> Optional[dict[str, Any]]:
+        cites = personal.sources_for(point["goal"], point["cites"], window, name)
+        if cites is None:
+            return None
+        said = [by_id[c] for c in cites if c in by_id]
+        return None if keep_rules.about_health(point["goal"], *said) else {**point, "cites": cites}
 
     goal = result.get("proposed_goal")
-    if goal and not allowed(goal):
-        result["proposed_goal"] = None
+    result["proposed_goal"] = sourced(goal) if goal else None
     steps = []
     for step in result.get("next_steps") or []:
-        if allowed(step):
-            steps.append(step)
-        elif personal.names_something(step["title"], cited(step), name):
+        kept = sourced(step)
+        if kept:
+            steps.append(kept)
+        elif personal.sources_for(step["title"], step["cites"], window, name) is not None:
             steps.append({**step, "goal": None})
     result["next_steps"] = steps
 
@@ -620,7 +618,9 @@ def _draft_rules(
         if kind == "follow_through" and not any(m["from_me"] for m in cited):
             continue
         draft, said = suggestion["draft"], [m["text"] for m in cited]
-        if kind in ("thanks", "reach_out") and not personal.names_something(draft, said, name):
+        if kind in ("thanks", "reach_out") and (
+            personal.sources_for(draft, suggestion["cites"], window, name) is None
+        ):
             continue
         if personal.made_up_number(draft, [m["text"] for m in window]):
             continue

@@ -22,10 +22,13 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from statistics import median
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional
 
 # Fewer of the reader's own messages than this say little about their voice.
 MIN_OWN_MESSAGES = 5
+# A model often cites the answer ("any Thursday works") and not the message
+# that named the thing just before it: look this many messages either way.
+NEARBY = 3
 # A message this long after the last one opens a new conversation.
 OPENS_AFTER_HOURS = 8
 
@@ -50,13 +53,14 @@ _ANYONE = frozenset(
     connected connection touch reach reaching catch catching check checking meet meeting
     meetup hang hanging hangout
     stay staying keep keeping keeps make making makes made find finding take taking give
-    giving try trying work working want wanting need needing like love think thinking
+    giving try trying work works working want wanting need needing like love think thinking
     thought know knowing feel feeling feelings hope hoping wish help helping support
     supporting supportive show showing look looking come coming going gone
     better best good great nice lovely fun amazing wonderful happy glad close closer
     strong stronger strengthen deepen improve improving build building grow growing
     relationship relationships friendship bond quality regular regularly present
     important meaningful special new next week weekend month day days moment moments
+    morning mornings afternoon afternoons evening evenings night nights
     explore exploring discover arrange organise organize set schedule idea ideas
     """.split()
 )
@@ -102,6 +106,32 @@ def names_something(text: str, sources: Iterable[str], name: str = "") -> bool:
     """Whether a text names something its sources really mention."""
     said = telling_words(" ".join(sources), name)
     return any(_same(a, b) for a in telling_words(text, name) for b in said)
+
+
+def sources_for(
+    text: str,
+    cites: list[str],
+    messages: list[dict[str, Any]],
+    name: str = "",
+    words: Iterable[str] = (),
+) -> Optional[list[str]]:
+    """The messages a text really rests on: the cited ones, with the nearest
+    message that names its subject when none of those does. None when nothing
+    at or near them does. `words`: what else it was made from, such as a thing
+    to keep in mind."""
+    at = {m["message_id"]: n for n, m in enumerate(messages)}
+    cited = [at[c] for c in cites if c in at]
+    if names_something(text, [*words, *(messages[n]["text"] for n in cited)], name):
+        return cites
+    near = sorted(
+        (abs(n - c), -n)
+        for c in cited
+        for n in range(max(0, c - NEARBY), min(len(messages), c + NEARBY + 1))
+    )
+    for _, n in near:
+        if names_something(text, [messages[-n]["text"]], name):
+            return [*cites, messages[-n]["message_id"]]
+    return None
 
 
 # ---------------------------------------------------------------------------
