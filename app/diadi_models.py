@@ -1373,6 +1373,9 @@ class MessageSuggestion(BaseModel):
     draft: str
     goal: Optional[str] = Field(None, description="For repair and ask_talk: a goal for the talk")
     cites: List[str]
+    reply_to: Optional[str] = Field(
+        None, description="Id of the message it answers (its text is in `quotes`), to send as a reply"
+    )
 
 
 class ChatGlance(BaseModel):
@@ -1443,12 +1446,16 @@ class SuggestionsMuted(BaseModel):
 
 
 class DraftAsk(BaseModel):
-    about: str = Field(..., min_length=1, max_length=600)
+    about: str = Field(..., min_length=1, max_length=1500)
+    reply_to: Optional[str] = Field(
+        None, max_length=200, description="Id of the message of theirs you are answering"
+    )
 
 
 class MessageDraft(BaseModel):
     text: str
     why: str
+    reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
 
 
 class BetterLive(BaseModel):
@@ -1464,6 +1471,9 @@ class MessageDrafts(BaseModel):
     uses_chat: bool = False
     drafts: List[MessageDraft] = Field(default_factory=list)
     live: Optional[BetterLive] = None
+    quotes: Dict[str, CitedMessage] = Field(
+        default_factory=dict, description="The messages the drafts answer, by id"
+    )
 
 
 class MessageCheckAsk(BaseModel):

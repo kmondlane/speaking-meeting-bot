@@ -14,6 +14,7 @@ import type {
   SuggestionKind,
 } from "@/lib/api/types";
 import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
+import { ReplyQuote, replyTarget } from "@/components/write/reply";
 
 /**
  * Messages Diadi suggests you send next, from your chat with someone. Only
@@ -216,6 +217,7 @@ export function NextWith({ partner, analysis }: { partner: PartnerDetail; analys
   if (!suggestion) return null;
   const first = firstNameOf(partner.name);
   const call = callWarranted(suggestion.kind);
+  const replyTo = replyTarget(suggestion.reply_to, analysis.quotes);
   const more = analysis.suggestions.length - 1;
   return (
     <section
@@ -233,6 +235,7 @@ export function NextWith({ partner, analysis }: { partner: PartnerDetail; analys
       <p className="mt-1.5 text-sm leading-relaxed">{suggestion.reason}</p>
       <Sources point={suggestion} analysis={analysis} name={partner.name} className="mt-1" />
       <blockquote className="mt-3 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
+        {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
         {suggestion.draft}
       </blockquote>
       <div className="mt-5 flex flex-wrap gap-2 sm:flex-nowrap">

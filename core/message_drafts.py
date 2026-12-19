@@ -10,7 +10,8 @@ Diadi makes by itself from a kept chat are part of the read
 - draft(): the person says what they want to say and gets up to two short
   messages in their own voice. When what they want to say is a disagreement
   or a decision for two, Diadi says it goes better out loud and the drafts
-  ask for a time to talk instead of arguing it.
+  ask for a time to talk instead of arguing it. A draft that answers one of
+  their messages names it (reply_to), so it is shown and sent as a reply.
 - tone(): how a message they wrote might land, with one suggested change
   (core/talk_coach.py's check, for a message).
 - marks: what the person did with a suggestion (copied it, opened WhatsApp,
@@ -34,7 +35,6 @@ from typing import Any, Optional
 
 from core import chat_analysis, database, talk_coach
 
-MAX_ABOUT_CHARS = 600
 MAX_MESSAGE_CHARS = 1500
 # How much of the chat a draft reads for voice and context.
 RECENT_MESSAGES = 60
@@ -76,7 +76,9 @@ DRAFT_SYSTEM = (
 DRAFT_SHAPE = (
     "Return JSON with exactly these keys:\n"
     '  "drafts": up to 2 of {"text": the message, "why": a few words on what it '
-    "does}, each a different way of saying it,\n"
+    'does, "reply_to": the id (like "m12") of the one message from the other person '
+    "that this directly answers, or null when it answers none or no messages are "
+    "given}, each a different way of saying it,\n"
     '  "live": {"reason": one sentence on why this goes better out loud, "goal": a '
     "goal for that talk in the reader's words (under 15 words)} or null,\n"
     '  "safety": true or false.\n'
@@ -98,28 +100,57 @@ async def draft(
     other: str,
     context: str = "",
     messages: Optional[list[dict[str, Any]]] = None,
+    reply_to: Optional[str] = None,
 ) -> dict[str, Any]:
     """Up to two messages saying what the reader wants to say. With their
-    kept chat, the latest messages are read for voice and context."""
+    kept chat, the latest messages are read for voice and context.
+
+    `reply_to` is the message of theirs the reader is already answering:
+    then every draft answers that one. Otherwise the model says which one a
+    draft answers, if any. Either way it comes back as the real message's id,
+    with the message under "quotes"."""
     lines = [f"The other person is {other}."]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
-    lines.append(f"What the reader wants to say: {about.strip()[:MAX_ABOUT_CHARS]}")
+    lines.append(f"What the reader wants to say: {about.strip()[:MAX_MESSAGE_CHARS]}")
+    theirs = {m["message_id"]: m for m in messages or [] if not m["from_me"]}
+    answering = theirs.get(reply_to or "")
+    if answering:
+        said = " ".join(answering["text"].split())[:300]
+        lines.append(f"The reader is replying to this message from {other}: {said}")
     recent = (messages or [])[-RECENT_MESSAGES:]
+    ids: dict[str, str] = {}
     if recent:
         lines.append("Their latest messages, oldest first:")
-        for message in recent:
+        for n, message in enumerate(recent, start=1):
+            ids[f"m{n}"] = message["message_id"]
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
-            lines.append(f"[{message['sent_at'][:10]}] {who}: {text}")
+            lines.append(f"m{n} [{message['sent_at'][:10]}] {who}: {text}")
     data = await talk_coach._ask(DRAFT_SYSTEM, DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines))
     if data.get("safety") is True:
-        return {"drafts": [], "live": None, "safety": True}
-    drafts = talk_coach._many(
-        data, "drafts", lambda i: talk_coach._plain(i, {"text": 700, "why": 80}), 2
-    )
+        return {"drafts": [], "live": None, "safety": True, "quotes": {}}
+
+    def one(item: Any) -> Optional[dict[str, Any]]:
+        made = talk_coach._plain(item, {"text": 700, "why": 80})
+        if made:
+            named = item.get("reply_to")
+            real = ids.get(named) if isinstance(named, str) else None
+            made["reply_to"] = reply_to if answering else real if real in theirs else None
+        return made
+
+    drafts = talk_coach._many(data, "drafts", one, 2)
+    quotes = {
+        d["reply_to"]: {
+            "from_me": False,
+            "sent_at": theirs[d["reply_to"]]["sent_at"],
+            "text": theirs[d["reply_to"]]["text"][:240],
+        }
+        for d in drafts
+        if d["reply_to"]
+    }
     live = talk_coach._plain(data.get("live"), {"reason": 300, "goal": 200})
-    return {"drafts": drafts, "live": live, "safety": False}
+    return {"drafts": drafts, "live": live, "safety": False, "quotes": quotes}
 
 
 async def tone(*, text: str, other: str) -> dict[str, Any]:

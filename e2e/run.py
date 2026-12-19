@@ -1812,7 +1812,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(step.get_by_role("link")).to_have_text(["Write to Dana"])
         await step.get_by_role("link", name="Write to Dana").click()
         await alice.wait_for_url(re.compile(r".*/write\?partner="), timeout=WAIT)
-        await expect(alice.locator("#write-about")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
+        await expect(alice.get_by_test_id("write-about")).to_contain_text(
+            "Agree on a regular Sunday together", timeout=WAIT
+        )
+        await expect(alice.locator("#your-message")).to_have_value("")
         assert "Sunday" not in alice.url, "what it's about shouldn't travel in the address"
         await alice.go_back()
 
@@ -1913,6 +1916,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         dana_id = alice.url.rsplit("/", 1)[-1]
         nxt = alice.get_by_test_id("next-with")
         await expect(nxt).to_contain_text("Reply to Dana", timeout=WAIT)
+        # A reply is shown as one: Dana's message, then the answer.
+        await expect(nxt.get_by_test_id("reply-to")).to_contain_text("Are we still on for 11 on Sunday?")
         await expect(nxt).to_contain_text("Diadi never sends anything to Dana")
         await _midshot(alice, walk, "next-with")
         await nxt.get_by_role("link", name="Write it").click()
@@ -1928,9 +1933,17 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # number is in the link (phone numbers never go in URLs).
         send = alice.get_by_role("link", name="Open in WhatsApp")
         href = await send.get_attribute("href")
+        # Dana's message goes on top as a quote, since a link can't make a reply.
+        assert href == "https://wa.me/?text=" + urllib.parse.quote(
+            "> Are we still on for 11 on Sunday?\nYes, still on for Sunday! See you at 11.", safe="!'()*"
+        ), href
+        quote = alice.get_by_role("checkbox", name=re.compile("Quote Dana's message"))
+        await quote.uncheck()
+        href = await send.get_attribute("href")
         assert href == "https://wa.me/?text=" + urllib.parse.quote(
             "Yes, still on for Sunday! See you at 11.", safe="!'()*"
         ), href
+        await quote.check()
         assert "5550100021" not in await alice.content()
         assert not waha_calls("send_text") or all(
             c["chat_id"] != dana for c in waha_calls("send_text")
@@ -1940,15 +1953,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "write")
 
         # In her own words: Diadi drafts, and says when a call is better.
-        await alice.locator("#write-about").fill("I can't make Sunday and want another day")
-        await alice.get_by_role("button", name="Draft it").click()
+        await message.fill("I can't make Sunday and want another day")
+        await alice.get_by_role("button", name="Help me word it").click()
         drafts = alice.get_by_test_id("drafts")
         await expect(drafts).to_contain_text("Could we do Saturday instead?", timeout=WAIT)
         await expect(drafts).to_contain_text("Nothing you asked here is kept.")
         await drafts.get_by_role("button", name="Use this").first.click()
         await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
-        await alice.locator("#write-about").fill("Tell Dana she was wrong about the rota")
-        await alice.get_by_role("button", name="Draft it").click()
+        # It still answers Dana's question, until Alice says it doesn't.
+        replying = alice.locator("[data-testid=reply-to]:has(button)")
+        await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")
+        await alice.get_by_role("button", name="Don't send it as a reply").click()
+        await expect(replying).to_have_count(0)
+        await message.fill("Tell Dana she was wrong about the rota")
+        await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)
         await expect(drafts.get_by_role("button", name="Plan a call with Dana")).to_be_visible()
 

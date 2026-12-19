@@ -157,7 +157,10 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   messages each point rests on
 
 **Write**
-- Suggested messages, each with its source, and a place to say it your way
+- Suggested messages, each with its source, and one place for your message,
+  where Diadi can help with the words
+- A message that answers one of theirs is a reply: their message is shown above
+  it, and goes along as a quote when you copy it or open WhatsApp
 - A check on how a draft might land
 - Diadi never sends. You send from your own WhatsApp
 

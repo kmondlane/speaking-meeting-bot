@@ -791,17 +791,29 @@ async def read(
             return {"status": "reading"}
         return {"status": "failed" if stored and stored["status"] == "failed" else "reading"}
     by_id = {m["message_id"]: m for m in messages}
+    shown = _still_true(result, by_id)
+    shown.update(await _shown_suggestions(partner_id, shown, _wrote_since(result, messages)))
+    shown["suggestions"] = [
+        {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
+    ]
     return {
         "status": "ready",
         "updating": running(partner_id),
         "current": not changed,
         "analysed_at": stored["analysed_at"],
-        "result": {
-            **(shown := _still_true(result, by_id)),
-            **await _shown_suggestions(partner_id, shown, _wrote_since(result, messages)),
-        },
+        "result": shown,
         "quotes": _quotes(result, by_id),
     }
+
+
+def _answers(suggestion: dict[str, Any], by_id: dict[str, Any]) -> Optional[str]:
+    """The message a suggestion answers, so it is shown and sent as a reply to
+    it: for a reply or a thank-you, the latest message of theirs it cites. The
+    others start something rather than answer it."""
+    if suggestion["kind"] not in ("reply", "thanks"):
+        return None
+    theirs = [by_id[c] for c in suggestion["cites"] if not by_id[c]["from_me"]]
+    return max(theirs, key=lambda m: m["sent_at"])["message_id"] if theirs else None
 
 
 def _wrote_since(result: dict[str, Any], messages: list[dict[str, Any]]) -> bool:

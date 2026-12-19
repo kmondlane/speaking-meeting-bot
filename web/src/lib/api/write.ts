@@ -9,11 +9,16 @@ function partnerPath(partnerId: string, rest: string): string {
   return `/partners/${encodeURIComponent(partnerId)}/${rest}`;
 }
 
-/** Put what you want to say into a message you could send. Nothing is kept. */
-export function draftMessage(partnerId: string, about: string): Promise<MessageDrafts> {
+/** Put what you want to say into a message you could send. `replyTo` is the
+ * message of theirs you are answering. Nothing is kept. */
+export function draftMessage(
+  partnerId: string,
+  about: string,
+  replyTo?: string | null,
+): Promise<MessageDrafts> {
   return apiRequest<MessageDrafts>(partnerPath(partnerId, "write/draft"), {
     method: "POST",
-    body: { about },
+    body: { about, reply_to: replyTo ?? null },
   });
 }
 
