@@ -6,8 +6,9 @@ import { Archive, CircleCheck, Clock, Pause, PencilLine, Play } from "lucide-rea
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/common/empty-state";
+import { PersonPicture } from "@/components/partners/person-picture";
 import type { Talk, TalkStatus } from "@/types/talk";
-import { getStatusLabel, getTalkStatusGroup, otherPersonName, talkHref, talkTitle } from "@/types/talk";
+import { getStatusLabel, getTalkStatusGroup, otherPersonId, otherPersonName, talkHref, talkTitle } from "@/types/talk";
 
 interface RecentTalksListProps {
   talks: Talk[];
@@ -84,6 +85,7 @@ function TalkListItem({ talk }: { talk: Talk }) {
               {talkTitle(talk)}
             </h4>
             <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
+              <PersonPicture partnerId={otherPersonId(talk)} name={partnerName} className="h-6 w-6 text-xs" />
               <span>{partnerName}</span>
               <span className="h-1 w-1 rounded-full bg-muted-foreground/50" />
               <span>{formattedDate}</span>

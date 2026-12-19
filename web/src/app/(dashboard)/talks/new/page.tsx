@@ -18,6 +18,7 @@ import {
   type TalkWizardFormData,
 } from "@/components/talk/wizard/wizard-provider";
 import { listGoals } from "@/lib/api/goals";
+import { getAccount } from "@/lib/api/auth";
 import { getPreferences } from "@/lib/api/profile";
 import { useQuery } from "@tanstack/react-query";
 import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
@@ -330,10 +331,15 @@ export default function NewTalkPage() {
   // The facilitator role chosen in Settings, if any, starts picked.
   const preferences = useQuery({ queryKey: ["preferences"], queryFn: getPreferences, retry: false });
   const persona = preferences.data?.facilitator;
-  const initialData: Partial<TalkWizardFormData> | undefined = persona
-    ? { ...fromRequest.initialData, facilitator: { ...DEFAULT_FACILITATOR_CONFIG, persona } }
-    : fromRequest.initialData;
-  const ready = fromRequest.ready && !preferences.isPending;
+  // Signed in, "Your Name" starts as your account's name.
+  const account = useQuery({ queryKey: ["account"], queryFn: getAccount, retry: false });
+  const creatorName = account.data?.name?.trim() || fromRequest.initialData?.creatorName;
+  const initialData: Partial<TalkWizardFormData> = {
+    ...fromRequest.initialData,
+    ...(creatorName ? { creatorName } : {}),
+    ...(persona ? { facilitator: { ...DEFAULT_FACILITATOR_CONFIG, persona } } : {}),
+  };
+  const ready = fromRequest.ready && !preferences.isPending && !account.isPending;
 
   // Handle talk creation
   const handleCreateTalk = useCallback(

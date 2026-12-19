@@ -45,6 +45,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     goal: apiTalk.goal,
     relationshipContext: apiTalk.relationship_context,
     partnerName: apiTalk.partner_name,
+    partnerId: apiTalk.partner_id ?? undefined,
     platform: apiTalk.platform,
     meetingUrl: apiTalk.meeting_url,
     durationMinutes: apiTalk.duration_minutes,
@@ -233,6 +234,7 @@ function PreTalkView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
         <WaitingRoom
           partnerName={partner.name}
+          partnerId={talk.partnerId}
           partnerStatus={partnerStatus}
           readinessItems={readinessItems}
           inviteLink={inviteLink}

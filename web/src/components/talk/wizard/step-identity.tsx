@@ -1,9 +1,12 @@
 "use client";
 
+import { useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { listPartners } from "@/lib/api/partners";
 import type { PartnerSummary } from "@/lib/api/types";
 import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
+import { PartnerAvatar, PersonPicture } from "@/components/partners";
+import { PartnerNameInput } from "./partner-name-input";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -19,7 +22,7 @@ const FIELD =
 const CHIP = "rounded-full normal-case tracking-normal text-xs font-semibold";
 
 /** The pair, as the Stitch "The Dyad" card: two initials and both names. */
-function Dyad({ you, partner }: { you: string; partner: string }) {
+function Dyad({ you, partner, partnerId }: { you: string; partner: string; partnerId?: string }) {
   const initial = (name: string) => name.trim().charAt(0).toUpperCase();
   return (
     <div className={cn(PANEL, "flex flex-col items-center gap-3 text-center")}>
@@ -28,9 +31,7 @@ function Dyad({ you, partner }: { you: string; partner: string }) {
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#EDE5D8] font-serif text-lg font-semibold ring-2 ring-card">
           {initial(you) || "?"}
         </span>
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/20 font-serif text-lg font-semibold text-secondary ring-2 ring-card">
-          {initial(partner) || "?"}
-        </span>
+        <PersonPicture partnerId={partnerId} name={partner} className="bg-primary/20 ring-2 ring-card" />
       </div>
       <p className="font-serif text-xl">
         {you.trim() || "You"} &amp; {partner.trim() || "your partner"}
@@ -71,9 +72,18 @@ export function StepIdentity() {
 
   // A goal is private to you until you plan a call about it, and it was
   // written about the person picked before: it must not go out on someone
-  // else's invite. So it goes when you pick someone else.
+  // else's invite. So it goes when you pick someone else, and comes back if
+  // you pick them again.
+  const setAside = useRef<{ id: string; goal: string } | null>(null);
   const choose = (id: string) => {
-    if (picked && picked.id !== id) setFieldValue("goal", "");
+    if (picked && picked.id !== id) {
+      if (formData.goal) setAside.current = { id: picked.id, goal: formData.goal };
+      setFieldValue("goal", "");
+    }
+    if (setAside.current?.id === id) {
+      setFieldValue("goal", setAside.current.goal);
+      setAside.current = null;
+    }
     setFieldValue("partnerChoice", id);
   };
 
@@ -83,6 +93,13 @@ export function StepIdentity() {
     if (!formData.relationshipContext) {
       setFieldValue("relationshipContext", partner.relationship_context);
     }
+  };
+
+  // Another name is another person: the call must not stay with the one
+  // picked before.
+  const typeName = (name: string) => {
+    if (picked && name !== picked.name) choose("");
+    setFieldValue("partnerName", name);
   };
   const relationshipContextError = getFieldError("relationshipContext");
 
@@ -105,7 +122,7 @@ export function StepIdentity() {
       </h1>
 
       <div className="flex-1 space-y-4">
-        <Dyad you={formData.creatorName ?? ""} partner={formData.partnerName} />
+        <Dyad you={formData.creatorName ?? ""} partner={formData.partnerName} partnerId={picked?.id} />
 
         <div className={cn(PANEL, "space-y-6")}>
           {/* Your name, shown to your partner on their invite */}
@@ -116,6 +133,7 @@ export function StepIdentity() {
             <Input
               id="creatorName"
               type="text"
+              autoComplete="name"
               placeholder="How your partner knows you"
               value={formData.creatorName ?? ""}
               onChange={(e) => setFieldValue("creatorName", e.target.value)}
@@ -136,8 +154,14 @@ export function StepIdentity() {
                     variant={formData.partnerChoice === partner.id ? "default" : "outline"}
                     onClick={() => pickPartner(partner)}
                     aria-pressed={formData.partnerChoice === partner.id}
-                    className={CHIP}
+                    className={cn(CHIP, "gap-2 pl-1.5")}
                   >
+                    <PartnerAvatar
+                      partnerId={partner.id}
+                      name={partner.name}
+                      hasPhoto={partner.has_photo}
+                      className="h-6 w-6 bg-muted text-xs"
+                    />
                     {partner.name}
                   </Button>
                 ))}
@@ -163,15 +187,16 @@ export function StepIdentity() {
             <Label htmlFor="partnerName" className={EYEBROW}>
               Partner&apos;s Name
             </Label>
-            <Input
+            <PartnerNameInput
               id="partnerName"
-              type="text"
-              placeholder="e.g. David Miller"
               value={formData.partnerName}
-              onChange={(e) => setFieldValue("partnerName", e.target.value)}
+              // "Someone new" isn't one of your people, whatever their name.
+              people={formData.partnerChoice === "new" ? [] : pastPartners}
+              onType={typeName}
+              onPick={pickPartner}
               className={cn(FIELD, partnerNameError && "border-destructive")}
-              aria-invalid={!!partnerNameError}
-              aria-describedby={partnerNameError ? "partnerName-error" : undefined}
+              invalid={!!partnerNameError}
+              describedBy={partnerNameError ? "partnerName-error" : undefined}
             />
             {partnerNameError && (
               <p

@@ -1837,6 +1837,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("link", name="Plan a call with Dana").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        # Typing the start of a name offers your people; picking one fills it in.
+        await alice.locator("#partnerName").fill("Da")
+        await alice.get_by_role("option", name=re.compile("Dana")).click()
+        await expect(alice.locator("#partnerName")).to_have_value("Dana")
         if not await alice.locator("#creatorName").input_value():
             await alice.locator("#creatorName").fill("Alice")
         # What Alice wrote about Dana is already there for her to edit.
@@ -1940,7 +1944,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
         message = alice.locator("#your-message")
         await expect(message).to_have_value("Yes, still on for Sunday! We'll bring the kids.", timeout=WAIT)
+        # One section: what Diadi suggests is in with the message, and the
+        # words it started from aren't shown a second time.
+        section = alice.get_by_role("region", name="Your message")
+        await expect(section.get_by_test_id("suggestion")).to_have_count(1)
         await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
+        await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens WhatsApp with the text, and no
         # number is in the link (phone numbers never go in URLs).
