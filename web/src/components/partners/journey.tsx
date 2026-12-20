@@ -33,6 +33,7 @@ const DOT: Record<HealthStatus, string> = {
   needs_care: "bg-status-warning",
   strained: "bg-status-error",
   too_early: "bg-muted-foreground/40",
+  not_shown: "bg-muted-foreground/40",
 };
 
 type Entry =

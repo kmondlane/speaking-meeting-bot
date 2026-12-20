@@ -19,6 +19,7 @@ const ATTENTION: Record<HealthStatus, number> = {
   flourishing: 2,
   steady: 2,
   too_early: 2,
+  not_shown: 2,
 };
 
 export const PEOPLE_ON_HOME = 6;

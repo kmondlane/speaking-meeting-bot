@@ -103,7 +103,7 @@ export default function ScheduleTalkPage() {
   return (
     <div className="page page-narrow flex flex-col gap-8">
       <Link
-        href="/events"
+        href="/coming-up"
         aria-label="Close"
         className="flex h-12 w-12 items-center justify-center rounded-full bg-card shadow-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >

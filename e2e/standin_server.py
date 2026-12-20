@@ -115,6 +115,16 @@ class _ChatRead:
                 # What a model that missed the rule might say: it must never show.
                 {"text": "Dana is allergic to nuts.", "cites": first, "health": False},
             ],
+            "getting_on": [
+                {
+                    "kind": "works",
+                    "text": "Giving Dana a time as well as a day settles plans quickly.",
+                    "cites": last,
+                    "health": False,
+                },
+                # As above: only the word list stands between this and the page.
+                {"kind": "careful", "text": "Go gently, Dana is in therapy.", "cites": first, "health": False},
+            ],
             # A date written out in full, as the walk has Dana write one.
             "dates": [
                 {

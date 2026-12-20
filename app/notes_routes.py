@@ -2,13 +2,13 @@
 
 For someone you added yourself; to anyone else the partner doesn't exist.
 
-- GET/POST /partners/{id}/notes: your own notes about them.
+- GET/POST /partners/{id}/notes: your own notes and links about them.
 - PUT/DELETE /partners/{id}/notes/{note_id}: reword or remove one.
 - POST /partners/{id}/keep-in-mind/{point_id}/hide: put away something
-  Diadi took from your chat, for good.
+  Diadi took from your chat, for good. DELETE brings it back.
 
 What Diadi takes from the chat comes with the read (GET
-/partners/{id}/analysis, "keep_in_mind").
+/partners/{id}/analysis, "getting_on", "keep_in_mind" and "dates").
 """
 
 import re
@@ -42,7 +42,7 @@ async def list_notes(partner_id: str, client_request: Request):
 @router.post("/partners/{partner_id}/notes", response_model=PartnerNote, status_code=201)
 async def add_note(partner_id: str, body: PartnerNoteText, client_request: Request):
     await _writable(partner_id, client_request)
-    note = await partner_notes.add(partner_id, body.text)
+    note = await partner_notes.add(partner_id, body.text, body.url)
     if note is None:
         raise HTTPException(
             status_code=409,
@@ -56,7 +56,7 @@ async def change_note(
     partner_id: str, note_id: str, body: PartnerNoteText, client_request: Request
 ):
     await _writable(partner_id, client_request)
-    if not await partner_notes.change(partner_id, note_id, body.text):
+    if not await partner_notes.change(partner_id, note_id, body.text, body.url):
         raise HTTPException(status_code=404, detail="Note not found")
 
 
@@ -75,4 +75,13 @@ async def hide_point(partner_id: str, point_id: str, client_request: Request):
     await my_partner_row(partner_id, client_request)
     limit(client_request, "partner_note", 200, _TOO_MANY)
     if not _POINT_ID.fullmatch(point_id) or not await chat_analysis.hide(partner_id, point_id):
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+@router.delete("/partners/{partner_id}/keep-in-mind/{point_id}/hide", status_code=204)
+async def unhide_point(partner_id: str, point_id: str, client_request: Request):
+    """Bring back something put away by mistake."""
+    await my_partner_row(partner_id, client_request)
+    limit(client_request, "partner_note", 200, _TOO_MANY)
+    if not _POINT_ID.fullmatch(point_id) or not await chat_analysis.unhide(partner_id, point_id):
         raise HTTPException(status_code=404, detail="Not found")

@@ -14,6 +14,7 @@ export const STATUS_WORDS: Record<HealthStatus, string> = {
   needs_care: "Needs care",
   strained: "Strained",
   too_early: "Too early to tell",
+  not_shown: "No status",
 };
 
 /** People with no relationship type yet, or only one in your own words. */

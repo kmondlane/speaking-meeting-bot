@@ -1,6 +1,5 @@
 """Relationship health: the status rules, one signal at a time."""
 
-import pytest
 
 from core.relationship_health import (
     CheckInScores,
@@ -43,50 +42,11 @@ def test_good_check_ins_and_even_talks_are_steady():
     assert all(r.tone == "positive" for r in result.reasons)
 
 
-def test_three_calls_that_went_well_for_both_are_flourishing():
-    result = assess([_talk(n, (5, 4)) for n in (1, 2, 3)])
-    assert result.status == HealthStatus.FLOURISHING
-    assert result.label == "Flourishing"
-    assert {"check_in", "balance", "agreements"} == _signals(result)
-    assert all(r.tone == "positive" for r in result.reasons)
-    # The reasons never give away either person's answers.
-    assert "of 5" not in " ".join(r.message for r in result.reasons)
-
-
-@pytest.mark.parametrize(
-    "talks",
-    [
-        pytest.param([_talk(1, (5, 5)), _talk(2, (5, 5))], id="only two calls"),
-        pytest.param(
-            [_talk(1, (5, 5)), _talk(2, (5,)), _talk(3, (5, 5))],
-            id="one person didn't check in once",
-        ),
-        pytest.param(
-            [_talk(1, (5, 5)), _talk(2, (5, 3.67)), _talk(3, (5, 5))],
-            id="one call was only fine, though the average is high",
-        ),
-        pytest.param(
-            [
-                _talk(1, (5, 5)),
-                _talk(2, (5, 5), balance="severe_imbalance"),
-                _talk(3, (5, 5)),
-            ],
-            id="one person did most of the talking once",
-        ),
-        pytest.param(
-            [_talk(n, (5, 5)) for n in (1, 2, 3)]
-            + [_talk(n, (4, 4)) for n in (4, 5, 6)],
-            id="check-ins are falling",
-        ),
-    ],
-)
-def test_good_but_not_flourishing_is_steady(talks):
-    assert assess(talks).status == HealthStatus.STEADY
-
-
-def test_a_concern_outranks_flourishing():
-    talks = [_talk(1, (5, 5)), _talk(2, (5, 5)), _talk(3, (5, 5), escalations=1)]
-    assert assess(talks).status == HealthStatus.NEEDS_CARE
+def test_calls_alone_are_never_flourishing():
+    """Flourishing comes from the one health model (core/health.py), which
+    needs the messages: three calls that went well for both are steady."""
+    result = assess([_talk(n, (5, 5)) for n in (1, 2, 3)])
+    assert result.status == HealthStatus.STEADY
 
 
 def test_steady_needs_someone_to_have_checked_in():
@@ -152,7 +112,7 @@ def test_only_the_last_three_talks_count():
     old_bad = [_talk(n, (1, 1), escalations=1) for n in (1, 2, 3)]
     recent_good = [_talk(n, (5, 5)) for n in (4, 5, 6)]
     result = assess(old_bad + recent_good)
-    assert result.status == HealthStatus.FLOURISHING
+    assert result.status == HealthStatus.STEADY
     assert result.trend == HealthTrend.IMPROVING
 
 

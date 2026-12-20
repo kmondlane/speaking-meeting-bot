@@ -169,6 +169,14 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   message makes the day plain; one that has passed goes, unless it comes round
   every year. Nothing about health is taken from the chat until the legal
   question about analysing the other person's messages is answered
+- "Getting on with" them, in the same section: what went down well, what
+  bothered them, how they like to be in touch and what was left open, each
+  with the message it rests on. For being considerate, never for winning
+- What Diadi says there keeps to what was said: no labels, no guessed feelings,
+  nothing about health, sexuality, religion, politics, crime, immigration or
+  money trouble, and nothing told in confidence (`core/keep_rules.py`)
+- Links you save about them, next to your notes. Private, encrypted, and never
+  opened or read by Diadi
 
 **Write**
 - One section: your message, where Diadi can help with the words, with the
@@ -249,12 +257,14 @@ sizes of screen.
 **Places:**
 - Home ("Dashboard" on desktop): your people and the next step with each
 - Partners: everyone you have in Diadi
-- Events: calls and other dates coming up
+- Coming up: what needs you across everyone, soonest first: planned calls,
+  birthdays and plans, people it has been quiet with for longer than is usual
+  for the two of you, open threads and new insights. Only you see it
 - Goals: your goals, and the calls they were brought into
 - Account: sign-in, WhatsApp, notifications and privacy
 
 Calls have no place of their own in the navigation. They are reached from the
-person they were with, from Events, and from "All your calls" on Home.
+person they were with, from Coming up, and from "All your calls" on Home.
 
 ### 5.3 Primary User Journeys
 A. Bring in a person (by hand, from WhatsApp, or from an exported chat)

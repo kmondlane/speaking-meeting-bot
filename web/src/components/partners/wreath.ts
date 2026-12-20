@@ -38,6 +38,7 @@ const INK: Record<HealthStatus, string> = {
   needs_care: "#AD6D12",
   strained: "#9A3B2C",
   too_early: "#5F7F4E",
+  not_shown: "#5F7F4E",
 };
 /** Veins are cut through to whatever the wreath lies on. */
 const PAPER = "var(--wreath-paper, #E1E9DA)";
@@ -220,6 +221,7 @@ const SPACING: Record<HealthStatus, number> = {
   needs_care: 31,
   strained: 36,
   too_early: 29,
+  not_shown: 29,
 };
 
 function grow(
@@ -231,6 +233,8 @@ function grow(
   random: Random,
   parted: boolean,
 ): Shape[] {
+  // No status is given: the twig stays bare.
+  if (status === "not_shown") return [];
   const arc = rad(to - from) * RING;
   let count = Math.max(1, Math.round(arc / SPACING[status]));
   // Flowers take turns with leaves, and one comes last, so the stretch never
@@ -327,6 +331,7 @@ export function wreath(
 /** One leaf or bud on its own, for the status filter. Drawn in a 40 by 40 box. */
 export function statusMark(status: HealthStatus): Shape[] {
   const still: Random = () => 0.5;
+  if (status === "not_shown") return [];
   if (status === "flourishing") {
     return [
       { d: around(spine(15, 38, -82, 12, 15), () => 0.9), fill: TWIG },

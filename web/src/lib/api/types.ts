@@ -177,7 +177,14 @@ export interface CheckInResponse {
   checked_in: boolean;
 }
 
-export type HealthStatus = "flourishing" | "steady" | "needs_care" | "strained" | "too_early";
+/** "not_shown": Diadi gives no status, because someone may be at risk. */
+export type HealthStatus =
+  | "flourishing"
+  | "steady"
+  | "needs_care"
+  | "strained"
+  | "too_early"
+  | "not_shown";
 export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
 export type HealthReasonTone = "concern" | "positive" | "info";
 
@@ -185,6 +192,14 @@ export interface HealthReason {
   signal: string;
   tone: HealthReasonTone;
   message: string;
+  /** Ids of the messages it rests on, in the health's `quotes`. */
+  cites?: string[];
+}
+
+export interface HealthQuote {
+  from_me: boolean;
+  sent_at: string;
+  text: string;
 }
 
 export interface RelationshipHealth {
@@ -194,6 +209,14 @@ export interface RelationshipHealth {
   reasons: HealthReason[];
   talks_considered: number;
   signals: Record<string, number | null>;
+  /** One plain line on why. */
+  reason?: string | null;
+  basis?: "chat" | "calls" | "chat_and_calls" | "none";
+  /** Only the person asking sees it; the other person never does. */
+  private?: boolean;
+  drifting?: { since: string; last_at: string; usual_days: number } | null;
+  /** The messages reasons cite. On one person's page only. */
+  quotes?: Record<string, HealthQuote>;
 }
 
 export interface PartnerTalk {
@@ -663,6 +686,37 @@ export interface GoalList {
   proposals: GoalProposal[];
 }
 
+/** One thing that needs your attention with someone. Only you see it. */
+export interface ComingUpItem {
+  id: string;
+  type: "date" | "call" | "drifting" | "open_thread" | "insight";
+  /** For an open thread: their message, a call they asked for, or your goal. */
+  kind?: "message" | "request" | "goal" | null;
+  partner_id: string;
+  partner_name: string;
+  has_photo: boolean;
+  /** False for someone you only know from a call. */
+  can_write: boolean;
+  title?: string | null;
+  at?: string | null;
+  /** YYYY-MM-DD, a day in your own calendar. */
+  date?: string | null;
+  yearly: boolean;
+  stage?: GoalStage | null;
+  talk_status?: string | null;
+  open_path?: string | null;
+  last_at?: string | null;
+  /** The usual number of days between times you two are in touch. */
+  usual_days?: number | null;
+  by?: "contact" | "call" | null;
+  suggestion_id?: string | null;
+  way?: StepWay | null;
+}
+
+export interface ComingUp {
+  items: ComingUpItem[];
+}
+
 /** A talk file on the partner page: shared with both of you, or yours. */
 export interface Artifact extends TalkFileInfo {
   talk_id: string;
@@ -731,6 +785,8 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   /** Things to remember about them, from the chat. */
   keep_in_mind: KeepInMindPoint[];
+  /** What can help you get on with them, from the chat. */
+  getting_on: GettingOnPoint[];
   /** Dates mentioned in the chat: still to come, or yearly. */
   dates: KeepInMindDate[];
   counts?: ChatCounts | null;
@@ -755,6 +811,11 @@ export interface KeepInMindPoint {
   cites: string[];
 }
 
+/** Went down well, bothered them, how they like to be in touch, or not settled. */
+export interface GettingOnPoint extends KeepInMindPoint {
+  kind: "works" | "careful" | "reach" | "open";
+}
+
 /** A date from your chat. For a yearly one only the day and month count. */
 export interface KeepInMindDate {
   id: string;
@@ -765,10 +826,15 @@ export interface KeepInMindDate {
   cites: string[];
 }
 
-/** Your own note about someone. Only you see it. */
-export interface PartnerNote {
-  id: string;
+/** What you write for a note, or a link with a few words or none. */
+export interface NoteWords {
   text: string;
+  url: string | null;
+}
+
+/** Your own note or link about someone. Only you see it. */
+export interface PartnerNote extends NoteWords {
+  id: string;
   created_at: string;
   updated_at: string;
 }

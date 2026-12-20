@@ -1,6 +1,12 @@
-"""Relationship health for a pair: a status, not a score.
+"""What a pair's finished calls show: a status, not a score.
 
-Diadi shows how a pair is doing as one of five plain statuses with a trend
+This is the calls' part of Diadi's one health model (core/health.py,
+docs/diadi-health-model.md). The person who added someone sees that model's
+status, which rests on their messages first and takes what is here as more
+evidence. The invited person sees only what is here, on their invite link:
+it rests on nothing but what the two share.
+
+Diadi shows how a pair is doing as one of four plain statuses with a trend
 and the reasons behind it, instead of a percentage. A number like "92%"
 claims a precision no behavioural signal has, invites comparison, and hides
 why. A status with reasons can be checked by the two people it describes.
@@ -40,8 +46,6 @@ MIN_TALKS = 2
 STRAINED_CHECK_IN = 2.0
 NEEDS_CARE_CHECK_IN = 3.0
 STEADY_CHECK_IN = 3.5
-# Flourishing: the less satisfied partner's check-in after every recent talk.
-FLOURISHING_CHECK_IN = 4.0
 # Average difference between the two partners' check-ins at or above this.
 GAP_LIMIT = 1.5
 # Change in the check-in average that counts as a trend.
@@ -49,6 +53,7 @@ TREND_STEP = 0.5
 
 
 class HealthStatus(str, Enum):
+    # Never given by the calls alone: core/health.py gives it, from the chat.
     FLOURISHING = "flourishing"
     STEADY = "steady"
     NEEDS_CARE = "needs_care"
@@ -152,26 +157,6 @@ def _trend(records: List[TalkRecord]) -> HealthTrend:
     if earlier - recent >= TREND_STEP:
         return HealthTrend.DECLINING
     return HealthTrend.STABLE
-
-
-def _flourishing(window: List[TalkRecord], trend: HealthTrend) -> bool:
-    """Whether a pair with no concerns is doing more than steady.
-
-    Steady can rest on two talks and one person's check-in. Flourishing asks
-    for both people, every time: a full window of talks, both checked in after
-    each, the less satisfied of the two still scoring 4 of 5 or more each time
-    (not on average), no one-sided talk, and check-ins that aren't falling.
-    """
-    return (
-        len(window) == WINDOW
-        and trend != HealthTrend.DECLINING
-        and all(
-            {c.role for c in r.check_ins} >= {"creator", "invitee"}
-            and (r.check_in_score or 0) >= FLOURISHING_CHECK_IN
-            and r.balance_status != "severe_imbalance"
-            for r in window
-        )
-    )
 
 
 def assess(records: List[TalkRecord]) -> HealthResult:
@@ -325,16 +310,6 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             talks_considered=len(window),
             signals=signals,
         )
-    elif _flourishing(window, _trend(records)):
-        status = HealthStatus.FLOURISHING
-        reasons = [
-            HealthReason(
-                "check_in",
-                "positive",
-                f"You both checked in after each of your last {len(window)} calls, "
-                "and every one went well for both of you.",
-            )
-        ] + [r for r in good if r.signal != "check_in"]
     else:
         status, reasons = HealthStatus.STEADY, good
 

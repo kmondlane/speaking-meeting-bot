@@ -52,15 +52,14 @@ def _stage(talk, steps) -> str:
     return "follow_up" if any(s.status != "done" for s in steps) else "done"
 
 
-@router.get("/goals", response_model=GoalList)
-async def list_goals(client_request: Request):
-    """Your talks' goals, most recent first, and talks asked for but not set up."""
+async def goal_items(
+    known: dict, names: dict[str, str], marks: list[dict]
+) -> list[GoalItem]:
+    """Every goal of one person's: their talks', the talks asked for but not
+    set up, and the ones they keep for themselves. "Coming up"
+    (app/coming_up_routes.py) takes its planned calls from these too."""
     from app.diadi_routes import _seed_follow_ups
 
-    who = me(client_request)
-    known = await people(*who)
-    stored = await stored_partners(*who)
-    names = _names(known, stored)
     goals = []
     for partner_id, (talks, roles) in known.items():
         name = names[partner_id]
@@ -109,7 +108,6 @@ async def list_goals(client_request: Request):
                         asked_by_you=asked.from_role == role,
                     )
                 )
-    marks = await goal_proposals.marks_for(*who)
     for kept in marks:
         partner_id = kept["partner_id"]
         if kept["status"] != "saved" or partner_id not in names:
@@ -125,6 +123,18 @@ async def list_goals(client_request: Request):
                 open_path=f"/talks/new?partner={quote(partner_id, safe='')}&goal={kept['id']}",
             )
         )
+    return goals
+
+
+@router.get("/goals", response_model=GoalList)
+async def list_goals(client_request: Request):
+    """Your talks' goals, most recent first, and talks asked for but not set up."""
+    who = me(client_request)
+    known = await people(*who)
+    stored = await stored_partners(*who)
+    names = names_of(known, stored)
+    marks = await goal_proposals.marks_for(*who)
+    goals = await goal_items(known, names, marks)
     goals.sort(key=lambda g: g.when, reverse=True)
 
     have_one = {g.partner_id for g in goals if g.stage != "done"}
@@ -135,7 +145,7 @@ async def list_goals(client_request: Request):
     return GoalList(goals=goals, proposals=proposals)
 
 
-def _names(known: dict, stored: dict) -> dict[str, str]:
+def names_of(known: dict, stored: dict) -> dict[str, str]:
     """Everyone this person talks with or added: partner id -> name."""
     names = {pid: row["name"] for pid, row in stored.items()}
     for pid, (talks, roles) in known.items():
@@ -184,7 +194,7 @@ async def _mine(proposal_id: str, partner_id: str, client_request: Request) -> N
     not be on offer this minute: a new message can start a new read, with
     other ids, while the person is still editing the one they saw."""
     who = me(client_request)
-    known = _names(await people(*who), await stored_partners(*who))
+    known = names_of(await people(*who), await stored_partners(*who))
     if partner_id not in known or not _PROPOSAL_ID.fullmatch(proposal_id):
         raise HTTPException(status_code=404, detail="That suggestion is no longer here")
 
@@ -217,7 +227,7 @@ async def add_own_goal(body: OwnGoal, client_request: Request):
     planned."""
     limit(client_request, "goal_proposal", 120, "Too many changes. Try again later.")
     who = me(client_request)
-    if body.partner_id not in _names(await people(*who), await stored_partners(*who)):
+    if body.partner_id not in names_of(await people(*who), await stored_partners(*who)):
         raise HTTPException(status_code=404, detail="Partner not found")
     kept = [m for m in await goal_proposals.marks_for(*who) if m["status"] == "saved"]
     if len(kept) >= MAX_SAVED_GOALS:

@@ -175,6 +175,8 @@ growth path, journey, history, counts, all at once.
   It is private to one person until a call is planned about it.
 - **Events:** include dates found in chats (once the read looks for them),
   marked as private to the person, next to scheduled talks.
+  *Built:* Events is now Coming up (`core/coming_up.py`), with dates, calls,
+  drifting measured against the pair's own rhythm, open threads and insights.
 
 ### Talk wizard
 

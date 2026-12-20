@@ -3,7 +3,13 @@
 import * as React from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleHelp } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { HealthReason, HealthStatus, HealthTrend, RelationshipHealth } from "@/lib/api/types";
+import type {
+  HealthQuote,
+  HealthReason,
+  HealthStatus,
+  HealthTrend,
+  RelationshipHealth,
+} from "@/lib/api/types";
 
 const STATUS_STYLES: Record<HealthStatus, { dot: string; chip: string }> = {
   flourishing: {
@@ -14,6 +20,7 @@ const STATUS_STYLES: Record<HealthStatus, { dot: string; chip: string }> = {
   needs_care: { dot: "bg-status-warning", chip: "bg-status-warning/10 text-status-warning" },
   strained: { dot: "bg-status-error", chip: "bg-status-error/10 text-status-error" },
   too_early: { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground" },
+  not_shown: { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground" },
 };
 
 const TREND_TEXT: Record<HealthTrend, string> = {
@@ -62,19 +69,47 @@ const TONE_STYLES: Record<HealthReason["tone"], string> = {
   info: "border-border",
 };
 
-/** Why the pair has its status, one plain sentence per signal. */
-export function HealthReasons({ reasons }: { reasons: HealthReason[] }) {
+function quoteDay(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+/** Why things stand as they do, one plain sentence per sign. With `quotes`,
+ * each sentence shows the messages it rests on, so it can be checked. */
+export function HealthReasons({
+  reasons,
+  quotes,
+  name,
+}: {
+  reasons: HealthReason[];
+  quotes?: Record<string, HealthQuote>;
+  name?: string;
+}) {
   if (reasons.length === 0) return null;
   return (
-    <ul className="space-y-2">
-      {reasons.map((reason) => (
-        <li
-          key={`${reason.signal}-${reason.message}`}
-          className={cn("border-l-2 pl-3 text-sm", TONE_STYLES[reason.tone])}
-        >
-          {reason.message}
-        </li>
-      ))}
+    <ul className="space-y-3">
+      {reasons.map((reason) => {
+        const cited = (reason.cites ?? [])
+          .map((id) => quotes?.[id])
+          .filter((quote): quote is HealthQuote => Boolean(quote))
+          .slice(0, 2);
+        return (
+          <li
+            key={`${reason.signal}-${reason.message}`}
+            className={cn("border-l-2 pl-3 text-sm", TONE_STYLES[reason.tone])}
+          >
+            {reason.message}
+            {cited.map((quote) => (
+              <span
+                key={quote.sent_at + quote.text}
+                className="mt-1 block text-xs leading-relaxed text-muted-foreground"
+              >
+                {quote.from_me ? "You" : (name ?? "They")}, {quoteDay(quote.sent_at)}:{" "}
+                <q>{quote.text}</q>
+              </span>
+            ))}
+          </li>
+        );
+      })}
     </ul>
   );
 }
