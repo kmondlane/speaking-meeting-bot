@@ -520,3 +520,23 @@ def test_the_home_screen_says_nothing_about_someone_who_may_be_at_risk(client, p
     (one,) = client.get("/chats/glances").json()["people"]
     assert one["safety"] is True
     assert one["insight"] is None and one["next_step"] is None and one["suggestion"] is None
+
+
+@pytest.mark.parametrize("screen", ["/partners", "/chats/glances"])
+def test_a_read_from_before_the_questions_changed_is_made_again_once(
+    client, phone, model, monkeypatch, screen
+):
+    ana = _ana(client)
+    _ready(client, ana)
+    client.get(screen)
+    assert len(model.calls) == 1  # up to date: nothing to do
+    monkeypatch.setattr(chat_analysis, "VERSION", chat_analysis.VERSION + 1)
+    client.get(screen)
+    assert len(model.calls) == 1  # tried a moment ago
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    client.get(screen)
+    _ready(client, ana)
+    assert len(model.calls) == 2
+    client.get(screen)
+    client.get(f"/partners/{ana}/analysis")
+    assert len(model.calls) == 2

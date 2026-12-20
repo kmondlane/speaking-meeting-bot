@@ -78,6 +78,7 @@ async def chat_glances(client_request: Request):
     for kept in await chat_store.get_imports(list(rows)) if rows else []:
         partner_id = kept["partner_id"]
         dismissed = await goal_proposals.dismissed(*me(client_request), partner_id)
+        await chat_analysis.catch_up(partner_id)
         seen = await chat_analysis.glance(partner_id, kept, dismissed)
         if seen["read"] == "waiting":
             # Brought in before reads started by themselves, or a read cut

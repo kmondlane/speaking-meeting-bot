@@ -878,6 +878,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         _carry_over(result, before, window, messages)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
+        result["version"] = VERSION
         fernet = chat_store._fernet()
         if fernet is None:
             raise RuntimeError("no key")
@@ -940,6 +941,22 @@ async def start(partner_id: str) -> None:
     row = await cursor.fetchone()
     if row:
         await read(partner_id, row[0], own_words(row[1], row[2]), now=True)
+
+
+async def catch_up(partner_id: str) -> None:
+    """Read a chat again whose kept read answered an older set of questions
+    (VERSION), for the screens that list everyone: without it such a chat has
+    no status until its page is opened. Once; a read that fails waits out
+    REREAD_SECONDS. Does nothing for a read that is up to date."""
+    if not analysis_enabled() or not chat_store.ready() or not model_available():
+        return
+    stored = await _stored(partner_id)
+    result = (stored or {}).get("result")
+    if not result or running(partner_id) or _recent(stored["attempted_at"]):
+        return
+    # Version 8 reads were first kept without saying so.
+    if result.get("version", 8 if "standing" in result else 0) < VERSION:
+        await chat_store.read_now(partner_id)
 
 
 async def soon(partner_id: str) -> None:

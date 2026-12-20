@@ -145,7 +145,8 @@ doesn't contain, and two statuses differed between the reads. Decided
 
 Shipping this changes what the AI is asked, so every kept chat is read again
 once: one AI call per chat. At most about 12,000 words in and 3,000 out per
-chat. After that a chat is read again only when it changes, at most once
+chat, started when you next open Home, People or the person's page. Until
+then they show as Too early to tell. After that a chat is read again only when it changes, at most once
 every ten minutes. Showing a status costs no AI call.
 
 ## Switches
