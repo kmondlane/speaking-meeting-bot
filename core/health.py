@@ -210,7 +210,7 @@ class Evidence:
 
 @dataclass
 class Reason:
-    signal: str  # tone | two_way | rhythm | plans | unresolved | calls | chat
+    signal: str  # tone | two_way | rhythm | plans | unresolved | calls | chat, or a call signal
     tone: str  # concern | positive | info
     message: str
     cites: list[str] = field(default_factory=list)
@@ -316,10 +316,11 @@ def _calls_only(e: Evidence, why: str) -> Standing:
             reasons,
             basis="calls",
         )
-    reasons = [Reason("chat", "info", why)]
-    if calls is not None:
-        reasons += [Reason("calls", r.tone, r.message) for r in calls.reasons]
-    return Standing(HealthStatus.TOO_EARLY, why, reasons)
+    # What the calls say about why (memory off, one call so far) is the more
+    # useful line, so it leads, under its own signal; the chat's follows.
+    reasons = [Reason(r.signal, r.tone, r.message) for r in calls.reasons] if calls else []
+    lead = reasons[0].message if reasons else why
+    return Standing(HealthStatus.TOO_EARLY, lead, reasons + [Reason("chat", "info", why)])
 
 
 def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
