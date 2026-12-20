@@ -308,7 +308,7 @@ def _calls_only(e: Evidence, why: str) -> Standing:
     """With no chat to go on, what the calls show, or that it's too early."""
     calls = e.calls
     if calls is not None and calls.status != HealthStatus.TOO_EARLY:
-        reasons = [Reason("calls", r.tone, r.message) for r in calls.reasons]
+        reasons = [Reason(r.signal, r.tone, r.message) for r in calls.reasons]
         lead = next((r for r in reasons if r.tone == "concern"), reasons[0] if reasons else None)
         return Standing(
             calls.status,
