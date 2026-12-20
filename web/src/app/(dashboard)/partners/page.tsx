@@ -51,19 +51,20 @@ export default function PartnersPage() {
     <div className="page page-wide space-y-6">
       <header>
         <div className="flex items-center justify-between gap-3">
-          <h1 className="font-serif text-3xl font-semibold md:text-4xl">Partners</h1>
+          <h1 className="font-serif text-3xl font-semibold md:text-4xl">People</h1>
           <AccountAvatar />
         </div>
         <p className="mt-2 max-w-prose text-muted-foreground">
-          How things are going with each person, from your check-ins and your calls.
+          How things stand with each person, from your messages and your calls. Only you see
+          it.
         </p>
       </header>
 
       {data && partners.length === 0 && (
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
-          title="No partners yet"
-          description="Add the people who matter to you. Each gets a page of their own, with what to say next."
+          title="Nobody here yet"
+          description="Add the people who matter to you: a partner, family, friends, people you work with. Each gets a page of their own, with how things stand and what to say next."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}

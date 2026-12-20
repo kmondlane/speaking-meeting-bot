@@ -142,11 +142,12 @@ export function RecentTalksList({
             </svg>
           }
           title="No calls yet"
-          description="Plan a call with someone and Diadi keeps the conversation fair for both of you."
+          description="A call is for the harder conversations. Diadi joins you both, keeps it fair, and sums up what you agreed. For everything else, a message is usually enough."
           action={{
             label: "Plan a call",
             href: "/talks/new",
           }}
+          secondaryAction={{ label: "Write a message instead", href: "/write" }}
         />
       </div>
     );

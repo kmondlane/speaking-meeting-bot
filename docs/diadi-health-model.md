@@ -157,5 +157,6 @@ the calls count then. `DIADI_CHAT_IMPORT=off` turns off bringing chats in.
 
 - **The legal read on analysing the other person's messages is Kris's and
   still open.** It covers this status as much as the insights: the status
-  is made from both people's messages, for one of them.
+  is made from both people's messages, for one of them. Deploy was first to
+  wait on it; Kris asked for the deploy later on 2026-12-20.
 - The thresholds are reasoned defaults, not validated cut-offs.

@@ -1772,6 +1772,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             "Plans with the kids come up most between you.", timeout=WAIT
         )
         await expect(dana_card).to_contain_text("Only you see this")
+        # Dana's chat is only a few messages: barely any chat, so too early.
         await expect(dana_card).to_contain_text("Too early to tell")
         await expect(dana_card).to_contain_text("Next: Fix a regular Sunday")
         await expect(dana_card).to_contain_text(re.compile(r"Last contact .+ \(message\)"))
@@ -2288,7 +2289,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.get_by_role("button", name=f"Remove {name}").click()
             await alice.get_by_role("button", name="Remove", exact=True).click()
             await alice.wait_for_url("**/partners", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="No partners yet")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Nobody here yet")).to_be_visible(timeout=WAIT)
         left = await alice.evaluate(
             "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json()).people"
         )
@@ -2299,7 +2300,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("button", name="Remove Carol").click()
         await alice.get_by_role("button", name="Remove", exact=True).click()
         await alice.wait_for_url("**/partners", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="No partners yet")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Nobody here yet")).to_be_visible(timeout=WAIT)
         await alice.goto(f"{WEB}/hub")
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
 
@@ -2503,7 +2504,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Bob keeps the talk on an account from his invite page", bob_keeps)
         await walk.step("Bob's private note moves to his account with the talk", prep_moves_with_bob)
         await walk.step("Someone else with Bob's invite link sees neither person's private preparation", link_holder_sees_no_prep)
-        await walk.step("Bob finds the talk in his own list and Alice under Partners", bob_lists)
+        await walk.step("Bob finds the talk in his own list and Alice under People", bob_lists)
         await walk.step("Alice sees Bob's new notes marked, and the mark clears once read", alice_marks)
         await walk.step("Alice's partner page shows how they are doing", health_page)
         await whatsapp(alice, bob, walk, state)
@@ -2564,7 +2565,7 @@ async def phone(pw, report: Report) -> None:
         await alice.goto(f"{WEB}/hub")
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("link", name="Home")).to_be_visible()
-        await expect(alice.get_by_role("link", name="Partners")).to_be_visible()
+        await expect(alice.get_by_role("link", name="People", exact=True)).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
         await expect(alice.get_by_role("link", name="Coming up")).to_be_visible()

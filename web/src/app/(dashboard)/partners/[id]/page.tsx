@@ -84,7 +84,7 @@ export default function PartnerPage() {
       <Button asChild variant="ghost" size="sm" className="md:min-h-11">
         <Link href="/partners">
           <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
-          Partners
+          People
         </Link>
       </Button>
 

@@ -14,6 +14,8 @@ interface EmptyStateProps {
     href?: string;
     onClick?: () => void;
   };
+  /** A quieter way out, under the main one: a link, not a second button. */
+  secondaryAction?: { label: string; href: string };
   className?: string;
 }
 
@@ -26,6 +28,7 @@ export function EmptyState({
   title,
   description,
   action,
+  secondaryAction,
   className,
 }: EmptyStateProps) {
   return (
@@ -56,6 +59,14 @@ export function EmptyState({
         ) : (
           <Button onClick={action.onClick}>{action.label}</Button>
         )
+      )}
+      {secondaryAction && (
+        <Link
+          href={secondaryAction.href}
+          className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {secondaryAction.label}
+        </Link>
       )}
     </div>
   );

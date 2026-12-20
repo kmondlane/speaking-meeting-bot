@@ -321,7 +321,7 @@ export default function AddPartnerPage() {
           // Once their chat is coming in they're in Diadi: back is out.
           <Link
             href="/partners"
-            aria-label="Back to partners"
+            aria-label="Back to your people"
             className="-ml-2 flex h-11 w-11 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ArrowLeft className="h-6 w-6" aria-hidden="true" />
@@ -346,7 +346,8 @@ export default function AddPartnerPage() {
         <form onSubmit={next} className="flex flex-1 flex-col" noValidate>
           <h1 className="font-serif text-[40px] font-bold leading-[1.1]">Who are we supporting?</h1>
           <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-            Someone you&apos;d like to talk things through with. Only you see what you add here.
+            Someone who matters to you: a partner, family, a friend, someone you work with. Only you
+            see what you add here.
           </p>
 
           <div className="mt-10 flex justify-center">

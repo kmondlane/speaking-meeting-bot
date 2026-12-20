@@ -166,8 +166,9 @@ function NoPeopleYet() {
     <section className="rounded-[24px] bg-card p-6 shadow-card">
       <h2 className="font-serif text-xl font-semibold">Add the people who matter</h2>
       <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-        Each person gets a page of their own: how you two are doing, what to say
-        next, and the calls you have together.
+        A partner, family, friends, the people you work with. Each person gets a
+        page of their own: how things stand between you, what&apos;s worth
+        remembering, and what to say next.
       </p>
       <Link
         href="/partners/new"
@@ -221,47 +222,58 @@ function HubHeader() {
 }
 
 /**
- * The two things to start, as quiet dashed cards at the foot of the Stitch
- * "Conversations" list: a message first, since most things only need one,
- * then a call. There when wanted, not the headline. They replace "Start a
- * new talk" (2026-12-18).
+ * The two things to start, beside your people, each under a heading that
+ * says when it fits. A message is the everyday one, so it is the solid card.
+ * A call is for a harder conversation: it sits apart under its own heading
+ * and stays the quiet dashed card. There when wanted, not the headline. They
+ * replace "Start a new talk" (2026-12-18).
  */
 function StartTalkCard() {
+  const heading =
+    "mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground";
+  const card =
+    "group flex items-center gap-4 rounded-[24px] p-5 transition-[background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
   const choices = [
     {
+      id: "start-keeping-in-touch",
+      heading: "Keeping in touch",
       href: "/write",
       icon: PenLine,
       title: "Write a message",
-      text: "Find the words with Diadi's help. You send it yourself.",
+      text: "A reply, a thank-you, a check-in. Diadi helps with the words; you send it yourself.",
+      look: "bg-card shadow-card hover:shadow-elevated",
     },
     {
+      id: "start-harder-conversation",
+      heading: "For a harder conversation",
       href: "/talks/new",
       icon: Phone,
       title: "Plan a call",
-      text: "For what's hard to say in writing. Diadi joins you both and keeps it fair.",
+      text: "A disagreement, a decision for two, something you keep putting off. Diadi joins you both and keeps it fair.",
+      look: "border-2 border-dashed border-border bg-transparent hover:border-primary/50 hover:bg-card",
     },
   ];
   return (
-    <div className="space-y-3">
-      {choices.map(({ href, icon: Icon, title, text }) => (
-        <Link
-          key={href}
-          href={href}
-          aria-label={title}
-          className="group flex items-center gap-4 rounded-[24px] border-2 border-dashed border-border bg-transparent p-5 transition-colors hover:border-primary/50 hover:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
-            <Icon className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-serif text-lg font-semibold">{title}</span>
-            <span className="block text-sm text-muted-foreground">{text}</span>
-          </span>
-          <ArrowRight
-            className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-            aria-hidden="true"
-          />
-        </Link>
+    <div className="space-y-8 lg:pt-1">
+      {choices.map(({ id, heading: label, href, icon: Icon, title, text, look }) => (
+        <section key={href} aria-labelledby={id}>
+          <h2 id={id} className={heading}>
+            {label}
+          </h2>
+          <Link href={href} aria-label={title} className={cn(card, look)}>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
+              <Icon className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-serif text-lg font-semibold">{title}</span>
+              <span className="block text-sm text-muted-foreground">{text}</span>
+            </span>
+            <ArrowRight
+              className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </Link>
+        </section>
       ))}
     </div>
   );
