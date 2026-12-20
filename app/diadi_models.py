@@ -1,10 +1,12 @@
 """Data models for Diadi talks (facilitated conversations) layered on the bot API."""
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # =============================================================================
@@ -1383,6 +1385,15 @@ class KeepInMindPoint(BaseModel):
     cites: List[str]
 
 
+class GettingOnPoint(KeepInMindPoint):
+    """Something in your chat that can help you get on with them.
+
+    kind: works (went down well), careful (bothered them), reach (how or when
+    they like to be in touch) or open (raised and not settled)."""
+
+    kind: Literal["works", "careful", "reach", "open"]
+
+
 class KeepInMindDate(BaseModel):
     """A date someone mentioned in your chat, with its messages. For a yearly
     one only the day and month count."""
@@ -1395,21 +1406,54 @@ class KeepInMindDate(BaseModel):
 
 
 class PartnerNoteText(BaseModel):
-    text: str = Field(..., min_length=1, max_length=500)
+    """A note, a link, or a link with a few words on what it is."""
+
+    text: str = Field("", max_length=500)
+    url: Optional[str] = Field(None, max_length=2000, description="http or https")
 
     @field_validator("text")
     @classmethod
-    def _not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Write something first")
+    def _tidy(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("url")
+    @classmethod
+    def _web_address(cls, value: Optional[str]) -> Optional[str]:
+        """Only what opens a web page: never javascript: or a local file, and
+        no name or password hidden in front of the site."""
+        value = (value or "").strip()
+        if not value:
+            return None
+        if "://" not in value:
+            value = "https://" + value
+        try:
+            parts = urlsplit(value)
+            host, _port = parts.hostname or "", parts.port
+        except ValueError:
+            host, parts = "", None
+        if (
+            not parts
+            or parts.scheme.lower() not in ("http", "https")
+            or "." not in host.strip(".")
+            or parts.username is not None
+            or re.search(r"[\s\\\x00-\x1f]", value)
+        ):
+            raise ValueError("That doesn't look like a web address")
+        return value
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "PartnerNoteText":
+        if not self.text and not self.url:
+            raise ValueError("Write something first")
+        return self
 
 
 class PartnerNote(BaseModel):
-    """Your own note about someone. Only you see it."""
+    """Your own note or link about someone. Only you see it."""
 
     id: str
     text: str
+    url: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -1504,6 +1548,9 @@ class ChatAnalysis(BaseModel):
     moments: List[AnalysisPoint] = Field(default_factory=list)
     keep_in_mind: List[KeepInMindPoint] = Field(
         default_factory=list, description="Things to remember about them, from the chat"
+    )
+    getting_on: List[GettingOnPoint] = Field(
+        default_factory=list, description="What can help you get on with them, from the chat"
     )
     dates: List[KeepInMindDate] = Field(
         default_factory=list, description="Dates mentioned in the chat, still to come or yearly"

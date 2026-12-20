@@ -754,6 +754,8 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   /** Things to remember about them, from the chat. */
   keep_in_mind: KeepInMindPoint[];
+  /** What can help you get on with them, from the chat. */
+  getting_on: GettingOnPoint[];
   /** Dates mentioned in the chat: still to come, or yearly. */
   dates: KeepInMindDate[];
   counts?: ChatCounts | null;
@@ -778,6 +780,11 @@ export interface KeepInMindPoint {
   cites: string[];
 }
 
+/** Went down well, bothered them, how they like to be in touch, or not settled. */
+export interface GettingOnPoint extends KeepInMindPoint {
+  kind: "works" | "careful" | "reach" | "open";
+}
+
 /** A date from your chat. For a yearly one only the day and month count. */
 export interface KeepInMindDate {
   id: string;
@@ -788,10 +795,15 @@ export interface KeepInMindDate {
   cites: string[];
 }
 
-/** Your own note about someone. Only you see it. */
-export interface PartnerNote {
-  id: string;
+/** What you write for a note, or a link with a few words or none. */
+export interface NoteWords {
   text: string;
+  url: string | null;
+}
+
+/** Your own note or link about someone. Only you see it. */
+export interface PartnerNote extends NoteWords {
+  id: string;
   created_at: string;
   updated_at: string;
 }

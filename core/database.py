@@ -201,7 +201,7 @@ async def init_db() -> None:
             );
 
             -- Your own notes on what to keep in mind about a partner, text
-            -- encrypted with the chat key (core/partner_notes.py).
+            -- and link encrypted with the chat key (core/partner_notes.py).
             CREATE TABLE IF NOT EXISTS partner_notes (
                 id TEXT PRIMARY KEY,
                 partner_id TEXT NOT NULL,
@@ -284,6 +284,10 @@ async def init_db() -> None:
         cursor = await _db.execute("PRAGMA table_info(partners)")
         if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
+        # A note can carry a link (core/partner_notes.py).
+        cursor = await _db.execute("PRAGMA table_info(partner_notes)")
+        if "url" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE partner_notes ADD COLUMN url BLOB")
         await _keep_people_from_talks(_db)
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
         await _db.execute(
@@ -1030,7 +1034,8 @@ PARTNER_TABLES = (
 
 
 async def delete_partner(partner_id: str) -> None:
-    """The partner, everything brought in from WhatsApp for them and your notes."""
+    """The partner, everything brought in from WhatsApp for them, and your
+    notes."""
     db = get_db()
     for table in PARTNER_TABLES:
         await db.execute(f"DELETE FROM {table} WHERE partner_id = ?", (partner_id,))
