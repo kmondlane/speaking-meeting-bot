@@ -29,7 +29,7 @@ type Filter = "all" | "coming" | "follow_up" | "done";
 
 const FILTERS: { key: Filter; label: string; stages: GoalStage[] }[] = [
   { key: "all", label: "All", stages: ["setting_up", "live", "asked", "saved", "follow_up", "done"] },
-  { key: "coming", label: "Coming up", stages: ["setting_up", "live", "asked", "saved"] },
+  { key: "coming", label: "Planned", stages: ["setting_up", "live", "asked", "saved"] },
   { key: "follow_up", label: "Follow-ups", stages: ["follow_up"] },
   { key: "done", label: "Done", stages: ["done"] },
 ];
