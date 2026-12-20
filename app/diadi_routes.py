@@ -938,7 +938,51 @@ def _health_model(result) -> RelationshipHealth:
     )
 
 
-async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
+async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, quotes: bool):
+    """The person as the one who added them sees them: how things stand by
+    Diadi's one health model (core/health.py), from their messages first and
+    from the calls when there are any. Theirs alone. `seen` is what _partner
+    kept of the calls; the messages behind a reason go only to one person's
+    page, never to a list."""
+    from datetime import datetime
+
+    from core import health
+
+    held = [datetime.fromisoformat(at) for at in seen.get("held", [])]
+    evidence, cited = await health.gather(row, imported, seen.get("calls"), held)
+    found = health.assess(evidence)
+    reasons = [
+        HealthReasonModel(
+            signal=r.signal,
+            tone=r.tone,
+            message=r.message,
+            cites=[c for c in r.cites if c in cited] if quotes else [],
+        )
+        for r in found.reasons
+    ]
+    shown = {c for r in reasons for c in r.cites}
+    return partner.model_copy(
+        update=dict(
+            health=partner.health.model_copy(
+                update=dict(
+                    status=found.status.value if found.status else "not_shown",
+                    label=found.label,
+                    reason=found.reason,
+                    reasons=reasons,
+                    basis=found.basis,
+                    private=True,
+                    signs=found.signs,
+                    drifting=found.drifting,
+                    # With no status there is nothing for a trend to be of.
+                    **({} if found.status else {"trend": "not_enough_data"}),
+                    quotes={c: q for c, q in cited.items() if c in shown},
+                )
+            )
+        )
+    )
+
+
+async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=None):
     from core.relationship_health import assess, not_remembered
 
     roles = roles or {}
@@ -956,6 +1000,9 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
     ]
     latest = talks[-1]
     held = [at for at in map(_held_at, talks) if at]
+    calls = assess(remembered) if remembered else not_remembered()
+    if seen is not None:
+        seen.update(calls=calls, held=held)
     # The relationship context is the creator's own framing, so only talks you
     # started supply it.
     started = [t for t in talks if role(t) == "creator"]
@@ -965,7 +1012,8 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
         relationship_context=started[-1].relationship_context if started else "",
         talk_count=len(held),
         last_talk_at=max(held, default=None),
-        health=_health_model(assess(remembered) if remembered else not_remembered()),
+        # What the calls show. For someone you added, _standing replaces it.
+        health=_health_model(calls),
         you_remember=role(latest) in latest.remembered_by,
         remembered_talks=len(remembered),
         unread_follow_ups=sum(_unread_for(t, role(t)) for t in talks),
@@ -1006,11 +1054,12 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None):
     responses={404: {"description": "Talk not found for invite token"}},
 )
 async def get_health_by_invite_token(invite_token: str):
-    """The same health status the creator sees, for the invited partner.
+    """What the pair's finished calls show, for the invited partner.
 
-    Diadi promises symmetric visibility: neither person gets a private read
-    on the relationship. The partner has no account, so their invite link is
-    how they see it."""
+    It rests only on what the two share: the calls both agreed Diadi may
+    remember. The person who added them sees more, from their own messages
+    (core/health.py); none of that ever reaches this link. The partner has no
+    account, so their invite link is how they see it."""
     from core.relationship_health import not_remembered
     from core.talk_store import get_talk_by_invite_token_async
 
@@ -1071,11 +1120,23 @@ async def list_partners(client_request: Request):
     me = _me(client_request)
     people = await _people(*me)
     stored = await _stored(*me)
-    partners = [
-        _with_row(await _partner(pid, talks, with_talks=False, roles=roles), stored.get(pid))
-        for pid, (talks, roles) in people.items()
-    ]
-    partners += [_partner_alone(row, False) for pid, row in stored.items() if pid not in people]
+    from core import chat_store
+
+    imports = {i["partner_id"]: i for i in await chat_store.get_imports(list(stored))}
+    partners = []
+    for pid, (talks, roles) in people.items():
+        seen: dict = {}
+        partner = _with_row(
+            await _partner(pid, talks, with_talks=False, roles=roles, seen=seen), stored.get(pid)
+        )
+        if pid in stored:
+            partner = await _standing(partner, stored[pid], imports.get(pid), seen, False)
+        partners.append(partner)
+    for pid, row in stored.items():
+        if pid not in people:
+            partners.append(
+                await _standing(_partner_alone(row, False), row, imports.get(pid), {}, False)
+            )
     recent = {pid: row["created_at"] for pid, row in stored.items()}
     recent |= {pid: talks[-1].created_at for pid, (talks, _) in people.items()}
     partners.sort(key=lambda p: max(p.last_talk_at or "", recent[p.id]), reverse=True)
@@ -1258,12 +1319,18 @@ async def get_partner(partner_id: str, client_request: Request):
     me = _me(client_request)
     people = await _people(*me)
     stored = await _stored(*me)
+    from core import chat_store
+
+    row = stored.get(partner_id)
+    imported = next(iter(await chat_store.get_imports([partner_id])), None) if row else None
     if partner_id in people:
         talks, roles = people[partner_id]
-        partner = await _partner(partner_id, talks, with_talks=True, roles=roles)
-        return _with_row(partner, stored.get(partner_id))
-    if partner_id in stored:
-        return _partner_alone(stored[partner_id], True)
+        seen: dict = {}
+        partner = await _partner(partner_id, talks, with_talks=True, roles=roles, seen=seen)
+        partner = _with_row(partner, row)
+        return await _standing(partner, row, imported, seen, True) if row else partner
+    if row:
+        return await _standing(_partner_alone(row, True), row, imported, {}, True)
     raise HTTPException(status_code=404, detail="Partner not found")
 
 

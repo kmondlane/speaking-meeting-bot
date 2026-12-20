@@ -16,8 +16,10 @@ import { SearchBar } from "./search-bar";
 const ATTENTION: Record<HealthStatus, number> = {
   strained: 0,
   needs_care: 1,
+  flourishing: 2,
   steady: 2,
   too_early: 2,
+  not_shown: 2,
 };
 
 export const PEOPLE_ON_HOME = 6;
