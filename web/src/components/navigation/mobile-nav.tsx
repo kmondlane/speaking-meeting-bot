@@ -19,7 +19,7 @@ const BEFORE = [
 ] as const;
 
 const AFTER = [
-  { href: "/events", icon: CalendarDays, label: "Events" },
+  { href: "/coming-up", icon: CalendarDays, label: "Coming up" },
   { href: "/goals", icon: Flag, label: "Goals" },
 ] as const;
 
@@ -79,7 +79,7 @@ function MobileNavItem({ href, icon: Icon, label, isActive = false }: MobileNavI
       )}
     >
       <Icon className={cn("h-5 w-5", isActive && "text-secondary")} aria-hidden="true" />
-      <span className={cn(isActive && "font-medium")}>{label}</span>
+      <span className={cn("whitespace-nowrap", isActive && "font-medium")}>{label}</span>
     </Link>
   );
 }

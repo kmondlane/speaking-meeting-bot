@@ -138,8 +138,8 @@ export default function SettingsPage() {
               <Lock className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <p>
                 Diadi keeps the messages of the people you bring in, encrypted on its server, and analyses
-                them for you. Only you see the analysis. It also keeps when they call you on WhatsApp.
-                Remove someone and Diadi deletes all of it.
+                them for you. Only you see the analysis. It also keeps when they call you on WhatsApp,
+                and the notes and links you add about them, which it doesn&apos;t read. Remove someone and Diadi deletes all of it.
               </p>
             </div>
           </Group>

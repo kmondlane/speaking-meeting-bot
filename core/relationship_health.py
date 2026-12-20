@@ -1,4 +1,10 @@
-"""Relationship health for a pair: a status, not a score.
+"""What a pair's finished calls show: a status, not a score.
+
+This is the calls' part of Diadi's one health model (core/health.py,
+docs/diadi-health-model.md). The person who added someone sees that model's
+status, which rests on their messages first and takes what is here as more
+evidence. The invited person sees only what is here, on their invite link:
+it rests on nothing but what the two share.
 
 Diadi shows how a pair is doing as one of four plain statuses with a trend
 and the reasons behind it, instead of a percentage. A number like "92%"
@@ -47,6 +53,8 @@ TREND_STEP = 0.5
 
 
 class HealthStatus(str, Enum):
+    # Never given by the calls alone: core/health.py gives it, from the chat.
+    FLOURISHING = "flourishing"
     STEADY = "steady"
     NEEDS_CARE = "needs_care"
     STRAINED = "strained"
@@ -61,6 +69,7 @@ class HealthTrend(str, Enum):
 
 
 STATUS_LABELS = {
+    HealthStatus.FLOURISHING: "Flourishing",
     HealthStatus.STEADY: "Steady",
     HealthStatus.NEEDS_CARE: "Needs care",
     HealthStatus.STRAINED: "Strained",

@@ -16,8 +16,10 @@ import { SearchBar } from "./search-bar";
 const ATTENTION: Record<HealthStatus, number> = {
   strained: 0,
   needs_care: 1,
+  flourishing: 2,
   steady: 2,
   too_early: 2,
+  not_shown: 2,
 };
 
 export const PEOPLE_ON_HOME = 6;
@@ -153,11 +155,7 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
             </span>
           )}
         </span>
-        {/* How your calls have gone. Calls are rare, so for most people there is
-            nothing to say yet, and the card says nothing rather than "too early". */}
-        {partner.health.status !== "too_early" && (
-          <HealthBadge health={partner.health} className="shrink-0" />
-        )}
+        <HealthBadge health={partner.health} className="shrink-0" />
       </Link>
       {known && <p className="mt-3 text-xs font-medium text-muted-foreground">{known}</p>}
 

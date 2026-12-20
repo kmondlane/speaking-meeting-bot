@@ -1379,8 +1379,8 @@ Items 14, 16, 17 and 19 were decided on 2026-12-19. Items 15, 18 and 20 are open
 
 14. **Relationship health without a call**: the pair's status comes only from calls and check-ins that both people agreed Diadi may remember. Someone who never has a call sees "Too early to tell" for everyone, under a product positioned on relationship health.
     - *Decided*: calls are for when things are dire or very serious and will be rare in a good relationship, so how things stand has to rest on more than calls
-    - *Done so far*: Home and the People list no longer show "Too early to tell"; they say nothing until there is something to say
-    - *Not built, and still to design*: what "more than calls" is. A proposal is in PRD 13: a private read for one person, in facts with their sources, kept apart from the status the pair shares
+    - *Built as a draft, not shipped*: one health model (docs/diadi-health-model.md). A private status for the person who added someone, from their messages first, with calls as extra evidence. Five statuses in words, each with a reason. "Too early to tell" is shown, and only when there is barely any chat
+    - *Still open*: the legal read on analysing the other person's messages
 
 15. **Who to describe Diadi to first** (open): when Diadi is described to people who haven't used it (a landing page, an invitation to test it, a first sentence said aloud), does it name one kind of relationship first, such as couples, or say "the relationships that matter to you" and list them all? The app treats the five types the same either way. Section 4 keeps version 1.0's order, which was drawn up for the call.
     - *Why it matters*: one kind is easier to find people for and to write for; all five is truer to the product but harder to make specific

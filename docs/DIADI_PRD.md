@@ -232,6 +232,14 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   message makes the day plain; one that has passed goes, unless it comes round
   every year. Nothing about health is taken from the chat until the legal
   question about analysing the other person's messages is answered
+- "Getting on with" them, in the same section: what went down well, what
+  bothered them, how they like to be in touch and what was left open, each
+  with the message it rests on. For being considerate, never for winning
+- What Diadi says there keeps to what was said: no labels, no guessed feelings,
+  nothing about health, sexuality, religion, politics, crime, immigration or
+  money trouble, and nothing told in confidence (`core/keep_rules.py`)
+- Links you save about them, next to your notes. Private, encrypted, and never
+  opened or read by Diadi
 
 **Write**
 - One section: your message, where Diadi can help with the words, with the
@@ -313,12 +321,14 @@ sizes of screen.
 - Home ("Dashboard" on desktop): your people and the next step with each
 - People: everyone you have in Diadi (called "Partners" until 2026-12-19;
   the address is still /partners)
-- Events: calls and other dates coming up
+- Coming up: what needs you across everyone, soonest first: planned calls,
+  birthdays and plans, people it has been quiet with for longer than is usual
+  for the two of you, open threads and new insights. Only you see it
 - Goals: your goals, and the calls they were brought into
 - Account: sign-in, WhatsApp, notifications and privacy
 
 Calls have no place of their own in the navigation. They are reached from the
-person they were with, from Events, and from "All your calls" on Home.
+person they were with, from Coming up, and from "All your calls" on Home.
 
 ### 5.3 Primary User Journeys
 A. Bring in a person (by hand, from WhatsApp, or from an exported chat)
@@ -387,9 +397,10 @@ one: the status of the pair, and anything both people see.
 **Requirements:**
 - Lead with people. For each: name, last contact and whether it was a call
   or a message, and the next step if there is one. How the two of you are
-  doing (in words) is shown once there is something to say; "Too early to
-  tell" is not shown here or on the People list, because calls are rare
-  (section 13)
+  doing is shown in words, from the health model (section 13,
+  docs/diadi-health-model.md). "Too early to tell" is one of its five
+  statuses and is shown like the others; it is rare, because it only
+  appears when there is barely any chat
 - Offer Write for each person, and a call beside it only when one is needed
   (5.3)
 - Show who each person is to you (their relationship type) under their name
@@ -527,7 +538,7 @@ interface Person {
 
 // The same for both people. From calls and check-ins, never from a chat.
 interface Health {
-  status: "steady" | "needs_care" | "strained" | "too_early";
+  status: "flourishing" | "steady" | "needs_care" | "strained" | "too_early";
   trend: "improving" | "stable" | "declining" | "not_enough_data";
   reasons: string[];
 }
@@ -854,26 +865,20 @@ For detailed implementation, see [DIADI_TECHNICAL_SPEC.md](DIADI_TECHNICAL_SPEC.
   matter to you". The conversations people have been avoiding are still part
   of what Diadi is for, not the whole of it
 
-**Still to design: how things stand without a call (not built).**
-Today the only status is the one a pair shares, and it comes only from their
-calls and check-ins (4.1, docs/diadi-relationship-health.md). For most people
-it would read "Too early to tell", so Home and the People list now leave it
-out until it says something. That is a stopgap. A proposal for what replaces
-it, to be tested before it is built:
-- A private read for one person, on the person's page and Home. The other
-  person never sees it, and it never feeds the status the pair shares
-- Made of facts, each with its source: when you were last in touch and how;
-  what is open (a question of theirs you haven't answered, something you
-  said you'd do); follow-ups; dates coming up; your goal with them; calls
-  from them on WhatsApp
-- No score, and no one-word label unless testing shows people want one.
-  Facts first ("last in touch three weeks ago")
-- A quiet spell means different things by relationship type (research page,
-  section 4), so no single "N days" rule for everyone
-- Only from what the person has brought in. With nothing brought in, it says
-  nothing
-- Open: whether one person's private read and the shared status can sit on
-  the same page without being confused for each other
+**How things stand without a call: the health model (draft, not shipped).**
+The proposal that stood here is now built as one model
+(docs/diadi-health-model.md, core/health.py):
+- A private status for one person, on the person's page, Home and People.
+  The other person never sees it, and it never reaches their invite link
+- From messages first: warmth and tone, two-way contact, rhythm against that
+  pair's own usual pattern, plans made and kept, and what is left open.
+  Calls add evidence and are never needed
+- Five statuses in words, each with one plain reason and the messages it
+  rests on. No score. "Too early to tell" only when there is barely any chat
+- Only from what the person has brought in. With nothing brought in and no
+  calls, it says it is too early
+- Open: the legal read on analysing the other person's messages (Kris's),
+  which covers this status as it does the insights
 
 **Open:**
 - Who to describe Diadi to first: one kind of relationship, or all of them

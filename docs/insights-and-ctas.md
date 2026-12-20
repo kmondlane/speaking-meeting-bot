@@ -59,8 +59,8 @@ Everything below that isn't marked *built* is a recommendation, not code.
 
 ## Rules these recommendations keep
 
-- The pair's health is a status in words (Steady, Needs care, Strained,
-  Too early to tell). No score, no percentage.
+- The pair's health is a status in words (Flourishing, Steady, Needs care,
+  Strained, Too early to tell). No score, no percentage.
 - Nothing is made up. Every insight cites the messages or talks it came
   from, or it isn't shown. Empty is better than invented.
 - What Diadi makes of the other person's messages is shown only to the
@@ -175,6 +175,8 @@ growth path, journey, history, counts, all at once.
   It is private to one person until a call is planned about it.
 - **Events:** include dates found in chats (once the read looks for them),
   marked as private to the person, next to scheduled talks.
+  *Built:* Events is now Coming up (`core/coming_up.py`), with dates, calls,
+  drifting measured against the pair's own rhythm, open threads and insights.
 
 ### Talk wizard
 

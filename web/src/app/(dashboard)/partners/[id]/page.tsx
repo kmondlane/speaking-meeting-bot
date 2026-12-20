@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
@@ -169,7 +169,14 @@ export default function PartnerPage() {
                   <HealthBadge health={data.health} />
                 </CardTitle>
                 <CardDescription>
-                  {data.remembered_talks > 0 ? (
+                  {data.health.basis === "chat" || data.health.basis === "chat_and_calls" ? (
+                    <>
+                      From your messages with {data.name}: how warm they are, whether you both
+                      write, how often against your usual, plans you kept, and what&apos;s still
+                      open
+                      {data.health.basis === "chat_and_calls" ? ", and from your linked calls." : "."}
+                    </>
+                  ) : data.remembered_talks > 0 ? (
                     <>
                       From your last {data.health.talks_considered}{" "}
                       {data.health.talks_considered === 1 ? "linked call" : "linked calls"}: how
@@ -177,12 +184,30 @@ export default function PartnerPage() {
                       reached agreements.
                     </>
                   ) : (
-                    <>Diadi looks only at calls you&apos;ve both agreed it can link.</>
+                    <>
+                      From the messages you bring in, and from calls you&apos;ve both agreed Diadi
+                      can link.
+                    </>
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <HealthReasons reasons={data.health.reasons} />
+              <CardContent className="space-y-4">
+                {data.health.reason && data.health.reasons[0]?.message !== data.health.reason && (
+                  <p className="text-base leading-relaxed" data-testid="health-reason">
+                    {data.health.reason}
+                  </p>
+                )}
+                <HealthReasons
+                  reasons={data.health.reasons}
+                  quotes={data.health.quotes}
+                  name={data.name}
+                />
+                {data.health.private && data.health.basis !== "calls" && (
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    Only you see this. {data.name} never does.
+                  </p>
+                )}
               </CardContent>
             </Card>
           </div>

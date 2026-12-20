@@ -1074,7 +1074,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
         word = alice.get_by_test_id("health-word")
-        await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
+        await expect(word).to_have_text(re.compile(r"^(Flourishing|Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
         await expect(alice.get_by_role("main")).not_to_contain_text("%")
         standing = alice.get_by_role("region", name="Where things stand")
         await expect(standing).to_contain_text(re.compile(r"You had a call today|since your last call"))
@@ -1377,17 +1377,17 @@ async def goals(alice: Page, walk: Walk, state: dict) -> None:
 
 
 async def events(alice: Page, walk: Walk, state: dict) -> None:
-    """Events and scheduling, from Alice's own talks (Stitch diadi_home_hub_5,
-    _8). No calendar sync: only talks with a time."""
+    """Coming up and scheduling (Stitch diadi_home_hub_8), here from Alice's own
+    talks. No calendar sync: only talks with a time."""
 
     async def alice_sees_the_next_talk():
-        await alice.get_by_role("link", name="Events").first.click()
-        await alice.wait_for_url("**/events", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Events", exact=True)).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("link", name="Coming up").first.click()
+        await alice.wait_for_url("**/coming-up", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
         later = alice.get_by_role("region", name="Later")
-        card = later.get_by_role("article", name=f"{NEXT_GOAL} with Bob")
-        await expect(card.get_by_test_id("event-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
-        await expect(card.get_by_role("link", name="Open call")).to_be_visible()
+        card = later.get_by_role("article", name=f"{NEXT_GOAL}, Bob")
+        await expect(card.get_by_test_id("coming-up-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
+        await expect(card.get_by_role("link", name="Open the call with Bob")).to_be_visible()
 
     async def alice_schedules_a_talk():
         await alice.get_by_role("link", name="Schedule a call").click()
@@ -1417,12 +1417,13 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         assert talk["goal"] == "Weekly check-in", talk
         assert talk["facilitator"]["persona"] == "deep_empath", talk["facilitator"]
         assert talk["scheduled_at"], talk
+        # The old address still works.
         await alice.goto(f"{WEB}/events")
-        card = alice.get_by_role("article", name="Weekly check-in with Bob")
-        await expect(card.get_by_test_id("event-when")).to_contain_text("Tomorrow, 6:30", timeout=WAIT)
-        await _midshot(alice, walk, "events")
+        card = alice.get_by_role("article", name="Weekly check-in, Bob")
+        await expect(card.get_by_test_id("coming-up-when")).to_contain_text("Tomorrow, 6:30", timeout=WAIT)
+        await _midshot(alice, walk, "coming-up")
 
-    await walk.step("Alice's Events show the next talk at its agreed time", alice_sees_the_next_talk)
+    await walk.step("Alice's Coming up shows the next talk at its agreed time", alice_sees_the_next_talk)
     await walk.step("Alice schedules a talk with Bob for tomorrow", alice_schedules_a_talk)
 
 
@@ -1737,6 +1738,31 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners")
         await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
 
+    async def sees_everyone_at_a_glance():
+        # Partners opens with a circle for each kind of relationship, drawn as
+        # a wreath, above the list. A circle or a status narrows the list.
+        await alice.goto(f"{WEB}/partners")
+        health = alice.get_by_test_id("people-health")
+        await expect(health).to_contain_text("It’s early days with", timeout=WAIT)
+        assert "%" not in await health.inner_text()
+        people = alice.get_by_role("region", name="Your people")
+        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+        await expect(people.get_by_role("link", name="Add someone")).to_be_visible()
+        family = health.get_by_role("button", name=re.compile("^Family:"))
+        await family.click()
+        family_list = alice.get_by_role("region", name="Family", exact=True)
+        await expect(family_list.get_by_role("link", name=re.compile("Dana"))).to_be_visible()
+        await expect(family_list.get_by_role("link", name=re.compile("Eli"))).to_have_count(0)
+        statuses = health.get_by_role("group", name="Filter by status")
+        await expect(statuses.get_by_role("button", name=re.compile("^Steady"))).to_be_disabled()
+        await statuses.get_by_role("button", name=re.compile("^Too early to tell")).click()
+        await expect(
+            alice.get_by_role("region", name="Family: too early to tell")
+        ).to_be_visible()
+        await _midshot(alice, walk, "people-health")
+        await alice.get_by_role("button", name="Show everyone").click()
+        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+
     async def reads_danas_chat_for_alice_alone():
         # Home shows what Diadi noticed in a line, for Alice alone, with the
         # pair's status in words and one next thing to do.
@@ -1746,8 +1772,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
             "Plans with the kids come up most between you.", timeout=WAIT
         )
         await expect(dana_card).to_contain_text("Only you see this")
-        # No calls with Dana, so the card says nothing about how calls went.
-        await expect(dana_card).not_to_contain_text("Too early to tell")
+        # Dana's chat is only a few messages: barely any chat, so too early.
+        await expect(dana_card).to_contain_text("Too early to tell")
         await expect(dana_card).to_contain_text("Next: Fix a regular Sunday")
         await expect(dana_card).to_contain_text(re.compile(r"Last contact .+ \(message\)"))
         await expect(dana_card.get_by_role("link", name="Write to Dana")).to_be_visible()
@@ -2056,9 +2082,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(dates).to_contain_text("Maya's recital", timeout=WAIT)
         await expect(dates.get_by_test_id("date-when")).to_contain_text(str(later.day))
         await expect(keep).not_to_contain_text("allergic")
-        learned = keep.get_by_role("list", name="From your chat")
+        learned = keep.get_by_role("list", name="About Dana")
         await expect(learned).to_contain_text("Dana plans ahead and likes to know the time.", timeout=WAIT)
-        await learned.get_by_role("button", name="From 1 message").click()
         await expect(learned.get_by_role("list", name="Where this comes from")).to_be_visible()
         await keep.get_by_role("button", name="Add a note").click()
         await keep.get_by_label("A note about Dana").fill("Loves lemon")
@@ -2069,10 +2094,35 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await keep.get_by_label("Your note about Dana").fill("Loves lemon cake")
         await keep.get_by_role("button", name="Save note").click()
         await expect(notes).to_contain_text("Loves lemon cake", timeout=WAIT)
+        # What helps in getting on with Dana, from the chat, with its source.
+        tips = keep.get_by_role("list", name="Goes down well")
+        await expect(tips).to_contain_text("Giving Dana a time as well as a day")
+        await expect(keep).not_to_contain_text("therapy")
+        # A link of her own: not just any address.
+        await keep.get_by_role("button", name="Add a link").click()
+        await keep.get_by_label("Web address").fill("javascript:alert(1)")
+        await keep.get_by_role("button", name="Save link").click()
+        await expect(keep.get_by_role("alert")).to_contain_text("doesn't look like a web address", timeout=WAIT)
+        await keep.get_by_label("Web address").fill("example.com/lemon-cake")
+        await keep.get_by_label("What it is").fill("A cake to try")
+        await keep.get_by_role("button", name="Save link").click()
+        links = keep.get_by_role("list", name="Your links")
+        await expect(links.get_by_role("link", name=re.compile("A cake to try"))).to_have_attribute(
+            "href", "https://example.com/lemon-cake", timeout=WAIT
+        )
         await _midshot(alice, walk, "keep-in-mind")
-        await keep.get_by_role("button", name=re.compile("Don't keep: Dana plans ahead")).click()
+        await links.get_by_role("button", name="Remove link: A cake to try").click()
+        await expect(links).to_have_count(0, timeout=WAIT)
+        # Put away by mistake, brought back, then put away for good.
+        await tips.get_by_role("button", name=re.compile("Put away: Giving Dana")).click()
+        await expect(tips).to_have_count(0, timeout=WAIT)
+        await keep.get_by_role("button", name="Undo").click()
+        await expect(tips).to_have_count(1, timeout=WAIT)
+        await tips.get_by_role("button", name=re.compile("Put away: Giving Dana")).click()
+        await expect(tips).to_have_count(0, timeout=WAIT)
+        await keep.get_by_role("button", name=re.compile("Put away: Dana plans ahead")).click()
         await expect(learned).to_have_count(0, timeout=WAIT)
-        await keep.get_by_role("button", name="Don't keep: Maya's recital").click()
+        await keep.get_by_role("button", name="Put away: Maya's recital").click()
         await expect(dates).to_have_count(0, timeout=WAIT)
         await keep.get_by_role("button", name=re.compile("Remove note: Loves")).click()
         await expect(notes).to_have_count(0, timeout=WAIT)
@@ -2263,10 +2313,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
     await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
+    await walk.step("Partners shows everyone at a glance, and a circle or a status narrows the list", sees_everyone_at_a_glance)
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
-    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes", keeps_dana_in_mind)
+    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and links", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
@@ -2517,7 +2568,7 @@ async def phone(pw, report: Report) -> None:
         await expect(alice.get_by_role("link", name="People", exact=True)).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
         await expect(alice.get_by_role("link", name="Goals")).to_be_visible()
-        await expect(alice.get_by_role("link", name="Events")).to_be_visible()
+        await expect(alice.get_by_role("link", name="Coming up")).to_be_visible()
         # Where the round "New Talk" button was: one button for Write and Call.
         await alice.get_by_role("button", name="New message or call").click()
         start = alice.get_by_role("group", name="Start something")

@@ -1,10 +1,12 @@
 """Data models for Diadi talks (facilitated conversations) layered on the bot API."""
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # =============================================================================
@@ -566,13 +568,53 @@ class HealthReasonModel(BaseModel):
     signal: str = Field(..., description="Which signal this reason comes from")
     tone: str = Field(..., description="'concern', 'positive' or 'info'")
     message: str
+    cites: List[str] = Field(
+        default_factory=list, description="Ids of the messages it rests on, in `quotes`"
+    )
+
+
+class HealthDrifting(BaseModel):
+    """Longer without contact than is usual for the two of you."""
+
+    since: str = Field(..., description="When the silence became unusual")
+    last_at: str = Field(..., description="When you were last in touch")
+    usual_days: float = Field(..., description="Your usual gap between days in touch")
+
+
+class HealthQuote(BaseModel):
+    """A message a reason rests on, as kept now, shortened."""
+
+    from_me: bool
+    sent_at: str
+    text: str
 
 
 class RelationshipHealth(BaseModel):
+    """How things stand (core/health.py). For the person who added someone it
+    is theirs alone and rests on their messages first; `private` says so. On
+    an invite link it is only what the finished calls show."""
+
     status: str = Field(
-        ..., description="'steady', 'needs_care', 'strained' or 'too_early'"
+        ...,
+        description=(
+            "'flourishing', 'steady', 'needs_care', 'strained' or 'too_early'; "
+            "'not_shown' when Diadi gives no status because someone may be at risk"
+        ),
     )
     label: str = Field(..., description="The status in words")
+    reason: Optional[str] = Field(None, description="One plain line on why")
+    basis: str = Field("calls", description="'chat', 'calls', 'chat_and_calls' or 'none'")
+    private: bool = Field(
+        False, description="Only the person asking sees it; the other person never does"
+    )
+    signs: Dict[str, str] = Field(
+        default_factory=dict,
+        description="tone, two_way, rhythm, plans and unresolved, each in a word",
+    )
+    drifting: Optional[HealthDrifting] = None
+    quotes: Dict[str, HealthQuote] = Field(
+        default_factory=dict, description="The messages reasons cite; one person's page only"
+    )
     trend: str = Field(
         ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
     )
@@ -1260,6 +1302,44 @@ class GoalItem(BaseModel):
     asked_by_you: Optional[bool] = None
 
 
+class ComingUpItem(BaseModel):
+    """One thing that needs your attention with someone. Only you see it.
+
+    type:
+    - date: a birthday or plan from Keep in mind (title, date, yearly)
+    - call: a planned or live call, or an agreed time for one (title, at,
+      stage, talk_status, open_path, as GoalItem)
+    - drifting: longer without contact than is usual for you two (last_at,
+      usual_days, by; at is when it passed what's usual)
+    - open_thread: kind message (theirs, unanswered; title is its words),
+      request (they asked for a call) or goal (one you set, with no call yet)
+    - insight: something new Diadi noticed in your chat (title)"""
+
+    id: str
+    type: str
+    kind: Optional[str] = None
+    partner_id: str
+    partner_name: str
+    has_photo: bool = False
+    can_write: bool = Field(True, description="False for someone you only know from a call")
+    title: Optional[str] = None
+    at: Optional[str] = None
+    date: Optional[str] = Field(None, description="YYYY-MM-DD, a day in your own calendar")
+    yearly: bool = False
+    stage: Optional[str] = None
+    talk_status: Optional[str] = None
+    open_path: Optional[str] = None
+    last_at: Optional[str] = None
+    usual_days: Optional[float] = None
+    by: Optional[str] = Field(None, description="contact, or call when only calls are known")
+    suggestion_id: Optional[str] = Field(None, description="Diadi's drafted reply, if any")
+    way: Optional[str] = Field(None, description="As AnalysisPoint.way")
+
+
+class ComingUp(BaseModel):
+    items: List[ComingUpItem] = Field(default_factory=list)
+
+
 class CitedMessage(BaseModel):
     """A message a point comes from, as kept now, shortened."""
 
@@ -1343,6 +1423,15 @@ class KeepInMindPoint(BaseModel):
     cites: List[str]
 
 
+class GettingOnPoint(KeepInMindPoint):
+    """Something in your chat that can help you get on with them.
+
+    kind: works (went down well), careful (bothered them), reach (how or when
+    they like to be in touch) or open (raised and not settled)."""
+
+    kind: Literal["works", "careful", "reach", "open"]
+
+
 class KeepInMindDate(BaseModel):
     """A date someone mentioned in your chat, with its messages. For a yearly
     one only the day and month count."""
@@ -1355,21 +1444,54 @@ class KeepInMindDate(BaseModel):
 
 
 class PartnerNoteText(BaseModel):
-    text: str = Field(..., min_length=1, max_length=500)
+    """A note, a link, or a link with a few words on what it is."""
+
+    text: str = Field("", max_length=500)
+    url: Optional[str] = Field(None, max_length=2000, description="http or https")
 
     @field_validator("text")
     @classmethod
-    def _not_blank(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Write something first")
+    def _tidy(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("url")
+    @classmethod
+    def _web_address(cls, value: Optional[str]) -> Optional[str]:
+        """Only what opens a web page: never javascript: or a local file, and
+        no name or password hidden in front of the site."""
+        value = (value or "").strip()
+        if not value:
+            return None
+        if "://" not in value:
+            value = "https://" + value
+        try:
+            parts = urlsplit(value)
+            host, _port = parts.hostname or "", parts.port
+        except ValueError:
+            host, parts = "", None
+        if (
+            not parts
+            or parts.scheme.lower() not in ("http", "https")
+            or "." not in host.strip(".")
+            or parts.username is not None
+            or re.search(r"[\s\\\x00-\x1f]", value)
+        ):
+            raise ValueError("That doesn't look like a web address")
+        return value
+
+    @model_validator(mode="after")
+    def _not_blank(self) -> "PartnerNoteText":
+        if not self.text and not self.url:
+            raise ValueError("Write something first")
+        return self
 
 
 class PartnerNote(BaseModel):
-    """Your own note about someone. Only you see it."""
+    """Your own note or link about someone. Only you see it."""
 
     id: str
     text: str
+    url: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -1464,6 +1586,9 @@ class ChatAnalysis(BaseModel):
     moments: List[AnalysisPoint] = Field(default_factory=list)
     keep_in_mind: List[KeepInMindPoint] = Field(
         default_factory=list, description="Things to remember about them, from the chat"
+    )
+    getting_on: List[GettingOnPoint] = Field(
+        default_factory=list, description="What can help you get on with them, from the chat"
     )
     dates: List[KeepInMindDate] = Field(
         default_factory=list, description="Dates mentioned in the chat, still to come or yearly"
