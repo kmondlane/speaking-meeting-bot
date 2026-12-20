@@ -67,6 +67,7 @@ export function since(iso: string): string {
   if (hours < 24) return `${hours} h ago`;
   const days = daysSince(iso);
   if (days < 7) return days === 1 ? "yesterday" : `${days} days ago`;
+  if (days < 14) return "a week ago";
   if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }

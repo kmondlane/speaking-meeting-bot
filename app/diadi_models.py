@@ -1302,6 +1302,44 @@ class GoalItem(BaseModel):
     asked_by_you: Optional[bool] = None
 
 
+class ComingUpItem(BaseModel):
+    """One thing that needs your attention with someone. Only you see it.
+
+    type:
+    - date: a birthday or plan from Keep in mind (title, date, yearly)
+    - call: a planned or live call, or an agreed time for one (title, at,
+      stage, talk_status, open_path, as GoalItem)
+    - drifting: longer without contact than is usual for you two (last_at,
+      usual_days, by; at is when it passed what's usual)
+    - open_thread: kind message (theirs, unanswered; title is its words),
+      request (they asked for a call) or goal (one you set, with no call yet)
+    - insight: something new Diadi noticed in your chat (title)"""
+
+    id: str
+    type: str
+    kind: Optional[str] = None
+    partner_id: str
+    partner_name: str
+    has_photo: bool = False
+    can_write: bool = Field(True, description="False for someone you only know from a call")
+    title: Optional[str] = None
+    at: Optional[str] = None
+    date: Optional[str] = Field(None, description="YYYY-MM-DD, a day in your own calendar")
+    yearly: bool = False
+    stage: Optional[str] = None
+    talk_status: Optional[str] = None
+    open_path: Optional[str] = None
+    last_at: Optional[str] = None
+    usual_days: Optional[float] = None
+    by: Optional[str] = Field(None, description="contact, or call when only calls are known")
+    suggestion_id: Optional[str] = Field(None, description="Diadi's drafted reply, if any")
+    way: Optional[str] = Field(None, description="As AnalysisPoint.way")
+
+
+class ComingUp(BaseModel):
+    items: List[ComingUpItem] = Field(default_factory=list)
+
+
 class CitedMessage(BaseModel):
     """A message a point comes from, as kept now, shortened."""
 
