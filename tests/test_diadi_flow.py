@@ -450,9 +450,15 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     assert detail["talks"][2]["check_ins_recorded"] == 2
     assert "check_in_score" not in detail["talks"][2]  # each person's answers stay private
 
-    # The partner sees the same status from their invite link.
+    # With no chat brought in, the status rests on the calls alone, so the
+    # partner's invite link shows the same status and reasons. What differs is
+    # that yours is marked private and leads with one reason; theirs never is.
     shared = client.get(f"/talks/invite/{token}/health").json()
-    assert shared == partner["health"]
+    mine = partner["health"]
+    assert mine["basis"] == "calls" and mine["private"] is True
+    assert shared["private"] is False and shared["reason"] is None
+    for same in ("status", "label", "trend", "reasons"):
+        assert shared[same] == mine[same], same
     assert client.get("/talks/invite/not-the-token/health").status_code == 404
     assert client.get("/partners/unknown").status_code == 404
     assert detail["talks"][2]["remembered"] is True
