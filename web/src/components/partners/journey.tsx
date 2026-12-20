@@ -28,6 +28,7 @@ import { PanelError } from "./dashboard";
  */
 
 const DOT: Record<HealthStatus, string> = {
+  flourishing: "bg-status-flourishing",
   steady: "bg-status-active",
   needs_care: "bg-status-warning",
   strained: "bg-status-error",

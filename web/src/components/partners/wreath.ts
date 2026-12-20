@@ -5,6 +5,7 @@ import type { HealthStatus } from "@/lib/api/types";
  * grown with leaves that show how the two of you are doing. The shapes carry
  * the status as much as the colour does:
  *
+ * - flourishing: the same open leaves, in flower
  * - steady: broad open leaves, in pairs
  * - needs care: amber leaves that hang from a bent stem, wherever they grow
  * - strained: thin red leaves, curled in, with bare twig between them
@@ -32,6 +33,7 @@ type Point = [x: number, y: number, heading: number];
 type Random = (index: number) => number;
 
 const INK: Record<HealthStatus, string> = {
+  flourishing: "#7A4480",
   steady: "#2C5640",
   needs_care: "#AD6D12",
   strained: "#9A3B2C",
@@ -179,8 +181,41 @@ function bud(
   ];
 }
 
+/** An open flower, seen from the front: five petals around a gold centre. */
+function flower(x: number, y: number, radius: number, turn: number): Shape[] {
+  const out: Shape[] = [];
+  let creases = "";
+  for (let i = 0; i < 5; i++) {
+    const heading = turn + i * 72;
+    const [bx, by] = step(x, y, heading, radius * 0.12);
+    out.push({
+      // Widest near the tip, so the petals open out and meet at their sides.
+      d: around(
+        spine(bx, by, heading, 8, radius * 0.9),
+        (t) => radius * 0.37 * Math.pow(Math.sin(Math.PI * Math.pow(t, 1.5)), 0.62),
+      ),
+      fill: INK.flourishing,
+      stroke: PAPER,
+      strokeWidth: radius * 0.045,
+    });
+    for (const off of [-13, 0, 13]) {
+      const [cx, cy] = step(x, y, heading + off, radius * 0.3);
+      creases += around(
+        spine(cx, cy, heading + off, off * 0.5, radius * (off ? 0.32 : 0.46)),
+        (t) => radius * 0.03 * (1 - 0.8 * t),
+      );
+    }
+  }
+  out.push({ d: creases, fill: PAPER });
+  const disc = (r: number) => around(spine(x - r, y, 0, 0, r * 2), (t) => r * 2 * Math.sqrt(t * (1 - t)));
+  out.push({ d: disc(radius * 0.25), fill: "#E0A93B", stroke: PAPER, strokeWidth: radius * 0.045 });
+  out.push({ d: disc(radius * 0.1), fill: "#8A5A12" });
+  return out;
+}
+
 /** How far apart leaves sit along the twig, by status. */
 const SPACING: Record<HealthStatus, number> = {
+  flourishing: 23,
   steady: 21,
   needs_care: 31,
   strained: 36,
@@ -197,11 +232,16 @@ function grow(
   parted: boolean,
 ): Shape[] {
   const arc = rad(to - from) * RING;
-  const count = Math.max(1, Math.round(arc / SPACING[status]));
+  let count = Math.max(1, Math.round(arc / SPACING[status]));
+  // Flowers take turns with leaves, and one comes last, so the stretch never
+  // ends looking like a steady one.
+  if (status === "flourishing" && count % 2 === 0) count -= 1;
   // Crowded circles get smaller leaves, so each person keeps their own. The
   // ones that hang need the most room to stay on their own stretch.
   const size = Math.min(1, Math.max(0.45, arc / (status === "needs_care" ? 40 : 24)));
   const out: Shape[] = [];
+  // Flowers lie on top of the leaves.
+  const blooms: Shape[] = [];
   for (let i = 0; i < count; i++) {
     const wobble = (k: number) => random(i * 7 + k) * 2 - 1;
     const pace = (to - from) / count;
@@ -211,10 +251,14 @@ function grow(
     const place = from + pace * (i + (falling ? 0.76 : 0.24) + wobble(3) * 0.05);
     // Leaves lean forward, so more room is left before the middle than after.
     const fromMiddle = place - (from + to) / 2;
-    if (parted && fromMiddle > -30 && fromMiddle < 13) continue;
+    const blooming = status === "flourishing" && i % 2 === 0;
+    if (parted && fromMiddle > (blooming ? -20 : -30) && fromMiddle < (blooming ? 20 : 13)) continue;
     const [x, y, along] = at(place);
     const scale = size * (1 + wobble(1) * 0.13);
-    if (status === "steady") {
+    if (blooming) {
+      const [fx, fy] = step(x, y, along - 78 + wobble(2) * 10, 11 * scale);
+      blooms.push(...flower(fx, fy, 15 * scale, wobble(4) * 36));
+    } else if (status === "steady" || status === "flourishing") {
       const [ix, iy, inward] = at(place + pace * 0.42);
       out.push(
         ...leaf([ix, iy, inward + 22], -34, 15 * scale, 4 * scale, INK.steady, 0),
@@ -243,7 +287,7 @@ function grow(
       out.push(...bud(stalk[stalk.length - 1]!, 22 * scale, random, veins > 5));
     }
   }
-  return out;
+  return [...out, ...blooms];
 }
 
 /**
@@ -283,6 +327,13 @@ export function wreath(
 /** One leaf or bud on its own, for the status filter. Drawn in a 40 by 40 box. */
 export function statusMark(status: HealthStatus): Shape[] {
   const still: Random = () => 0.5;
+  if (status === "flourishing") {
+    return [
+      { d: around(spine(15, 38, -82, 12, 15), () => 0.9), fill: TWIG },
+      ...leaf([15.5, 35, -18], -24, 15, 4, INK.steady, 0),
+      ...flower(20, 15, 13.5, -90),
+    ];
+  }
   if (status === "steady") {
     return [
       { d: around(spine(13, 37, -82, 10, 8), () => 0.9), fill: TWIG },

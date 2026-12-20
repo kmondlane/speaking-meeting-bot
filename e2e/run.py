@@ -1074,7 +1074,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
         word = alice.get_by_test_id("health-word")
-        await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
+        await expect(word).to_have_text(re.compile(r"^(Flourishing|Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
         await expect(alice.get_by_role("main")).not_to_contain_text("%")
         standing = alice.get_by_role("region", name="Where things stand")
         await expect(standing).to_contain_text(re.compile(r"You had a call today|since your last call"))

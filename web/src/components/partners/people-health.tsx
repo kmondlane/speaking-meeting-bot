@@ -7,8 +7,9 @@ import type { HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { RELATIONSHIP_TAGS } from "./relationship";
 import { spot, statusMark, wreath, type Shape } from "./wreath";
 
-const STATUSES: HealthStatus[] = ["steady", "needs_care", "strained", "too_early"];
+const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
 export const STATUS_WORDS: Record<HealthStatus, string> = {
+  flourishing: "Flourishing",
   steady: "Steady",
   needs_care: "Needs care",
   strained: "Strained",
@@ -82,6 +83,7 @@ function headline(partners: PartnerSummary[]): string[] {
   const having = (status: HealthStatus) => partners.filter((p) => p.health.status === status);
   const strained = having("strained");
   const care = having("needs_care");
+  const flourishing = having("flourishing");
   const steady = having("steady");
   const everyone = partners.length > 2 ? "everyone" : naming(partners);
   const sentences: string[] = [];
@@ -94,12 +96,32 @@ function headline(partners: PartnerSummary[]): string[] {
     sentences.push(`${who} ${care.length === 1 ? "needs" : "need"} care.`);
   }
   if (sentences.length > 0) return sentences;
+  if (flourishing.length > 0) {
+    if (flourishing.length === partners.length) return [`Things are flourishing with ${everyone}.`];
+    const first = `Things are flourishing with ${naming(flourishing)}.`;
+    if (steady.length === 0) return [first, "It’s too early to tell with the rest."];
+    const rest = flourishing.length + steady.length === partners.length && steady.length > 2;
+    return [first, `Steady with ${rest ? "everyone else" : naming(steady)}.`];
+  }
   if (steady.length === 0) return [`It’s early days with ${everyone}.`];
   if (steady.length === partners.length) return [`Things are steady with ${everyone}.`];
   return [
     `Things are steady with ${naming(steady)}.`,
     "It’s too early to tell with the rest.",
   ];
+}
+
+/** A circle's name, a word to a line, to stay clear of the leaves. */
+function Name({ children }: { children: string }) {
+  return (
+    <>
+      {children.split(" ").map((word) => (
+        <React.Fragment key={word}>
+          <span>{word}</span>{" "}
+        </React.Fragment>
+      ))}
+    </>
+  );
 }
 
 function Paths({ shapes }: { shapes: Shape[] }) {
@@ -194,7 +216,7 @@ const Wreath = React.memo(function Wreath({
 
 /**
  * How things are with everyone at a glance, above the list it filters: a
- * wreath for each kind of relationship, and the four statuses. Picking a
+ * wreath for each kind of relationship, and the five statuses. Picking a
  * circle opens it (it grows on a phone, and stays in its row on a wide
  * screen); picking a status finds everyone who has it. Statuses are words,
  * never a score.
@@ -245,11 +267,11 @@ export function PeopleHealth({
       className="overflow-hidden rounded-[24px] border border-[#CBD7C3] bg-[var(--wreath-paper)] shadow-card"
       style={{ "--wreath-paper": "#E1E9DA" } as React.CSSProperties}
     >
-      <div className="lg:px-7 lg:pt-6 xl:flex xl:items-start xl:justify-between xl:gap-6">
+      <div className="lg:px-7 lg:pt-6">
         <div className={cn("px-5 pt-5 lg:block lg:p-0", open && "sr-only lg:not-sr-only")}>
           <h2
             id="people-health-title"
-            className="max-w-[26ch] text-balance lg:max-w-none xl:max-w-[34ch] font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
+            className="max-w-[26ch] text-balance lg:max-w-none font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
           >
             {headline(partners).map((sentence) => (
               // When it wraps, a new sentence starts a new line.
@@ -265,7 +287,7 @@ export function PeopleHealth({
           )}
         </div>
         <Statuses
-          className="hidden lg:mt-3 lg:flex xl:mt-0"
+          className="hidden lg:mt-3 lg:flex lg:flex-wrap"
           people={inScope}
           status={status}
           onPick={(next) => onFilter({ ...filter, status: next })}
@@ -285,12 +307,15 @@ export function PeopleHealth({
           </button>
           <div className="mx-auto mb-7 mt-5 w-56 duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
             <Wreath people={open.people} found={found} initials big>
-              <span className="block font-serif text-2xl font-semibold leading-tight">
-                {open.name}
+              <span className="flex flex-col items-center font-serif text-2xl font-semibold leading-tight">
+                <Name>{open.name}</Name>
               </span>
-              <span className="mx-auto mt-1 block text-[13px] leading-[18px] text-[#4A5148]">
-                <Mix people={open.people} />
-              </span>
+              {/* A longer mix doesn't fit in the ring; the statuses below count it. */}
+              {mixOf(open.people).length <= 2 && (
+                <span className="mx-auto mt-1 block text-[13px] leading-[18px] text-[#4A5148]">
+                  <Mix people={open.people} />
+                </span>
+              )}
             </Wreath>
           </div>
         </div>
@@ -328,11 +353,7 @@ export function PeopleHealth({
                         "underline decoration-[#2C5640]/50 decoration-1 underline-offset-4",
                     )}
                   >
-                    {name.split(" ").map((word) => (
-                      <React.Fragment key={word}>
-                        <span>{word}</span>{" "}
-                      </React.Fragment>
-                    ))}
+                    <Name>{name}</Name>
                   </span>
                 </Wreath>
               </span>
@@ -368,7 +389,7 @@ export function PeopleHealth({
       </ul>
 
       <Statuses
-        className="grid grid-cols-4 gap-1.5 px-3 pb-4 pt-4 lg:hidden"
+        className="flex flex-wrap justify-center gap-1.5 px-3 pb-4 pt-4 lg:hidden"
         people={inScope}
         status={status}
         onPick={(next) => onFilter({ ...filter, status: next })}
@@ -379,7 +400,7 @@ export function PeopleHealth({
 
 const nobody = () => false;
 
-/** The four statuses, each with its leaf and how many people have it. */
+/** The five statuses, each with its leaf, flower or bud and how many people have it. */
 function Statuses({
   people,
   status,
@@ -405,7 +426,7 @@ function Statuses({
             disabled={none}
             onClick={() => onPick(on ? null : value)}
             className={cn(
-              "flex min-h-12 flex-col items-center gap-1 rounded-[14px] border-[1.5px] px-0.5 py-2 text-center text-[13px] font-semibold leading-[17px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex-row lg:gap-2 lg:whitespace-nowrap lg:py-1 lg:pl-2 lg:pr-3 lg:text-sm",
+              "grid min-h-12 w-[calc((100%-0.75rem)/3)] grid-cols-2 content-start items-center gap-x-1.5 gap-y-0.5 rounded-[14px] border-[1.5px] px-0.5 py-1.5 text-center text-xs font-semibold leading-[17px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex lg:w-auto lg:gap-2 lg:whitespace-nowrap lg:py-1 lg:pl-2 lg:pr-3 lg:text-sm",
               on && "border-[#2C5640] bg-card",
               none && "border-transparent text-[#566052]",
               !on && !none && "border-[#2C5640]/25 bg-white/40 hover:bg-white/70",
@@ -414,14 +435,14 @@ function Statuses({
             <svg
               viewBox="0 0 40 40"
               aria-hidden="true"
-              className={cn("h-9 w-9 shrink-0 overflow-visible", none && "opacity-40 grayscale")}
+              className={cn("h-8 w-8 shrink-0 justify-self-end overflow-visible lg:h-9 lg:w-9", none && "opacity-40 grayscale")}
             >
               <Paths shapes={statusMark(value)} />
             </svg>
-            <span className="flex flex-col-reverse gap-0.5 lg:flex-row lg:gap-1.5">
-              <span className="block text-balance lg:[text-wrap:nowrap]">{STATUS_WORDS[value]}</span>{" "}
-              <span className="font-bold tabular-nums">{count}</span>
-            </span>
+            <span className="col-span-2 row-start-2 text-balance lg:[text-wrap:nowrap]">
+              {STATUS_WORDS[value]}
+            </span>{" "}
+            <span className="justify-self-start text-[15px] font-bold tabular-nums lg:-ml-0.5 lg:text-sm">{count}</span>
           </button>
         );
       })}

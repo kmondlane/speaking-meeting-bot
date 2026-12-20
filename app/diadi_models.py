@@ -570,7 +570,8 @@ class HealthReasonModel(BaseModel):
 
 class RelationshipHealth(BaseModel):
     status: str = Field(
-        ..., description="'steady', 'needs_care', 'strained' or 'too_early'"
+        ...,
+        description="'flourishing', 'steady', 'needs_care', 'strained' or 'too_early'",
     )
     label: str = Field(..., description="The status in words")
     trend: str = Field(

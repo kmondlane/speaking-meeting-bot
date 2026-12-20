@@ -6,6 +6,10 @@ import { cn } from "@/lib/utils";
 import type { HealthReason, HealthStatus, HealthTrend, RelationshipHealth } from "@/lib/api/types";
 
 const STATUS_STYLES: Record<HealthStatus, { dot: string; chip: string }> = {
+  flourishing: {
+    dot: "bg-status-flourishing",
+    chip: "bg-status-flourishing/10 text-status-flourishing",
+  },
   steady: { dot: "bg-status-active", chip: "bg-status-active/10 text-status-active" },
   needs_care: { dot: "bg-status-warning", chip: "bg-status-warning/10 text-status-warning" },
   strained: { dot: "bg-status-error", chip: "bg-status-error/10 text-status-error" },

@@ -59,8 +59,8 @@ Everything below that isn't marked *built* is a recommendation, not code.
 
 ## Rules these recommendations keep
 
-- The pair's health is a status in words (Steady, Needs care, Strained,
-  Too early to tell). No score, no percentage.
+- The pair's health is a status in words (Flourishing, Steady, Needs care,
+  Strained, Too early to tell). No score, no percentage.
 - Nothing is made up. Every insight cites the messages or talks it came
   from, or it isn't shown. Empty is better than invented.
 - What Diadi makes of the other person's messages is shown only to the

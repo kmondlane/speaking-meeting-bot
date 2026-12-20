@@ -1,7 +1,7 @@
 # Relationship health: a status, not a score
 
 The partner profile mockups show a "Dyad health 92%" bar. Diadi shows a
-**status** instead: one of four plain states, a trend, and the reasons
+**status** instead: one of five plain states, a trend, and the reasons
 behind it. This page explains why, what goes into it, and what is still
 open. The code is `core/relationship_health.py`; the routes are in
 `app/diadi_routes.py`; the screens are `/partners`, `/partners/[id]`, the
@@ -11,6 +11,7 @@ check-in on a talk's recap and on the partner's invite link.
 
 | Status | Meaning |
 | --- | --- |
+| Flourishing | Your last three talks all went well for both of you: you both checked in after each one, neither of you averaged below 4 of 5 on any of them, no one did most of the talking, and check-ins aren't falling. |
 | Steady | Both of you felt heard lately and nothing in the talks is worrying. |
 | Needs care | One sign is off: middling check-ins, you rated the same talks very differently, one person did most of the talking twice, Diadi had to cool things down once, or two talks in a row ended with no agreement. |
 | Strained | Check-ins are low, or Diadi had to cool things down in two of the last three talks. |
@@ -27,7 +28,7 @@ other's individual answers.
 `/partners` opens with a circle for each kind of relationship (Life Partner,
 Co-Parent, Family, Friend, Professional), drawn as a cut-paper wreath with
 one stretch per person. The leaves show the status by shape as well as
-colour: open and green, drooping and amber, thin and curled, or still in
+colour: in flower, open and green, drooping and amber, thin and curled, or still in
 bud. A circle says its mix in words ("1 steady, 1 strained"), never just its
 worst status. Picking a circle or a status narrows the list below.
 
@@ -107,13 +108,32 @@ strained sign gives "strained"; otherwise any care sign gives "needs care".
 "Steady" needs at least one check-in in the window: behaviour alone can
 show a concern, but only the two people can say things are going well.
 
-| Signal | Strained | Needs care | Counts toward steady |
-| --- | --- | --- | --- |
-| Check-in average (lower partner) | 2.0 or below | 3.0 or below | 3.5 or above |
-| Gap between partners | | 1.5 or more | |
-| Escalation | 2+ of the last 3 talks | 1 of the last 3 | |
-| One-sided talking | | 2+ of the last 3 | all balanced |
-| Agreements | | none in the last 2 summarised talks | last talk had one |
+**Flourishing rather than steady.** With no concern at all, the pair is
+flourishing when every one of these holds, and steady otherwise:
+
+- three finished talks in the window (steady needs two);
+- **both** people checked in after each of them (steady needs one check-in);
+- the lower of the two people's scores (each the average of their three
+  answers) was 4.0 or above **after every talk**, not just across them;
+- no talk where one person did most of the talking (steady allows one);
+- check-ins aren't falling ("getting harder").
+
+Flourishing is meant to be uncommon, and steady is a good place to be: the
+app never asks you to get from one to the other. Research treats flourishing
+as more than satisfaction; the Relationship Flourishing Scale measures
+meaning, personal growth, relational giving and goal sharing
+([Fowers et al., 2016, J. Family Psychology 30(8)](https://doi.org/10.1037/fam0000263)).
+Diadi asks about none of those directly, so its "flourishing" claims only
+this: it keeps going well, for both of you. Because it needs both people's
+scores, seeing it tells each of you the other scored those talks 4 or above.
+
+| Signal | Strained | Needs care | Counts toward steady | Flourishing needs |
+| --- | --- | --- | --- | --- |
+| Check-in average (lower partner) | 2.0 or below | 3.0 or below | 3.5 or above | 4.0 or above each time, both checked in |
+| Gap between partners | | 1.5 or more | | |
+| Escalation | 2+ of the last 3 talks | 1 of the last 3 | | none |
+| One-sided talking | | 2+ of the last 3 | all balanced | none |
+| Agreements | | none in the last 2 summarised talks | last talk had one | |
 
 **These thresholds are reasoned defaults, not validated cut-offs.** The
 research supports which signals matter, not where Diadi's lines should be

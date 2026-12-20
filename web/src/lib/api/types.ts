@@ -177,7 +177,7 @@ export interface CheckInResponse {
   checked_in: boolean;
 }
 
-export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";
+export type HealthStatus = "flourishing" | "steady" | "needs_care" | "strained" | "too_early";
 export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
 export type HealthReasonTone = "concern" | "positive" | "info";
 

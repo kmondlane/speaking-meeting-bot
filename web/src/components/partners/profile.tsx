@@ -27,6 +27,7 @@ import type {
  */
 
 const RING: Record<HealthStatus, string> = {
+  flourishing: "stroke-status-flourishing",
   steady: "stroke-status-active",
   needs_care: "stroke-status-warning",
   strained: "stroke-status-error",
