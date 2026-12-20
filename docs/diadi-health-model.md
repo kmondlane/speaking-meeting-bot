@@ -104,6 +104,18 @@ What code can't check, and may be wrong:
   one read sees.
 - The word lists behind the filters are English.
 
+A run on real chats (2026-12-19, production model, two reads) showed both
+limits: in about a third of chats the AI added a detail the cited message
+doesn't contain, and two statuses differed between the reads. Decided
+2026-12-20:
+
+- The read is now asked for the same answer each time (temperature 0). This
+  has not been run on real chats again yet.
+- The messages behind each sign are always shown on the person's page, so a
+  wrong reading can be seen for what it is.
+- The status goes to Kris only until a second run on real chats shows the
+  reads agree. Nobody else gets it before then.
+
 ## Who sees what
 
 - **You:** the status above, for each person you added.
@@ -125,6 +137,7 @@ the calls count then. `DIADI_CHAT_IMPORT=off` turns off bringing chats in.
 
 ## Open
 
+- **Deploy waits on the legal read** (decided 2026-12-20).
 - **The legal read on analysing the other person's messages is Kris's and
   still open.** It covers this status as much as the insights: the status
   is made from both people's messages, for one of them.

@@ -767,7 +767,9 @@ async def _ask(user: str) -> str:
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
         max_tokens=4500,
-        temperature=0.3,
+        # As steady as the model allows: on real chats two statuses moved
+        # between two reads at 0.3 (docs/diadi-health-model.md).
+        temperature=0,
     )
     return response.choices[0].message.content or ""
 

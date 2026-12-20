@@ -1364,8 +1364,8 @@ async def goals(alice: Page, walk: Walk, state: dict) -> None:
         await expect(progress).not_to_have_text(before, timeout=WAIT)
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "goals")
-        # The next talk, set up from Bob's request, is coming up.
-        await alice.get_by_role("tab", name="Coming up").click()
+        # The next talk, set up from Bob's request, is under Planned.
+        await alice.get_by_role("tab", name="Planned").click()
         await expect(alice.get_by_role("region", name="Next up")).to_contain_text(NEXT_GOAL, timeout=WAIT)
         await expect(alice.get_by_role("article", name=GOAL)).to_have_count(0)
         # Search narrows to what matches.
