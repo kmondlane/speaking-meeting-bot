@@ -59,6 +59,8 @@ def is_diadi_path(path: str) -> bool:
         # Your talks' goals, and the ones Diadi proposes.
         or path == "/goals"
         or path.startswith("/goals/")
+        # Whether anything behind your people's statuses changed.
+        or path == "/people/changes"
         # What needs your attention, across everyone.
         or path == "/coming-up"
         or path.startswith("/coming-up/")

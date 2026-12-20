@@ -3,6 +3,13 @@
 import { AppLayout } from "@/components/navigation";
 import { ErrorBoundary, PageErrorFallback } from "@/components/error";
 import { useRouter } from "next/navigation";
+import { usePeopleChanges } from "@/hooks/use-people-changes";
+
+/** Keeps statuses on every screen current as messages arrive (live sync). */
+function KeepStatusesCurrent() {
+  usePeopleChanges();
+  return null;
+}
 
 export default function DashboardLayout({
   children,
@@ -23,6 +30,7 @@ export default function DashboardLayout({
         />
       )}
     >
+      <KeepStatusesCurrent />
       <AppLayout>{children}</AppLayout>
     </ErrorBoundary>
   );

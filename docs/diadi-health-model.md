@@ -149,6 +149,20 @@ chat, started when you next open Home, People or the person's page. Until
 then they show as Too early to tell. After that a chat is read again only when it changes, at most once
 every ten minutes. Showing a status costs no AI call.
 
+## Keeping every screen current
+
+A status is worked out again on every request, so the server never holds a
+stale one; the screens could. Home (with the wreaths), People, a person's
+page and Coming up now find out by themselves when it may have changed.
+Every few seconds the web app asks `GET /people/changes` for a short mark of
+what the statuses rest on: each person's row, how many messages are kept and
+the newest, the import, where the read stands, WhatsApp calls received, your
+calls, and the hour (a silence becomes drifting as time passes). When the
+mark moves, they all fetch again together, so no screen shows a status
+another has moved on from. The mark opens no message, asks no AI and starts
+no read; screens fetching again never add a read either: the ten-minute
+limit above holds whoever asks.
+
 ## Switches
 
 `DIADI_CHAT_ANALYSIS=off` turns the read off, and this status with it: only

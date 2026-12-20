@@ -3,11 +3,19 @@
  * pair's health journey, in words.
  */
 import { apiRequest } from "./client";
-import type { ChatAnalysis, ChatGlances, PartnerJourney } from "./types";
+import type { ChatAnalysis, ChatGlances, PartnerJourney, PeopleChanges } from "./types";
 
 /** Each chat you keep, in a line, for the home screen. */
 export function getChatGlances(): Promise<ChatGlances> {
   return apiRequest<ChatGlances>("/chats/glances");
+}
+
+/**
+ * Whether anything behind your people's statuses changed: a message kept by
+ * live sync, a read finishing. Cheap: the server opens no message for it.
+ */
+export function getPeopleChanges(): Promise<PeopleChanges> {
+  return apiRequest<PeopleChanges>("/people/changes");
 }
 
 export function getPartnerAnalysis(partnerId: string): Promise<ChatAnalysis> {

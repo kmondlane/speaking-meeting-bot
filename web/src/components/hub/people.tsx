@@ -5,6 +5,13 @@ import Link from "next/link";
 import { ArrowRight, Lock, PenLine, Phone } from "lucide-react";
 import { HealthBadge, PartnerAvatar } from "@/components/partners";
 import { useStartTalkWithGoal } from "@/components/partners/analysis";
+import {
+  EVERYONE,
+  listTitle,
+  matches,
+  narrowed,
+  type PeopleFilter,
+} from "@/components/partners/people-health";
 import { lastContact, since } from "@/components/partners/profile";
 import { WriteOrCall } from "@/components/partners/write-or-call";
 import { callWarranted, suggestionAction, writePath } from "@/components/write/suggestions";
@@ -45,35 +52,58 @@ export function byAttention(
  * The home screen's main list: each person with how the two of you are
  * doing (in words), when you were last in touch, what Diadi noticed in your
  * chat (only you see that line), and what to do next: write to them, or plan
- * a call when what's open needs one.
+ * a call when what's open needs one. A circle or a status picked in the
+ * wreaths above (PeopleHealth) narrows it to everyone who fits.
  * Laid out after the Stitch "Conversations" list (session_setup_identity_5).
  */
 export function PeopleList({
   partners,
   glances,
+  filter = EVERYONE,
+  onFilter,
 }: {
   partners: PartnerSummary[];
   glances: Record<string, ChatGlance>;
+  filter?: PeopleFilter;
+  onFilter?: (filter: PeopleFilter) => void;
 }) {
   const [search, setSearch] = React.useState("");
   const words = search.trim().toLowerCase();
+  const picked = narrowed(filter);
   const ordered = byAttention(partners, glances);
-  const shown = words
-    ? ordered.filter((partner) =>
+  const inFilter = picked ? ordered.filter((partner) => matches(partner, filter)) : ordered;
+  const found = words
+    ? inFilter.filter((partner) =>
         [partner.name, partner.relationship_context, ...partner.tags].some((text) =>
           text.toLowerCase().includes(words),
         ),
       )
-    : ordered.slice(0, PEOPLE_ON_HOME);
+    : inFilter;
+  // Everyone the wreaths picked out; otherwise the few who matter most now.
+  const shown = words || picked ? found : found.slice(0, PEOPLE_ON_HOME);
   return (
     <section aria-labelledby="your-people-title">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h2
-          id="your-people-title"
-          className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
-        >
-          Your people
-        </h2>
+      <div className="mb-4 flex items-baseline justify-between gap-3">
+        <div className="min-w-0">
+          <h2
+            id="your-people-title"
+            className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
+          >
+            {listTitle(filter, "Your people")}
+          </h2>
+          {picked && onFilter && (
+            <button
+              type="button"
+              onClick={() => onFilter(EVERYONE)}
+              className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-secondary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Show everyone
+            </button>
+          )}
+          <p className="sr-only" role="status">
+            {picked ? `${inFilter.length} of ${partners.length} people shown` : ""}
+          </p>
+        </div>
         <Link
           href="/partners/new"
           className="-my-3 inline-flex min-h-11 items-center px-1 text-sm font-semibold text-secondary hover:underline"
@@ -89,6 +119,9 @@ export function PeopleList({
           className="mb-4"
         />
       )}
+      {picked && !words && shown.length === 0 && (
+        <p className="text-sm text-muted-foreground">No one here right now.</p>
+      )}
       {words && shown.length === 0 && (
         <p className="text-sm text-muted-foreground" data-testid="no-search-results">
           Nobody matches &ldquo;{search.trim()}&rdquo;.
@@ -99,7 +132,7 @@ export function PeopleList({
           <PersonCard key={partner.id} partner={partner} glance={glances[partner.id]} />
         ))}
       </ul>
-      {!words && ordered.length > shown.length && (
+      {!words && !picked && ordered.length > shown.length && (
         <Link
           href="/partners"
           className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-secondary hover:underline"

@@ -1568,6 +1568,13 @@ class ChatGlances(BaseModel):
     people: List[ChatGlance]
 
 
+class PeopleChanges(BaseModel):
+    """An opaque mark of what everyone's status rests on (core/people_changes.py).
+    It moves when something does: a screen fetches again only then."""
+
+    stamp: str
+
+
 class ChatAnalysis(BaseModel):
     """What Diadi makes of your chat with someone. Only you see it.
 

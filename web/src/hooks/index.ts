@@ -13,3 +13,10 @@ export {
   useEscapeKey,
   useModalAccessibility,
 } from './use-focus-trap';
+
+export {
+  usePeopleChanges,
+  refreshStatuses,
+  STATUS_QUERIES,
+  PEOPLE_CHANGES_EVERY_MS,
+} from './use-people-changes';

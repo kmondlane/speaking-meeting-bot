@@ -42,6 +42,18 @@ export function matches(partner: PartnerSummary, { circle, status }: PeopleFilte
   );
 }
 
+export const EVERYONE: PeopleFilter = { circle: null, status: null };
+
+export function narrowed({ circle, status }: PeopleFilter): boolean {
+  return circle !== null || status !== null;
+}
+
+/** What a list under the wreath is showing: "Family", "Family: strained". */
+export function listTitle({ circle, status }: PeopleFilter, everyone: string): string {
+  if (circle && status) return `${circle}: ${STATUS_WORDS[status].toLowerCase()}`;
+  return circle ?? (status ? STATUS_WORDS[status] : everyone);
+}
+
 /** ["Steady"], or ["1 steady", "1 strained"]: the mix, never just the worst. */
 function mixOf(people: PartnerSummary[]): string[] {
   if (people.length === 0) return ["No one yet"];
