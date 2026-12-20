@@ -973,6 +973,8 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
                     private=True,
                     signs=found.signs,
                     drifting=found.drifting,
+                    # With no status there is nothing for a trend to be of.
+                    **({} if found.status else {"trend": "not_enough_data"}),
                     quotes={c: q for c, q in cited.items() if c in shown},
                 )
             )

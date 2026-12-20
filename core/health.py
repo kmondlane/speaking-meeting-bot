@@ -80,6 +80,10 @@ WAITING_DAYS = 3
 MAX_WAIT_DAYS = 30
 # Something raised and not settled is a concern once it is this old.
 OPEN_CONCERN_DAYS = 14
+# Tense moments closer together than this are one exchange, not two.
+SAME_EXCHANGE_HOURS = 24
+# "An argument still going" is only said this soon after it.
+HEATED_DAYS = 3
 # A tense exchange stops counting once this much contact has followed it.
 TENSE_PASSED_DAYS = 30
 TENSE_PASSED_MESSAGES = 15
@@ -193,7 +197,8 @@ class Evidence:
     # Whether the kept chat is the chat as it stands, near enough. Claims
     # about now ("you haven't written") are only made of a current chat.
     current: bool = False
-    # Whether the model has read the chat. Without it tone and plans are unknown.
+    # Whether the model has read the chat. Without it nobody has looked for
+    # tone, plans or signs that someone is at risk, so there is no status.
     read: bool = False
     warm: list[Moment] = field(default_factory=list)
     tense: list[Moment] = field(default_factory=list)
@@ -202,7 +207,12 @@ class Evidence:
     open: list[datetime] = field(default_factory=list)
     # Their last message, when it asks for something and has no answer.
     waiting_since: Optional[datetime] = None
+    # The read says the latest exchange is an argument. It cites nothing, so
+    # it counts only beside a cited tense moment that bears it out.
     heated: bool = False
+    # The read found tension that core/keep_rules.py keeps out. It is never
+    # shown or weighed, but then nobody can say that nothing is open.
+    left_out: bool = False
     safety: bool = False
     # What the finished calls show, when there are enough of them.
     calls: Optional[HealthResult] = None
@@ -304,6 +314,19 @@ def _starts(times: list[tuple[datetime, bool]]) -> tuple[int, int]:
     return yours, theirs
 
 
+def _exchanges(tense: list[Moment]) -> list[list[Moment]]:
+    """Tense moments, oldest first, gathered into exchanges: one argument the
+    read cites three times is one argument."""
+    out: list[list[Moment]] = []
+    for moment in tense:
+        apart = moment.at - out[-1][-1].at if out else None
+        if apart is not None and apart <= timedelta(hours=SAME_EXCHANGE_HOURS):
+            out[-1].append(moment)
+        else:
+            out.append([moment])
+    return out
+
+
 def _calls_only(e: Evidence, why: str) -> Standing:
     """With no chat to go on, what the calls show, or that it's too early."""
     calls = e.calls
@@ -339,6 +362,10 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
         count = len(e.times)
         said = "1 message" if count == 1 else f"{count} messages"
         return _calls_only(e, f"Only {said} so far, which is too little to say.")
+    if not e.read:
+        # Counting alone would call a chat steady, or say it needs care, where
+        # someone may be at risk: only the read looks for that.
+        return _calls_only(e, "Diadi hasn't read this chat yet.")
 
     last = e.times[-1][0]
     lately = _lately(e.times)
@@ -432,6 +459,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
                     "for an answer.",
                 )
             )
+    spoken_since = any(when > last for when in e.also_in_touch)
     run = []
     for when, from_me in reversed(e.times):
         if not from_me:
@@ -440,6 +468,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     if (
         e.current
         and not drift
+        and not spoken_since
         and len(run) >= 3
         and len({when.date() for when in run}) >= 2
         and WAITING_DAYS <= (now - last).days <= MAX_WAIT_DAYS
@@ -475,10 +504,22 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     tense = sorted(
         (m for m in e.tense if not m.settled and not passed(m)), key=lambda m: m.at
     )
+    exchanges = _exchanges(tense)
+    # The read's word for an argument still going, borne out by a tense
+    # moment it cites at the very end of the chat, and only while it's fresh.
+    arguing = (
+        e.heated
+        and bool(tense)
+        and last - tense[-1].at <= timedelta(hours=SAME_EXCHANGE_HOURS)
+        and (not e.current or (now - last).days <= HEATED_DAYS)
+    )
+    # Something was seen that can't be shown or checked: no claim that all is
+    # well, and no concern made of it either.
+    unsure = e.left_out or (e.heated and not tense)
     warm = [m for m in e.warm if m.at >= since]
     warm_both = any(m.from_you for m in warm) and any(m.from_them for m in warm)
     tense_cites = [c for m in tense for c in m.cites]
-    if e.heated:
+    if arguing:
         strained.append(
             Reason(
                 "tone",
@@ -487,12 +528,12 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
                 tense_cites,
             )
         )
-    elif len(tense) >= 2:
+    elif len(exchanges) >= 2:
         strained.append(
             Reason(
                 "tone",
                 "concern",
-                f"{len(tense)} tense exchanges since {_day(tense[0].at, now)} "
+                f"{len(exchanges)} tense exchanges since {_day(tense[0].at, now)} "
                 "weren't settled in the chat.",
                 tense_cites,
             )
@@ -508,14 +549,9 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
         # is more than one sign that's off.
         worse = signs.get("rhythm") == "drifting" or signs.get("two_way") == "one-sided"
         (strained if worse else care).insert(0, unsettled)
-    if e.heated or tense:
+    if tense:
         unresolved = True
         signs["tone"] = "tense"
-    elif not e.read:
-        signs["tone"] = "not read yet"
-        notes.append(
-            Reason("tone", "info", "Diadi hasn't read this chat yet, so this rests on who wrote when.")
-        )
     elif warm_both:
         signs["tone"] = "warm"
         good.append(
@@ -548,8 +584,10 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     elif dropped:
         signs["plans"] = "some fell through"
     else:
-        signs["plans"] = "none seen" if e.read else "not read yet"
-    signs["unresolved"] = "something open" if unresolved else "nothing open"
+        signs["plans"] = "none seen"
+    signs["unresolved"] = (
+        "something open" if unresolved else "not known" if unsure else "nothing open"
+    )
 
     # Calls add evidence; they are never needed.
     basis = "chat"
@@ -568,14 +606,14 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     if strained:
         status, reasons = HealthStatus.STRAINED, strained + care
         lead = strained[0].message
-        if tense and not e.heated and len(tense) < 2 and drift:
+        if len(exchanges) == 1 and not arguing and drift:
             lead = (
                 f"A tense exchange on {_day(tense[0].at, now)} wasn't settled, and you haven't "
                 f"been in touch for {_ago((now - last_contact).days)}."
             )
     elif care:
         status, reasons, lead = HealthStatus.NEEDS_CARE, care, care[0].message
-    elif warm_both and two_way and regular and plans_kept and not unresolved:
+    elif warm_both and two_way and regular and plans_kept and not (unresolved or unsure):
         status, reasons = HealthStatus.FLOURISHING, good
         plural = "plan" if len(kept) == 1 else "plans"
         lead = (
@@ -591,8 +629,11 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
             parts.append("in touch a little less often than before")
         if two_way:
             parts.append("you both write")
-        parts.append("nothing is left hanging" if not unresolved else "one thing is still open")
-        lead = _sentence(parts)
+        if unresolved:
+            parts.append("one thing is still open")
+        elif not unsure:
+            parts.append("nothing is left hanging")
+        lead = _sentence(parts) or "Nothing stands out either way."
     return Standing(status, lead, reasons + notes, drift, basis, signs)
 
 
@@ -660,6 +701,7 @@ async def gather(
     from core import chat_analysis, chat_store, whatsapp_calls
 
     now = now or datetime.now(timezone.utc)
+    held = list(held)
     evidence = Evidence(name=row["name"], calls=calls)
     if imported is None or not chat_analysis.analysis_enabled() or not chat_store.ready():
         return evidence, {}
@@ -674,8 +716,9 @@ async def gather(
     mine = {m["message_id"]: m["from_me"] for m in times}
     quotes: dict[str, dict[str, Any]] = {}
     if found is not None:
-        evidence.read = True
-        evidence.safety, evidence.heated = found["safety"], found["heated"]
+        evidence.safety = found["safety"]
+        evidence.read = found["looked"]
+        evidence.heated, evidence.left_out = found["heated"], found["left_out"]
         quotes = found["quotes"]
         for key, into in (("warm", evidence.warm), ("tense", evidence.tense)):
             for point in found[key]:
@@ -701,8 +744,10 @@ async def gather(
         evidence.open = [max(at[c] for c in p["cites"]) for p in found["open"]]
     if times and not times[-1]["from_me"] and not evidence.safety:
         last = times[-1]
+        # A call held since: whatever it was, the two have spoken.
+        spoken = any(at > _when(last["sent_at"]) for at in held)
         opened = await chat_analysis.open_messages(partner_id, {last["message_id"]})
         text = opened.get(last["message_id"], {}).get("text")
-        if text is not None and not is_sign_off(text):
+        if text is not None and not spoken and not is_sign_off(text):
             evidence.waiting_since = _when(last["sent_at"])
     return evidence, quotes
