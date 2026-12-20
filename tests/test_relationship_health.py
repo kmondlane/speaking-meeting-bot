@@ -1,5 +1,6 @@
 """Relationship health: the status rules, one signal at a time."""
 
+
 from core.relationship_health import (
     CheckInScores,
     HealthStatus,
@@ -35,10 +36,17 @@ def test_one_talk_is_too_early_to_tell():
 
 
 def test_good_check_ins_and_even_talks_are_steady():
-    result = assess([_talk(1, (4, 5)), _talk(2, (5, 4)), _talk(3, (4, 4))])
+    result = assess([_talk(1, (4, 5)), _talk(2, (5, 4))])
     assert result.status == HealthStatus.STEADY
     assert {"check_in", "balance", "agreements"} <= _signals(result)
     assert all(r.tone == "positive" for r in result.reasons)
+
+
+def test_calls_alone_are_never_flourishing():
+    """Flourishing comes from the one health model (core/health.py), which
+    needs the messages: three calls that went well for both are steady."""
+    result = assess([_talk(n, (5, 5)) for n in (1, 2, 3)])
+    assert result.status == HealthStatus.STEADY
 
 
 def test_steady_needs_someone_to_have_checked_in():

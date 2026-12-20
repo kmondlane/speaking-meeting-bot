@@ -15,8 +15,8 @@ judgment call that is Kris's to make.
   `code.html` for the text and `screen.png` for the look.
 
 ## Kris's standing decisions (keep all of them)
-- **Health in words only**: Steady / Needs care / Strained / Too early to tell. Never
-  a percentage or score.
+- **Health in words only**: Flourishing / Steady / Needs care / Strained / Too early to
+  tell. Never a percentage or score.
 - **No made-up data.** Use an empty state when real data doesn't exist yet. Don't
   label facts "AI".
 - **No cap on people** brought in from WhatsApp (changed 2026-12-18; it was 10);

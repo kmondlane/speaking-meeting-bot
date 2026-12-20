@@ -1074,7 +1074,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_role("main").get_by_role("link", name=re.compile("Bob")).click()
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
         word = alice.get_by_test_id("health-word")
-        await expect(word).to_have_text(re.compile(r"^(Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
+        await expect(word).to_have_text(re.compile(r"^(Flourishing|Steady|Needs care|Strained|Too early to tell)$"), timeout=WAIT)
         await expect(alice.get_by_role("main")).not_to_contain_text("%")
         standing = alice.get_by_role("region", name="Where things stand")
         await expect(standing).to_contain_text(re.compile(r"You had a call today|since your last call"))
@@ -1738,6 +1738,31 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners")
         await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
 
+    async def sees_everyone_at_a_glance():
+        # Partners opens with a circle for each kind of relationship, drawn as
+        # a wreath, above the list. A circle or a status narrows the list.
+        await alice.goto(f"{WEB}/partners")
+        health = alice.get_by_test_id("people-health")
+        await expect(health).to_contain_text("It’s early days with", timeout=WAIT)
+        assert "%" not in await health.inner_text()
+        people = alice.get_by_role("region", name="Your people")
+        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+        await expect(people.get_by_role("link", name="Add someone")).to_be_visible()
+        family = health.get_by_role("button", name=re.compile("^Family:"))
+        await family.click()
+        family_list = alice.get_by_role("region", name="Family", exact=True)
+        await expect(family_list.get_by_role("link", name=re.compile("Dana"))).to_be_visible()
+        await expect(family_list.get_by_role("link", name=re.compile("Eli"))).to_have_count(0)
+        statuses = health.get_by_role("group", name="Filter by status")
+        await expect(statuses.get_by_role("button", name=re.compile("^Steady"))).to_be_disabled()
+        await statuses.get_by_role("button", name=re.compile("^Too early to tell")).click()
+        await expect(
+            alice.get_by_role("region", name="Family: too early to tell")
+        ).to_be_visible()
+        await _midshot(alice, walk, "people-health")
+        await alice.get_by_role("button", name="Show everyone").click()
+        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+
     async def reads_danas_chat_for_alice_alone():
         # Home shows what Diadi noticed in a line, for Alice alone, with the
         # pair's status in words and one next thing to do.
@@ -2287,6 +2312,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
     await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
+    await walk.step("Partners shows everyone at a glance, and a circle or a status narrows the list", sees_everyone_at_a_glance)
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)

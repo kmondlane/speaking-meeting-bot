@@ -466,7 +466,7 @@ interface Person {
 
 // The same for both people. From calls and check-ins, never from a chat.
 interface Health {
-  status: "steady" | "needs_care" | "strained" | "too_early";
+  status: "flourishing" | "steady" | "needs_care" | "strained" | "too_early";
   trend: "improving" | "stable" | "declining" | "not_enough_data";
   reasons: string[];
 }

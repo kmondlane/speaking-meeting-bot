@@ -1,7 +1,11 @@
 # Relationship health: a status, not a score
 
+> The status each person sees for someone they added now comes from the one
+> health model, messages first: `docs/diadi-health-model.md`. This page is
+> the calls' part of it, and what the invited person sees.
+
 The partner profile mockups show a "Dyad health 92%" bar. Diadi shows a
-**status** instead: one of four plain states, a trend, and the reasons
+**status** instead: one of five plain states and the reasons
 behind it. This page explains why, what goes into it, and what is still
 open. The code is `core/relationship_health.py`; the routes are in
 `app/diadi_routes.py`; the screens are `/partners`, `/partners/[id]`, the
@@ -21,6 +25,20 @@ Each status comes with one sentence per signal that drove it, and a trend
 four talks with check-ins. Both people see the same status: the creator on
 the Partners page, the partner on their invite link. Neither sees the
 other's individual answers.
+
+### Everyone at a glance
+
+`/partners` opens with a circle for each kind of relationship (Life Partner,
+Co-Parent, Family, Friend, Professional), drawn as a cut-paper wreath with
+one stretch per person. The leaves show the status by shape as well as
+colour: in flower, open and green, drooping and amber, thin and curled, or still in
+bud. A circle says its mix in words ("1 steady, 1 strained"), never just its
+worst status. Picking a circle or a status narrows the list below.
+
+Someone tagged with two kinds is in both circles and counted once in the
+status filter. People with no tag, or only one in your own words, are under
+"Everyone else". The code is `web/src/components/partners/people-health.tsx`
+and `wreath.ts`.
 
 ## Why not a percentage
 
@@ -92,6 +110,11 @@ improve. Fewer than two finished talks gives "too early to tell". Any
 strained sign gives "strained"; otherwise any care sign gives "needs care".
 "Steady" needs at least one check-in in the window: behaviour alone can
 show a concern, but only the two people can say things are going well.
+
+**Flourishing never comes from calls alone.** It is given by the one
+health model (`docs/diadi-health-model.md`): warm both ways, two-way,
+regular and plans kept, in your messages. Calls that keep going well are
+steady here and count as good evidence there.
 
 | Signal | Strained | Needs care | Counts toward steady |
 | --- | --- | --- | --- |
