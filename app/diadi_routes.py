@@ -1120,9 +1120,11 @@ async def list_partners(client_request: Request):
     me = _me(client_request)
     people = await _people(*me)
     stored = await _stored(*me)
-    from core import chat_store
+    from core import chat_analysis, chat_store
 
     imports = {i["partner_id"]: i for i in await chat_store.get_imports(list(stored))}
+    for pid in imports:
+        await chat_analysis.catch_up(pid)
     partners = []
     for pid, (talks, roles) in people.items():
         seen: dict = {}
