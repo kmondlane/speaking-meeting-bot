@@ -893,9 +893,10 @@ The proposal that stood here is now built as one model
   on any tier (DIADI_STRATEGY.md, section 13.6, item 20)
 - Research figures checked against press coverage only are not quoted until
   the originals are checked (docs/diadi-relationship-health-research.md)
-- The health model's deploy waits on the legal read. Until a second run on
-  real chats shows its reads agree, the status goes to Kris only
-  (docs/diadi-health-model.md)
+- The health model ships after a review of its risks, at Kris's request. An
+  earlier decision the same day had it wait on the legal read, which this
+  doesn't settle (below). Until a second run on real chats shows its reads
+  agree, the status goes to Kris only (docs/diadi-health-model.md)
 
 **Open:**
 - The legal read on analysing the other person's messages (Kris's)
