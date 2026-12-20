@@ -108,24 +108,30 @@ async def chat_glances(client_request: Request):
 async def people_changes_now(client_request: Request):
     """Whether anything behind your people's statuses changed. Only you see it,
     and it is only a mark: nothing about anyone can be read from it."""
-    from app.diadi_access import partner_groups
+    from app.diadi_access import people
+    from core.talk_store import get_summary_async
 
     session_id, account_id = me(client_request)
     rows = await stored_partners(session_id, account_id)
-    stamp = await people_changes.stamp(rows)
-    # People known from calls: a call ending or being remembered moves their
+    stamp = await people_changes.stamp(rows, rows=rows)
+    # People known from calls, started or invited to (as People lists them):
+    # a call ending, its summary arriving or being remembered moves their
     # status. Talk ids are the caller's own.
-    talks = [
-        (
-            t.id,
-            t.status.value,
-            tuple(sorted(t.remembered_by)),
-            len(t.check_ins),
-            tuple(f.status for f in t.follow_ups),
-        )
-        for group in (await partner_groups(session_id, account_id)).values()
-        for t in group
-    ]
+    talks = []
+    for pid, (group, _roles) in (await people(session_id, account_id)).items():
+        for t in group:
+            summary = await get_summary_async(t.id) if t.status.value == "ended" else None
+            talks.append(
+                (
+                    pid,
+                    t.id,
+                    t.status.value,
+                    tuple(sorted(t.remembered_by)),
+                    len(t.check_ins),
+                    tuple(f.status for f in t.follow_ups),
+                    None if summary is None else bool(summary.fallback),
+                )
+            )
     if talks:
         import hashlib
 

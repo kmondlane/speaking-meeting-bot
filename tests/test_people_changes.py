@@ -187,3 +187,76 @@ def test_no_status_for_someone_who_may_be_at_risk_on_every_screen(client, phone,
     _ready(client, ana)
     health = _same_everywhere(client, ana)
     assert health["status"] == "not_shown"
+
+
+def test_hiding_an_open_point_moves_the_mark(client, phone, model):
+    """An open point hidden on the person's page changes what is still open,
+    so Home and People (and other tabs) must fetch again too."""
+    from core import database
+
+    ana = _ana(client)
+    _ready(client, ana)
+    before = _stamp(client)
+
+    async def hide():
+        db = database.get_db()
+        await db.execute(
+            "INSERT INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+            "VALUES (?, ?, 'hidden', ?)",
+            (ana, "open-1", "2026-03-04T08:00:00+00:00"),
+        )
+        await db.commit()
+
+    client.portal.call(hide)
+    assert _stamp(client) != before
+    assert len(model.calls) == 1
+
+
+def test_a_chat_no_longer_current_moves_the_mark_within_the_hour(
+    client, phone, model, monkeypatch
+):
+    """The phone stopping answering lapses "current" after a few sweeps; the
+    mark follows then, not at the next hour."""
+    from core import health
+
+    ana = _ana(client)
+    _ready(client, ana)
+    monkeypatch.setattr(health, "is_current", lambda row, imported, now: True)
+    current = _stamp(client)
+    assert _stamp(client) == current
+    monkeypatch.setattr(health, "is_current", lambda row, imported, now: False)
+    assert _stamp(client) != current
+
+
+def test_a_calls_summary_arriving_moves_the_mark(client, monkeypatch):
+    """A call's status counts its agreements, which come with the summary
+    after the call ended; the mark moves when it lands, also for calls the
+    owner was invited to."""
+    from types import SimpleNamespace
+
+    from app import diadi_access
+    from core import talk_store
+
+    talk = SimpleNamespace(
+        id="t1",
+        status=SimpleNamespace(value="ended"),
+        remembered_by=[],
+        check_ins=[],
+        follow_ups=[],
+    )
+
+    async def people(session_id, account_id):
+        return {"i_someone": ([talk], {"t1": "invitee"})}
+
+    summary = {"value": None}
+
+    async def get_summary(talk_id):
+        return summary["value"]
+
+    monkeypatch.setattr(diadi_access, "people", people)
+    monkeypatch.setattr(talk_store, "get_summary_async", get_summary)
+    before = _stamp(client)
+    summary["value"] = SimpleNamespace(fallback=False)
+    after = _stamp(client)
+    assert after != before
+    assert _stamp(client) == after
