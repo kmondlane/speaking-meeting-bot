@@ -24,8 +24,8 @@ sees it, or that it exists.
 | Flourishing | Warm words both ways, both of you write and start, in touch as often as usual, a plan made and kept, nothing left open. All of them. |
 | Steady | Nothing is off, and not all of the above. |
 | Needs care | One sign is off (list below). |
-| Strained | An argument still going, two tense exchanges not settled, one followed by silence or one-sided contact, or calls that went badly. |
-| Too early to tell | Barely any chat: fewer than 12 messages or 3 days in touch, and no calls to go on. |
+| Strained | An argument still going (with the tense messages cited), two separate tense exchanges not settled, one followed by silence or one-sided contact, or calls that went badly. |
+| Too early to tell | Barely any chat (fewer than 12 messages or 3 days in touch), or a chat Diadi hasn't read yet, and no calls to go on. Only the read looks for someone at risk, so counting alone never gives a status. |
 
 Signs that mean **Needs care**:
 
@@ -90,10 +90,24 @@ Checks in code on everything the AI returns:
 - **The health filter from #71 applies.** A moment or plan that touches
   health, sexuality, religion, politics, crime, immigration, money trouble
   or something told in confidence is not evidence at all.
-- **The at-risk rule from #71 applies.** No status, no nudges.
-- The AI's sentence is shown only when it says what was said. A label, a
-  feeling the person didn't name, a link or a number not in the messages
-  drops the sentence; the reason then reads from a fixed wording.
+- **The at-risk rule from #71 applies.** No status, no nudges. Once a read
+  says so, it takes two later reads in a row that don't before a status
+  comes back, because two reads can differ.
+- **"An argument still going" needs proof.** The AI's yes cites nothing, so it
+  counts only beside a tense message at the very end of the chat, and for
+  three days. Alone it never changes the status.
+- **One argument is one exchange**, however many of its messages are cited:
+  tense moments within a day of each other count once.
+- **Teasing isn't tension.** A "tense" moment where someone laughs, in it or
+  just after, is dropped, unless the argument is still going.
+- **Tension that the filter leaves out** is never shown or weighed, but Diadi
+  then doesn't say that nothing is left hanging, and doesn't say Flourishing.
+- A message in a script the word lists don't cover is not evidence.
+- The AI's own sentences never reach the status: every reason has a fixed
+  wording, with the messages beside it.
+- Insights and points under Keep in mind are the AI's sentences. One that
+  names a person, a place or a day that isn't in the cited messages or the
+  few around them is dropped, as are labels, unnamed feelings and numbers.
 
 What code can't check, and may be wrong:
 
@@ -102,7 +116,11 @@ What code can't check, and may be wrong:
 - Whether the later message cited really shows a plan happened.
 - Anything outside the last 400 messages or 40,000 characters, which is all
   one read sees.
-- The word lists behind the filters are English.
+- A detail added in plain words ("after work", "for her birthday") with no
+  name or number in it. That is why the messages are shown beside the point.
+- The word lists behind the filters are English, with the commonest words in
+  Spanish, Portuguese, French, German, Italian and Dutch. Other languages in
+  the Latin alphabet rest on the AI's own mark.
 
 A run on real chats (2026-12-19, production model, two reads) showed both
 limits: in about a third of chats the AI added a detail the cited message
@@ -137,7 +155,6 @@ the calls count then. `DIADI_CHAT_IMPORT=off` turns off bringing chats in.
 
 ## Open
 
-- **Deploy waits on the legal read** (decided 2026-12-20).
 - **The legal read on analysing the other person's messages is Kris's and
   still open.** It covers this status as much as the insights: the status
   is made from both people's messages, for one of them.

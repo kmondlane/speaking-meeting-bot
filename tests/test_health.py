@@ -155,9 +155,55 @@ def test_tension_then_silence_is_strained():
 
 
 def test_an_argument_still_going_is_strained():
-    found = health.assess(_good(heated=True), NOW)
+    found = health.assess(_good(heated=True, tense=[_tense(1)]), NOW)
     assert found.status == HealthStatus.STRAINED
     assert found.reason == "The latest exchange is an argument that's still going."
+    assert found.reasons[0].cites == ["t"]
+
+
+def test_the_models_word_for_an_argument_never_sets_the_status():
+    """"heated" cites nothing. With no tense moment behind it, it is no
+    concern; it only stops Diadi from saying that all is well."""
+    found = health.assess(_good(heated=True), NOW)
+    assert found.status == HealthStatus.STEADY
+    assert "argument" not in found.reason and "left hanging" not in found.reason
+    # An older tense moment isn't the argument said to be going on now.
+    old = health.assess(_good(heated=True, tense=[_tense(9)]), NOW)
+    assert old.status == HealthStatus.NEEDS_CARE
+    # And "still going" isn't said a week later.
+    late = _good(times=_chat(until=5), heated=True, tense=[_tense(5)])
+    assert "still going" not in health.assess(late, NOW).reason
+
+
+def test_one_argument_cited_twice_is_one_exchange():
+    same = [_tense(6), Moment(at=NOW - timedelta(days=6, hours=-2), cites=["u"], from_you=True)]
+    found = health.assess(_good(tense=same), NOW)
+    assert found.status == HealthStatus.NEEDS_CARE
+    assert found.reason == "A tense exchange on 13 Dec wasn't settled in the chat."
+    assert found.reasons[0].cites == ["t", "u"]
+
+
+def test_no_status_from_a_chat_nobody_has_read():
+    """Only the read looks for someone at risk, so counting isn't enough."""
+    for times in (_chat(), _chat(until=40)):
+        found = health.assess(_good(read=False, warm=[], plans=[], times=times), NOW)
+        assert found.status == HealthStatus.TOO_EARLY
+        assert found.reason == "Diadi hasn't read this chat yet." and found.drifting is None
+
+
+def test_tension_that_is_kept_out_still_stops_the_claim_that_all_is_well():
+    found = health.assess(_good(left_out=True), NOW)
+    assert found.status == HealthStatus.STEADY
+    assert "left hanging" not in found.reason
+    assert found.signs["unresolved"] == "not known"
+
+
+def test_a_call_from_them_answers_your_messages():
+    times = _chat(until=8) + [(NOW - timedelta(days=d), True) for d in (6, 5, 4)]
+    waiting = health.assess(_good(times=times), NOW)
+    assert waiting.reason.startswith("Your messages since")
+    called = health.assess(_good(times=times, also_in_touch=[NOW - timedelta(days=3)]), NOW)
+    assert "haven't had a reply" not in " ".join(r.message for r in called.reasons)
 
 
 def test_too_early_only_when_there_is_barely_any_chat():
@@ -287,6 +333,42 @@ def test_a_sentence_that_labels_someone_is_dropped_but_the_moment_counts():
         None,
         "Ana said you never listen.",
     ]
+
+
+def _tense_read(window, cites, **more):
+    point = {"text": "x", "cites": cites, "settled": False, "after": []}
+    result = {"standing": {"warm": [], "tense": [point], "plans": []}, **more}
+    keep_rules.standing(result, window)
+    return result["standing"]
+
+
+def test_teasing_is_not_tension():
+    def chat(*texts):
+        start = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+        return [
+            {
+                "message_id": f"b{n}",
+                "from_me": n % 2 == 1,
+                "sent_at": (start + timedelta(minutes=n)).isoformat(),
+                "text": text,
+            }
+            for n, text in enumerate(texts)
+        ]
+
+    fun = chat("You're the worst, I hate you", "hahaha you love it", "true")
+    assert _tense_read(fun, ["b0"])["tense"] == []
+    assert _tense_read(chat("You idiot \U0001F602", "guilty"), ["b0"])["tense"] == []
+    # Nobody laughed, or an argument is still going: it counts.
+    hard = chat("You're the worst, I hate you", "fine. bye")
+    assert len(_tense_read(hard, ["b0"])["tense"]) == 1
+    assert len(_tense_read(fun, ["b0"], heated=True)["tense"]) == 1
+    # Left out as teasing isn't left out as sensitive.
+    assert _tense_read(fun, ["b0"])["left_out"] is False
+
+
+def test_tension_about_health_is_left_out_but_not_forgotten():
+    found = _tense_read([_message(1, "You never came to the hospital")], ["m1"])
+    assert found["tense"] == [] and found["left_out"] is True
 
 
 # --- who sees it (app/diadi_routes.py) ----------------------------------------

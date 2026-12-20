@@ -18,7 +18,8 @@ of a chat that Diadi is keeping current. A chat brought in from an export, or
 one whose phone hasn't answered for a while, stays silent: you may well have
 written since.
 
-Where the read shows someone may be at risk Diadi recommends nothing, and
+Where the read shows someone may be at risk Diadi recommends nothing, nor
+before a chat has been read, and
 where suggestions are turned off for a person it doesn't nudge about writing
 to them, as everywhere else.
 """
@@ -136,6 +137,9 @@ async def for_person(
     if read["muted"] or not _current(row, imported, now):
         return out, False
     times = await _times(partner_id)
+    if read["unread"] and len(times) >= chat_analysis.MIN_MESSAGES:
+        # Nobody has looked for signs that someone is at risk: no nudges yet.
+        return out, False
     waiting = await _unanswered(partner_id, times, max(held, default=None), now)
     if waiting:
         out.append({**waiting, "way": way, "suggestion_id": read["reply_id"]})
