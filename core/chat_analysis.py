@@ -1267,7 +1267,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     """What "Coming up" takes from the kept read (core/coming_up.py): its
     dates, an insight not seen yet, and the suggested reply. None when the
     read is switched off. Never asks the model, and opens only the messages
-    the dates cite."""
+    the dates and the insight cite, to check them. `unread` is a chat nobody
+    has looked through for signs that someone is at risk."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     from core import message_drafts
@@ -1278,10 +1279,12 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         "reply_id": None,
         "heated": False,
         "safety": False,
+        "unread": False,
         "muted": message_drafts.MUTED in await message_drafts.marks_for(partner_id),
     }
     stored = await _stored(partner_id)
     if not stored or not stored["result"]:
+        out["unread"] = True
         return out
     cursor = await database.get_db().execute(
         "SELECT message_id, from_me, sent_at FROM chat_messages WHERE partner_id = ?",
@@ -1296,6 +1299,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     if out["safety"]:
         return out
     cited = {c for point in kept["dates"] for c in point["cites"]}
+    cited.update((kept["insight"] or {}).get("cites") or [])
     opened = await open_messages(partner_id, cited)
     # A message that can't be opened can't be checked for health.
     readable = [p for p in kept["dates"] if all(c in opened for c in p["cites"])]
@@ -1307,7 +1311,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
     )["suggestions"]
     out["reply_id"] = next((s["id"] for s in suggestions if s["kind"] == "reply"), None)
-    insight = kept["insight"]
+    insight = _insight_to_show(kept, opened)
     if insight and stored["analysed_at"]:
         insight_id = _insight_id(insight)
         steps = kept["next_steps"]
