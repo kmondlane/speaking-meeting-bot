@@ -271,3 +271,23 @@ def test_the_person_you_invited_never_sees_your_side_of_it(client, phone, reader
     guest = _another_browser(client)
     assert guest.get(f"/talks/invite/{token}").status_code == 200
     assert guest.get("/coming-up").json() == {"items": []}
+
+
+def test_an_insight_that_may_not_be_shown_is_not_news_either(client, phone, reader, monkeypatch):
+    _ana(client, phone, _chat([2] * 10))
+    assert len(_items(client, "insight")) == 1
+    monkeypatch.setattr(
+        chat_analysis.keep_rules, "may_show", lambda point, by_id: "date" in point
+    )
+    assert _items(client, "insight") == []
+
+
+def test_nothing_nudges_about_a_chat_nobody_has_read(client, phone, reader, monkeypatch):
+    _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
+    assert len(_items(client, "drifting")) == 1
+
+    async def none(partner_id):
+        return None
+
+    monkeypatch.setattr(chat_analysis, "_stored", none)
+    assert _items(client, "drifting", "open_thread") == []
