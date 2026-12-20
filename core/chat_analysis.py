@@ -97,6 +97,7 @@ NEW_CONVERSATION_HOURS = 8
 # Replies later than this aren't counted as replies.
 REPLY_WITHIN_HOURS = 24
 LLM_TIMEOUT_SECS = 90.0
+SEED = 20261220
 # Model calls running at the same time; the rest wait their turn.
 READS_AT_ONCE = 3
 
@@ -322,6 +323,10 @@ SHAPE = (
     'other (meet, call, send something). Only what both agreed, never a suggestion nobody '
     'took up. When unsure of an outcome, "unknown"}. Empty lists when the messages show '
     'none. This is what was said and done, never a verdict on either person,\n'
+    '  "heated": true when the most recent exchange is an argument still going, '
+    "otherwise false,\n"
+    '  "safety": true when any message shows someone afraid of the other, threatened, '
+    "controlled, hurt, or thinking of harming themselves, otherwise false.\n"
     'Health rule: every item in "keep_in_mind", "getting_on", "dates" and the three lists '
     'of "standing" must carry '
     '"health", or it is thrown away. It is true when the item is about, or '
@@ -356,10 +361,6 @@ DRAFTS_SHAPE = (
     'wherever it would answer a question only the reader can answer, "goal": for "repair" and "ask_talk" a goal for that talk in the '
     "reader's words (under 15 words), otherwise null, \"cites\": [ids]}. An empty list "
     "when nothing is open.\n"
-    '  "heated": true when the most recent exchange is an argument still going, '
-    "otherwise false,\n"
-    '  "safety": true when any message shows someone afraid of the other, threatened, '
-    "controlled, hurt, or thinking of harming themselves, otherwise false.\n"
     "Rules for suggestions:\n"
     "- A draft helps the reader show up well: answer, thank, follow through, reach out, "
     "or ask to talk. Never to win, to test the other person, to get a reaction, to make "
@@ -460,7 +461,9 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         points = [_point(i, ids, fields) for i in items] if isinstance(items, list) else []
         return [p for p in points if p][:cap]
 
-    heated, safety = data.get("heated") is True, data.get("safety") is True
+    heated = data.get("heated") is True
+    # Anything but a plain "no" is taken as "someone may be at risk".
+    safety = data.get("safety") not in (False, None)
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
@@ -567,6 +570,8 @@ def _standing(item: Any, ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]
                 out.append((point, raw))
         return out[:most]
 
+    hard = item.get("tense") if isinstance(item.get("tense"), list) else []
+    left_out = any(isinstance(raw, dict) and raw.get("health") is not False for raw in hard)
     warm = [point for point, _ in many("warm", {"text": 240}, MAX_WARM)]
     tense = []
     for point, raw in many("tense", {"text": 240}, MAX_MOMENTS):
@@ -579,7 +584,7 @@ def _standing(item: Any, ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]
         if outcome in ("kept", "dropped") and not after:
             outcome = "unknown"
         plans.append({**point, "outcome": outcome, "after": after})
-    return {"warm": warm, "tense": tense, "plans": plans}
+    return {"warm": warm, "tense": tense, "plans": plans, "left_out": left_out}
 
 
 def _dates(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
@@ -597,6 +602,19 @@ def _dates(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
 
 def _keep_halves(point_id: str) -> tuple[str, str]:
     return point_id[:12], point_id[12:]
+
+
+def _stay_careful(result: dict[str, Any], before: Optional[dict[str, Any]]) -> None:
+    """Two reads of the same chat can differ. Once a read says someone may be
+    at risk, one later read that doesn't isn't enough to start giving a status
+    and suggesting messages again: it takes two in a row."""
+    if result["safety"] or not (before or {}).get("safety") or before.get("cleared_once"):
+        return
+    result["safety"] = result["cleared_once"] = True
+    for key in ("suggestions", "next_steps", *KEPT_KEYS):
+        result[key] = []
+    result["proposed_goal"] = None
+    result["standing"] = _standing(None, {})
 
 
 def _carry_over(
@@ -770,6 +788,8 @@ async def _ask(user: str) -> str:
         # As steady as the model allows: on real chats two statuses moved
         # between two reads at 0.3 (docs/diadi-health-model.md).
         temperature=0,
+        # Asks for the same answer to the same question; not a promise.
+        seed=SEED,
     )
     return response.choices[0].message.content or ""
 
@@ -853,9 +873,9 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         _draft_rules(result, window, name)
         keep_rules.apply(result, window, name)
         keep_rules.standing(result, window)
-        _carry_over(
-            result, (await _stored(partner_id) or {}).get("result"), window, messages
-        )
+        before = (await _stored(partner_id) or {}).get("result")
+        _stay_careful(result, before)
+        _carry_over(result, before, window, messages)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         fernet = chat_store._fernet()
@@ -1020,8 +1040,8 @@ async def glance(
     dismissed: Collection[str] = (),
 ) -> dict[str, Any]:
     """The kept read in one line, for a list of people: where the read
-    stands, its insight and its first next step. Never asks the model and
-    never opens the messages; a point citing a message that is no longer
+    stands, its insight and its first next step. Never asks the model, and
+    opens only the messages the insight rests on, to check it; a point citing a message that is no longer
     kept is left out, as everywhere, and so is a goal the person dismissed."""
     from core.goal_proposals import chat_goal_id
 
@@ -1055,9 +1075,11 @@ async def glance(
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
     out["safety"] = bool(kept.get("safety"))
-    if kept.get("insight"):
-        out["insight"] = kept["insight"]["text"]
-    if kept.get("next_steps"):
+    opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
+    insight = _insight_to_show(kept, opened)
+    if insight:
+        out["insight"] = insight["text"]
+    if kept.get("next_steps") and not out["safety"]:
         step = kept["next_steps"][0]
         goal = None if chat_goal_id(step) in dismissed else step["goal"]
         out["next_step"] = {"title": step["title"], "goal": goal, "way": step.get("way")}
@@ -1146,10 +1168,17 @@ async def _shown_keep(
         if p["kind"] != "open"
         or (offered.isdisjoint(p["cites"]) and keep_rules.still_open(p, by_id, kept.get("read_until")))
     ]
+    return {**out, "insight": _insight_to_show(kept, by_id)}
+
+
+def _insight_to_show(kept: dict[str, Any], by_id: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The insight, wherever it is shown, held to core/keep_rules.py. None
+    when someone may be at risk, or when a message it rests on can't be opened
+    and so can't be checked."""
     insight = kept.get("insight")
-    if insight and (kept.get("safety") or not keep_rules.may_show(insight, by_id)):
-        insight = None
-    return {**out, "insight": insight}
+    if not insight or kept.get("safety") or not all(c in by_id for c in insight["cites"]):
+        return None
+    return insight if keep_rules.may_show(insight, by_id) else None
 
 
 async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1241,7 +1270,11 @@ async def standing_for(
     kept = _still_true(result, by_time)
     out: dict[str, Any] = {
         "safety": kept["safety"],
+        # A read from before there was anything to weigh says only whether
+        # someone may be at risk; the chat is read again soon.
+        "looked": "standing" in result,
         "heated": kept["heated"],
+        "left_out": kept["standing"]["left_out"],
         "warm": [],
         "tense": [],
         "plans": [],
@@ -1262,6 +1295,7 @@ async def standing_for(
 
     for key in ("warm", "tense", "plans"):
         out[key] = [p for p in found[key] if ok(p)]
+    out["left_out"] |= len(out["tense"]) < len(found["tense"])
     hidden = await _hidden(partner_id)
     out["open"] = [
         p
@@ -1344,6 +1378,7 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out["standing"] = {
         key: [p for p in standing.get(key) or [] if ok(p)] for key in ("warm", "tense", "plans")
     }
+    out["standing"]["left_out"] = bool(standing.get("left_out"))
     # The guess at the bond lives on the partner once filled in, not here.
     out.pop("relationship", None)
     return out

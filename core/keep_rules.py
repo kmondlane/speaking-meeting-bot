@@ -6,9 +6,12 @@ Checked here on the read's answer (core/chat_analysis.py):
   person's messages is answered (Kris, 2026-12-18). The model is told to
   leave them out and must say of each point that it isn't one; a point it
   doesn't clear is dropped. A list of words then checks the point and the
-  messages it rests on. The list is English only and can't know every word,
-  so it backs the model up rather than replacing it. It drops a harmless
-  point now and then, which is the right way round.
+  messages it rests on. The list is English, with the commonest words in
+  Spanish, Portuguese, French, German, Italian and Dutch, and can't know every
+  word, so it backs the model up rather than replacing it. It drops a harmless
+  point now and then, which is the right way round. A message in a script the
+  lists don't cover (Arabic, Cyrillic, Chinese and so on) can't be checked, so
+  nothing rests on it.
 - A date only when a message makes it plain. The model quotes the words that
   give it, and they must be in a message it cites. A date less than two days
   after that message is left out: message times are kept in UTC, so "today"
@@ -26,12 +29,15 @@ Checked here on the read's answer (core/chat_analysis.py):
 - What the read found on how things stand (core/health.py) is held to the
   same lists: a moment or a plan that touches any of them is not evidence.
 
-These lists are English, like the health one, and likewise back up the prompt.
+These lists too are English with a few words in the same languages, and
+likewise back up the prompt. The ones for labels and feelings are English:
+they check the model's own sentences, which are.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -44,7 +50,12 @@ FURTHEST_DAYS = 730
 
 _HEALTH = re.compile(
     r"\b("
-    r"health\w*|unwell|poorly|ill|illness\w*|sick\w*|disease\w*|disorder\w*|syndrome|symptom\w*|"
+    # "ill call you" is someone typing "I'll".
+    r"health\w*|unwell|poorly|illness\w*|"
+    r"ill(?!\s+(?:be|get|go|come|call|ring|phone|text|message|msg|let|see|send|do|have|make|"
+    r"take|bring|pick|check|ask|tell|give|pay|book|buy|meet|find|look|just|probably|"
+    r"definitely|try|start|leave|head|wait|never|always|also|sort|drop|put|need|keep|cook)\b)|"
+    r"sick\w*|disease\w*|disorder\w*|syndrome|symptom\w*|"
     r"diagnos\w*|prognosis|condition|chronic\w*|infect\w*|contagious|virus|covid|corona|flu|"
     r"fever\w*|migraine\w*|headache\w*|pain|pains|painful|painkiller\w*|ache|aches|aching|"
     r"backache|sore|nause\w*|vomit\w*|diarrh\w*|dizzy|dizziness|faint\w*|cough\w*|rash|"
@@ -73,7 +84,30 @@ _HEALTH = re.compile(
     r"dyslex\w*|dysprax\w*|neurodiver\w*|tourette\w*|special needs|anorexi\w*|bulimi\w*|"
     r"eating disorder\w*|obes\w*|self[- ]harm\w*|suicid\w*|addict\w*|alcoholi\w*|sober|"
     r"sobriety|relaps\w*|detox\w*|withdrawal\w*|overdos\w*|disab\w*|wheelchair\w*|"
-    r"hearing aid\w*|hearing loss|deaf\w*|impair\w*|amput\w*|paraly\w*|prosthe\w*"
+    r"hearing aid\w*|hearing loss|deaf\w*|impair\w*|amput\w*|paraly\w*|prosthe\w*|"
+    # Said sideways: without naming anything.
+    r"not (?:been |feeling |doing )?(?:very |too |so |at all )?well|under the weather|"
+    r"feeling (?:any |a bit |a little |much |so |really |very )?"
+    r"(?:better|rough|worse|awful|rubbish)(?! about)|(?:feel|get|getting) better soon|"
+    r"hope (?:you|he|she|they) (?:feel|feels|get|gets) better|feel(?:s)? (?:really |so )?rough|"
+    r"get well|well soon|on the mend|laid up|bed ?rest|"
+    r"bedridden|off sick|signed off|passed out|collapsed|throw(?:ing|n)? up|threw up|puk\w+|"
+    r"recover\w*|heal|heals|healed|healing|(?<!silent )treatment\w*|check[- ]?ups?|"
+    r"appointments?|appt|tests? came|(?:get|got|getting|have|waiting (?:for|on)) "
+    r"(?:my|his|her|your|the|their) results|"
+    r"broke(?:n)? (?:my|his|her|their|an?|your) (?:arm|leg|wrist|ankle|foot|toe|nose|hip|rib|"
+    r"finger|collarbone|hand|elbow|shoulder|back|neck)|broken (?:arm|leg|wrist|ankle|foot|toe|"
+    r"nose|hip|ribs?|finger|collarbone|hand|elbow|shoulder|bones?)|"
+    # Not "my heart" or "my back": those are mostly said in warmth.
+    r"(?:bad|dodgy) (?:back|knee|hip|heart|chest|leg|foot|shoulder|neck|throat)|"
+    r"(?:my|his|her|your) (?:knee|hip|throat|liver|bladder|bowels?|womb|prostate|joints|sinuses)|"
+    r"tummy|stomach|tonsil\w*|appendi(?:x|citis)|kidneys?|lungs?|lump(?! sum)|cyst|polyps?|"
+    r"cramps?|norovirus|blood|hormon\w*|low mood|meltdown\w*|"
+    r"can'?t sleep|not sleeping|sleepless|weight loss|los(?:t|ing|e) weight|"
+    r"drinking (?:again|problem|too much)|"
+    r"baby(?:'s| is)? due|expecting a (?:baby|boy|girl|child)|carer|care home|nursing home|"
+    r"(?:rheumat|radi|ha?emat|endocrin|gastroenter|audi|pulmon|nephr)olog\w*|podiatr\w*|"
+    r"\w{3,}(?:itis|ectomy|oscopy)"
     r")\b"
     # Signs that say it without a word.
     r"|[\U0001F912\U0001F915\U0001F922\U0001F92E\U0001F927\U0001F637\U0001F3E5"
@@ -81,6 +115,65 @@ _HEALTH = re.compile(
     r"\U0001F9BD\U0001F9BC\u267F]",
     re.IGNORECASE,
 )
+
+# The commonest words elsewhere, matched without accents.
+_HEALTH_ELSEWHERE = re.compile(
+    r"\b("
+    # Spanish and Portuguese
+    r"salud|saude|enferm\w*|doente\w*|doenca\w*|adoec\w*|medico|medica|medicos|medicina\w*|"
+    r"medicament\w*|remedio\w*|pastilla\w*|comprimido\w*|farmacia\w*|cirugia\w*|cirurgia\w*|"
+    r"operacion|operacao|operaron|operar\w*|dolor\w*|dores|fiebre|febre|gripe|resfri\w*|"
+    r"embaraz\w*|gravida|gravidez|parto|urgencias|consulta\w*|tratamiento\w*|tratamento\w*|"
+    r"depresion|depressao|ansiedad\w*|terapia\w*|psicolog\w*|vacuna\w*|vacina\w*|cancer|"
+    r"tumor\w*|alergi\w*|lesion\w*|herid\w*|ferid\w*|discapacidad|deficiencia|"
+    r"hospitaliz\w*|internad[oa]|ingresad[oa]|me siento mal|passando mal|"
+    # French
+    r"sante|malad\w*|medecin\w*|hopita\w*|medicament\w*|ordonnance|pharmacie|chirurgi\w*|"
+    r"douleur\w*|fievre|grippe|enceinte|grossesse|accouche\w*|traitement\w*|blesse\w*|"
+    r"blessure\w*|soigne\w*|guerir|gueri\w*|handicap\w*|allergi\w*|rendez-vous medical|"
+    # German
+    r"gesundheit\w*|krank\w*|erkrank\w*|arzt\w*|arzte\w*|arztin\w*|aerzt\w*|schmerz\w*|"
+    r"kopfschmerz\w*|fieber|schwanger\w*|krebs|behandlung\w*|tabletten|medikament\w*|"
+    r"verletz\w*|notaufnahme|klinik\w*|impfung\w*|geimpft|gute besserung|apotheke|"
+    # Italian
+    r"salute|malat\w*|malattia|ospedale|dolore|dolori|febbre|influenza|incinta|gravidanza|"
+    r"medicine|farmaci|ricovera\w*|intervento|guarit\w*|guarigione|cura|cure|"
+    # Dutch
+    r"gezondheid|ziek\w*|dokter\w*|huisarts|pijn\w*|hoofdpijn|koorts|zwanger\w*|griep|"
+    r"kanker|medicijn\w*|behandeling\w*|beterschap|gewond"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_PRIVATE_ELSEWHERE = re.compile(
+    r"\b("
+    r"iglesia|igreja|eglise|kirche|chiesa|kerk|mezquita|mesquita|mosquee|moschee|moschea|"
+    r"rezar|rezo|orar|oracion|oracao|priere|prier|gebet|beten|preghiera|bidden|"
+    r"eleccion(?:es)?|eleicao|eleicoes|elections?|wahlen|elezioni|verkiezingen|"
+    r"partido politico|carcel|prisao|cadeia|gefangnis|prigione|gevangenis|polizei|"
+    r"deuda\w*|divida\w*|dettes?|schulden|debiti|visado|aufenthaltstitel|permiso de residencia|"
+    r"homosexual\w*|homosexuel\w*|schwul|lesbiana|lesbica|lesbisch|infidel\w*"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_SECRET_ELSEWHERE = re.compile(
+    r"\b(no (?:se )?(?:lo|le) (?:digas|cuentes)|no digas nada|entre (?:nosotros|tu y yo)|"
+    r"nao (?:conta|contes|conte|digas|diga) (?:a|para|pra|nada)|entre nos|segredo|secreto|"
+    r"(?:ne )?(?:le )?dis (?:rien|pas)|entre nous|unter uns|sag(?:'s| es)? (?:niemandem|keinem)|"
+    r"geheimnis|geheim|non dirlo|tra (?:di )?noi|segreto|niet (?:verder )?vertellen|onder ons)\b",
+    re.IGNORECASE,
+)
+
+# Someone laughing. Beside a "tense" moment it was most likely teasing.
+_LAUGH = re.compile(
+    r"[\U0001F602\U0001F923\U0001F606\U0001F61C\U0001F61D\U0001F92A\U0001F639]"
+    r"|\b(?:a?(?:ha){2,}h?|haha\w*|(?:he){2,}h?|(?:hi){2,}|l+o+l+(?:ol)*|lmf?ao+|rofl|"
+    r"jk|just kidding|only joking|just joking|(?:ja){2,}j?|k{4,}|(?:rs){2,}|mdr+|ptdr)\b",
+    re.IGNORECASE,
+)
+# How soon after a tense moment a laugh still belongs to it.
+LAUGH_MINUTES = 30
 
 _PRIVATE = re.compile(
     r"\b("
@@ -129,8 +222,37 @@ OPEN_DAYS = 45
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
+def _bare(text: str) -> str:
+    """Without accents, as the lists for other languages are."""
+    split = unicodedata.normalize("NFD", text)
+    return "".join(c for c in split if not unicodedata.combining(c))
+
+
 def about_health(*texts: str) -> bool:
-    return any(_HEALTH.search(text) for text in texts)
+    return any(
+        _HEALTH.search(text) or _HEALTH_ELSEWHERE.search(_bare(text))
+        for text in map(_apostrophes, texts)
+    )
+
+
+def _private(*texts: str) -> bool:
+    """Anything else the law treats as sensitive, or told in confidence."""
+    return any(
+        _PRIVATE.search(text)
+        or _SECRET.search(text)
+        or _PRIVATE_ELSEWHERE.search(_bare(text))
+        or _SECRET_ELSEWHERE.search(_bare(text))
+        for text in map(_apostrophes, texts)
+    )
+
+
+def _unreadable(*texts: str) -> bool:
+    """Whether a message has words in a script no list here covers, so that
+    what it touches on can't be checked."""
+    return any(
+        sum(1 for c in text if c.isalpha() and not unicodedata.name(c, "").startswith("LATIN")) >= 2
+        for text in texts
+    )
 
 
 def _plain(text: str) -> str:
@@ -169,6 +291,44 @@ def _apostrophes(text: str) -> str:
     return text.replace("\u2019", "'")
 
 
+def _calendar(sent_at: str) -> set[str]:
+    """The day's name and the month's that a message was sent on, which a
+    sentence about it may give though nobody wrote them."""
+    when = datetime.fromisoformat(sent_at.replace("Z", "+00:00"))
+    return {f"{when:%A}".casefold(), f"{when:%B}".casefold()}
+
+
+def made_up_name(
+    text: str, cites: list[str], window: list[dict[str, Any]], name: str = ""
+) -> bool:
+    """Whether the model's sentence names someone, somewhere or some day that
+    the messages it cites, and the few either side of them, don't: a detail it
+    added. The first word of a sentence is no sign of a name."""
+    at = {m["message_id"]: n for n, m in enumerate(window)}
+    near = {
+        n
+        for c in cites
+        if c in at
+        for n in range(max(0, at[c] - personal.NEARBY), min(len(window), at[c] + personal.NEARBY + 1))
+    }
+    known = personal.words_in(" ".join([name, *(window[n]["text"] for n in sorted(near))]))
+    days = {word for n in near for word in _calendar(window[n]["sent_at"])}
+    words = re.findall(r"(?<![.!?:]\s)(?<!^)(?<![\w'\"])([A-Z][^\W\d_]{2,})", _apostrophes(text))
+    # In German every noun has a capital, so there it says nothing.
+    if len(words) * 3 > len(text.split()):
+        return False
+    return any(
+        word not in days
+        and word not in _CAPITALS
+        and not any(personal.same_word(word, other) for other in known)
+        for word in map(str.casefold, words)
+    )
+
+
+# Words English always writes with a capital, that aren't names of anything new.
+_CAPITALS = frozenset({"whatsapp", "diadi", "english"})
+
+
 def may_show(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
     """Whether a point may be kept: its words and the messages it rests on
     (those among by_id), against every rule but the date's own. Checked when a
@@ -178,9 +338,9 @@ def may_show(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
     words = _apostrophes(point.get("text") or point.get("title") or "")
     cited = [by_id[c] for c in point["cites"] if c in by_id]
     said = [_apostrophes(m["text"]) for m in cited]
-    if about_health(words, *said) or _LABEL.search(words) or _LINK.search(words):
+    if _unreadable(*said) or about_health(words, *said) or _LABEL.search(words) or _LINK.search(words):
         return False
-    if any(_PRIVATE.search(t) or _SECRET.search(t) for t in (words, *said)):
+    if _private(words, *said):
         return False
     if "date" in point:
         return True
@@ -201,7 +361,14 @@ def apply(result: dict[str, Any], window: list[dict[str, Any]], name: str = "") 
         return [by_id[c] for c in point["cites"] if c in by_id]
 
     for key in ("getting_on", "keep_in_mind"):
-        result[key] = [p for p in result.get(key) or [] if may_show(p, by_id)]
+        result[key] = [
+            p
+            for p in result.get(key) or []
+            if may_show(p, by_id) and not made_up_name(p["text"], p["cites"], window, name)
+        ]
+    insight = result.get("insight")
+    if insight and made_up_name(insight["text"], insight["cites"], window, name):
+        result["insight"] = None
     # The same thing under two headings is shown once.
     result["keep_in_mind"] = [
         fact
@@ -223,8 +390,22 @@ def sensitive(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
     words = _apostrophes(point.get("text") or point.get("what") or point.get("title") or "")
     cites = [*point["cites"], *(point.get("after") or [])]
     said = [_apostrophes(by_id[c]["text"]) for c in cites if c in by_id]
-    return about_health(words, *said) or any(
-        _PRIVATE.search(t) or _SECRET.search(t) for t in (words, *said)
+    return _unreadable(*said) or about_health(words, *said) or _private(words, *said)
+
+
+def _teasing(point: dict[str, Any], window: list[dict[str, Any]]) -> bool:
+    """Whether someone laughed in a moment the read calls tense, or just
+    after it. Sharp words said in fun aren't tension."""
+    at = [n for n, m in enumerate(window) if m["message_id"] in point["cites"]]
+    if any(_LAUGH.search(window[n]["text"]) for n in at):
+        return True
+    last = max(at)
+    until = datetime.fromisoformat(window[last]["sent_at"].replace("Z", "+00:00"))
+    until += timedelta(minutes=LAUGH_MINUTES)
+    return any(
+        datetime.fromisoformat(m["sent_at"].replace("Z", "+00:00")) <= until
+        and _LAUGH.search(m["text"])
+        for m in window[last + 1 : last + 3]
     )
 
 
@@ -269,9 +450,13 @@ def standing(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
             kept.pop("after")
             warm.append(kept)
     tense = []
+    left_out = bool(found.get("left_out"))
     for point in found.get("tense") or []:
         kept = checked(point, "text")
-        if kept:
+        # Left out for what it touches on, not because it wasn't tense.
+        left_out = left_out or kept is None
+        # In an argument still going, a laugh can be part of it.
+        if kept and (result.get("heated") or not _teasing(point, window)):
             tense.append({**kept, "settled": bool(point.get("settled")) and bool(kept["after"])})
     plans = []
     for point in found.get("plans") or []:
@@ -285,7 +470,7 @@ def standing(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
             if kept["outcome"] in ("kept", "dropped") and not kept["after"]:
                 kept["outcome"] = "unknown"
             plans.append(kept)
-    result["standing"] = {"warm": warm, "tense": tense, "plans": plans}
+    result["standing"] = {"warm": warm, "tense": tense, "plans": plans, "left_out": left_out}
 
 
 def still_open(

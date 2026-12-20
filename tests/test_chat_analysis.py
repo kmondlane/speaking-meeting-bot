@@ -489,3 +489,34 @@ def test_the_home_line_is_empty_when_the_read_is_off(client, phone, model, monke
     monkeypatch.setenv("DIADI_CHAT_ANALYSIS", "off")
     (line,) = client.get("/chats/glances").json()["people"]
     assert line["read"] == "off" and line["insight"] is None and line["next_step"] is None
+
+
+def test_the_home_screen_holds_the_insight_to_the_same_rules(client, phone, model, monkeypatch):
+    ana = _ana(client)
+    _ready(client, ana)
+
+    def line():
+        (one,) = client.get("/chats/glances").json()["people"]
+        return one
+
+    assert line()["insight"] == "You two plan things together."
+    # What the person's page wouldn't show, the home screen doesn't either.
+    monkeypatch.setattr(chat_analysis.keep_rules, "may_show", lambda point, by_id: False)
+    assert line()["insight"] is None
+
+
+def test_the_home_screen_says_nothing_about_someone_who_may_be_at_risk(client, phone, model):
+    create = model.create
+
+    async def risky(**kwargs):
+        answer = await create(**kwargs)
+        message = answer.choices[0].message
+        message.content = json.dumps({**json.loads(message.content), "safety": True})
+        return answer
+
+    model.create = risky
+    ana = _ana(client)
+    _ready(client, ana)
+    (one,) = client.get("/chats/glances").json()["people"]
+    assert one["safety"] is True
+    assert one["insight"] is None and one["next_step"] is None and one["suggestion"] is None
