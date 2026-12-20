@@ -23,6 +23,9 @@ Checked here on the read's answer (core/chat_analysis.py):
 - "Still open" is dropped once anyone has written since the read, or after
   OPEN_DAYS: it may well have been settled.
 
+- What the read found on how things stand (core/health.py) is held to the
+  same lists: a moment or a plan that touches any of them is not evidence.
+
 These lists are English, like the health one, and likewise back up the prompt.
 """
 
@@ -118,6 +121,8 @@ _FEELING = re.compile(
 
 _LINK = re.compile(r"https?:|www\.|\b[\w-]+\.(?:com|net|org|io|co|app|me|example)\b", re.IGNORECASE)
 
+# A message this long after a plan was made doesn't show how it turned out.
+OUTCOME_DAYS = 30
 # How long something raised and not settled is worth calling open.
 OPEN_DAYS = 45
 
@@ -210,6 +215,77 @@ def apply(result: dict[str, Any], window: list[dict[str, Any]], name: str = "") 
     dates = [p for p in result["dates"] if may_show(p, by_id) and _plain_date(p, cited(p))]
     # The words were only needed for the check.
     result["dates"] = [{k: v for k, v in p.items() if k != "said"} for p in dates]
+
+
+def sensitive(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
+    """Whether a point's words or the messages it rests on (those among
+    by_id) touch on health or anything else kept out above."""
+    words = _apostrophes(point.get("text") or point.get("what") or point.get("title") or "")
+    cites = [*point["cites"], *(point.get("after") or [])]
+    said = [_apostrophes(by_id[c]["text"]) for c in cites if c in by_id]
+    return about_health(words, *said) or any(
+        _PRIVATE.search(t) or _SECRET.search(t) for t in (words, *said)
+    )
+
+
+def _plain_words(words: Optional[str], cited: list[dict[str, Any]]) -> Optional[str]:
+    """The model's sentence, or None when it labels someone, names a feeling
+    they didn't, or carries a link or a number the messages don't."""
+    if not words:
+        return None
+    words = _apostrophes(words)
+    said = [_apostrophes(m["text"]) for m in cited]
+    if _LABEL.search(words) or _LINK.search(words) or personal.made_up_number(words, said):
+        return None
+    own = " ".join(said).casefold()
+    if not all(m.group(0).casefold()[:4] in own for m in _FEELING.finditer(words)):
+        return None
+    return words
+
+
+def standing(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
+    """Check what the read found on how things stand (core/health.py) against
+    the messages. Nothing that touches on health or the rest kept out above
+    is evidence. A moment is settled, and a plan kept or dropped, only when a
+    later message is cited for it. The model's sentence is kept only when it
+    says what was said; the evidence counts without it."""
+    by_id = {m["message_id"]: m for m in window}
+    found = result.get("standing") or {}
+
+    def checked(point: dict[str, Any], words: str) -> Optional[dict[str, Any]]:
+        if sensitive(point, by_id):
+            return None
+        cited = [by_id[c] for c in point["cites"] if c in by_id]
+        if not cited:
+            return None
+        latest = max(m["sent_at"] for m in cited)
+        after = [c for c in point.get("after") or [] if c in by_id and by_id[c]["sent_at"] > latest]
+        return {**point, words: _plain_words(point.get(words), cited), "after": after}
+
+    warm = []
+    for point in found.get("warm") or []:
+        kept = checked(point, "text")
+        if kept:
+            kept.pop("after")
+            warm.append(kept)
+    tense = []
+    for point in found.get("tense") or []:
+        kept = checked(point, "text")
+        if kept:
+            tense.append({**kept, "settled": bool(point.get("settled")) and bool(kept["after"])})
+    plans = []
+    for point in found.get("plans") or []:
+        kept = checked(point, "what")
+        if kept:
+            made = max(_sent(by_id[c]) for c in kept["cites"])
+            # Weeks later it is more likely another plan than this one's outcome.
+            kept["after"] = [
+                c for c in kept["after"] if (_sent(by_id[c]) - made).days <= OUTCOME_DAYS
+            ]
+            if kept["outcome"] in ("kept", "dropped") and not kept["after"]:
+                kept["outcome"] = "unknown"
+            plans.append(kept)
+    result["standing"] = {"warm": warm, "tense": tense, "plans": plans}
 
 
 def still_open(
