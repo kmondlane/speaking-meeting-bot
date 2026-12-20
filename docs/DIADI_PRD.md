@@ -219,9 +219,14 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   call with them. A person exists in Diadi with or without a call
 - A page for each person: last contact, what to follow up, the next step,
   goals, and the story so far
-- How the two of you are doing, in words and with reasons, never a score.
-  It comes only from calls and check-ins, and only from calls both of you
-  agreed Diadi may remember
+- How things stand with them, in words and with one plain reason, never a
+  score: Flourishing, Steady, Needs care, Strained, or Too early to tell.
+  Private to you. It comes from the chat you brought in first, and from
+  calls when there are any (docs/diadi-health-model.md). Draft, not shipped;
+  the legal question below applies to it
+- What the person you invite sees is narrower: the status of your calls
+  together, the same for both of you, only from calls you both agreed Diadi
+  may remember
 - What Diadi reads in a chat you brought in, shown only to you, with the
   messages each point rests on
 
@@ -709,7 +714,8 @@ it's brought into a call.**
 | Private preparation for a call | Yes | No, and not the facilitator |
 | The call, its summary, agreements and follow-ups | Yes | Yes |
 | Your check-in answers | Yes | No; only that you checked in |
-| The status of the pair and its reasons | Yes | Yes, the same |
+| How things stand with a person, from your chat with them (the private status) | Yes | No |
+| The status of your calls together and its reasons | Yes | Yes, the same |
 
 ---
 
