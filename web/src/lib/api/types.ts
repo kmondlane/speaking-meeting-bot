@@ -38,6 +38,8 @@ export interface Talk {
   goal: string;
   relationship_context: string;
   partner_name: string;
+  /** The creator's id for their partner; none on older calls. */
+  partner_id?: string | null;
   platform: Platform;
   meeting_url?: string;
   duration_minutes: number;
@@ -175,7 +177,14 @@ export interface CheckInResponse {
   checked_in: boolean;
 }
 
-export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";
+/** "not_shown": Diadi gives no status, because someone may be at risk. */
+export type HealthStatus =
+  | "flourishing"
+  | "steady"
+  | "needs_care"
+  | "strained"
+  | "too_early"
+  | "not_shown";
 export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
 export type HealthReasonTone = "concern" | "positive" | "info";
 
@@ -183,6 +192,14 @@ export interface HealthReason {
   signal: string;
   tone: HealthReasonTone;
   message: string;
+  /** Ids of the messages it rests on, in the health's `quotes`. */
+  cites?: string[];
+}
+
+export interface HealthQuote {
+  from_me: boolean;
+  sent_at: string;
+  text: string;
 }
 
 export interface RelationshipHealth {
@@ -192,6 +209,14 @@ export interface RelationshipHealth {
   reasons: HealthReason[];
   talks_considered: number;
   signals: Record<string, number | null>;
+  /** One plain line on why. */
+  reason?: string | null;
+  basis?: "chat" | "calls" | "chat_and_calls" | "none";
+  /** Only the person asking sees it; the other person never does. */
+  private?: boolean;
+  drifting?: { since: string; last_at: string; usual_days: number } | null;
+  /** The messages reasons cite. On one person's page only. */
+  quotes?: Record<string, HealthQuote>;
 }
 
 export interface PartnerTalk {
@@ -760,6 +785,8 @@ export interface ChatAnalysis {
   moments: AnalysisPoint[];
   /** Things to remember about them, from the chat. */
   keep_in_mind: KeepInMindPoint[];
+  /** What can help you get on with them, from the chat. */
+  getting_on: GettingOnPoint[];
   /** Dates mentioned in the chat: still to come, or yearly. */
   dates: KeepInMindDate[];
   counts?: ChatCounts | null;
@@ -784,6 +811,11 @@ export interface KeepInMindPoint {
   cites: string[];
 }
 
+/** Went down well, bothered them, how they like to be in touch, or not settled. */
+export interface GettingOnPoint extends KeepInMindPoint {
+  kind: "works" | "careful" | "reach" | "open";
+}
+
 /** A date from your chat. For a yearly one only the day and month count. */
 export interface KeepInMindDate {
   id: string;
@@ -794,10 +826,15 @@ export interface KeepInMindDate {
   cites: string[];
 }
 
-/** Your own note about someone. Only you see it. */
-export interface PartnerNote {
-  id: string;
+/** What you write for a note, or a link with a few words or none. */
+export interface NoteWords {
   text: string;
+  url: string | null;
+}
+
+/** Your own note or link about someone. Only you see it. */
+export interface PartnerNote extends NoteWords {
+  id: string;
   created_at: string;
   updated_at: string;
 }

@@ -2,8 +2,10 @@
 
 The "Keep in mind" section of a person's page (Kris, 2026-12-18) has two
 kinds of line. Some come from your chat with them: they are part of Diadi's
-read (core/chat_analysis.py, "keep_in_mind"), each citing the messages it
-rests on. The others you write yourself, and those live here.
+read (core/chat_analysis.py, "getting_on", "keep_in_mind" and "dates"), each
+citing the messages it rests on. The others you write yourself, and those live
+here. A note can be a link, with or without a few words. Diadi never opens a
+link: not for a title, a picture or a check, so no site learns it was kept.
 
 Notes are kept encrypted with the chat key, and go when the person is
 removed. Forgetting someone's chat leaves them: they are your words, not the
@@ -39,23 +41,30 @@ async def notes_for(partner_id: str) -> list[dict[str, Any]]:
     if fernet is None:
         return []
     cursor = await database.get_db().execute(
-        "SELECT id, body, created_at, updated_at FROM partner_notes "
+        "SELECT id, body, created_at, updated_at, url FROM partner_notes "
         "WHERE partner_id = ? ORDER BY created_at, id",
         (partner_id,),
     )
     out = []
-    for note_id, body, created_at, updated_at in await cursor.fetchall():
+    for note_id, body, created_at, updated_at, url in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
+            link = fernet.decrypt(bytes(url)).decode() if url else None
         except Exception:
             continue
         out.append(
-            {"id": note_id, "text": text, "created_at": created_at, "updated_at": updated_at}
+            {
+                "id": note_id,
+                "text": text,
+                "url": link,
+                "created_at": created_at,
+                "updated_at": updated_at,
+            }
         )
     return out
 
 
-async def add(partner_id: str, text: str) -> Optional[dict[str, Any]]:
+async def add(partner_id: str, text: str, url: Optional[str] = None) -> Optional[dict[str, Any]]:
     """Keep a note; None when there are already as many as Diadi keeps."""
     fernet = chat_store._fernet()
     if fernet is None:
@@ -64,26 +73,43 @@ async def add(partner_id: str, text: str) -> Optional[dict[str, Any]]:
     note_id, now = secrets.token_hex(8), _now()
     # Counted in the same statement, so two requests can't both be the last.
     cursor = await db.execute(
-        "INSERT INTO partner_notes (id, partner_id, body, created_at, updated_at) "
-        "SELECT ?, ?, ?, ?, ? WHERE "
+        "INSERT INTO partner_notes (id, partner_id, body, url, created_at, updated_at) "
+        "SELECT ?, ?, ?, ?, ?, ? WHERE "
         "(SELECT COUNT(*) FROM partner_notes WHERE partner_id = ?) < ?",
-        (note_id, partner_id, fernet.encrypt(text.encode()), now, now, partner_id, MAX_NOTES),
+        (
+            note_id,
+            partner_id,
+            fernet.encrypt(text.encode()),
+            fernet.encrypt(url.encode()) if url else None,
+            now,
+            now,
+            partner_id,
+            MAX_NOTES,
+        ),
     )
     await db.commit()
     if not cursor.rowcount:
         return None
-    return {"id": note_id, "text": text, "created_at": now, "updated_at": now}
+    return {"id": note_id, "text": text, "url": url, "created_at": now, "updated_at": now}
 
 
-async def change(partner_id: str, note_id: str, text: str) -> bool:
+async def change(
+    partner_id: str, note_id: str, text: str, url: Optional[str] = None
+) -> bool:
     """Reword a note. False when this person has no such note."""
     fernet = chat_store._fernet()
     if fernet is None:
         raise RuntimeError("no key")
     db = database.get_db()
     cursor = await db.execute(
-        "UPDATE partner_notes SET body = ?, updated_at = ? WHERE partner_id = ? AND id = ?",
-        (fernet.encrypt(text.encode()), _now(), partner_id, note_id),
+        "UPDATE partner_notes SET body = ?, url = ?, updated_at = ? WHERE partner_id = ? AND id = ?",
+        (
+            fernet.encrypt(text.encode()),
+            fernet.encrypt(url.encode()) if url else None,
+            _now(),
+            partner_id,
+            note_id,
+        ),
     )
     await db.commit()
     return bool(cursor.rowcount)

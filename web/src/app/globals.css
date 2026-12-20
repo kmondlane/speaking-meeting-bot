@@ -47,6 +47,7 @@
 
     /* Status colors */
     /* Status colors are used as text on light tints too, so each reads at 4.5:1 or more. */
+    --status-flourishing: 288 30% 38%;
     --status-active: 145 25% 30%;
     --status-warning: 32 90% 30%;
     --status-error: 0 72% 42%;

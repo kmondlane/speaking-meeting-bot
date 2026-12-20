@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -10,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { PersonPicture } from "@/components/partners/person-picture";
 import { cn } from "@/lib/utils";
 import { Copy, Check, Loader2, ExternalLink } from "lucide-react";
 
@@ -37,8 +37,8 @@ export type PartnerStatus =
 export interface WaitingRoomProps {
   /** Partner's name */
   partnerName: string;
-  /** Partner's avatar URL (optional) */
-  partnerAvatarUrl?: string;
+  /** The other person among your people, for their picture. */
+  partnerId?: string;
   /** Current partner status */
   partnerStatus: PartnerStatus;
   /** Readiness checklist items */
@@ -98,15 +98,14 @@ function ReadinessStatusDot({ status, size = "md" }: ReadinessStatusDotProps) {
 
 interface PartnerAvatarProps {
   name: string;
-  avatarUrl?: string;
+  partnerId?: string;
   status: PartnerStatus;
   size?: "sm" | "lg";
 }
 
-function PartnerAvatar({ name, avatarUrl, status, size = "lg" }: PartnerAvatarProps) {
+function PartnerAvatar({ name, partnerId, status, size = "lg" }: PartnerAvatarProps) {
   const sizeClasses = size === "lg" ? "h-24 w-24" : "h-12 w-12";
   const ringSize = size === "lg" ? "ring-4" : "ring-2";
-  const initial = name.charAt(0).toUpperCase();
 
   // Ring color based on status
   const ringColor =
@@ -125,23 +124,14 @@ function PartnerAvatar({ name, avatarUrl, status, size = "lg" }: PartnerAvatarPr
         "rounded-full flex items-center justify-center bg-muted relative transition-all"
       )}
     >
-      {avatarUrl ? (
-        <Image
-          src={avatarUrl}
-          alt={name}
-          fill
-          className="rounded-full object-cover"
-        />
-      ) : (
-        <span
-          className={cn(
-            "font-serif font-medium text-muted-foreground",
-            size === "lg" ? "text-3xl" : "text-lg"
-          )}
-        >
-          {initial}
-        </span>
-      )}
+      <PersonPicture
+        partnerId={partnerId}
+        name={name}
+        className={cn(
+          "h-full w-full bg-muted font-medium text-muted-foreground",
+          size === "lg" ? "text-3xl" : "text-lg"
+        )}
+      />
 
       {/* Animated pulse for joining status */}
       {status === "joining" && (
@@ -179,7 +169,7 @@ function getPartnerStatusLabel(status: PartnerStatus): string {
  */
 export function WaitingRoom({
   partnerName,
-  partnerAvatarUrl,
+  partnerId,
   partnerStatus,
   readinessItems,
   inviteLink,
@@ -214,7 +204,7 @@ export function WaitingRoom({
         {/* Partner Avatar */}
         <PartnerAvatar
           name={partnerName}
-          avatarUrl={partnerAvatarUrl}
+          partnerId={partnerId}
           status={partnerStatus}
           size="lg"
         />
@@ -364,7 +354,7 @@ export function WaitingRoom({
               <div className="flex flex-col items-center justify-center p-6 rounded-lg bg-muted/50">
                 <PartnerAvatar
                   name={partnerName}
-                  avatarUrl={partnerAvatarUrl}
+                  partnerId={partnerId}
                   status={partnerStatus}
                   size="lg"
                 />

@@ -1,0 +1,707 @@
+"""How things stand with one person: Diadi's one health model.
+
+One status per person, for the person who added them and nobody else:
+Flourishing, Steady, Needs care, Strained, or Too early to tell. Words only,
+never a percentage. Each comes with one plain reason and the signs behind it.
+The spec is docs/diadi-health-model.md.
+
+It rests on messages first. Five things are weighed:
+
+- Warmth and tone: what the read of the chat found, each moment citing the
+  messages it rests on (core/chat_analysis.py, "standing").
+- Two-way contact: who writes and who starts, counted here.
+- Rhythm: how often the two are in touch against their own usual pattern,
+  never a number of days that fits everyone (`rhythm`).
+- Plans made and kept: from the read, an outcome only when a later message
+  shows it.
+- Things left unresolved: a tense exchange not put right, something raised
+  and not settled, a message of theirs still waiting.
+
+Calls add evidence when they happen (core/relationship_health.py reads the
+finished calls both people agreed Diadi may remember) and are never needed.
+
+The chat is read once by the model, when it changes. Everything here is
+worked out again from that kept read and from who wrote when, so a silence
+shows up without asking the model anything.
+
+Where the read shows someone may be at risk there is no status at all: the
+rule from core/keep_rules.py and the suggestions, kept here too. What touches
+on health or anything else that module keeps out is never evidence.
+
+The other person never sees any of this. What they see is the calls' own
+status on their invite link, which rests only on what the two share.
+
+The thresholds are reasoned defaults, not validated cut-offs.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from statistics import median, quantiles
+from typing import Any, Iterable, Optional
+
+from core.relationship_health import STATUS_LABELS, HealthResult, HealthStatus
+
+# Fewer messages or fewer days in touch than this is barely any chat.
+MIN_MESSAGES = 12
+MIN_DAYS = 3
+# "Lately": this long before the last contact, and at least this many messages.
+RECENT_DAYS = 90
+RECENT_MESSAGES = 40
+# A gap this long and the next message starts a new conversation.
+NEW_CONVERSATION_HOURS = 8
+
+# Rhythm. Fewer gaps between days in touch than this, and there is none yet.
+MIN_GAPS = 5
+# Only the latest gaps count: how the two are now, not years ago.
+GAPS = 40
+# Drifting is this many times the usual gap, and also past the longer gaps
+# the two normally have (nine in ten are shorter than `quantiles` gives).
+TIMES_USUAL = 2.0
+PAST_LONG_GAPS = 1.25
+# Slowing: the latest gaps against the ones before them.
+SLOWING_LATEST = 4
+SLOWING_TIMES = 2.0
+SLOWING_DAYS = 3.0
+
+# Two-way. Below these shares of the writing or the starting it is one-sided;
+# at or above the second pair it counts as two-way.
+ONE_SIDED_WRITING = 0.2
+ONE_SIDED_STARTING = 0.15
+TWO_WAY_WRITING = 0.3
+TWO_WAY_STARTING = 0.2
+MIN_CONVERSATIONS = 6
+
+# Unresolved. A message of theirs counts as waiting after this long, until
+# drifting takes over; your own unanswered run likewise.
+WAITING_DAYS = 3
+MAX_WAIT_DAYS = 30
+# Something raised and not settled is a concern once it is this old.
+OPEN_CONCERN_DAYS = 14
+# A tense exchange stops counting once this much contact has followed it.
+TENSE_PASSED_DAYS = 30
+TENSE_PASSED_MESSAGES = 15
+# Plans that fell through, with none kept, before it is a concern.
+DROPPED_PLANS = 2
+
+# Messages that close a conversation rather than ask for anything. English
+# only, and only when they're the whole message.
+_CLOSING = (
+    r"(ok(ay)?|k|kk|yes|yep|yeah|yup|no|nope|sure|cool|great|perfect|lovely|nice|fine|"
+    r"(thanks?( you)?|thx|ty|cheers)( (so|very) much| a lot)?|will do|sounds good|got it|"
+    r"no problem|no worries|np|you too|same|bye|good ?night|night|see you( then| soon| there)?|"
+    r"(ha)+h?|lol)"
+)
+_SIGN_OFF = re.compile(rf"{_CLOSING}( {_CLOSING})*")
+
+
+def is_sign_off(text: str) -> bool:
+    words = " ".join(re.findall(r"\w+", text.casefold()))
+    return not words or _SIGN_OFF.fullmatch(words) is not None
+
+
+# ---------------------------------------------------------------------------
+# Rhythm
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rhythm:
+    usual_days: float
+    quiet_after_days: float
+    # The latest gaps against the earlier ones, when both are known.
+    lately_days: Optional[float] = None
+    before_days: Optional[float] = None
+
+    @property
+    def slowing(self) -> bool:
+        if self.lately_days is None or self.before_days is None:
+            return False
+        return (
+            self.lately_days >= SLOWING_TIMES * self.before_days
+            and self.lately_days - self.before_days >= SLOWING_DAYS
+        )
+
+
+def rhythm(moments: Iterable[datetime]) -> Optional[Rhythm]:
+    """How often two people are usually in touch, from the days they were.
+    Days, not messages: forty messages in an evening are one time in touch."""
+    days = sorted({m.date() for m in moments})
+    gaps = [(b - a).days for a, b in zip(days, days[1:])][-GAPS:]
+    if len(gaps) < MIN_GAPS:
+        return None
+    usual = float(median(gaps))
+    longer = quantiles(gaps, n=10, method="inclusive")[-1]
+    lately = before = None
+    if len(gaps) >= MIN_GAPS + SLOWING_LATEST:
+        lately = float(median(gaps[-SLOWING_LATEST:]))
+        before = float(median(gaps[:-SLOWING_LATEST]))
+    return Rhythm(usual, max(TIMES_USUAL * usual, PAST_LONG_GAPS * longer), lately, before)
+
+
+def drifting(moments: list[datetime], now: datetime) -> Optional[dict[str, Any]]:
+    """Longer without contact than is usual for these two, or None. `since`
+    is when the silence became unusual, not when it began."""
+    found = rhythm(moments)
+    if found is None:
+        return None
+    last = max(moments)
+    crossed = last + timedelta(days=found.quiet_after_days)
+    if now <= crossed:
+        return None
+    return {
+        "since": crossed.isoformat(),
+        "last_at": last.isoformat(),
+        "usual_days": found.usual_days,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Evidence
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Moment:
+    """A warm or tense moment the read found, with the messages it cites."""
+
+    at: datetime
+    cites: list[str]
+    from_you: bool = False
+    from_them: bool = False
+    settled: bool = False
+    text: Optional[str] = None
+
+
+@dataclass
+class Plan:
+    made_at: datetime
+    cites: list[str]
+    outcome: str = "unknown"  # kept | dropped | ahead | unknown
+    what: Optional[str] = None
+
+
+@dataclass
+class Evidence:
+    name: str = ""
+    # Every kept message: when, and whether the owner wrote it. Oldest first.
+    times: list[tuple[datetime, bool]] = field(default_factory=list)
+    # Other times in touch: WhatsApp calls received and Diadi calls held.
+    also_in_touch: list[datetime] = field(default_factory=list)
+    # Whether the kept chat is the chat as it stands, near enough. Claims
+    # about now ("you haven't written") are only made of a current chat.
+    current: bool = False
+    # Whether the model has read the chat. Without it tone and plans are unknown.
+    read: bool = False
+    warm: list[Moment] = field(default_factory=list)
+    tense: list[Moment] = field(default_factory=list)
+    plans: list[Plan] = field(default_factory=list)
+    # When each thing raised and not settled was raised.
+    open: list[datetime] = field(default_factory=list)
+    # Their last message, when it asks for something and has no answer.
+    waiting_since: Optional[datetime] = None
+    heated: bool = False
+    safety: bool = False
+    # What the finished calls show, when there are enough of them.
+    calls: Optional[HealthResult] = None
+
+
+@dataclass
+class Reason:
+    signal: str  # tone | two_way | rhythm | plans | unresolved | calls | chat
+    tone: str  # concern | positive | info
+    message: str
+    cites: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Standing:
+    # None when Diadi gives no status: someone may be at risk.
+    status: Optional[HealthStatus]
+    reason: str
+    reasons: list[Reason]
+    drifting: Optional[dict[str, Any]] = None
+    basis: str = "none"  # chat | calls | chat_and_calls | none
+    # Each of the five things in a word, for showing how it was worked out.
+    signs: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def label(self) -> str:
+        return STATUS_LABELS[self.status] if self.status else "No status"
+
+
+# ---------------------------------------------------------------------------
+# Words
+# ---------------------------------------------------------------------------
+
+
+def _day(when: datetime, now: datetime) -> str:
+    said = f"{when.day} {when:%b}"
+    return said if when.year == now.year else f"{said} {when.year}"
+
+
+def _ago(days: float) -> str:
+    days = int(days)
+    if days < 2:
+        return "a day"
+    if days < 14:
+        return f"{days} days"
+    if days < 60:
+        return f"{days // 7} weeks"
+    if days < 365:
+        return f"{days // 30} months"
+    years = days // 365
+    return "over a year" if years == 1 else f"over {years} years"
+
+
+def _every(days: float) -> str:
+    if days <= 1.5:
+        return "most days"
+    if days <= 4:
+        return "every few days"
+    if days <= 10:
+        return "about weekly"
+    if days <= 21:
+        return "every couple of weeks"
+    if days <= 45:
+        return "about monthly"
+    if days <= 100:
+        return "every couple of months"
+    return "a few times a year"
+
+
+def _sentence(parts: list[str]) -> str:
+    if not parts:
+        return ""
+    joined = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return joined[0].upper() + joined[1:] + "."
+
+
+# ---------------------------------------------------------------------------
+# The rules
+# ---------------------------------------------------------------------------
+
+
+def _lately(times: list[tuple[datetime, bool]]) -> list[tuple[datetime, bool]]:
+    start = times[-1][0] - timedelta(days=RECENT_DAYS)
+    recent = [t for t in times if t[0] >= start]
+    return recent if len(recent) >= RECENT_MESSAGES else times[-RECENT_MESSAGES:]
+
+
+def _starts(times: list[tuple[datetime, bool]]) -> tuple[int, int]:
+    """Conversations each started: the owner's, then the other person's."""
+    yours = theirs = 0
+    previous: Optional[datetime] = None
+    for when, from_me in times:
+        new = previous is None or when - previous >= timedelta(hours=NEW_CONVERSATION_HOURS)
+        if new and from_me:
+            yours += 1
+        elif new:
+            theirs += 1
+        previous = when
+    return yours, theirs
+
+
+def _calls_only(e: Evidence, why: str) -> Standing:
+    """With no chat to go on, what the calls show, or that it's too early."""
+    calls = e.calls
+    if calls is not None and calls.status != HealthStatus.TOO_EARLY:
+        reasons = [Reason("calls", r.tone, r.message) for r in calls.reasons]
+        lead = next((r for r in reasons if r.tone == "concern"), reasons[0] if reasons else None)
+        return Standing(
+            calls.status,
+            lead.message if lead else "From your finished calls.",
+            reasons,
+            basis="calls",
+        )
+    reasons = [Reason("chat", "info", why)]
+    if calls is not None:
+        reasons += [Reason("calls", r.tone, r.message) for r in calls.reasons]
+    return Standing(HealthStatus.TOO_EARLY, why, reasons)
+
+
+def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
+    """The status, its one-line reason and the signs behind it."""
+    now = now or datetime.now(timezone.utc)
+    name = e.name or "They"
+    if e.safety:
+        why = "Diadi gives no status here: something in this chat suggests someone may not be safe."
+        return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
+    if not e.times:
+        return _calls_only(
+            e, "No chat brought in and fewer than two finished calls, so nothing to go on yet."
+        )
+    days_in_touch = {when.date() for when, _ in e.times}
+    if len(e.times) < MIN_MESSAGES or len(days_in_touch) < MIN_DAYS:
+        count = len(e.times)
+        said = "1 message" if count == 1 else f"{count} messages"
+        return _calls_only(e, f"Only {said} so far, which is too little to say.")
+
+    last = e.times[-1][0]
+    lately = _lately(e.times)
+    since = lately[0][0]
+    moments = [when for when, _ in e.times] + list(e.also_in_touch)
+    last_contact = max(moments)
+
+    strained: list[Reason] = []
+    care: list[Reason] = []
+    good: list[Reason] = []
+    notes: list[Reason] = []
+    signs: dict[str, str] = {}
+
+    # Rhythm, against their own usual pattern.
+    found = rhythm(moments)
+    drift = drifting(moments, now) if e.current else None
+    regular = False
+    if found is None:
+        signs["rhythm"] = "not known yet"
+    elif drift:
+        signs["rhythm"] = "drifting"
+        care.append(
+            Reason(
+                "rhythm",
+                "concern",
+                f"It's been {_ago((now - last_contact).days)} since you were in touch; "
+                f"you usually are {_every(found.usual_days)}.",
+            )
+        )
+    elif found.slowing:
+        # Worth knowing, and it rules out Flourishing, but a few longer gaps
+        # are not by themselves a relationship that needs care.
+        signs["rhythm"] = "slowing"
+        notes.append(
+            Reason(
+                "rhythm",
+                "info",
+                "You're in touch a little less often than you were: "
+                f"{_every(found.lately_days or 0)} lately, {_every(found.before_days or 0)} before.",
+            )
+        )
+    else:
+        regular = True
+        signs["rhythm"] = "regular"
+        good.append(Reason("rhythm", "positive", f"In touch {_every(found.usual_days)}, as usual."))
+    if not e.current:
+        notes.append(
+            Reason(
+                "rhythm",
+                "info",
+                f"This chat isn't kept up to date, so this is how things stood on {_day(last, now)}.",
+            )
+        )
+
+    # Two-way contact.
+    yours = sum(1 for _, from_me in lately if from_me)
+    theirs = len(lately) - yours
+    you_started, they_started = _starts(lately)
+    conversations = you_started + they_started
+    writing = min(yours, theirs) / len(lately)
+    starting = min(you_started, they_started) / conversations if conversations else 0.0
+    two_way = False
+    if len(lately) >= MIN_MESSAGES and writing < ONE_SIDED_WRITING:
+        signs["two_way"] = "one-sided"
+        whose = "yours" if yours > theirs else f"{name}'s"
+        care.append(Reason("two_way", "concern", f"Lately most of the writing is {whose}."))
+    elif conversations >= MIN_CONVERSATIONS and starting < ONE_SIDED_STARTING:
+        signs["two_way"] = "one-sided"
+        who = "you start" if you_started > they_started else f"{name} starts"
+        care.append(Reason("two_way", "concern", f"Lately {who} nearly every conversation."))
+    elif writing >= TWO_WAY_WRITING and (
+        conversations < MIN_CONVERSATIONS or starting >= TWO_WAY_STARTING
+    ):
+        two_way = True
+        signs["two_way"] = "two-way"
+        good.append(Reason("two_way", "positive", "You both write and both start conversations."))
+    else:
+        signs["two_way"] = "uneven"
+
+    # Unresolved: a message of theirs waiting, or yours going unanswered.
+    unresolved = False
+    if e.current and e.waiting_since and not drift:
+        waited = (now - e.waiting_since).days
+        if WAITING_DAYS <= waited <= MAX_WAIT_DAYS:
+            unresolved = True
+            care.append(
+                Reason(
+                    "unresolved",
+                    "concern",
+                    f"{name}'s message from {_day(e.waiting_since, now)} is still waiting "
+                    "for an answer.",
+                )
+            )
+    run = []
+    for when, from_me in reversed(e.times):
+        if not from_me:
+            break
+        run.append(when)
+    if (
+        e.current
+        and not drift
+        and len(run) >= 3
+        and len({when.date() for when in run}) >= 2
+        and WAITING_DAYS <= (now - last).days <= MAX_WAIT_DAYS
+    ):
+        unresolved = True
+        care.append(
+            Reason(
+                "unresolved",
+                "concern",
+                f"Your messages since {_day(run[-1], now)} haven't had a reply.",
+            )
+        )
+    old_open = [at for at in e.open if (now - at).days >= OPEN_CONCERN_DAYS]
+    if e.open:
+        unresolved = True
+    if old_open:
+        care.append(
+            Reason(
+                "unresolved",
+                "concern",
+                f"Something raised on {_day(min(old_open), now)} is still open.",
+            )
+        )
+
+    # Warmth and tone.
+    def passed(moment: Moment) -> bool:
+        after = [when for when, _ in e.times if when > moment.at]
+        return bool(after) and (
+            len(after) >= TENSE_PASSED_MESSAGES
+            and (after[-1] - moment.at).days >= TENSE_PASSED_DAYS
+        )
+
+    tense = sorted(
+        (m for m in e.tense if not m.settled and not passed(m)), key=lambda m: m.at
+    )
+    warm = [m for m in e.warm if m.at >= since]
+    warm_both = any(m.from_you for m in warm) and any(m.from_them for m in warm)
+    tense_cites = [c for m in tense for c in m.cites]
+    if e.heated:
+        strained.append(
+            Reason(
+                "tone",
+                "concern",
+                "The latest exchange is an argument that's still going.",
+                tense_cites,
+            )
+        )
+    elif len(tense) >= 2:
+        strained.append(
+            Reason(
+                "tone",
+                "concern",
+                f"{len(tense)} tense exchanges since {_day(tense[0].at, now)} "
+                "weren't settled in the chat.",
+                tense_cites,
+            )
+        )
+    elif tense:
+        unsettled = Reason(
+            "tone",
+            "concern",
+            f"A tense exchange on {_day(tense[0].at, now)} wasn't settled in the chat.",
+            tense_cites,
+        )
+        # Tension followed by silence or by one person doing all the writing
+        # is more than one sign that's off.
+        worse = signs.get("rhythm") == "drifting" or signs.get("two_way") == "one-sided"
+        (strained if worse else care).insert(0, unsettled)
+    if e.heated or tense:
+        unresolved = True
+        signs["tone"] = "tense"
+    elif not e.read:
+        signs["tone"] = "not read yet"
+        notes.append(
+            Reason("tone", "info", "Diadi hasn't read this chat yet, so this rests on who wrote when.")
+        )
+    elif warm_both:
+        signs["tone"] = "warm"
+        good.append(
+            Reason(
+                "tone", "positive", "Warm words both ways lately.", [c for m in warm for c in m.cites]
+            )
+        )
+    else:
+        signs["tone"] = "plain"
+
+    # Plans made and kept.
+    plans = [p for p in e.plans if p.made_at >= since]
+    kept = [p for p in plans if p.outcome == "kept"]
+    dropped = [p for p in plans if p.outcome == "dropped"]
+    plans_kept = bool(kept) and not dropped
+    if plans_kept:
+        signs["plans"] = "kept"
+        said = "The plan you made happened." if len(kept) == 1 else "The plans you made happened."
+        good.append(Reason("plans", "positive", said, [c for p in kept for c in p.cites]))
+    elif len(dropped) >= DROPPED_PLANS and not kept:
+        signs["plans"] = "fell through"
+        care.append(
+            Reason(
+                "plans",
+                "concern",
+                f"{len(dropped)} plans fell through lately and none happened.",
+                [c for p in dropped for c in p.cites],
+            )
+        )
+    elif dropped:
+        signs["plans"] = "some fell through"
+    else:
+        signs["plans"] = "none seen" if e.read else "not read yet"
+    signs["unresolved"] = "something open" if unresolved else "nothing open"
+
+    # Calls add evidence; they are never needed.
+    basis = "chat"
+    if e.calls is not None and e.calls.status != HealthStatus.TOO_EARLY:
+        basis = "chat_and_calls"
+        concerns = [Reason("calls", r.tone, r.message) for r in e.calls.reasons if r.tone == "concern"]
+        if e.calls.status == HealthStatus.STRAINED:
+            strained += concerns
+        elif e.calls.status == HealthStatus.NEEDS_CARE:
+            care += concerns
+        else:
+            good += [
+                Reason("calls", r.tone, r.message) for r in e.calls.reasons if r.tone == "positive"
+            ]
+
+    if strained:
+        status, reasons = HealthStatus.STRAINED, strained + care
+        lead = strained[0].message
+        if tense and not e.heated and len(tense) < 2 and drift:
+            lead = (
+                f"A tense exchange on {_day(tense[0].at, now)} wasn't settled, and you haven't "
+                f"been in touch for {_ago((now - last_contact).days)}."
+            )
+    elif care:
+        status, reasons, lead = HealthStatus.NEEDS_CARE, care, care[0].message
+    elif warm_both and two_way and regular and plans_kept and not unresolved:
+        status, reasons = HealthStatus.FLOURISHING, good
+        plural = "plan" if len(kept) == 1 else "plans"
+        lead = (
+            f"Warm both ways, in touch {_every(found.usual_days if found else 0)}, "
+            f"and the {plural} you made happened."
+        )
+    else:
+        status, reasons = HealthStatus.STEADY, good
+        parts = []
+        if regular and found:
+            parts.append(f"in touch {_every(found.usual_days)} as usual")
+        elif found and found.slowing:
+            parts.append("in touch a little less often than before")
+        if two_way:
+            parts.append("you both write")
+        parts.append("nothing is left hanging" if not unresolved else "one thing is still open")
+        lead = _sentence(parts)
+    return Standing(status, lead, reasons + notes, drift, basis, signs)
+
+
+# ---------------------------------------------------------------------------
+# Gathering the evidence
+# ---------------------------------------------------------------------------
+
+
+def _when(iso: str) -> datetime:
+    when = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
+def is_current(row: dict[str, Any], imported: dict[str, Any], now: datetime) -> bool:
+    """Whether the kept chat is the chat as it stands, near enough: kept up
+    to date live, and the phone read within the last few sweeps. A chat from
+    an export, or one whose phone hasn't answered for a while, is not."""
+    from core import chat_store, live_sync
+
+    if not live_sync.enabled() or chat_store.partner_chat_id(row) is None:
+        return False
+    if imported["status"] != "done":
+        return False
+    seen = [t for t in (imported["finished_at"], live_sync.checked_at()) if t]
+    if not seen:
+        return False
+    age = now - max(_when(t) for t in seen)
+    return age.total_seconds() <= CURRENT_SWEEPS * live_sync.sweep_seconds()
+
+
+# A chat is current if the phone was read within this many sweeps.
+CURRENT_SWEEPS = 3
+
+
+async def message_times(partner_id: str) -> list[dict[str, Any]]:
+    """Who wrote and when, oldest first. Opens no message."""
+    from core import database
+
+    cursor = await database.get_db().execute(
+        "SELECT message_id, from_me, sent_at FROM chat_messages "
+        "WHERE partner_id = ? ORDER BY sent_at",
+        (partner_id,),
+    )
+    return [
+        {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
+        for row in await cursor.fetchall()
+    ]
+
+
+async def gather(
+    row: dict[str, Any],
+    imported: Optional[dict[str, Any]],
+    calls: Optional[HealthResult] = None,
+    held: Iterable[datetime] = (),
+    now: Optional[datetime] = None,
+) -> tuple[Evidence, dict[str, dict[str, Any]]]:
+    """The evidence for someone the owner added, and the messages behind it
+    (shortened, for showing beside a reason). `row` is their row in partners,
+    `imported` their row in chat_imports, `calls` what their finished calls
+    show and `held` when calls were held.
+
+    With the read of chats switched off (DIADI_CHAT_ANALYSIS or
+    DIADI_CHAT_IMPORT), nothing from the chat is used: the legal question
+    about analysing the other person's messages covers this status too."""
+    from core import chat_analysis, chat_store, whatsapp_calls
+
+    now = now or datetime.now(timezone.utc)
+    evidence = Evidence(name=row["name"], calls=calls)
+    if imported is None or not chat_analysis.analysis_enabled() or not chat_store.ready():
+        return evidence, {}
+    partner_id = row["id"]
+    times = await message_times(partner_id)
+    evidence.times = [(_when(m["sent_at"]), m["from_me"]) for m in times]
+    received = [_when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
+    evidence.also_in_touch = [*received, *held]
+    evidence.current = is_current(row, imported, now)
+    found = await chat_analysis.standing_for(partner_id, times)
+    at = {m["message_id"]: _when(m["sent_at"]) for m in times}
+    mine = {m["message_id"]: m["from_me"] for m in times}
+    quotes: dict[str, dict[str, Any]] = {}
+    if found is not None:
+        evidence.read = True
+        evidence.safety, evidence.heated = found["safety"], found["heated"]
+        quotes = found["quotes"]
+        for key, into in (("warm", evidence.warm), ("tense", evidence.tense)):
+            for point in found[key]:
+                into.append(
+                    Moment(
+                        at=max(at[c] for c in point["cites"]),
+                        cites=point["cites"],
+                        from_you=any(mine[c] for c in point["cites"]),
+                        from_them=any(not mine[c] for c in point["cites"]),
+                        settled=bool(point.get("settled")),
+                        text=point.get("text"),
+                    )
+                )
+        for point in found["plans"]:
+            evidence.plans.append(
+                Plan(
+                    made_at=max(at[c] for c in point["cites"]),
+                    cites=point["cites"],
+                    outcome=point["outcome"],
+                    what=point.get("what"),
+                )
+            )
+        evidence.open = [max(at[c] for c in p["cites"]) for p in found["open"]]
+    if times and not times[-1]["from_me"] and not evidence.safety:
+        last = times[-1]
+        opened = await chat_analysis.open_messages(partner_id, {last["message_id"]})
+        text = opened.get(last["message_id"], {}).get("text")
+        if text is not None and not is_sign_off(text):
+            evidence.waiting_since = _when(last["sent_at"])
+    return evidence, quotes

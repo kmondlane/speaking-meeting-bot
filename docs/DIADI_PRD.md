@@ -169,10 +169,18 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   message makes the day plain; one that has passed goes, unless it comes round
   every year. Nothing about health is taken from the chat until the legal
   question about analysing the other person's messages is answered
+- "Getting on with" them, in the same section: what went down well, what
+  bothered them, how they like to be in touch and what was left open, each
+  with the message it rests on. For being considerate, never for winning
+- What Diadi says there keeps to what was said: no labels, no guessed feelings,
+  nothing about health, sexuality, religion, politics, crime, immigration or
+  money trouble, and nothing told in confidence (`core/keep_rules.py`)
+- Links you save about them, next to your notes. Private, encrypted, and never
+  opened or read by Diadi
 
 **Write**
-- Suggested messages, each with its source, and one place for your message,
-  where Diadi can help with the words
+- One section: your message, where Diadi can help with the words, with the
+  suggested messages it can start from in it, each with its source
 - A message that answers one of theirs is a reply: their message is shown above
   it, and goes along as a quote when you copy it or open WhatsApp
 - A check on how a draft might land

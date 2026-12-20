@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
+import { PersonPicture } from "@/components/partners/person-picture";
 import { ArrowLeft, CheckCircle2, Compass, Flag, MessagesSquare } from "lucide-react";
 import { getPartner } from "@/lib/api";
 import type { AnalysisPoint, ChatAnalysis, PartnerDetail } from "@/lib/api/types";
@@ -41,6 +42,9 @@ export default function GrowthPathPage() {
         <span className="h-11 w-11" aria-hidden="true" />
       </header>
       <div className="-mt-6 text-center">
+        {partner.data && (
+          <PersonPicture partnerId={id} name={name} className="mb-3 h-16 w-16 text-2xl shadow-card ring-2 ring-card" />
+        )}
         <h1 className="font-serif text-3xl font-bold">Growth path</h1>
         <p className="mt-1 text-sm text-muted-foreground">For you and {name}</p>
       </div>

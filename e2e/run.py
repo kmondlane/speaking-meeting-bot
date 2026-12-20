@@ -1838,6 +1838,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("link", name="Plan a call with Dana").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        # Typing the start of a name offers your people; picking one fills it in.
+        # Until then it's someone else, who doesn't get Dana's description.
+        await alice.locator("#partnerName").fill("Da")
+        await expect(alice.get_by_role("button", name="Dana", exact=True)).to_have_attribute("aria-pressed", "false")
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
+        await alice.get_by_role("option", name=re.compile("Dana")).click()
+        await expect(alice.locator("#partnerName")).to_have_value("Dana")
         if not await alice.locator("#creatorName").input_value():
             await alice.locator("#creatorName").fill("Alice")
         # What Alice wrote about Dana is already there for her to edit.
@@ -1941,7 +1948,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
         message = alice.locator("#your-message")
         await expect(message).to_have_value("Yes, still on for Sunday! We'll bring the kids.", timeout=WAIT)
+        # One section: what Diadi suggests is in with the message, and the
+        # words it started from aren't shown a second time.
+        section = alice.get_by_role("region", name="Your message")
+        await expect(section.get_by_test_id("suggestion")).to_have_count(1)
         await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
+        await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens WhatsApp with the text, and no
         # number is in the link (phone numbers never go in URLs).
@@ -2044,9 +2056,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(dates).to_contain_text("Maya's recital", timeout=WAIT)
         await expect(dates.get_by_test_id("date-when")).to_contain_text(str(later.day))
         await expect(keep).not_to_contain_text("allergic")
-        learned = keep.get_by_role("list", name="From your chat")
+        learned = keep.get_by_role("list", name="About Dana")
         await expect(learned).to_contain_text("Dana plans ahead and likes to know the time.", timeout=WAIT)
-        await learned.get_by_role("button", name="From 1 message").click()
         await expect(learned.get_by_role("list", name="Where this comes from")).to_be_visible()
         await keep.get_by_role("button", name="Add a note").click()
         await keep.get_by_label("A note about Dana").fill("Loves lemon")
@@ -2057,10 +2068,35 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await keep.get_by_label("Your note about Dana").fill("Loves lemon cake")
         await keep.get_by_role("button", name="Save note").click()
         await expect(notes).to_contain_text("Loves lemon cake", timeout=WAIT)
+        # What helps in getting on with Dana, from the chat, with its source.
+        tips = keep.get_by_role("list", name="Goes down well")
+        await expect(tips).to_contain_text("Giving Dana a time as well as a day")
+        await expect(keep).not_to_contain_text("therapy")
+        # A link of her own: not just any address.
+        await keep.get_by_role("button", name="Add a link").click()
+        await keep.get_by_label("Web address").fill("javascript:alert(1)")
+        await keep.get_by_role("button", name="Save link").click()
+        await expect(keep.get_by_role("alert")).to_contain_text("doesn't look like a web address", timeout=WAIT)
+        await keep.get_by_label("Web address").fill("example.com/lemon-cake")
+        await keep.get_by_label("What it is").fill("A cake to try")
+        await keep.get_by_role("button", name="Save link").click()
+        links = keep.get_by_role("list", name="Your links")
+        await expect(links.get_by_role("link", name=re.compile("A cake to try"))).to_have_attribute(
+            "href", "https://example.com/lemon-cake", timeout=WAIT
+        )
         await _midshot(alice, walk, "keep-in-mind")
-        await keep.get_by_role("button", name=re.compile("Don't keep: Dana plans ahead")).click()
+        await links.get_by_role("button", name="Remove link: A cake to try").click()
+        await expect(links).to_have_count(0, timeout=WAIT)
+        # Put away by mistake, brought back, then put away for good.
+        await tips.get_by_role("button", name=re.compile("Put away: Giving Dana")).click()
+        await expect(tips).to_have_count(0, timeout=WAIT)
+        await keep.get_by_role("button", name="Undo").click()
+        await expect(tips).to_have_count(1, timeout=WAIT)
+        await tips.get_by_role("button", name=re.compile("Put away: Giving Dana")).click()
+        await expect(tips).to_have_count(0, timeout=WAIT)
+        await keep.get_by_role("button", name=re.compile("Put away: Dana plans ahead")).click()
         await expect(learned).to_have_count(0, timeout=WAIT)
-        await keep.get_by_role("button", name="Don't keep: Maya's recital").click()
+        await keep.get_by_role("button", name="Put away: Maya's recital").click()
         await expect(dates).to_have_count(0, timeout=WAIT)
         await keep.get_by_role("button", name=re.compile("Remove note: Loves")).click()
         await expect(notes).to_have_count(0, timeout=WAIT)
@@ -2124,6 +2160,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # It is about Dana: picking someone else doesn't carry it to them.
         await alice.get_by_role("button", name="Back", exact=True).click()
         await alice.get_by_role("button", name="Eli", exact=True).click()
+        # Neither is what she wrote about Dana: Eli has no description yet.
+        await expect(alice.locator("#relationshipContext")).to_have_value("")
+        await alice.locator("#relationshipContext").fill("My neighbour")
         await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("", timeout=WAIT)
 
@@ -2251,7 +2290,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
-    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes", keeps_dana_in_mind)
+    await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and links", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)

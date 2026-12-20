@@ -27,10 +27,12 @@ import type {
  */
 
 const RING: Record<HealthStatus, string> = {
+  flourishing: "stroke-status-flourishing",
   steady: "stroke-status-active",
   needs_care: "stroke-status-warning",
   strained: "stroke-status-error",
   too_early: "stroke-muted-foreground/40",
+  not_shown: "stroke-muted-foreground/40",
 };
 
 /** The design's "85% Healthy" ring, holding the status word instead. */
@@ -44,7 +46,7 @@ export function HealthRing({ health, children }: { health: RelationshipHealth; c
       <span
         className={cn(
           "absolute -bottom-3 rounded-full bg-card px-3 py-1 text-xs font-bold uppercase tracking-widest shadow-sm",
-          health.status === "too_early" ? "text-muted-foreground" : "text-foreground",
+          health.status === "too_early" || health.status === "not_shown" ? "text-muted-foreground" : "text-foreground",
         )}
         data-testid="health-word"
       >

@@ -45,6 +45,7 @@ const config: Config = {
   			input: 'hsl(var(--input))',
   			ring: 'hsl(var(--ring))',
   			status: {
+  				flourishing: 'hsl(var(--status-flourishing))',
   				active: 'hsl(var(--status-active))',
   				warning: 'hsl(var(--status-warning))',
   				error: 'hsl(var(--status-error))',

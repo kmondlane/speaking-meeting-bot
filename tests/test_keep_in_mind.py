@@ -40,6 +40,16 @@ class Reader:
                 {"text": "Ana has trouble sleeping.", "cites": ids[1:2], "health": True},
                 {"text": "The model didn't say.", "cites": ids[1:2]},
             ],
+            "getting_on": [
+                {"kind": "works", "text": "Ana said yes to a catch-up at once.",
+                 "cites": ids[1:2], "health": False},
+                {"kind": "open", "text": "Ana asked about Sunday.", "cites": ids[4:5],
+                 "health": False},
+                {"kind": "weakness", "text": "Not a kind.", "cites": ids[:1], "health": False},
+                {"kind": "careful", "text": "No source.", "cites": ["m99"], "health": False},
+                {"kind": "careful", "text": "Ana is worn out.", "cites": ids[:1], "health": True},
+                {"kind": "careful", "text": "The model didn't say.", "cites": ids[:1]},
+            ],
             "dates": [
                 {"title": "Ana's birthday", "date": "2026-03-05", "said": "yes, at ten",
                  "yearly": True, "cites": ids[1:2], "health": False},

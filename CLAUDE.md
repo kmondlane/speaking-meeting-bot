@@ -130,8 +130,9 @@ FastAPI Server (app/main.py:7014)
 │       with. Feature route modules import these at the top; don't import
 │       underscore helpers from app/diadi_routes.py (kept only as aliases)
 ├── Keep in mind (app/notes_routes.py, core/partner_notes.py)
-│   └── your own encrypted notes about a partner; what the chat shows comes
-│       with the read (core/chat_analysis.py, "keep_in_mind" and "dates").
+│   └── your own encrypted notes and links about a partner, never read by the
+│       model; what the chat shows comes with the read (core/chat_analysis.py,
+│       "getting_on", "keep_in_mind" and "dates").
 │       core/keep_rules.py: no health facts, and only dates a message gives
 ├── Coming up (app/coming_up_routes.py, core/coming_up.py)
 │   └── one private list across everyone: dates, planned calls, drifting (against

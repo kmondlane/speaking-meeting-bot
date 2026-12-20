@@ -57,6 +57,8 @@ export interface Talk {
   relationshipContext: string;
   /** The name the creator gave their partner, before the partner gives their own. */
   partnerName?: string;
+  /** The creator's id for their partner; none on older calls. */
+  partnerId?: string;
   platform: Platform;
   meetingUrl?: string;
   durationMinutes: number;
@@ -83,6 +85,14 @@ export function talkHref(talk: Pick<Talk, "id" | "inviteToken" | "viewerRole">):
 export function otherPersonName(talk: Pick<Talk, "participants" | "viewerRole">): string | undefined {
   const role: ParticipantRole = talk.viewerRole === "invitee" ? "creator" : "invitee";
   return talk.participants.find((p) => p.role === role)?.name;
+}
+
+/**
+ * The other person's id among your people, for their picture. Only for a call
+ * you started: the id on one you were invited to is its creator's for you.
+ */
+export function otherPersonId(talk: Pick<Talk, "partnerId" | "viewerRole">): string | undefined {
+  return talk.viewerRole === "invitee" ? undefined : talk.partnerId;
 }
 
 /** A talk's name as you see it: the one you were invited to is with its creator. */

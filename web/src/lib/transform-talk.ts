@@ -10,6 +10,7 @@ export function transformTalk(apiTalk: ApiTalk): Talk {
     title: apiTalk.title,
     goal: apiTalk.goal,
     relationshipContext: apiTalk.relationship_context,
+    partnerId: apiTalk.partner_id ?? undefined,
     platform: apiTalk.platform as Talk["platform"],
     meetingUrl: apiTalk.meeting_url,
     durationMinutes: apiTalk.duration_minutes,
