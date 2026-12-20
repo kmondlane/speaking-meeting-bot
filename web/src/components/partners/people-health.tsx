@@ -47,7 +47,8 @@ function mixOf(people: PartnerSummary[]): string[] {
   if (people.length === 0) return ["No one yet"];
   const only = people.length === 1 ? people[0] : undefined;
   if (only) return [STATUS_WORDS[only.health.status]];
-  return STATUSES.map((status) => ({
+  // Someone with no status is counted too, so a circle is never left blank.
+  return [...STATUSES, "not_shown" as const].map((status) => ({
     status,
     count: people.filter((p) => p.health.status === status).length,
   }))
@@ -86,6 +87,7 @@ function headline(partners: PartnerSummary[]): string[] {
   const care = having("needs_care");
   const flourishing = having("flourishing");
   const steady = having("steady");
+  const early = having("too_early");
   const everyone = partners.length > 2 ? "everyone" : naming(partners);
   const sentences: string[] = [];
   if (strained.length > 0) {
@@ -97,19 +99,25 @@ function headline(partners: PartnerSummary[]): string[] {
     sentences.push(`${who} ${care.length === 1 ? "needs" : "need"} care.`);
   }
   if (sentences.length > 0) return sentences;
+  // "The rest" and "everyone" only when that is what they are: someone with
+  // no status isn't early days, nor steady.
+  const withRest = (people: PartnerSummary[], said: number) =>
+    people.length > 0 && said + people.length === partners.length ? "the rest" : naming(people);
+  const tooEarly = (said: number) =>
+    early.length > 0 ? [`It’s too early to tell with ${withRest(early, said)}.`] : [];
   if (flourishing.length > 0) {
     if (flourishing.length === partners.length) return [`Things are flourishing with ${everyone}.`];
     const first = `Things are flourishing with ${naming(flourishing)}.`;
-    if (steady.length === 0) return [first, "It’s too early to tell with the rest."];
+    if (steady.length === 0) return [first, ...tooEarly(flourishing.length)];
     const rest = flourishing.length + steady.length === partners.length && steady.length > 2;
     return [first, `Steady with ${rest ? "everyone else" : naming(steady)}.`];
   }
-  if (steady.length === 0) return [`It’s early days with ${everyone}.`];
   if (steady.length === partners.length) return [`Things are steady with ${everyone}.`];
-  return [
-    `Things are steady with ${naming(steady)}.`,
-    "It’s too early to tell with the rest.",
-  ];
+  if (steady.length > 0) {
+    return [`Things are steady with ${naming(steady)}.`, ...tooEarly(steady.length)];
+  }
+  if (early.length === 0) return ["How things stand with each person"];
+  return [`It’s early days with ${early.length === partners.length ? everyone : naming(early)}.`];
 }
 
 /** A circle's name, a word to a line, to stay clear of the leaves. */
@@ -283,7 +291,8 @@ export function PeopleHealth({
           </h2>
           {early && (
             <p className="mt-1.5 max-w-[52ch] text-sm text-[#4A5148]">
-              A status needs two finished calls you’ve both agreed Diadi can remember.
+              A status needs a chat with some history that Diadi has read, or two finished calls
+              you’ve both agreed Diadi can remember.
             </p>
           )}
         </div>
