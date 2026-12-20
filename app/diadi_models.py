@@ -568,13 +568,53 @@ class HealthReasonModel(BaseModel):
     signal: str = Field(..., description="Which signal this reason comes from")
     tone: str = Field(..., description="'concern', 'positive' or 'info'")
     message: str
+    cites: List[str] = Field(
+        default_factory=list, description="Ids of the messages it rests on, in `quotes`"
+    )
+
+
+class HealthDrifting(BaseModel):
+    """Longer without contact than is usual for the two of you."""
+
+    since: str = Field(..., description="When the silence became unusual")
+    last_at: str = Field(..., description="When you were last in touch")
+    usual_days: float = Field(..., description="Your usual gap between days in touch")
+
+
+class HealthQuote(BaseModel):
+    """A message a reason rests on, as kept now, shortened."""
+
+    from_me: bool
+    sent_at: str
+    text: str
 
 
 class RelationshipHealth(BaseModel):
+    """How things stand (core/health.py). For the person who added someone it
+    is theirs alone and rests on their messages first; `private` says so. On
+    an invite link it is only what the finished calls show."""
+
     status: str = Field(
-        ..., description="'steady', 'needs_care', 'strained' or 'too_early'"
+        ...,
+        description=(
+            "'flourishing', 'steady', 'needs_care', 'strained' or 'too_early'; "
+            "'not_shown' when Diadi gives no status because someone may be at risk"
+        ),
     )
     label: str = Field(..., description="The status in words")
+    reason: Optional[str] = Field(None, description="One plain line on why")
+    basis: str = Field("calls", description="'chat', 'calls', 'chat_and_calls' or 'none'")
+    private: bool = Field(
+        False, description="Only the person asking sees it; the other person never does"
+    )
+    signs: Dict[str, str] = Field(
+        default_factory=dict,
+        description="tone, two_way, rhythm, plans and unresolved, each in a word",
+    )
+    drifting: Optional[HealthDrifting] = None
+    quotes: Dict[str, HealthQuote] = Field(
+        default_factory=dict, description="The messages reasons cite; one person's page only"
+    )
     trend: str = Field(
         ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
     )

@@ -177,7 +177,14 @@ export interface CheckInResponse {
   checked_in: boolean;
 }
 
-export type HealthStatus = "steady" | "needs_care" | "strained" | "too_early";
+/** "not_shown": Diadi gives no status, because someone may be at risk. */
+export type HealthStatus =
+  | "flourishing"
+  | "steady"
+  | "needs_care"
+  | "strained"
+  | "too_early"
+  | "not_shown";
 export type HealthTrend = "improving" | "stable" | "declining" | "not_enough_data";
 export type HealthReasonTone = "concern" | "positive" | "info";
 
@@ -185,6 +192,14 @@ export interface HealthReason {
   signal: string;
   tone: HealthReasonTone;
   message: string;
+  /** Ids of the messages it rests on, in the health's `quotes`. */
+  cites?: string[];
+}
+
+export interface HealthQuote {
+  from_me: boolean;
+  sent_at: string;
+  text: string;
 }
 
 export interface RelationshipHealth {
@@ -194,6 +209,14 @@ export interface RelationshipHealth {
   reasons: HealthReason[];
   talks_considered: number;
   signals: Record<string, number | null>;
+  /** One plain line on why. */
+  reason?: string | null;
+  basis?: "chat" | "calls" | "chat_and_calls" | "none";
+  /** Only the person asking sees it; the other person never does. */
+  private?: boolean;
+  drifting?: { since: string; last_at: string; usual_days: number } | null;
+  /** The messages reasons cite. On one person's page only. */
+  quotes?: Record<string, HealthQuote>;
 }
 
 export interface PartnerTalk {

@@ -59,7 +59,7 @@ from loguru import logger
 
 from core import chat_store, database, keep_rules, personal
 
-VERSION = 7
+VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -301,13 +301,35 @@ SHAPE = (
     'agreed, or called off. When a later message moves it, give the new date and cite that '
     'message. For a yearly date with no year given, use the year the message was sent. An '
     'empty list when there is nothing.\n'
-    'Health rule: every item in "keep_in_mind", "getting_on" and "dates" must carry '
+    '  "standing": {"warm": up to 6 of {"text": one sentence on what was said, "cites": '
+    '[ids], "health": false, or true by the health rule below}: recent moments where one '
+    'of them plainly showed warmth to the other in their own words: thanks, affection, '
+    'encouragement, real interest in the other\'s news, a joke both enjoyed. Each cites '
+    'only the message that holds the warm words. Look separately for up to 3 the reader '
+    'wrote and up to 3 the other person wrote, and give both where both exist. The '
+    'sentence says only what that message says, '
+    '"tense": up to 4 of {"text": one sentence on what was said, "cites": [ids], '
+    '"settled": true only when a later message shows it was put right (an apology taken '
+    'up, a friendly word about it), otherwise false, "settled_cites": [ids of that later '
+    'message], "health": false or true}: moments where the two were sharp with each other, '
+    'or one told the other plainly they were unhappy with them. Not teasing, not sarcasm '
+    'both enjoy, not being fed up with something else (work, traffic, someone else), '
+    '"plans": up to 6 of {"what": a few words, "cites": [ids of the messages where both '
+    'agreed], "outcome": "kept" when a later message shows it happened, "dropped" when a '
+    'later message calls it off and nothing replaces it or shows it didn\'t happen, "ahead" '
+    'when its day hasn\'t come, otherwise "unknown", "outcome_cites": [ids of that later '
+    'message], "health": false or true}: things the two agreed to do together or for each '
+    'other (meet, call, send something). Only what both agreed, never a suggestion nobody '
+    'took up. When unsure of an outcome, "unknown"}. Empty lists when the messages show '
+    'none. This is what was said and done, never a verdict on either person,\n'
+    'Health rule: every item in "keep_in_mind", "getting_on", "dates" and the three lists '
+    'of "standing" must carry '
     '"health", or it is thrown away. It is true when the item is about, or '
     "hints at, anyone's physical or mental health: an illness, an injury, an allergy, a "
     'diet for medical reasons, a pregnancy, a disability, treatment, therapy, medicine, an '
     'appointment for any of these, addiction or recovery; otherwise false. Leave such '
     'items out altogether.\n'
-    'Also leave out of those three lists anyone\'s sexuality, religion, politics, '
+    'Also leave out of those lists anyone\'s sexuality, religion, politics, '
     'immigration status, crimes or money troubles, and any word for a feeling the person '
     'didn\'t use themselves.\n'
     "Rule for goals: a goal names the actual thing from the messages it cites (the trip, "
@@ -455,6 +477,7 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "keep_in_mind": [] if safety else _keep_points(data.get("keep_in_mind"), ids),
         "getting_on": [] if safety else _getting_on(data.get("getting_on"), ids),
         "dates": [] if safety else _dates(data.get("dates"), ids),
+        "standing": _standing(None if safety else data.get("standing"), ids),
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
         "safety": safety,
@@ -514,6 +537,49 @@ def _getting_on(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         if point and item.get("kind") in GETTING_ON_KINDS:
             points.append({**point, "kind": item["kind"]})
     return _with_ids(points[:MAX_GETTING_ON_NEW])
+
+
+PLAN_OUTCOMES = ("kept", "dropped", "ahead", "unknown")
+MAX_MOMENTS = 4
+MAX_WARM = 6
+MAX_PLANS = 6
+
+
+def _standing(item: Any, ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]:
+    """What the read found on how things stand (core/health.py): warm and
+    tense moments and plans, each cited and marked by the model as not about
+    health. core/keep_rules.py checks them against the messages next. A later
+    message said to settle a moment or show a plan's outcome is cited too; one
+    that isn't real leaves the moment unsettled and the outcome unknown."""
+    item = item if isinstance(item, dict) else {}
+
+    def real(cites: Any) -> list[str]:
+        cites = cites if isinstance(cites, list) else []
+        return list(dict.fromkeys(ids[c] for c in cites if isinstance(c, str) and c in ids))[:8]
+
+    def many(key: str, fields: dict[str, int], most: int) -> list[tuple[dict[str, Any], Any]]:
+        out = []
+        for raw in item.get(key) if isinstance(item.get(key), list) else []:
+            if not isinstance(raw, dict) or raw.get("health") is not False:
+                continue
+            point = _point(raw, ids, fields)
+            if point:
+                out.append((point, raw))
+        return out[:most]
+
+    warm = [point for point, _ in many("warm", {"text": 240}, MAX_WARM)]
+    tense = []
+    for point, raw in many("tense", {"text": 240}, MAX_MOMENTS):
+        after = real(raw.get("settled_cites"))
+        tense.append({**point, "settled": raw.get("settled") is True and bool(after), "after": after})
+    plans = []
+    for point, raw in many("plans", {"what": 80}, MAX_PLANS):
+        after = real(raw.get("outcome_cites"))
+        outcome = raw.get("outcome") if raw.get("outcome") in PLAN_OUTCOMES else "unknown"
+        if outcome in ("kept", "dropped") and not after:
+            outcome = "unknown"
+        plans.append({**point, "outcome": outcome, "after": after})
+    return {"warm": warm, "tense": tense, "plans": plans}
 
 
 def _dates(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
@@ -700,7 +766,7 @@ async def _ask(user: str) -> str:
         model=_model(),
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-        max_tokens=4000,
+        max_tokens=4500,
         temperature=0.3,
     )
     return response.choices[0].message.content or ""
@@ -784,6 +850,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         _goal_rules(result, window, name)
         _draft_rules(result, window, name)
         keep_rules.apply(result, window, name)
+        keep_rules.standing(result, window)
         _carry_over(
             result, (await _stored(partner_id) or {}).get("result"), window, messages
         )
@@ -1129,6 +1196,84 @@ async def unhide(partner_id: str, point_id: str) -> bool:
     return bool(cursor.rowcount)
 
 
+async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    """Only these kept messages, decrypted, by id. One kept with another key
+    is left out."""
+    fernet = chat_store._fernet()
+    if fernet is None or not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    cursor = await database.get_db().execute(
+        "SELECT message_id, from_me, sent_at, body FROM chat_messages "
+        f"WHERE partner_id = ? AND message_id IN ({marks})",
+        (partner_id, *ids),
+    )
+    out = {}
+    for message_id, from_me, sent_at, body in await cursor.fetchall():
+        try:
+            text = fernet.decrypt(bytes(body)).decode()
+        except Exception:
+            continue
+        out[message_id] = {
+            "message_id": message_id,
+            "from_me": bool(from_me),
+            "sent_at": sent_at,
+            "text": text,
+        }
+    return out
+
+
+async def standing_for(
+    partner_id: str, times: list[dict[str, Any]]
+) -> Optional[dict[str, Any]]:
+    """What the kept read found on how things stand, for core/health.py:
+    warm and tense moments, plans, and what was raised and not settled. Never
+    asks the model. Opens only the messages those points cite, to hold them to
+    core/keep_rules.py as it is today. `times` is who wrote when (message_id,
+    from_me, sent_at), every kept message. None when there is no read."""
+    stored = await _stored(partner_id)
+    result = (stored or {}).get("result")
+    if not result:
+        return None
+    by_time = {m["message_id"]: m for m in times}
+    kept = _still_true(result, by_time)
+    out: dict[str, Any] = {
+        "safety": kept["safety"],
+        "heated": kept["heated"],
+        "warm": [],
+        "tense": [],
+        "plans": [],
+        "open": [],
+        "quotes": {},
+    }
+    if kept["safety"]:
+        return out
+    found = kept["standing"]
+    points = [p for key in ("warm", "tense", "plans") for p in found[key]]
+    open_points = [p for p in kept.get("getting_on") or [] if p.get("kind") == "open"]
+    cited = {c for p in [*points, *open_points] for c in [*p["cites"], *(p.get("after") or [])]}
+    opened = await open_messages(partner_id, cited)
+
+    def ok(point: dict[str, Any]) -> bool:
+        # A message that can't be opened can't be checked.
+        return all(c in opened for c in point["cites"]) and not keep_rules.sensitive(point, opened)
+
+    for key in ("warm", "tense", "plans"):
+        out[key] = [p for p in found[key] if ok(p)]
+    hidden = await _hidden(partner_id)
+    out["open"] = [
+        p
+        for p in open_points
+        if hidden.isdisjoint(_keep_halves(p["id"]))
+        and all(c in opened for c in p["cites"])
+        and keep_rules.may_show(p, opened)
+        and keep_rules.still_open(p, by_time, kept.get("read_until"))
+    ]
+    shown = {c for key in ("warm", "tense", "plans", "open") for p in out[key] for c in p["cites"]}
+    out["quotes"] = _quotes_of(shown, opened)
+    return out
+
+
 async def _hidden(partner_id: str) -> set[str]:
     cursor = await database.get_db().execute(
         "SELECT suggestion_id FROM chat_suggestion_marks "
@@ -1193,6 +1338,10 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
         out[key] = [p for p in result.get(key) or [] if ok(p)]
     out["heated"] = bool(result.get("heated"))
     out["safety"] = bool(result.get("safety"))
+    standing = result.get("standing") or {}
+    out["standing"] = {
+        key: [p for p in standing.get(key) or [] if ok(p)] for key in ("warm", "tense", "plans")
+    }
     # The guess at the bond lives on the partner once filled in, not here.
     out.pop("relationship", None)
     return out
@@ -1215,6 +1364,10 @@ def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str
     for key in ("next_steps", "moments", "suggestions", *KEPT_KEYS):
         for point in result.get(key) or []:
             cited.update(point["cites"])
+    return _quotes_of(cited, by_id)
+
+
+def _quotes_of(cited: Collection[str], by_id: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {
         c: {
             "from_me": by_id[c]["from_me"],
