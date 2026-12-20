@@ -9,6 +9,11 @@
   line: where the read stands, its insight and first next step. Only for
   the person who brought the chats in. Never asks the model itself, but
   starts a read that should have run and hasn't.
+- GET /people/changes: a short mark that moves whenever anything a status,
+  its reason, the home lines or Coming up rest on changes, such as a message
+  kept by live sync or a read finishing. The screens ask for it often and
+  fetch the rest only when it moves. Opens no message, asks no model and
+  starts no read.
 - GET /partners/{id}/journey: the pair's health status after each linked
   talk, in words. Built from talks, so both people may see it, like the
   status itself. With it, for the owner of the partner alone, when that
@@ -27,8 +32,9 @@ from app.diadi_models import (
     ChatGlances,
     JourneyPoint,
     PartnerJourney,
+    PeopleChanges,
 )
-from core import chat_analysis, goal_proposals, whatsapp_calls
+from core import chat_analysis, goal_proposals, people_changes, whatsapp_calls
 from core.rate_limit import enforce
 
 router = APIRouter(include_in_schema=False)
@@ -96,6 +102,35 @@ async def chat_glances(client_request: Request):
             )
         )
     return ChatGlances(people=people)
+
+
+@router.get("/people/changes", response_model=PeopleChanges)
+async def people_changes_now(client_request: Request):
+    """Whether anything behind your people's statuses changed. Only you see it,
+    and it is only a mark: nothing about anyone can be read from it."""
+    from app.diadi_access import partner_groups
+
+    session_id, account_id = me(client_request)
+    rows = await stored_partners(session_id, account_id)
+    stamp = await people_changes.stamp(rows)
+    # People known from calls: a call ending or being remembered moves their
+    # status. Talk ids are the caller's own.
+    talks = [
+        (
+            t.id,
+            t.status.value,
+            tuple(sorted(t.remembered_by)),
+            len(t.check_ins),
+            tuple(f.status for f in t.follow_ups),
+        )
+        for group in (await partner_groups(session_id, account_id)).values()
+        for t in group
+    ]
+    if talks:
+        import hashlib
+
+        stamp = hashlib.sha256(f"{stamp}{sorted(talks)!r}".encode()).hexdigest()[:20]
+    return PeopleChanges(stamp=stamp)
 
 
 @router.get("/partners/{partner_id}/analysis", response_model=ChatAnalysis)

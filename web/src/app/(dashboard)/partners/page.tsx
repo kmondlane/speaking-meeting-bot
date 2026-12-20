@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus, Users } from "lucide-react";
@@ -9,12 +8,6 @@ import { EmptyState } from "@/components/common";
 import { AccountAvatar } from "@/components/account";
 import { InlineErrorFallback } from "@/components/error";
 import { HealthBadge, PartnerAvatar } from "@/components/partners";
-import {
-  matches,
-  PeopleHealth,
-  STATUS_WORDS,
-  type PeopleFilter,
-} from "@/components/partners/people-health";
 import { listPartners, parseError, shouldRetryQuery } from "@/lib/api";
 
 function formatDate(iso?: string | null): string {
@@ -22,19 +15,11 @@ function formatDate(iso?: string | null): string {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-const EVERYONE: PeopleFilter = { circle: null, status: null };
-
-/** What the list is showing: "Your people", "Family", "Family: strained". */
-function listTitle({ circle, status }: PeopleFilter): string {
-  if (circle && status) return `${circle}: ${STATUS_WORDS[status].toLowerCase()}`;
-  return circle ?? (status ? STATUS_WORDS[status] : "Your people");
-}
-
 /**
- * PartnersPage shows how things are with everyone at a glance, then lists
- * them: everyone you've had a talk with or added yourself, each with how the
- * two of you are doing as a status (not a score) and its trend. Picking a
- * circle or a status above narrows the list.
+ * PartnersPage lists everyone you've had a talk with or added yourself, each
+ * with how the two of you are doing as a status (not a score) and its trend.
+ * Everyone at a glance, as wreaths, is on Home. Statuses stay current by
+ * themselves as messages arrive (hooks/use-people-changes.ts).
  */
 export default function PartnersPage() {
   const { data, isLoading, error, refetch } = useQuery({
@@ -42,10 +27,7 @@ export default function PartnersPage() {
     queryFn: listPartners,
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
-  const [filter, setFilter] = React.useState<PeopleFilter>(EVERYONE);
   const partners = data?.partners ?? [];
-  const shown = partners.filter((partner) => matches(partner, filter));
-  const narrowed = filter.circle !== null || filter.status !== null;
 
   return (
     <div className="page page-wide space-y-6">
@@ -69,10 +51,6 @@ export default function PartnersPage() {
         />
       )}
 
-      {partners.length > 0 && (
-        <PeopleHealth partners={partners} filter={filter} onFilter={setFilter} />
-      )}
-
       {!(data && partners.length === 0) && (
         <section aria-labelledby="people-list-title" className="space-y-4">
           <div className="flex items-start justify-between gap-3">
@@ -81,20 +59,16 @@ export default function PartnersPage() {
                 id="people-list-title"
                 className="font-serif text-xl font-semibold leading-tight md:text-2xl"
               >
-                {listTitle(filter)}
+                Your people
               </h2>
-              {narrowed && (
-                <button
-                  type="button"
-                  onClick={() => setFilter(EVERYONE)}
+              {partners.length > 0 && (
+                <Link
+                  href="/hub"
                   className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-secondary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  Show everyone
-                </button>
+                  Everyone at a glance, on Home
+                </Link>
               )}
-              <p className="sr-only" role="status">
-                {narrowed ? `${shown.length} of ${partners.length} people shown` : ""}
-              </p>
             </div>
             <Link
               href="/partners/new"
@@ -115,12 +89,9 @@ export default function PartnersPage() {
           {error && (
             <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
           )}
-          {narrowed && shown.length === 0 && (
-            <p className="text-sm text-muted-foreground">No one here right now.</p>
-          )}
-          {shown.length > 0 && (
+          {partners.length > 0 && (
             <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
-              {shown.map((partner) => (
+              {partners.map((partner) => (
                 <li key={partner.id}>
                   <Link
                     href={`/partners/${partner.id}`}

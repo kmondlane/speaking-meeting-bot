@@ -1,0 +1,73 @@
+"""Whether anything behind people's statuses changed, cheaply.
+
+A status (core/health.py) is worked out again on every request from the kept
+read and from who wrote when, so the server never holds a stale one. The
+screens do: Home, People, a person's page and Coming up each keep what they
+last fetched. Live sync (core/live_sync.py) keeps new messages and starts a
+new read without anyone asking, so those screens need a way to find out.
+
+`stamp` is that way: a short fingerprint of what a status, its reason, the
+chat lines on Home and Coming up rest on, for the people one person added.
+The screens ask for it every few seconds and fetch again only when it moved.
+
+It opens no message, asks no model and starts no read, so asking for it
+often costs a handful of indexed reads and never a read of a chat. It says
+nothing about anyone either: an opaque hash, for the owner alone.
+
+What goes in:
+
+- each person's row (name, relationship, tags: the circles of the wreath);
+- how many messages are kept and the newest one, as live sync keeps them;
+- where the chat's import stands;
+- where the read stands: running, kept or failed, and when;
+- WhatsApp calls received (core/whatsapp_calls.py);
+- the hour, since a silence becomes drifting as time passes with no message.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import datetime, timezone
+from typing import Iterable, Optional
+
+from core import database
+
+
+def _marks(ids: list[str]) -> str:
+    return ", ".join("?" for _ in ids)
+
+
+async def stamp(partner_ids: Iterable[str], now: Optional[datetime] = None) -> str:
+    """A fingerprint of everything a status for these people rests on."""
+    from core import chat_analysis
+
+    ids = sorted(set(partner_ids))
+    now = now or datetime.now(timezone.utc)
+    digest = hashlib.sha256(now.strftime("%Y-%m-%dT%H").encode())
+    if not ids:
+        return digest.hexdigest()[:20]
+    db = database.get_db()
+    marks = _marks(ids)
+    queries = (
+        f"SELECT id, name, relationship_context, tags, updated_at FROM partners "
+        f"WHERE id IN ({marks}) ORDER BY id",
+        f"SELECT partner_id, COUNT(*), MAX(sent_at) FROM chat_messages "
+        f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
+        f"SELECT partner_id, status, messages, newest_at, finished_at FROM chat_imports "
+        f"WHERE partner_id IN ({marks}) ORDER BY partner_id",
+        f"SELECT partner_id, status, fingerprint, analysed_at, attempted_at, "
+        f"body IS NOT NULL FROM chat_analyses WHERE partner_id IN ({marks}) "
+        f"ORDER BY partner_id",
+        f"SELECT partner_id, COUNT(*), MAX(at) FROM whatsapp_calls "
+        f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
+    )
+    for query in queries:
+        cursor = await db.execute(query, ids)
+        for row in await cursor.fetchall():
+            digest.update(repr(tuple(row)).encode())
+        digest.update(b"|")
+    # A read under way shows as "reading" on Home; its end is a new status.
+    for partner_id in ids:
+        if chat_analysis.running(partner_id):
+            digest.update(f"running:{partner_id}".encode())
+    return digest.hexdigest()[:20]

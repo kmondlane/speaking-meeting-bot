@@ -1739,20 +1739,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("main").get_by_role("link", name=re.compile("Eli"))).to_be_visible(timeout=WAIT)
 
     async def sees_everyone_at_a_glance():
-        # Partners opens with a circle for each kind of relationship, drawn as
-        # a wreath, above the list. A circle or a status narrows the list.
-        await alice.goto(f"{WEB}/partners")
+        # Home opens with a circle for each kind of relationship, drawn as a
+        # wreath, above the list of people. A circle or a status narrows it.
+        await alice.goto(f"{WEB}/hub")
         health = alice.get_by_test_id("people-health")
         await expect(health).to_contain_text("It’s early days with", timeout=WAIT)
         assert "%" not in await health.inner_text()
         people = alice.get_by_role("region", name="Your people")
-        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+        await expect(people.get_by_test_id("person-Eli")).to_be_visible()
         await expect(people.get_by_role("link", name="Add someone")).to_be_visible()
         family = health.get_by_role("button", name=re.compile("^Family:"))
         await family.click()
         family_list = alice.get_by_role("region", name="Family", exact=True)
-        await expect(family_list.get_by_role("link", name=re.compile("Dana"))).to_be_visible()
-        await expect(family_list.get_by_role("link", name=re.compile("Eli"))).to_have_count(0)
+        await expect(family_list.get_by_test_id("person-Dana")).to_be_visible()
+        await expect(family_list.get_by_test_id("person-Eli")).to_have_count(0)
         statuses = health.get_by_role("group", name="Filter by status")
         await expect(statuses.get_by_role("button", name=re.compile("^Steady"))).to_be_disabled()
         await statuses.get_by_role("button", name=re.compile("^Too early to tell")).click()
@@ -1761,7 +1761,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         ).to_be_visible()
         await _midshot(alice, walk, "people-health")
         await alice.get_by_role("button", name="Show everyone").click()
-        await expect(people.get_by_role("link", name=re.compile("Eli"))).to_be_visible()
+        await expect(people.get_by_test_id("person-Eli")).to_be_visible()
+        # People is the list alone now; the wreaths are on Home.
+        await alice.goto(f"{WEB}/partners")
+        await expect(alice.get_by_role("heading", name="Your people")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_test_id("people-health")).to_have_count(0)
 
     async def reads_danas_chat_for_alice_alone():
         # Home shows what Diadi noticed in a line, for Alice alone, with the
@@ -1937,17 +1941,24 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the
         # chat Alice brought in, Diadi suggests what she could write next.
         # Only she sees it, and she sends it herself. The chat needs a few
-        # more messages first; they arrive by live sync.
-        dana = "15550100021@c.us"
-        whatsapp_message(dana, "Yes please!", from_me=True)
-        whatsapp_message(dana, "Lemon or chocolate?")
-        whatsapp_message(dana, "Lemon", from_me=True)
-        whatsapp_message(dana, "Lemon it is.")
-        whatsapp_message(dana, "Are we still on for 11 on Sunday?")
-
-        # Home: the reason in a line and the action on Dana's card.
+        # more messages first; they arrive by live sync while Home is open.
         await alice.goto(f"{WEB}/hub")
         card = alice.get_by_test_id("person-Dana")
+        await expect(card).to_be_visible(timeout=WAIT)
+        dana = "15550100021@c.us"
+        # Home finds out without a reload (hooks/use-people-changes.ts): the
+        # statuses, the wreaths and the chat lines are fetched again.
+        async with alice.expect_response(
+            lambda r: r.url.endswith("/partners") and r.request.method == "GET", timeout=60_000
+        ):
+            whatsapp_message(dana, "Yes please!", from_me=True)
+            whatsapp_message(dana, "Lemon or chocolate?")
+            whatsapp_message(dana, "Lemon", from_me=True)
+            whatsapp_message(dana, "Lemon it is.")
+            whatsapp_message(dana, "Are we still on for 11 on Sunday?")
+
+        # Home: the reason in a line and the action on Dana's card, with no
+        # reload since the messages came.
         await expect(card.get_by_test_id("person-suggestion")).to_contain_text(
             "Dana asked if Sunday is still on", timeout=60_000
         )
@@ -2313,7 +2324,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice brings in two people from her WhatsApp chats", brings_people_in)
     await walk.step("Alice syncs Dana again and adds an export for older messages", fills_in_danas_history)
     await walk.step("Diadi reads Dana's chat for Alice alone, citing each point", reads_danas_chat_for_alice_alone)
-    await walk.step("Partners shows everyone at a glance, and a circle or a status narrows the list", sees_everyone_at_a_glance)
+    await walk.step("Home shows everyone at a glance, and a circle or a status narrows the list", sees_everyone_at_a_glance)
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)

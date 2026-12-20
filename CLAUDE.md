@@ -138,6 +138,10 @@ FastAPI Server (app/main.py:7014)
 │   └── one private list across everyone: dates, planned calls, drifting (against
 │       the pair's own rhythm, never a fixed number of days), open threads and
 │       new insights. The web page orders it, by the reader's own calendar
+├── Statuses stay current (core/people_changes.py, GET /people/changes)
+│   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
+│       polls it from the dashboard layout and refetches partners, glances,
+│       analysis, journey and coming-up together when it moves. Never reads a chat
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
@@ -165,7 +169,7 @@ Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui
 web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
-│   │   ├── hub/page.tsx       # Main hub with active/recent talks
+│   │   ├── hub/page.tsx       # Home: the people wreaths, your people, active talk
 │   │   ├── talks/new/         # Talk creation wizard
 │   │   └── talks/[id]/        # Talk detail & live room
 │   │       ├── page.tsx       # Talk detail/recap page

@@ -906,6 +906,11 @@ export interface ChatGlances {
   people: ChatGlance[];
 }
 
+/** An opaque mark that moves when anything behind a status changes. */
+export interface PeopleChanges {
+  stamp: string;
+}
+
 export interface JourneyPoint {
   talk_id: string;
   created_at: string;

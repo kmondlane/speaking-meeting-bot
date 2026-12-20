@@ -2,20 +2,27 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, PenLine, Phone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActiveTalkCard, PeopleList, Welcome } from "@/components/hub";
 import { InlineErrorFallback } from "@/components/error";
+import { EVERYONE, PeopleHealth, type PeopleFilter } from "@/components/partners/people-health";
 import { getChatGlances, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
 
 /**
- * HubPage is home: the people you care about and how each pair is doing
- * come first; what's live, starting something and a link to your calls sit
- * beside them. A new account with nobody and no talks gets the welcome instead.
+ * HubPage is home: how things stand with everyone at a glance (the wreaths),
+ * then the people you care about and how each pair is doing; what's live,
+ * starting something and a link to your calls sit beside them. Picking a
+ * circle or a status in the wreaths narrows the list. A new account with
+ * nobody and no talks gets the welcome instead.
+ *
+ * Statuses, the wreaths and the chat lines stay current by themselves as
+ * messages arrive: hooks/use-people-changes.ts fetches them again whenever
+ * anything they rest on moved.
  */
 export default function HubPage() {
   const { data, isLoading, error, refetch } = useQuery({
@@ -34,33 +41,24 @@ export default function HubPage() {
   });
   const partners = partnersQuery.data?.partners ?? [];
 
-  // What Diadi kept from each chat, in a line; asked again while any chat
-  // is still being read, so a line appears when its read finishes.
+  // What Diadi kept from each chat, in a line. New messages and a read
+  // finishing are picked up by usePeopleChanges, which fetches these and the
+  // statuses again together. Only a chat still being brought in is asked
+  // about more often, since its import isn't a change until it is done.
   const hasChats = partners.some((partner) => partner.source !== "talk");
   const glancesQuery = useQuery({
     queryKey: ["chat-glances"],
     queryFn: getChatGlances,
     enabled: hasChats,
     retry: false,
-    // Chats stay current by themselves, so the lines on home can change
-    // while it is open: look again now and then.
     refetchInterval: (query) =>
-      query.state.data?.people.some((p) => p.read === "reading" || p.read === null) ? 3000 : 30_000,
+      query.state.data?.people.some((p) => p.read === null) ? 3000 : false,
   });
   const glances = React.useMemo(
     () => Object.fromEntries((glancesQuery.data?.people ?? []).map((g) => [g.partner_id, g])),
     [glancesQuery.data],
   );
-  // A read that just finished may have filled in a relationship too.
-  const reading = glancesQuery.data?.people.filter((p) => p.read === "reading").length ?? 0;
-  const queryClient = useQueryClient();
-  const wasReading = React.useRef(0);
-  React.useEffect(() => {
-    if (reading < wasReading.current) {
-      void queryClient.invalidateQueries({ queryKey: ["partners"], exact: true });
-    }
-    wasReading.current = reading;
-  }, [reading, queryClient]);
+  const [filter, setFilter] = React.useState<PeopleFilter>(EVERYONE);
 
   const talks = data || [];
 
@@ -117,11 +115,18 @@ export default function HubPage() {
     <div className="page page-wide">
       <HubHeader />
 
-      {/* On a laptop: your people on the left, the rest on the right. On a
-          phone: a talk that is live or ready first, then people. */}
-      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
+      {/* On a laptop: everyone at a glance across the top, then your people
+          on the left and the rest on the right. On a phone: a talk that is
+          live or ready first, then everyone at a glance, then people. */}
+      <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-10">
+        {partners.length > 0 && (
+          <div className="order-2 min-w-0 lg:order-none lg:col-span-2 lg:row-start-1">
+            <PeopleHealth partners={partners} filter={filter} onFilter={setFilter} />
+          </div>
+        )}
+
         {primaryActiveTalk && (
-          <div className="order-1 min-w-0 lg:order-none lg:col-start-2 lg:row-start-1">
+          <div className="order-1 min-w-0 lg:order-none lg:col-start-2 lg:row-start-2">
             <h2 className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">
               Active Call
             </h2>
@@ -129,9 +134,14 @@ export default function HubPage() {
           </div>
         )}
 
-        <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-1">
+        <div className="order-3 min-w-0 lg:order-none lg:col-start-1 lg:row-span-2 lg:row-start-2">
           {partners.length > 0 ? (
-            <PeopleList partners={partners} glances={glances} />
+            <PeopleList
+              partners={partners}
+              glances={glances}
+              filter={filter}
+              onFilter={setFilter}
+            />
           ) : (
             <NoPeopleYet />
           )}
@@ -139,8 +149,8 @@ export default function HubPage() {
 
         <div
           className={cn(
-            "order-3 min-w-0 space-y-6 lg:sticky lg:top-10 lg:order-none lg:col-start-2",
-            primaryActiveTalk ? "lg:row-start-2" : "lg:row-span-2 lg:row-start-1",
+            "order-4 min-w-0 space-y-6 lg:sticky lg:top-10 lg:order-none lg:col-start-2",
+            primaryActiveTalk ? "lg:row-start-3" : "lg:row-span-2 lg:row-start-2",
           )}
         >
           <StartTalkCard />
