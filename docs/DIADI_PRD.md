@@ -886,14 +886,21 @@ The proposal that stood here is now built as one model
 - Open: the legal read on analysing the other person's messages (Kris's),
   which covers this status as it does the insights
 
+**Decided on 2026-12-20:**
+- Diadi is described as for all five kinds of relationship, with a couple as
+  the first example (DIADI_STRATEGY.md, section 13.6, item 15)
+- The main measure is "Steps that helped"; calls are not limited by number
+  on any tier (DIADI_STRATEGY.md, section 13.6, item 20)
+- Research figures checked against press coverage only are not quoted until
+  the originals are checked (docs/diadi-relationship-health-research.md)
+- The health model's deploy waits on the legal read. Until a second run on
+  real chats shows its reads agree, the status goes to Kris only
+  (docs/diadi-health-model.md)
+
 **Open:**
-- Who to describe Diadi to first: one kind of relationship, or all of them
-  (DIADI_STRATEGY.md, section 13.6, item 15)
-- How success is measured and what is charged for, now that calls are rare
-  (DIADI_STRATEGY.md, section 13.6, item 20)
-- Research for the everyday case is collected in
-  docs/diadi-relationship-health-research.md, with questions for user tests
-  (its section 8)
+- The legal read on analysing the other person's messages (Kris's)
+- How to ask whether a message helped, a target for the measure, the
+  prices, and what the free tier is limited by
 
 **Earlier:**
 - Authentication approach (email link, SSO, or internal only)

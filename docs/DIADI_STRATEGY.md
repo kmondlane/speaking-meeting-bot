@@ -1083,7 +1083,7 @@ SESSION END
 
 | Tier | Price | Includes | Target |
 |------|-------|----------|--------|
-| **Free** | $0 | Your people and their pages, goals and follow-ups, a monthly allowance of suggested messages, 2 calls/month (30 min each) | Getting to a first step that helped |
+| **Free** | $0 | Your people and their pages, goals and follow-ups, a monthly allowance of suggested messages, calls (30 min each, not limited by number) | Getting to a first step that helped |
 | **Essential** | $15/month | Suggested messages and chat reading without the monthly allowance, unlimited calls with summaries, preparation | Someone working on one or more relationships |
 | **Plus** | $25/month | Essential for both people in a pair, and memory across their calls if both agree | Pairs doing this together |
 | **Annual Essential** | $120/year ($10/mo) | Same as Essential, annual commitment | Value seekers |
@@ -1096,7 +1096,7 @@ SESSION END
 - **Don't steer by price.** Running out of one path shouldn't push someone to the other when it's the wrong one for the moment.
 - **Losing a plan never locks away what's yours.** People, goals and past calls stay readable.
 
-**Why change the tiers**: version 1.0 sold sessions, so someone who mostly writes had nothing to pay for and nothing to come back to. Calls cost the most to run (a bot, speech and voice for the whole call), so the free limit on calls stays.
+**Why change the tiers**: version 1.0 sold sessions, so someone who mostly writes had nothing to pay for and nothing to come back to. Calls cost the most to run (a bot, speech and voice for the whole call). Even so, calls are not limited by number (decided 2026-12-20): they happen when things are at their worst, and a limit would meet people at that moment. What limits the free tier instead is open (13.6, item 20).
 
 **Pricing Rationale**:
 - **vs. Therapy** ($150-300/session): 10-20x more accessible; available when needed. Not a replacement for it
@@ -1140,7 +1140,7 @@ SESSION END
 
 ### 10.1 North Star Metric
 
-> **Status: proposal, not decided.** Version 1.0's north star was "Conversations that felt better": the percentage of facilitated conversations that both people rate as better than they would have been without facilitation, with a target of >80%. Whether "Steps that helped" replaces it is an open question (13.5).
+> **Status: decided 2026-12-20 as the main measure; no target yet.** Version 1.0's north star was "Conversations that felt better": the percentage of facilitated conversations that both people rate as better than they would have been without facilitation, with a target of >80%. "Steps that helped" replaces it (13.5, 13.6 item 20).
 
 **"Steps that helped"**: of the relationships people are active in this month, the percentage where someone took at least one step and said it helped.
 
@@ -1371,20 +1371,22 @@ Pre-launch verification:
     - *Open*: The size of the free message allowance, and whether Plus covers two accounts
 
 13. **North star**: Does "Steps that helped" (10.1) replace "Conversations that felt better"?
-    - *Open*: The definition itself, and how to ask whether a message helped, which isn't built
+    - *Decided (2026-12-20)*: yes, it replaces it, and the call measure stays as one part
+    - *Open*: how to ask whether a message helped, which isn't built
 
 ### 13.6 Opened by Version 1.3
 
-Items 14, 16, 17 and 19 were decided on 2026-12-19. Items 15, 18 and 20 are open.
+Items 14, 16, 17 and 19 were decided on 2026-12-19, and items 15, 18 and 20 on 2026-12-20. What is still to do under each is marked.
 
 14. **Relationship health without a call**: the pair's status comes only from calls and check-ins that both people agreed Diadi may remember. Someone who never has a call sees "Too early to tell" for everyone, under a product positioned on relationship health.
     - *Decided*: calls are for when things are dire or very serious and will be rare in a good relationship, so how things stand has to rest on more than calls
     - *Built as a draft, not shipped*: one health model (docs/diadi-health-model.md). A private status for the person who added someone, from their messages first, with calls as extra evidence. Five statuses in words, each with a reason. "Too early to tell" is shown, and only when there is barely any chat
     - *Still open*: the legal read on analysing the other person's messages
 
-15. **Who to describe Diadi to first** (open): when Diadi is described to people who haven't used it (a landing page, an invitation to test it, a first sentence said aloud), does it name one kind of relationship first, such as couples, or say "the relationships that matter to you" and list them all? The app treats the five types the same either way. Section 4 keeps version 1.0's order, which was drawn up for the call.
+15. **Who to describe Diadi to first**: when Diadi is described to people who haven't used it (a landing page, an invitation to test it, a first sentence said aloud), does it name one kind of relationship first, such as couples, or say "the relationships that matter to you" and list them all? The app treats the five types the same either way. Section 4 keeps version 1.0's order, which was drawn up for the call.
     - *Why it matters*: one kind is easier to find people for and to write for; all five is truer to the product but harder to make specific
-    - *This week's user tests can inform it*: which relationships people bring in first (research page, section 8)
+    - *Decided (2026-12-20)*: all five kinds, "the relationships that matter to you", with a couple as the first example given. No landing page or invitation has been written to this yet
+    - *User tests can still change the example*: which relationships people bring in first (research page, section 8)
 
 16. **The word "mediation"**: used here for what the call does. It is also a profession, with legal meaning in some places.
     - *Decided*: the app says "facilitator" and "call". "Mediation" stays in strategy, and goes into marketing only after a legal read
@@ -1392,17 +1394,19 @@ Items 14, 16, 17 and 19 were decided on 2026-12-19. Items 15, 18 and 20 are open
 17. **"Partners" in the navigation**: the list holds friends, family and colleagues too.
     - *Decided and done*: it is called "People"
 
-18. **Evidence for the everyday case** (open): sections 1.2 and 2 quote figures about conflict and avoided conversations only, and section 5 has no everyday personas.
+18. **Evidence for the everyday case**: sections 1.2 and 2 quote figures about conflict and avoided conversations only, and section 5 has no everyday personas.
     - *Done*: published research is collected in [diadi-relationship-health-research.md](diadi-relationship-health-research.md), with what each finding was checked against
+    - *Decided (2026-12-20)*: none of the figures marked "secondary" there is quoted anywhere, in these documents or outside them, until its original has been checked
     - *Still needed*: the originals behind the figures marked "secondary" there, and what early users say, before sections 2 and 5 are rewritten. Nothing has been added to those sections
 
 19. **Vision line**:
     - *Decided*: "Look after the relationships that matter to you." The conversations people have been avoiding are still part of the vision, not the whole of it (1.1)
 
-20. **How success is measured, and what is charged for** (open; both are also in 13.5). Calls being rare bears on both:
+20. **How success is measured, and what is charged for** (both are also in 13.5). Calls being rare bears on both:
     - *The main measure* (10.1): version 1.0's was the share of calls that felt better than usual. If most people seldom or never have a call, that measure is silent about most of what Diadi does. Version 1.2 proposed "Steps that helped", which counts messages as well as calls; how to ask whether a message helped isn't built
-    - *Pricing* (9.4): the proposal limits the free tier partly by number of calls. If calls happen when things are at their worst, a limit on calls meets people at that moment. The alternative is to leave calls unmetered, or lightly metered, and charge for something used every day
-    - Neither is decided here
+    - *Pricing* (9.4): the proposal limited the free tier partly by number of calls. If calls happen when things are at their worst, a limit on calls meets people at that moment. The alternative is to leave calls unmetered, or lightly metered, and charge for something used every day
+    - *Decided (2026-12-20)*: the main measure is "Steps that helped" (10.1), with the call measure kept as one part of it. Calls are not limited by number on any tier (9.4)
+    - *Still open*: how to ask whether a message helped, which isn't built; a target; the prices themselves, which are untested; and what the free tier is limited by now that it isn't calls
 
 ---
 

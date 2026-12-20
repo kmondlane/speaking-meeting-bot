@@ -35,8 +35,8 @@ The second person in a call is a user too: they arrive by an invite link,
 without an account, and must be able to understand what a facilitated call is
 and say yes or no.
 
-*(open)* Who Diadi is described to first: one kind of relationship, such as
-couples, or all five (strategy, 13.6, item 15).
+When Diadi is described to someone new, it is for all five, with a couple as
+the first example (decided 2026-12-20; strategy, 13.6, item 15).
 
 ## Product Purpose
 
@@ -60,9 +60,11 @@ going well they are rare, and some pairs never have one. Nothing in the
 product treats "no calls" as something missing.
 
 **Success.** For a call: at least 80% of pairs rate it 4 out of 5 or higher,
-with fewer than 3 interventions in 30 minutes. *(open)* For everything else
-no measure is decided; "Steps that helped" is proposed (strategy, 10.1 and
-13.6, item 20). Pricing is also open.
+with fewer than 3 interventions in 30 minutes. For everything: "Steps that
+helped", the share of active relationships where someone took a step and
+said it helped (decided 2026-12-20; strategy, 10.1). *(open)* No target yet,
+and asking whether a message helped isn't built. Calls are not limited by
+number on any tier; prices are untested and *(open)*.
 
 ## Positioning
 
@@ -174,8 +176,9 @@ predictions about a relationship.
   docs/diadi-health-model.md, docs/diadi-relationship-health.md.
 - Published research on the everyday case, with how far each finding was
   checked: docs/diadi-relationship-health-research.md. Several figures were
-  checked against press coverage only. It is evidence about the problem, not
-  that Diadi helps.
+  checked against press coverage only, and those are not to be quoted until
+  the originals are checked (decided 2026-12-20). It is evidence about the
+  problem, not that Diadi helps.
 - The strategy's market figures (sections 1.2 and 2) are about conflict and
   avoided conversations and date from version 1.0.
 - One private run of the health model on the owner's own chats (2026-12-19).
