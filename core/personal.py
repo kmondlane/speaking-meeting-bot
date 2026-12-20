@@ -94,6 +94,14 @@ def telling_words(text: str, name: str = "") -> set[str]:
     return out
 
 
+def words_in(text: str) -> set[str]:
+    return set(_WORD.findall(text.casefold()))
+
+
+def same_word(a: str, b: str) -> bool:
+    return _same(a, b)
+
+
 def _same(a: str, b: str) -> bool:
     """The same word, or two forms of it ("climb", "climbing")."""
     short, long = sorted((a, b), key=len)
