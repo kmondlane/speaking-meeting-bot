@@ -998,8 +998,9 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
     ]
     latest = talks[-1]
     held = [at for at in map(_held_at, talks) if at]
+    calls = assess(remembered) if remembered else not_remembered()
     if seen is not None:
-        seen.update(calls=assess(remembered) if remembered else None, held=held)
+        seen.update(calls=calls, held=held)
     # The relationship context is the creator's own framing, so only talks you
     # started supply it.
     started = [t for t in talks if role(t) == "creator"]
@@ -1010,7 +1011,7 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
         talk_count=len(held),
         last_talk_at=max(held, default=None),
         # What the calls show. For someone you added, _standing replaces it.
-        health=_health_model(assess(remembered) if remembered else not_remembered()),
+        health=_health_model(calls),
         you_remember=role(latest) in latest.remembered_by,
         remembered_talks=len(remembered),
         unread_follow_ups=sum(_unread_for(t, role(t)) for t in talks),
