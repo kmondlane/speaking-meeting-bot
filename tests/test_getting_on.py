@@ -105,7 +105,14 @@ def test_what_may_be_said():
 
 
 def test_the_same_thing_is_shown_once():
-    window = [{"message_id": "a", "from_me": False, "text": "Text before ringing. Tea, not coffee"}]
+    window = [
+        {
+            "message_id": "a",
+            "from_me": False,
+            "sent_at": "2026-12-01T10:00:00+00:00",
+            "text": "Text before ringing. Tea, not coffee",
+        }
+    ]
     result = {
         "getting_on": [{"kind": "reach", "text": "Ana likes a text before ringing.", "cites": ["a"]}],
         "keep_in_mind": [
