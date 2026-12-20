@@ -59,7 +59,7 @@ from loguru import logger
 
 from core import chat_store, database, keep_rules, personal
 
-VERSION = 6
+VERSION = 7
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
 SUGGESTION_KINDS = ("reply", "thanks", "follow_through", "reach_out", "repair", "ask_talk")
 # When the last exchange is an argument, only these: text is for mending and
@@ -74,6 +74,14 @@ MAX_KEEP = 20
 # Dates people mentioned, likewise.
 MAX_DATES_NEW = 8
 MAX_DATES = 20
+# What can help the reader get on with them, likewise: something that went down
+# well, something that bothered them, how they like to be in touch, and what
+# was raised and not settled.
+GETTING_ON_KINDS = ("works", "careful", "reach", "open")
+MAX_GETTING_ON_NEW = 6
+MAX_GETTING_ON = 12
+# The kinds of point shown under Keep in mind, which can each be put away.
+KEPT_KEYS = ("getting_on", "keep_in_mind", "dates")
 # How the bond can be tagged, as on the "Add someone" screen.
 RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Friend")
 # The most recent messages the model reads, and at most this many characters.
@@ -257,16 +265,35 @@ SHAPE = (
     'together."), "cites": [ids]} or null. Only when the messages make it plain; never a '
     'guess from a name. This is how they are related, not a label about the person.\n'
     '  "keep_in_mind": up to 8 of {"text": one short sentence (under 20 words) on '
-    'something about the other person worth remembering, "cites": [ids]}. Only what they '
+    'something about the other person worth remembering, "cites": [ids], "health": false, '
+    'or true by the health rule below}. Only what they '
     'said about themselves or plainly showed: what they like or can\'t stand, the people '
     'and things that matter to them, what they are busy with, how they asked to be treated. '
     'Useful for being considerate a month from now. Leave out plans, appointments and '
     'anything tied to a date, jokes, what others said about them, guesses, and anything '
     'they asked to keep secret. An empty list when there is nothing,\n'
+    '  "getting_on": up to 6 of {"kind": one of "works" (something the reader said or did '
+    'that the other person plainly welcomed), "careful" (something the other person said '
+    'bothered them, asked the reader to stop, or that a tense moment started from), "reach" '
+    '(how or when they like to be in touch, such as a message rather than a call), "open" '
+    '(something either of them raised that the messages never settle), "text": one short '
+    'sentence (under 25 words) the reader can use next time, "cites": [ids], "health": false, or true by the health rule '
+    'below}: what helps '
+    'the reader get on with this person. Say what happened and what follows from it ("Ana '
+    'asked for a day\'s notice when plans change"), not what kind of person they are or what '
+    'they feel. It is for being considerate, never for getting them to agree, finding a weak '
+    'spot or winning. "works", "careful" and "reach" rest on the other person\'s own words, '
+    'never only on what the reader wrote. For "open", read to the end first: a question '
+    'answered, a plan settled or a choice made in any later message is not open. When a '
+    'later message changes something, only the later one counts. Say each thing once: '
+    'what is here is left out of "keep_in_mind". Leave out jokes, sarcasm, things said in '
+    'anger, guesses and anything they asked to keep secret. An empty list when the '
+    'messages show nothing this specific,\n'
     '  "dates": up to 8 of {"title": a few words on what it is and whose (like "Maya\'s '
     'recital"), "date": "YYYY-MM-DD", "said": the exact words in a cited message that give '
     'the date, copied as written, "yearly": true for a birthday, an anniversary or anything '
-    'else that comes round every year on the same date, otherwise false, "cites": [ids]}: '
+    'else that comes round every year on the same date, otherwise false, "cites": [ids], "health": false, or true '
+    'by the health rule below}: '
     'dates either of them mentioned that matter to the other person or to both. Each '
     'message starts with the day and time it was sent, in UTC: work out words like "next '
     'Friday" from that. Only when the messages make the day plain. Leave out anything '
@@ -274,11 +301,15 @@ SHAPE = (
     'agreed, or called off. When a later message moves it, give the new date and cite that '
     'message. For a yearly date with no year given, use the year the message was sent. An '
     'empty list when there is nothing.\n'
-    'Every item in "keep_in_mind" and "dates" also has "health": true when it is about, or '
+    'Health rule: every item in "keep_in_mind", "getting_on" and "dates" must carry '
+    '"health", or it is thrown away. It is true when the item is about, or '
     "hints at, anyone's physical or mental health: an illness, an injury, an allergy, a "
     'diet for medical reasons, a pregnancy, a disability, treatment, therapy, medicine, an '
     'appointment for any of these, addiction or recovery; otherwise false. Leave such '
     'items out altogether.\n'
+    'Also leave out of those three lists anyone\'s sexuality, religion, politics, '
+    'immigration status, crimes or money troubles, and any word for a feeling the person '
+    'didn\'t use themselves.\n'
     "Rule for goals: a goal names the actual thing from the messages it cites (the trip, "
     "the class, the place, the person, the plan) and something to do about it, so it could "
     'only be about these two people. Never a goal that fits anyone, like "Spend more time '
@@ -299,7 +330,8 @@ DRAFTS_SHAPE = (
     "reader's part or names the moment, and offers to talk it through out loud), "
     '"ask_talk" (a disagreement or a hard decision for both of them is open, not an '
     'everyday plan like a day or a place: a short message asking for a time to talk), "reason": one sentence saying what was said and when, "draft": the '
-    'message itself, "goal": for "repair" and "ask_talk" a goal for that talk in the '
+    'message itself, with a gap such as [yes or no] or [the blue one or the red one] '
+    'wherever it would answer a question only the reader can answer, "goal": for "repair" and "ask_talk" a goal for that talk in the '
     "reader's words (under 15 words), otherwise null, \"cites\": [ids]}. An empty list "
     "when nothing is open.\n"
     '  "heated": true when the most recent exchange is an argument still going, '
@@ -321,7 +353,9 @@ DRAFTS_SHAPE = (
     "- Honest and plain. Claim nothing the messages don't show: no made-up plans, places, "
     "times, memories or feelings. Something only planned or talked about hasn't happened: "
     "never write as if it had. Where the draft needs something only the reader knows, "
-    "leave a gap in square brackets, like [day].\n"
+    "leave a gap in square brackets, like [day]. When they asked the reader to choose, "
+    "agree or say yes or no, the answer is the reader's: write [yes or no] or [which one], "
+    "never an answer of your own.\n"
     "- Never bring up anyone's health, unless the reader is replying to a message that "
     "does.\n"
     "- The reason says what was written, never how anyone feels.\n"
@@ -419,6 +453,7 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "moments": many("moments", {"title": 80, "text": 300}, 6),
         "relationship": _relationship(data.get("relationship"), ids),
         "keep_in_mind": [] if safety else _keep_points(data.get("keep_in_mind"), ids),
+        "getting_on": [] if safety else _getting_on(data.get("getting_on"), ids),
         "dates": [] if safety else _dates(data.get("dates"), ids),
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
@@ -442,7 +477,7 @@ def _keep_id(point: dict[str, Any], shared: bool = False) -> str:
             # "Dinner" put away once isn't every dinner.
             words += "\n" + point["date"]
     else:
-        kind, words = "keep", _words(point["text"])
+        kind, words = "getting on" if "kind" in point else "keep", _words(point["text"])
     rests_on = kind + "\n" + "\n".join(sorted(point["cites"]))
     if shared:
         rests_on += "\n" + words
@@ -466,6 +501,19 @@ def _keep_points(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         if isinstance(item, dict) and item.get("health") is False
     ]
     return _with_ids([p for p in points if p][:MAX_KEEP_NEW])
+
+
+def _getting_on(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
+    """Cited points on getting on with the person, of a kind Diadi shows,
+    that the model says aren't about health."""
+    points = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or item.get("health") is not False:
+            continue
+        point = _point(item, ids, {"text": 240})
+        if point and item.get("kind") in GETTING_ON_KINDS:
+            points.append({**point, "kind": item["kind"]})
+    return _with_ids(points[:MAX_GETTING_ON_NEW])
 
 
 def _dates(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
@@ -494,27 +542,31 @@ def _carry_over(
     """Keep what an earlier read found to keep in mind once its messages are
     too old for this one to see: a read covers only the latest messages, and
     what matters about someone doesn't stop mattering. What this read could
-    still see and left out is dropped. So is anything the health rule would
+    still see and left out is dropped. So is anything the rules would
     not let in today (`messages`: every kept message, to check it against)."""
     if result["safety"]:
         return
     seen = {m["message_id"] for m in window}
     by_id = {m["message_id"]: m for m in messages or []}
     for key, words, most in (
+        ("getting_on", "text", MAX_GETTING_ON),
         ("keep_in_mind", "text", MAX_KEEP),
         ("dates", "title", MAX_DATES),
     ):
         # Said again since, or a date that moved: the newer one stands.
-        again = {_words(p[words]) for p in result[key]}
+        found = result.get(key) or []
+        again = {_words(p[words]) for p in found}
         older = [
             p
             for p in (before or {}).get(key) or []
             if not any(c in seen for c in p["cites"]) and _words(p[words]) not in again
         ]
-        older = [p for p in older if keep_rules.clear_of_health(p, by_id)]
+        older = [p for p in older if keep_rules.may_show(p, by_id)]
+        # Whether something old was settled since, this read can't say.
+        older = [p for p in older if p.get("kind") != "open"]
         if key == "dates":
             older = [p for p in older if keep_rules.still_ahead(p)]
-        result[key] = (result[key] + older)[:most]
+        result[key] = (found + older)[:most]
 
 
 def _with_way(
@@ -648,7 +700,7 @@ async def _ask(user: str) -> str:
         model=_model(),
         response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-        max_tokens=3000,
+        max_tokens=4000,
         temperature=0.3,
     )
     return response.choices[0].message.content or ""
@@ -731,7 +783,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         result = parse(answer, ids)
         _goal_rules(result, window, name)
         _draft_rules(result, window, name)
-        keep_rules.apply(result, window)
+        keep_rules.apply(result, window, name)
         _carry_over(
             result, (await _stored(partner_id) or {}).get("result"), window, messages
         )
@@ -994,15 +1046,17 @@ async def read(
         "current": not changed,
         "analysed_at": stored["analysed_at"],
         "result": shown,
-        "quotes": _quotes(result, by_id),
+        "quotes": _quotes(shown, by_id),
     }
 
 
 async def _shown_keep(
     partner_id: str, kept: dict[str, Any], by_id: dict[str, Any]
-) -> dict[str, list[dict[str, Any]]]:
-    """What to keep in mind and the dates, without what was put away, anything
-    about health and dates that are over."""
+) -> dict[str, Any]:
+    """What helps in getting on, what to keep in mind and the dates, without
+    what was put away, anything core/keep_rules.py wouldn't let in and what is
+    over or settled. And the insight at the top of the page, held to the same
+    rules; none when someone may be at risk."""
     hidden = await _hidden(partner_id)
     out = {
         key: [
@@ -1010,12 +1064,23 @@ async def _shown_keep(
             for p in kept[key]
             if hidden.isdisjoint(_keep_halves(p["id"]))
             # Checked again here, so a change to the rule covers kept reads too.
-            and keep_rules.clear_of_health(p, by_id)
+            and keep_rules.may_show(p, by_id)
         ]
-        for key in ("keep_in_mind", "dates")
+        for key in KEPT_KEYS
     }
     out["dates"] = [p for p in out["dates"] if keep_rules.still_ahead(p)]
-    return out
+    # The card at the top of the page already offers to answer these.
+    offered = {c for s in kept.get("suggestions") or [] for c in s["cites"]}
+    out["getting_on"] = [
+        p
+        for p in out["getting_on"]
+        if p["kind"] != "open"
+        or (offered.isdisjoint(p["cites"]) and keep_rules.still_open(p, by_id, kept.get("read_until")))
+    ]
+    insight = kept.get("insight")
+    if insight and (kept.get("safety") or not keep_rules.may_show(insight, by_id)):
+        insight = None
+    return {**out, "insight": insight}
 
 
 async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1039,7 +1104,7 @@ async def hide(partner_id: str, point_id: str) -> bool:
     """Put away one thing to keep in mind, for good. False when the kept read
     has no such thing: only what Diadi showed can be put away."""
     result = (await _stored(partner_id) or {}).get("result") or {}
-    known = {p["id"] for key in ("keep_in_mind", "dates") for p in result.get(key) or []}
+    known = {p["id"] for key in KEPT_KEYS for p in result.get(key) or []}
     if point_id not in known:
         return False
     db = database.get_db()
@@ -1050,6 +1115,18 @@ async def hide(partner_id: str, point_id: str) -> bool:
     )
     await db.commit()
     return True
+
+
+async def unhide(partner_id: str, point_id: str) -> bool:
+    """Bring back something put away. False when it wasn't."""
+    db = database.get_db()
+    cursor = await db.execute(
+        "DELETE FROM chat_suggestion_marks WHERE partner_id = ? AND action = 'hidden' "
+        "AND suggestion_id IN (?, ?)",
+        (partner_id, *_keep_halves(point_id)),
+    )
+    await db.commit()
+    return bool(cursor.rowcount)
 
 
 async def _hidden(partner_id: str) -> set[str]:
@@ -1112,7 +1189,7 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out = dict(result)
     for key in ("insight", "focus", "summary", "proposed_goal"):
         out[key] = result.get(key) if ok(result.get(key)) else None
-    for key in ("next_steps", "moments", "suggestions", "keep_in_mind", "dates"):
+    for key in ("next_steps", "moments", "suggestions", *KEPT_KEYS):
         out[key] = [p for p in result.get(key) or [] if ok(p)]
     out["heated"] = bool(result.get("heated"))
     out["safety"] = bool(result.get("safety"))
@@ -1121,20 +1198,28 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     return out
 
 
+def _short(text: str, most: int = 240) -> str:
+    """A long message cut at a word, and marked as cut."""
+    if len(text) <= most:
+        return text
+    return text[:most].rsplit(None, 1)[0] + "…"
+
+
 def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The cited messages, as kept now, shortened."""
+    """The messages behind what is shown, as kept now, shortened. Never those
+    behind a point that was put away or may not be shown."""
     cited: set[str] = set()
     for key in ("insight", "focus", "summary", "proposed_goal"):
         if result.get(key):
             cited.update(result[key]["cites"])
-    for key in ("next_steps", "moments", "suggestions", "keep_in_mind", "dates"):
+    for key in ("next_steps", "moments", "suggestions", *KEPT_KEYS):
         for point in result.get(key) or []:
             cited.update(point["cites"])
     return {
         c: {
             "from_me": by_id[c]["from_me"],
             "sent_at": by_id[c]["sent_at"],
-            "text": by_id[c]["text"][:240],
+            "text": _short(by_id[c]["text"]),
         }
         for c in cited
         if c in by_id

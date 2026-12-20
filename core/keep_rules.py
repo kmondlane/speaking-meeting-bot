@@ -1,6 +1,6 @@
 """What may go in Keep in mind, whatever the model answered.
 
-Two rules, checked here on the read's answer (core/chat_analysis.py):
+Checked here on the read's answer (core/chat_analysis.py):
 
 - No health facts, until the legal question about analysing the other
   person's messages is answered (Kris, 2026-12-18). The model is told to
@@ -14,6 +14,16 @@ Two rules, checked here on the read's answer (core/chat_analysis.py):
   after that message is left out: message times are kept in UTC, so "today"
   and "tomorrow" can be a day off for the reader, and they are over too soon
   to be worth keeping. So is a weekday that doesn't match the date.
+- Nothing else the law treats as sensitive (sexuality, religion, politics,
+  crime) nor immigration or money trouble, and nothing told in confidence.
+- What was said, not what someone is or feels: no labels, and a feeling only
+  in the person's own word. A fact about them rests on a message of theirs.
+- No number the messages don't give and no link: a message could be written
+  to put one here.
+- "Still open" is dropped once anyone has written since the read, or after
+  OPEN_DAYS: it may well have been settled.
+
+These lists are English, like the health one, and likewise back up the prompt.
 """
 
 from __future__ import annotations
@@ -21,6 +31,8 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
+
+from core import personal
 
 # Days between the message and a date worth keeping.
 SOONEST_DAYS = 2
@@ -67,6 +79,48 @@ _HEALTH = re.compile(
     re.IGNORECASE,
 )
 
+_PRIVATE = re.compile(
+    r"\b("
+    r"gay|lesbian|bisexual|bi|queer|trans|transgender|nonbinary|non-binary|closeted|"
+    r"sexual\w*|sex|porn\w*|affair|"
+    r"religio\w*|muslim\w*|islam\w*|christian\w*|catholic\w*|jewish|judaism|hindu\w*|sikh\w*|"
+    r"atheis\w*|ramadan|lent|mosque|synagogue|church|pray\w*|"
+    r"vot(?:e|es|ed|ing)|politic\w*|tory|tories|labour party|republican\w*|democrats?|brexit|"
+    r"visa|visas|immigra\w*|asylum|deport\w*|undocumented|"
+    r"arrest\w*|convict\w*|prison|jail|shoplift\w*|criminal\w*|probation|"
+    r"broke|debt\w*|bankrupt\w*|overdraft|redundan\w*|payday"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_SECRET = re.compile(
+    r"\b(don'?t (?:tell|say anything|mention)|do not tell|between (?:us|you and me)|"
+    r"keep (?:it|this|that) (?:to yourself|quiet|secret|between)|(?:it'?s|is) a secret|"
+    r"not out (?:at|to)|haven'?t told|nobody knows|no one knows)\b",
+    re.IGNORECASE,
+)
+
+# What someone is, rather than what they said or did.
+_LABEL = re.compile(
+    r"\b(avoidant|toxic|narciss\w*|insecur\w*|needy|clingy|manipulat\w*|controlling|jealous\w*|"
+    r"possessive|passive[- ]aggressive|gasl\w*|abusive|selfish|lazy|immature|dramatic|"
+    r"oversensitive|too sensitive|codependent|stubborn|unreliable|dishonest|weakness\w*|"
+    r"vulnerab\w*|trauma\w*)\b",
+    re.IGNORECASE,
+)
+
+_FEELING = re.compile(
+    r"\b(feel(?:s|ing|ings)?|felt|upset\w*|hurt\w*|ang(?:er|ry)|annoy\w*|irritat\w*|frustrat\w*|"
+    r"sad|sadness|lonely|stress\w*|overwhelm\w*|worr\w*|afraid|scared|ashamed|embarrass\w*|"
+    r"guilt\w*|disappoint\w*|resent\w*|trusts?|trusting)\b",
+    re.IGNORECASE,
+)
+
+_LINK = re.compile(r"https?:|www\.|\b[\w-]+\.(?:com|net|org|io|co|app|me|example)\b", re.IGNORECASE)
+
+# How long something raised and not settled is worth calling open.
+OPEN_DAYS = 45
+
 _WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -105,29 +159,72 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
     return not named or day.weekday() in named
 
 
-def clear_of_health(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
-    """Whether neither a point's words nor the messages it rests on (those
-    among by_id) touch on health. Checked when a read is made, again when an
-    older point is carried into a newer read, and again when it is shown, so
-    a word added to the list later also covers what was kept before."""
-    words = point.get("text") or point.get("title") or ""
-    return not about_health(words, *(by_id[c]["text"] for c in point["cites"] if c in by_id))
+def _apostrophes(text: str) -> str:
+    """Phones write ’ where the lists below have '."""
+    return text.replace("\u2019", "'")
 
 
-def apply(result: dict[str, Any], window: list[dict[str, Any]]) -> None:
+def may_show(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
+    """Whether a point may be kept: its words and the messages it rests on
+    (those among by_id), against every rule but the date's own. Checked when a
+    read is made, again when an older point is carried into a newer read, and
+    again when it is shown, so a word added to a list later also covers what
+    was kept before."""
+    words = _apostrophes(point.get("text") or point.get("title") or "")
+    cited = [by_id[c] for c in point["cites"] if c in by_id]
+    said = [_apostrophes(m["text"]) for m in cited]
+    if about_health(words, *said) or _LABEL.search(words) or _LINK.search(words):
+        return False
+    if any(_PRIVATE.search(t) or _SECRET.search(t) for t in (words, *said)):
+        return False
+    if "date" in point:
+        return True
+    if said and personal.made_up_number(words, said):
+        return False
+    theirs = [t for m, t in zip(cited, said, strict=True) if not m.get("from_me")]
+    if cited and not theirs and point.get("kind") != "open":
+        return False
+    own_words = " ".join(theirs).casefold()
+    return all(m.group(0).casefold()[:4] in own_words for m in _FEELING.finditer(words))
+
+
+def apply(result: dict[str, Any], window: list[dict[str, Any]], name: str = "") -> None:
     """Drop what may not be kept from a new read's points and dates."""
     by_id = {m["message_id"]: m for m in window}
 
     def cited(point: dict[str, Any]) -> list[dict[str, Any]]:
         return [by_id[c] for c in point["cites"] if c in by_id]
 
-    def healthy(point: dict[str, Any]) -> bool:
-        return clear_of_health(point, by_id)
-
-    result["keep_in_mind"] = [p for p in result["keep_in_mind"] if healthy(p)]
-    dates = [p for p in result["dates"] if healthy(p) and _plain_date(p, cited(p))]
+    for key in ("getting_on", "keep_in_mind"):
+        result[key] = [p for p in result.get(key) or [] if may_show(p, by_id)]
+    # The same thing under two headings is shown once.
+    result["keep_in_mind"] = [
+        fact
+        for fact in result["keep_in_mind"]
+        if not any(
+            set(fact["cites"]) & set(p["cites"])
+            and personal.names_something(fact["text"], [p["text"]], name)
+            for p in result["getting_on"]
+        )
+    ]
+    dates = [p for p in result["dates"] if may_show(p, by_id) and _plain_date(p, cited(p))]
     # The words were only needed for the check.
     result["dates"] = [{k: v for k, v in p.items() if k != "said"} for p in dates]
+
+
+def still_open(
+    point: dict[str, Any],
+    by_id: dict[str, Any],
+    read_until: Optional[str],
+    today: Optional[date] = None,
+) -> bool:
+    """Whether something left open may still be: raised lately, and nobody has
+    written since the read that found it."""
+    if read_until and any(m["sent_at"] > read_until for m in by_id.values()):
+        return False
+    cited = [_sent(by_id[c]) for c in point["cites"] if c in by_id]
+    today = today or datetime.now(timezone.utc).date()
+    return bool(cited) and (today - max(cited)).days <= OPEN_DAYS
 
 
 def still_ahead(point: dict[str, Any], today: Optional[date] = None) -> bool:
