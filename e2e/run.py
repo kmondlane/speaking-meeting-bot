@@ -1865,6 +1865,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.keyboard.press("Escape")
         await expect(said).to_have_count(0)
         if walk.name == "desktop":
+            await alice.mouse.move(0, 0)
             await leaves.last.hover()
             await expect(said).to_contain_text(f"{day['messages']} message")
         # The wreaths moved to People; Coming up is here, and has no tab.
