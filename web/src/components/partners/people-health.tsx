@@ -30,6 +30,27 @@ export function circlesOf(partner: PartnerSummary): string[] {
   return types.length > 0 ? types : [EVERYONE_ELSE];
 }
 
+/**
+ * The circles to draw: only the kinds of relationship someone is in, so a
+ * type nobody has doesn't show (nor its filter). Someone with two types is
+ * in both. When nobody has a type yet, everyone is in the one circle, and
+ * it is called "Everyone", since there is no one else to set them apart from.
+ */
+export function circlesFor(
+  partners: PartnerSummary[],
+): { name: string; label: string; people: PartnerSummary[] }[] {
+  const all = [...TYPES, EVERYONE_ELSE]
+    .map((name) => ({
+      name,
+      label: name,
+      people: partners.filter((p) => circlesOf(p).includes(name)),
+    }))
+    .filter(({ people }) => people.length > 0);
+  const only = all.length === 1 ? all[0] : undefined;
+  if (only && only.name === EVERYONE_ELSE) return [{ ...only, label: "Everyone" }];
+  return all;
+}
+
 export interface PeopleFilter {
   circle: string | null;
   status: HealthStatus | null;
@@ -48,10 +69,18 @@ export function narrowed({ circle, status }: PeopleFilter): boolean {
   return circle !== null || status !== null;
 }
 
-/** What a list under the wreath is showing: "Family", "Family: strained". */
-export function listTitle({ circle, status }: PeopleFilter, everyone: string): string {
-  if (circle && status) return `${circle}: ${STATUS_WORDS[status].toLowerCase()}`;
-  return circle ?? (status ? STATUS_WORDS[status] : everyone);
+/**
+ * What a list under the wreath is showing: "Family", "Family: strained". The
+ * circle goes by the name the wreath gives it, from `partners`.
+ */
+export function listTitle(
+  { circle, status }: PeopleFilter,
+  everyone: string,
+  partners: PartnerSummary[] = [],
+): string {
+  const name = circle && (circlesFor(partners).find((c) => c.name === circle)?.label ?? circle);
+  if (name && status) return `${name}: ${STATUS_WORDS[status].toLowerCase()}`;
+  return name || (status ? STATUS_WORDS[status] : everyone);
 }
 
 /** ["Steady"], or ["1 steady", "1 strained"]: the mix, never just the worst. */
@@ -252,15 +281,14 @@ export function PeopleHealth({
   onFilter: (filter: PeopleFilter) => void;
 }) {
   const { circle, status } = filter;
-  const circles = React.useMemo(() => {
-    const named = TYPES.map((name) => ({
-      name,
-      people: partners.filter((p) => circlesOf(p).includes(name)),
-    }));
-    const rest = partners.filter((p) => circlesOf(p).includes(EVERYONE_ELSE));
-    return rest.length > 0 ? [...named, { name: EVERYONE_ELSE, people: rest }] : named;
-  }, [partners]);
+  const circles = React.useMemo(() => circlesFor(partners), [partners]);
   const open = circles.find(({ name }) => name === circle);
+  // The people fetched again (someone added, or retagged) and the circle
+  // that was picked has nobody in it now: it's gone, so show everyone.
+  const gone = circle !== null && !open;
+  React.useEffect(() => {
+    if (gone) onFilter({ ...filter, circle: null });
+  }, [gone, filter, onFilter]);
   const found = React.useCallback(
     (partner: PartnerSummary) => !status || partner.health.status === status,
     [status],
@@ -330,7 +358,7 @@ export function PeopleHealth({
           <div className="mx-auto mb-7 mt-5 w-56 duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
             <Wreath people={open.people} found={found} initials big>
               <span className="flex flex-col items-center font-serif text-2xl font-semibold leading-tight">
-                <Name>{open.name}</Name>
+                <Name>{open.label}</Name>
               </span>
               {/* A longer mix doesn't fit in the ring; the statuses below count it. */}
               {mixOf(open.people).length <= 2 && (
@@ -350,7 +378,7 @@ export function PeopleHealth({
           open ? "hidden" : "flex",
         )}
       >
-        {circles.map(({ name, people }) => {
+        {circles.map(({ name, label, people }) => {
           const on = circle === name;
           const faded = (circle !== null && !on) || (status !== null && !people.some(found));
           const body = (
@@ -370,12 +398,11 @@ export function PeopleHealth({
                       circles.length > 5
                         ? "xl:text-[15px] xl:leading-5"
                         : "lg:text-[13px] xl:text-lg xl:leading-tight",
-                      (faded || people.length === 0) && "text-[#566052]",
-                      people.length > 0 &&
-                        "underline decoration-[#2C5640]/50 decoration-1 underline-offset-4",
+                      faded && "text-[#566052]",
+                      "underline decoration-[#2C5640]/50 decoration-1 underline-offset-4",
                     )}
                   >
-                    <Name>{name}</Name>
+                    <Name>{label}</Name>
                   </span>
                 </Wreath>
               </span>
@@ -386,25 +413,21 @@ export function PeopleHealth({
           );
           return (
             <li key={name} className="w-1/3 min-w-0 lg:w-auto lg:flex-1 lg:basis-0">
-              {people.length > 0 ? (
-                <button
-                  ref={(element) => {
-                    tiles.current[name] = element;
-                  }}
-                  type="button"
-                  aria-pressed={on}
-                  aria-label={`${name}: ${mixOf(people).join(", ").toLowerCase()}`}
-                  onClick={() => move(on ? null : name)}
-                  className={cn(
-                    "flex h-full w-full flex-col rounded-[20px] pb-2 transition-colors duration-200 hover:bg-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                    on && "bg-white/60 hover:bg-white/60",
-                  )}
-                >
-                  {body}
-                </button>
-              ) : (
-                <div className="pb-2">{body}</div>
-              )}
+              <button
+                ref={(element) => {
+                  tiles.current[name] = element;
+                }}
+                type="button"
+                aria-pressed={on}
+                aria-label={`${label}: ${mixOf(people).join(", ").toLowerCase()}`}
+                onClick={() => move(on ? null : name)}
+                className={cn(
+                  "flex h-full w-full flex-col rounded-[20px] pb-2 transition-colors duration-200 hover:bg-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  on && "bg-white/60 hover:bg-white/60",
+                )}
+              >
+                {body}
+              </button>
             </li>
           );
         })}
