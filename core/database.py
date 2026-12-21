@@ -1013,6 +1013,19 @@ async def set_partner_photo(partner_id: str, data: bytes, content_type: str, now
     await db.commit()
 
 
+async def fill_partner_photo(partner_id: str, data: bytes, content_type: str, now: str) -> bool:
+    """Save a picture only for someone who has none, so one chosen meanwhile
+    stays. Returns whether it was saved."""
+    db = get_db()
+    cursor = await db.execute(
+        "UPDATE partners SET photo = ?, photo_type = ?, updated_at = ? "
+        "WHERE id = ? AND photo IS NULL",
+        (data, content_type, now, partner_id),
+    )
+    await db.commit()
+    return cursor.rowcount > 0
+
+
 async def get_partner_photo(partner_id: str) -> Optional[tuple[bytes, str]]:
     db = get_db()
     cursor = await db.execute(
