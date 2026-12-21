@@ -1048,6 +1048,8 @@ export interface LatestMessage {
  * comes with the person and what to keep in mind with the read. */
 export interface WriteContext {
   chat: "none" | "kept";
+  /** Their number in digits, or null when Diadi doesn't know it. */
+  whatsapp_number: string | null;
   /** The read shows someone may be at risk: nothing is recommended. */
   at_risk: boolean;
   messages: LatestMessage[];

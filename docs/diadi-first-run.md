@@ -341,8 +341,10 @@ person win. What follows from that is built:
   or say what you want to say and get a draft; check how a message might
   land; then copy it or open WhatsApp with it written. Works for people
   added by hand too, from the person's own words alone.
-- **Diadi never sends.** WhatsApp opens with the text written and the
-  person picks the chat; Diadi never puts a phone number in a link.
+- **Diadi never sends.** WhatsApp opens at your chat with them, with the
+  text written, and you press send. Their number is in that one link (Kris,
+  2026-12-21), only for the person who brought the chat in. When Diadi
+  doesn't know the number, WhatsApp opens with the text and you pick the chat.
 
 The limits, in the prompt and again in code:
 

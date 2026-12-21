@@ -1682,9 +1682,12 @@ class WriteContext(BaseModel):
     your open goals with them.
 
     chat: none (no kept chat) or kept. at_risk: the read shows someone may
-    be at risk, so nothing is recommended."""
+    be at risk, so nothing is recommended. whatsapp_number: their number, in
+    digits, so your own WhatsApp opens at your chat with them; None when
+    Diadi doesn't know it."""
 
     chat: str = "none"
+    whatsapp_number: Optional[str] = None
     at_risk: bool = False
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)

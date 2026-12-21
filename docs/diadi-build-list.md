@@ -37,7 +37,8 @@ judgment call that is Kris's to make.
   messages of the people you bring in, encrypted on its server, and analyses them for
   you. Only you see the analysis. Remove someone and Diadi deletes their messages."
   Never "end-to-end", "on your device" or "only patterns".
-- **Phone numbers are personal data**: never in logs, errors or URLs. Show "Number
+- **Phone numbers are personal data**: never in logs, errors or URLs
+  (except the wa.me link that opens your own chat with someone from Write). Show "Number
   ending 1234" at most, and only to the WhatsApp owner.
 - **Rehearsal and role-play are in** (Kris: "Build rehearsal too").
 
