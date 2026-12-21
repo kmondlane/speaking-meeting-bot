@@ -171,6 +171,10 @@ FastAPI Server (app/main.py:7014)
 ├── WhatsApp pictures (core/profile_pictures.py)
 │   └── the server fills in missing pictures after an import and with each live
 │       sync sweep; never replaces one the owner chose
+├── Files and reactions (core/chat_media.py, core/chat_reactions.py)
+│   └── files counted by kind, never opened; message text leaves chat_store with
+│       "[attachment]" for any of them, so the model never learns the kind.
+│       Reactions: contact in core/health.py, never tone, never to the model
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)

@@ -8,7 +8,8 @@
   WAHA_WEBHOOK_HMAC_KEY get in; with no key set, none do. A message in a
   pair's group becomes a note; one in a one-to-one chat Diadi keeps for its
   owner makes Diadi read that chat again (core/live_sync.py). A call from
-  someone whose chat is kept goes on their timeline (core/whatsapp_calls.py).
+  someone whose chat is kept goes on their timeline (core/whatsapp_calls.py),
+  and an emoji reaction in a kept chat is kept (core/chat_reactions.py).
 - GET /whatsapp/status: whether this Diadi's WhatsApp number is linked, for
   the account page. Says nothing about anyone's number.
 - GET /whatsapp/link, POST /whatsapp/link/start, GET /whatsapp/link/qr:
@@ -24,7 +25,7 @@ import json
 import os
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from app.diadi_models import (
     ManagedPerson,
@@ -34,6 +35,7 @@ from app.diadi_models import (
     ChatExportResult,
     ChatExportUpload,
     ChatHistory,
+    ChatShared,
     TalkAccessRequest,
     WhatsAppChatChoice,
     WhatsAppChatList,
@@ -165,6 +167,16 @@ async def whatsapp_webhook(request: Request):
             # A 500, so WAHA sends it again: nothing else would find this call.
             logger.warning(f"[WHATSAPP] Couldn't keep a call: {type(exc).__name__}")
             raise HTTPException(status_code=500, detail="Couldn't keep the call") from None
+        return {"ok": True, "outcome": outcome}
+    if event.get("event") == "message.reaction":
+        from core import chat_reactions
+
+        try:
+            outcome = await chat_reactions.on_event(event)
+        except Exception as exc:
+            # As for a call: nothing else would find this reaction.
+            logger.warning(f"[WHATSAPP] Couldn't keep a reaction: {type(exc).__name__}")
+            raise HTTPException(status_code=500, detail="Couldn't keep the reaction") from None
         return {"ok": True, "outcome": outcome}
     outcome = await whatsapp_service.handle_event(event)
     if outcome == "note added":
@@ -551,7 +563,7 @@ async def _may_sync(client_request: Request) -> bool:
 
 
 async def _history(row: dict, client_request: Request) -> ChatHistory:
-    from core import chat_store, live_sync
+    from core import chat_media, chat_store, live_sync
 
     (record,) = await chat_store.get_imports([row["id"]]) or [None]
     from_phone = chat_store.partner_chat_id(row) is not None
@@ -559,7 +571,7 @@ async def _history(row: dict, client_request: Request) -> ChatHistory:
     kept = await chat_store.messages_for(row["id"]) if record else []
     latest = kept[-1] if kept else None
     return ChatHistory(
-        latest_text=latest["text"][:140] if latest else None,
+        latest_text=chat_media.shown(latest)[:140] if latest else None,
         latest_from_me=latest["from_me"] if latest else None,
         latest_at=latest["sent_at"] if latest else None,
         enabled=enabled,
@@ -579,6 +591,28 @@ async def partner_chat_history(partner_id: str, client_request: Request):
     """How much of your chat with this person Diadi keeps, and from when."""
     row = await _history_partner(partner_id, client_request)
     return await _history(row, client_request)
+
+
+@router.get("/partners/{partner_id}/history/shared", response_model=ChatShared)
+async def partner_chat_shared(
+    partner_id: str,
+    client_request: Request,
+    tz: str = Query("UTC", max_length=64, description="Your time zone, as Europe/London"),
+):
+    """How many photos, videos, voice notes, stickers, documents and reactions
+    each of you sent, in all and by day."""
+    import pytz
+
+    from core import chat_media, chat_reactions, chat_store
+
+    row = await _history_partner(partner_id, client_request)
+    try:
+        zone = pytz.timezone(tz)
+    except (pytz.UnknownTimeZoneError, ValueError):
+        raise HTTPException(status_code=422, detail="Unknown time zone") from None
+    messages = await chat_store.messages_for(row["id"])
+    reactions = await chat_reactions.times_for(row["id"], [m["message_id"] for m in messages])
+    return chat_media.counts(messages, reactions, zone)
 
 
 @router.post("/partners/{partner_id}/history/sync", response_model=ChatHistory, status_code=202)

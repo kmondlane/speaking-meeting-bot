@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
-from core import chat_analysis, chat_store, database
+from core import chat_analysis, chat_media, chat_store, database
 
 MAX_GOAL_CHARS = 200
 QUOTE_CHARS = 240
@@ -120,20 +120,21 @@ async def _quotes(partner_id: str, ids: set[str]) -> dict[str, dict[str, Any]]:
         return {}
     marks = ",".join("?" for _ in ids)
     cursor = await database.get_db().execute(
-        "SELECT message_id, from_me, sent_at, body FROM chat_messages "
+        "SELECT message_id, from_me, sent_at, body, media FROM chat_messages "
         f"WHERE partner_id = ? AND message_id IN ({marks})",
         (partner_id, *ids),
     )
     out = {}
-    for message_id, from_me, sent_at, body in await cursor.fetchall():
+    for message_id, from_me, sent_at, body, media in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
             continue  # kept with another key
+        media = media or chat_media.kind_of_text(text)
         out[message_id] = {
             "from_me": bool(from_me),
             "sent_at": sent_at,
-            "text": text[:QUOTE_CHARS],
+            "text": chat_media.plain(text, media)[:QUOTE_CHARS],
         }
     return out
 

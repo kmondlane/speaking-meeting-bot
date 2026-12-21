@@ -19,6 +19,10 @@ forget has no row in chat_imports and stays forgotten; words left out are
 left out as always (chat_store.keep). Nothing here reads a chat nobody
 picked.
 
+A chat brought in before Diadi counted files and reactions is read in full
+once more, a few per sweep, for what its messages say of them. That asks the
+model nothing.
+
 After new messages are kept, Diadi's read of the chat is made again, at most
 once every chat_analysis.REREAD_SECONDS per chat.
 
@@ -44,6 +48,8 @@ LIVE_MESSAGES = 200
 # After an event, wait this long for the burst to finish, then look once.
 QUIET_SECONDS = 4.0
 SWEEP_MINUTES = 10.0
+# Chats read in full again per sweep, for files and reactions.
+DETAILS_PER_SWEEP = 3
 
 _pending: dict[str, asyncio.Task] = {}
 # Looks past their quiet wait and reading the phone. Kept apart from _pending
@@ -52,6 +58,9 @@ _looking: dict[str, set[asyncio.Task]] = {}
 # The phone's "last message" time for a chat when it was last looked at, so
 # a message that isn't kept (a word left out) doesn't cause a look per sweep.
 _looked: dict[str, str] = {}
+# Chats this server already tried to read in full again, so one that keeps
+# failing doesn't hold up the others.
+_detailed: set[str] = set()
 _loop_task: Optional[asyncio.Task] = None
 _checked_at: Optional[str] = None
 
@@ -231,14 +240,18 @@ async def refresh(partner_id: str, chat_id: str) -> int:
     gateway = whatsapp_gateway.get_gateway()
     if gateway is None or not enabled() or chat_store.import_running(partner_id):
         return 0
-    if not await chat_store.get_imports([partner_id]):
+    imported = await chat_store.get_imports([partner_id])
+    if not imported:
         return 0  # forgotten, or the person was removed
-    messages = await gateway.chat_messages(chat_id, LIVE_MESSAGES)
+    in_full = not imported[0]["detailed"]
+    messages = await gateway.chat_messages(
+        chat_id, chat_store.MESSAGES_PER_CHAT if in_full else LIVE_MESSAGES
+    )
     # Forgotten or removed while the phone answered: keep nothing.
     if not await chat_store.get_imports([partner_id]):
         return 0
     before = len(await chat_store.messages_for(partner_id))
-    if not await chat_store.keep(partner_id, messages):
+    if not await chat_store.keep(partner_id, messages, in_full):
         return 0
     added = len(await chat_store.messages_for(partner_id)) - before
     if added > 0:
@@ -285,6 +298,16 @@ async def sweep() -> int:
                 _looked[partner_id] = chat.last_at
                 nudge(partner_id, chat_id, delay=0)
                 looked += 1
+    waiting = [
+        (partner_id, chat_id)
+        for chat_id, partner_ids in kept.items()
+        for partner_id in partner_ids
+        if partner_id not in _detailed and not (imports.get(partner_id) or {}).get("detailed")
+    ]
+    for partner_id, chat_id in waiting[:DETAILS_PER_SWEEP]:
+        _detailed.add(partner_id)
+        nudge(partner_id, chat_id, delay=0)
+        looked += 1
     return looked
 
 
@@ -327,6 +350,7 @@ def forget(partner_id: str) -> None:
         if task is not None and task is not asyncio.current_task():
             task.cancel()
     _looked.pop(partner_id, None)
+    _detailed.discard(partner_id)
 
 
 async def wait() -> None:
@@ -340,4 +364,5 @@ def reset_for_tests() -> None:
     _pending.clear()
     _looking.clear()
     _looked.clear()
+    _detailed.clear()
     _checked_at = None

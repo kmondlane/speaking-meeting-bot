@@ -21,6 +21,7 @@ from typing import Optional
 
 import pytz
 
+from core.chat_media import kind_of_text
 from core.whatsapp_gateway import ChatMessage
 
 # The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
@@ -218,5 +219,6 @@ def to_messages(
         repeats[same] = repeats.get(same, 0) + 1
         key = f"{stamp[:16]}|{int(from_me)}|{body}|{repeats[same]}"
         digest = hashlib.sha256(key.encode()).hexdigest()
-        out.append(ChatMessage(f"x_{digest[:32]}", from_me, stamp, body))
+        media = kind_of_text(body)
+        out.append(ChatMessage(f"x_{digest[:32]}", from_me, stamp, body, media))
     return out

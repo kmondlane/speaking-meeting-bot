@@ -1172,6 +1172,33 @@ class ChatHistory(BaseModel):
     latest_at: Optional[str] = None
 
 
+class SharedCounts(BaseModel):
+    """What one of you sent, counted by kind. No file is ever opened."""
+
+    image: int = 0
+    video: int = 0
+    voice: int = Field(0, description="Voice notes")
+    sticker: int = 0
+    document: int = 0
+    other: int = Field(0, description="Files whose kind isn't known, or none of these")
+    reactions: int = Field(0, description="Emoji reactions to a message")
+
+
+class SharedDay(BaseModel):
+    date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
+    from_you: SharedCounts
+    from_them: SharedCounts
+
+
+class ChatShared(BaseModel):
+    """Photos, videos, other files and reactions in one kept chat, counted for
+    each of you: in all, and for each day with any, newest first."""
+
+    from_you: SharedCounts
+    from_them: SharedCounts
+    days: List[SharedDay] = Field(default_factory=list)
+
+
 class ChatExportUpload(BaseModel):
     """A WhatsApp "Export chat" file (.txt, or the .zip an iPhone makes)."""
 
@@ -1359,6 +1386,12 @@ class ComingUp(BaseModel):
 class ActivityDay(BaseModel):
     date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
     messages: int = 0
+    media: Dict[str, int] = Field(
+        default_factory=dict,
+        description="How many of the messages held a file, by kind: 'image', 'video', "
+        "'voice', 'sticker', 'document' or 'other'",
+    )
+    reactions: int = Field(0, description="Emoji reactions, from either side")
     calls: int = 0
     tone: Optional[str] = Field(
         None,
