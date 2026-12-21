@@ -273,3 +273,52 @@ def test_a_calls_summary_arriving_moves_the_mark(client, monkeypatch):
     after = _stamp(client)
     assert after != before
     assert _stamp(client) == after
+
+def test_adding_or_retagging_someone_moves_the_mark(client):
+    """Home draws a circle only for the kinds of relationship someone is in,
+    so a new person or a changed tag must reach it without a reload: both
+    move the mark, and a type taken away moves it again."""
+    _sign_in(client, "ana@example.com")
+    first = _stamp(client)
+
+    made = client.post("/partners", json={"name": "Dana", "tags": ["Family"]})
+    assert made.status_code == 201, made.text
+    dana = made.json()["id"]
+    added = _stamp(client)
+    assert added != first
+
+    both = client.put(
+        f"/partners/{dana}/relationship",
+        json={"relationship_context": "", "tags": ["Family", "Co-Parent"]},
+    )
+    assert both.status_code == 200, both.text
+    assert both.json()["tags"] == ["Family", "Co-Parent"]
+    retagged = _stamp(client)
+    assert retagged not in (first, added)
+
+    none = client.put(
+        f"/partners/{dana}/relationship", json={"relationship_context": "", "tags": []}
+    )
+    assert none.status_code == 200, none.text
+    (listed,) = client.get("/partners").json()["partners"]
+    assert listed["tags"] == []
+    assert _stamp(client) not in (first, added, retagged)
+
+
+def test_a_goal_kept_or_put_away_moves_the_mark(client):
+    """Each person's page shows the goals with them (and "Add goal"). Keeping
+    one, or putting it away, from another tab or device shows there without a
+    reload: the mark moves, and the page fetches ["goals"] again."""
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    before = _stamp(client)
+    assert _stamp(client) == before
+
+    answer = client.post("/goals/saved", json={"partner_id": carol, "goal": "Cook together"})
+    assert answer.status_code == 204, answer.text
+    kept = _stamp(client)
+    assert kept != before
+    (goal,) = [g for g in client.get("/goals").json()["goals"] if g["partner_id"] == carol]
+    assert (goal["goal"], goal["stage"]) == ("Cook together", "saved")
+
+    assert client.delete(f"/goals/saved/{goal['id']}").status_code == 204
+    assert _stamp(client) not in (before, kept)

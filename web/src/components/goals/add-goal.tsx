@@ -15,15 +15,27 @@ const GOAL_MAX = 200;
  * planned and nobody is told. From its card you can write to them about it, or
  * bring it into a call later.
  */
-export function AddGoal({ onDone }: { onDone: () => void }) {
+export function AddGoal({
+  onDone,
+  partner,
+}: {
+  onDone: () => void;
+  /** On someone's page the goal is with them: there's no one to choose. */
+  partner?: { id: string; name: string };
+}) {
   const queryClient = useQueryClient();
-  const partners = useQuery({ queryKey: ["partners"], queryFn: listPartners });
+  const partners = useQuery({
+    queryKey: ["partners"],
+    queryFn: listPartners,
+    enabled: !partner,
+  });
   const people = partners.data?.partners ?? [];
   const [partnerId, setPartnerId] = React.useState("");
   const [text, setText] = React.useState("");
   const id = React.useId();
   // With only one person, there's nothing to choose.
-  const chosen = partnerId || (people.length === 1 ? people[0]?.id ?? "" : "");
+  const chosen =
+    partner?.id || partnerId || (people.length === 1 ? people[0]?.id ?? "" : "");
   const add = useMutation({
     mutationFn: () => addGoal(chosen, text.trim()),
     onSuccess: async () => {
@@ -35,9 +47,9 @@ export function AddGoal({ onDone }: { onDone: () => void }) {
   return (
     <section aria-labelledby={`${id}-heading`} className="rounded-[2rem] bg-card p-6 shadow-sm">
       <h2 id={`${id}-heading`} className="font-serif text-2xl font-semibold">
-        Add a goal
+        {partner ? `Add a goal with ${partner.name}` : "Add a goal"}
       </h2>
-      {partners.data && people.length === 0 ? (
+      {!partner && partners.data && people.length === 0 ? (
         <>
           <p className="mt-2 text-sm text-muted-foreground">A goal is with someone. Add them first.</p>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -57,6 +69,7 @@ export function AddGoal({ onDone }: { onDone: () => void }) {
             if (chosen && text.trim() && !add.isPending) add.mutate();
           }}
         >
+          {!partner && (
           <div>
             <label htmlFor={`${id}-who`} className="text-sm font-semibold">
               With
@@ -78,12 +91,14 @@ export function AddGoal({ onDone }: { onDone: () => void }) {
               ))}
             </select>
           </div>
+          )}
           <div>
             <label htmlFor={`${id}-goal`} className="text-sm font-semibold">
               Your goal
             </label>
             <Textarea
               id={`${id}-goal`}
+              autoFocus={!!partner}
               rows={2}
               maxLength={GOAL_MAX}
               value={text}

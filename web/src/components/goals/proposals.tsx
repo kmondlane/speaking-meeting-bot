@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import type { GoalItem, GoalProposal, PartnerDetail } from "@/lib/api/types";
 import { PersonPicture } from "@/components/partners";
+import { AddGoal } from "@/components/goals/add-goal";
 import { usePartnerAnalysis } from "@/components/partners/analysis";
 import { WRITE_ABOUT_KEY, firstNameOf, writePath } from "@/components/write/suggestions";
 
@@ -275,12 +276,21 @@ export function SavedGoalActions({ goal, className }: { goal: GoalItem; classNam
   );
 }
 
+/** Goals in a call being planned or under way: no longer only yours. */
+const IN_A_CALL: ReadonlySet<GoalItem["stage"]> = new Set<GoalItem["stage"]>(["asked", "setting_up", "live"]);
+
 /**
- * On someone's page: the goals you kept with them, or one Diadi proposes
- * when you have none open. Nothing when there is nothing real to propose.
+ * On someone's page, always: the goals you kept with them, the ones in a call
+ * you're planning together, one Diadi proposes when you have none open, and
+ * "Add goal" to keep one of your own. It never disappears for want of a goal:
+ * with none, it says so and offers to add one.
+ *
+ * Fetched again with everyone's statuses (hooks/use-people-changes.ts), so a
+ * goal kept or put away elsewhere shows here without a reload.
  */
 export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
-  const { data, refetch } = useQuery({ queryKey: ["goals"], queryFn: listGoals });
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ["goals"], queryFn: listGoals });
+  const [adding, setAdding] = React.useState(false);
   // A read of the chat that finishes while the page is open can bring one.
   const analysis = usePartnerAnalysis(partner).data;
   const reading = analysis?.status === "reading" || !!analysis?.updating;
@@ -290,26 +300,91 @@ export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
     wasReading.current = reading;
   }, [reading, refetch]);
 
-  const saved = data?.goals.filter((g) => g.partner_id === partner.id && g.stage === "saved") ?? [];
+  const mine = data?.goals.filter((g) => g.partner_id === partner.id) ?? [];
+  const saved = mine.filter((g) => g.stage === "saved");
+  const planned = mine.filter((g) => IN_A_CALL.has(g.stage));
   const proposal = data?.proposals.find((p) => p.partner_id === partner.id);
+  const none = !!data && saved.length === 0 && planned.length === 0 && !proposal;
+  const headingId = React.useId();
+
   return (
-    <>
+    <section aria-labelledby={headingId} className="space-y-4" data-testid="partner-goals">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={headingId} className="flex items-center gap-2 font-serif text-xl font-semibold">
+          <Flag className="h-5 w-5 text-secondary" aria-hidden="true" />
+          Goals with {partner.name}
+        </h2>
+        {!adding && (
+          <button type="button" onClick={() => setAdding(true)} className={SOFT}>
+            Add goal
+          </button>
+        )}
+      </div>
+
+      {adding && (
+        <AddGoal partner={{ id: partner.id, name: partner.name }} onDone={() => setAdding(false)} />
+      )}
+
+      {isLoading && <div className="h-24 rounded-[2rem] bg-muted animate-pulse" aria-busy="true" />}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {parseError(error).message}{" "}
+          <button type="button" onClick={() => void refetch()} className="font-semibold underline">
+            Try again
+          </button>
+        </p>
+      )}
+
       {saved.map((goal) => (
         <section
           key={goal.id}
           aria-label={`Your goal with ${partner.name}`}
           className="rounded-[2rem] bg-card p-6 shadow-sm"
+          data-testid="partner-goal"
         >
           <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-secondary">
             <PersonPicture partnerId={partner.id} name={partner.name} className="h-9 w-9 text-base normal-case tracking-normal" />
             Your goal with {partner.name}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">Only you see it, unless you bring it into a call.</p>
-          <h2 className="mt-3 font-serif text-xl font-semibold leading-snug [overflow-wrap:anywhere]">{goal.goal}</h2>
+          <h3 className="mt-3 font-serif text-xl font-semibold leading-snug [overflow-wrap:anywhere]">{goal.goal}</h3>
           <SavedGoalActions goal={goal} className="mt-4" />
         </section>
       ))}
+
+      {planned.length > 0 && (
+        <ul className="space-y-2" aria-label={`Goals in a call with ${partner.name}`}>
+          {planned.map((goal) => (
+            <li key={goal.id}>
+              <Link
+                href={goal.open_path}
+                className={cn(
+                  "flex items-center justify-between gap-3 rounded-2xl bg-card p-4 shadow-sm hover:bg-muted/50",
+                  FOCUS,
+                )}
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold uppercase tracking-widest text-muted-foreground">
+                    {goal.stage === "live" ? "In a call now" : goal.stage === "asked" ? "A call asked for" : "In a call you're planning"}
+                  </span>
+                  <span className="mt-1 block font-semibold [overflow-wrap:anywhere]">{goal.goal}</span>
+                </span>
+                <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+
       {proposal && <GoalProposalCard proposal={proposal} />}
-    </>
+
+      {none && !adding && (
+        <p className="flex items-start gap-1.5 text-sm text-muted-foreground" data-testid="partner-goals-none">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          No goal with {firstNameOf(partner.name)} yet. Only you see a goal you add, unless you bring
+          it into a call.
+        </p>
+      )}
+    </section>
   );
 }
