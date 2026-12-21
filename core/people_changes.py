@@ -25,6 +25,8 @@ What goes in:
   is still open;
 - where the read stands: running, kept or failed, and when;
 - WhatsApp calls received (core/whatsapp_calls.py);
+- goals kept, put away or brought into a call with each person
+  (core/goal_proposals.py): shown on their page, with "Add goal";
 - the hour, since a silence becomes drifting as time passes with no message.
 """
 
@@ -74,6 +76,8 @@ async def stamp(
         f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
         f"SELECT partner_id, suggestion_id, action FROM chat_suggestion_marks "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id, suggestion_id, action",
+        f"SELECT partner_id, id, status, updated_at FROM partner_goals "
+        f"WHERE partner_id IN ({marks}) ORDER BY partner_id, id",
     )
     for query in queries:
         cursor = await db.execute(query, ids)

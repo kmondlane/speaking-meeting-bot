@@ -1762,6 +1762,52 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "people-health")
         await alice.get_by_role("button", name="Show everyone").click()
         await expect(people.get_by_test_id("person-Eli")).to_be_visible()
+
+        # Only the kinds of relationship Alice has get a circle: Dana is
+        # family and Eli has no type yet, so no Friend, Professional, Life
+        # Partner or Co-Parent circle is drawn.
+        circles = health.get_by_role("list", name="Circles").get_by_role("button")
+        await expect(circles).to_have_count(2)
+        await expect(circles.nth(0)).to_have_accessible_name(re.compile("^Family:"))
+        await expect(circles.nth(1)).to_have_accessible_name(re.compile("^Everyone else:"))
+        # A type given elsewhere (another tab, or a guess from a chat read)
+        # reaches Home without a reload: Eli becomes a friend, Dana a
+        # co-parent too, and is in both circles.
+        listed = await alice.evaluate(
+            "async () => (await (await fetch('/api/partners', {credentials: 'include'})).json()).partners"
+        )
+        by_name = {p["name"]: p for p in listed}
+
+        async def describe(name: str, tags: list[str]) -> None:
+            person = by_name[name]
+            answer = await alice.evaluate(
+                """async ([id, context, tags]) => (await fetch(`/api/partners/${id}/relationship`, {
+                    method: 'PUT', credentials: 'include',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({relationship_context: context, tags}),
+                })).status""",
+                [person["id"], person["relationship_context"], tags],
+            )
+            assert answer == 200, answer
+
+        await describe("Eli", ["Friend"])
+        await describe("Dana", [*by_name["Dana"]["tags"], "Co-Parent"])
+        later = WAIT * 3  # the next look at /people/changes
+        await expect(circles).to_have_count(3, timeout=later)
+        for i, kind in enumerate(("Co-Parent", "Family", "Friend")):
+            await expect(circles.nth(i)).to_have_accessible_name(re.compile(f"^{kind}:"))
+        await health.get_by_role("button", name=re.compile("^Co-Parent:")).click()
+        co_parents = alice.get_by_role("region", name="Co-Parent", exact=True)
+        await expect(co_parents.get_by_test_id("person-Dana")).to_be_visible()
+        # Taken away again while it is picked: the circle goes, and so does
+        # the narrowing, so the list shows everyone.
+        await describe("Dana", by_name["Dana"]["tags"])
+        await expect(circles).to_have_count(2, timeout=later)
+        await expect(people.get_by_test_id("person-Eli")).to_be_visible()
+        await describe("Eli", by_name["Eli"]["tags"])
+        await expect(
+            health.get_by_role("button", name=re.compile("^Everyone else:"))
+        ).to_be_visible(timeout=later)
         # People is the list alone now; the wreaths are on Home.
         await alice.goto(f"{WEB}/partners")
         await expect(alice.get_by_role("heading", name="Your people")).to_be_visible(timeout=WAIT)
@@ -2221,6 +2267,30 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert alice.url.endswith("/goals"), alice.url
         await goal.get_by_role("button", name="Remove").click()
         await expect(goal).to_have_count(0, timeout=WAIT)
+
+        # Dana's page always has her goals, with no goal kept as well, and
+        # "Add goal", whose goal is with her.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        goals = alice.get_by_test_id("partner-goals")
+        await expect(goals).to_contain_text("Goals with Dana", timeout=WAIT)
+        await expect(goals.get_by_role("region", name="Your goal with Dana")).to_have_count(0)
+        await goals.get_by_role("button", name="Add goal").click()
+        form = goals.get_by_role("region", name="Add a goal with Dana")
+        await expect(form.get_by_label("With")).to_have_count(0)
+        await form.get_by_label("Your goal", exact=True).fill("Walk the dog together")
+        await form.get_by_role("button", name="Save goal").click()
+        kept = goals.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await expect(kept).to_contain_text("Only you see it, unless you bring it into a call.")
+        await _midshot(alice, walk, "partner-goal-added")
+        # Still there after a reload, and gone from her page once removed.
+        await alice.reload()
+        kept = alice.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await kept.get_by_role("button", name="Remove").click()
+        await expect(kept).to_have_count(0, timeout=WAIT)
+        await expect(alice.get_by_test_id("partner-goals")).to_be_visible()
 
     async def adds_fran_by_typing():
         # Typing a name finds people on the linked WhatsApp; picking one fills
