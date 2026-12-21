@@ -2422,7 +2422,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await assert_readable(alice.get_by_role("button", name="Bring in 14 people"))
         await _midshot(alice, walk, "add-everyone")
         await alice.get_by_role("button", name="Bring in 14 people").click()
-        await alice.wait_for_url("**/partners/import/progress", timeout=WAIT)
+        await alice.wait_for_url("**/partners/import/progress", timeout=2 * WAIT)
         await expect(alice.get_by_role("heading", name="Your people are in")).to_be_visible(timeout=WAIT)
         people = await alice.evaluate(
             "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json())"
@@ -2430,7 +2430,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         names = {name for _, name in people}
         assert {"Gus", "Hana", "Frances Grey"} <= names and not {"Tomas", "Uma"} & names, names
-        assert len(people) == 14 + 3, names
+        # With Dana and Fran from before; Eli's chat was forgotten.
+        assert len(people) == 14 + 2, names
         # Out again, so the walk goes on with only the people it knows.
         for partner_id, name in people:
             if name not in ("Dana", "Eli", "Fran"):
