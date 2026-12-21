@@ -137,8 +137,10 @@ def test_files_are_counted_per_chat_and_day_for_both_sides(client, phone, model)
 
 def test_the_model_never_learns_what_kind_of_file_it_was(client, phone, model):
     phone.messages[ANA] = _files(NOW - timedelta(days=3))
-    _ready(client, _ana(client))
+    read = _ready(client, _ana(client))
     assert model.calls
+    # The owner still sees it, in the messages a point rests on.
+    assert {q["text"] for q in read["quotes"].values()} >= {"[photo]", "[video]"}
     sent = json.dumps([c["messages"] for c in model.calls])
     for word in set(chat_media._KIND_OF_WORD) - {chat_media.PLAIN}:
         assert word not in sent

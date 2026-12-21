@@ -134,7 +134,10 @@ async def _quotes(partner_id: str, ids: set[str]) -> dict[str, dict[str, Any]]:
         out[message_id] = {
             "from_me": bool(from_me),
             "sent_at": sent_at,
-            "text": chat_media.plain(text, media)[:QUOTE_CHARS],
+            # Only the owner sees these; no prompt is made of them.
+            "text": chat_media.shown({"text": chat_media.plain(text, media), "media": media})[
+                :QUOTE_CHARS
+            ],
         }
     return out
 

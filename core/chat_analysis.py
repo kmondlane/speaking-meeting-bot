@@ -1534,7 +1534,7 @@ def _quotes_of(cited: Collection[str], by_id: dict[str, Any]) -> dict[str, dict[
         c: {
             "from_me": by_id[c]["from_me"],
             "sent_at": by_id[c]["sent_at"],
-            "text": _short(by_id[c]["text"]),
+            "text": _short(chat_media.shown(by_id[c])),
         }
         for c in cited
         if c in by_id
