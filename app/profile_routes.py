@@ -40,13 +40,13 @@ def _owner(session_id: Optional[str], account_id: Optional[str]) -> Optional[str
     return None
 
 
-def _item(talk, role: str) -> ProfileTalk:
+def _item(talk, role: str, yours: dict) -> ProfileTalk:
     from app.diadi_routes import _other_name
 
     return ProfileTalk(
         talk_id=talk.id,
         goal=talk.goal,
-        other_name=_other_name(talk, role),
+        other_name=yours.get(talk.id) or _other_name(talk, role),
         status=talk.status.value,
         when=talk.scheduled_at or talk.created_at,
         role=role,
@@ -57,6 +57,7 @@ def _item(talk, role: str) -> ProfileTalk:
 @router.get("/me/profile", response_model=Profile)
 async def my_profile(client_request: Request):
     """Your profile, counted from your talks."""
+    from app.diadi_access import renamed_calls
     from app.diadi_routes import _creator_name, _me, _people, _role_of, _seed_follow_ups, _stored
     from core.database import get_account
     from core.talk_store import get_summary_async, talks_for_person
@@ -84,6 +85,8 @@ async def my_profile(client_request: Request):
         started = sorted((t for t, r in mine if r == "creator"), key=lambda t: t.created_at)
         name = _creator_name(started[-1]) if started else None
 
+    yours = await renamed_calls(session_id, account_id)
+
     def when(pair) -> str:
         return pair[0].scheduled_at or pair[0].created_at
 
@@ -100,8 +103,8 @@ async def my_profile(client_request: Request):
             follow_ups_done=sum(1 for f in follow_ups if f.status == "done"),
             coming_up=len(active),
         ),
-        active=[_item(t, r) for t, r in sorted(active, key=when)],
-        recent=[_item(t, r) for t, r in sorted(ended, key=when, reverse=True)[:RECENT]],
+        active=[_item(t, r, yours) for t, r in sorted(active, key=when)],
+        recent=[_item(t, r, yours) for t, r in sorted(ended, key=when, reverse=True)[:RECENT]],
     )
 
 

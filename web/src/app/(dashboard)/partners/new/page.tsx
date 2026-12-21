@@ -6,10 +6,8 @@ import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Camera, Check, Loader2, Plus, Sparkles } from "lucide-react";
 import {
-  LISTBOX_ID,
-  optionId,
-  PickedPerson,
-  useShownCount,
+  PickedNote,
+  usePickedPeople,
   useWhatsAppPeople,
   WhatsAppFinder,
   type WhatsAppPerson,
@@ -36,23 +34,20 @@ const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
  * "Add Partner" screens: who they are (name and picture), then how you'd
  * describe the bond (a few lines and tags). Only you see what you write.
  *
- * Typing a name finds people on the linked WhatsApp, and the people there
- * who aren't in Diadi yet are listed to pick from. Picking someone fills in
- * their name and picture; Next brings their chat in, and the second step
- * fills in from Diadi's read of it. Every value comes from WhatsApp or that
- * read: when there's nothing to go on, the field stays empty and says why.
+ * The people on the linked WhatsApp who aren't in Diadi yet are listed to
+ * tick, and typing a name searches them. With one person ticked, their
+ * picture shows, their chat is brought in, and the second step fills in from
+ * Diadi's read of it. Every value comes from WhatsApp or that read: when
+ * there's nothing to go on, the field stays empty and says why. With several
+ * ticked, all are brought in and the progress page follows them.
  */
 export default function AddPartnerPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [step, setStep] = React.useState<1 | 2>(1);
   const [name, setName] = React.useState("");
-  const [picked, setPicked] = React.useState<WhatsAppPerson | null>(null);
   // Set once their chat is being brought in: they're in Diadi from then on.
   const [broughtIn, setBroughtIn] = React.useState<string | null>(null);
-  // Which row the arrow keys are on: the person, not the position, since the
-  // list can grow above them while contacts load.
-  const [activeId, setActiveId] = React.useState<string | null>(null);
   const [photo, setPhoto] = React.useState<Blob | null>(null);
   // Whether the picture is the one from WhatsApp, not one chosen here.
   const [photoFromWhatsApp, setPhotoFromWhatsApp] = React.useState(false);
@@ -70,10 +65,32 @@ export default function AddPartnerPage() {
   const pictureLookup = React.useRef<Promise<Blob | null> | null>(null);
   const ownPhoto = React.useRef(false);
 
-  const found = useWhatsAppPeople(picked ? "" : name);
-  const rows = useShownCount(name);
-  const shown = picked ? [] : found.people.slice(0, rows.count);
-  const active = shown.findIndex((person) => person.chatId === activeId);
+  const found = useWhatsAppPeople(name);
+  const picks = usePickedPeople(found.everyone);
+  // Nobody shows, or can be brought in, unless the list itself does.
+  const picked = found.state === "linked" ? picks.picked : [];
+  const only = picked.length === 1 ? picked[0] : undefined;
+  const onlyId = only?.chatId ?? null;
+
+  // The picture of the one person ticked. Nobody's is looked up while several
+  // are: the server fills those in after bringing them in.
+  React.useEffect(() => {
+    if (broughtIn || pictureFor.current === onlyId) return;
+    pictureFor.current = onlyId;
+    pictureLookup.current = null;
+    if (ownPhoto.current) return;
+    setPhoto(null);
+    setPhotoFromWhatsApp(false);
+    if (!onlyId) return;
+    // No picture: the circle still offers to add one.
+    const lookup = fetchWhatsAppPicture(onlyId).catch(() => null);
+    pictureLookup.current = lookup;
+    void lookup.then((picture) => {
+      if (!picture || pictureFor.current !== onlyId || ownPhoto.current) return;
+      setPhoto(picture);
+      setPhotoFromWhatsApp(true);
+    });
+  }, [onlyId, broughtIn]);
 
   const { data: reading } = useQuery({
     queryKey: ["whatsapp-import"],
@@ -137,66 +154,9 @@ export default function AddPartnerPage() {
     setPhoto(file);
   }
 
-  function pick(person: WhatsAppPerson) {
-    if (person.partnerId) {
-      router.push(`/partners/${person.partnerId}`);
-      return;
-    }
-    setPicked(person);
-    setName(person.name);
-    setActiveId(null);
-    setError(null);
-    if (ownPhoto.current) return;
-    pictureFor.current = person.chatId;
-    // No picture: the circle still offers to add one.
-    const lookup = fetchWhatsAppPicture(person.chatId).catch(() => null);
-    pictureLookup.current = lookup;
-    void lookup.then((picture) => {
-      if (!picture || pictureFor.current !== person.chatId || ownPhoto.current) return;
-      setPhoto(picture);
-      setPhotoFromWhatsApp(true);
-    });
-  }
-
-  function unpick() {
-    setPicked(null);
-    pictureFor.current = null;
-    pictureLookup.current = null;
-    if (!ownPhoto.current) {
-      setPhoto(null);
-      setPhotoFromWhatsApp(false);
-    }
-  }
-
-  function clearPicked() {
-    unpick();
-    // The button pressed is gone: carry on from the name.
-    nameInput.current?.focus();
-  }
-
-  function typeName(value: string) {
-    if (picked) unpick();
-    setName(value);
-    setActiveId(null);
-  }
-
   function nameKeys(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || shown.length === 0) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      const to = Math.min(Math.max(active + step, -1), shown.length - 1);
-      setActiveId(shown[to]?.chatId ?? null);
-      if (to >= 0) document.getElementById(optionId(to))?.scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter") {
-      const person = shown[active];
-      if (person) {
-        event.preventDefault();
-        pick(person);
-      }
-    } else if (event.key === "Escape") {
-      setActiveId(null);
-    }
+    // Enter while searching must not bring in the people ticked so far.
+    if (event.key === "Enter" && picked.length > 0) event.preventDefault();
   }
 
   /** Bring in the picked person's chat; the second step fills in from it. */
@@ -208,8 +168,6 @@ export default function AddPartnerPage() {
       const id = status.picked?.[0];
       if (!id) throw new Error("Their chat couldn't be brought in. Try again.");
       queryClient.setQueryData(["whatsapp-import"], status);
-      void queryClient.invalidateQueries({ queryKey: ["whatsapp-chats"] });
-      void queryClient.invalidateQueries({ queryKey: ["whatsapp-contacts"] });
       if (status.already_in?.includes(id)) {
         // Added meanwhile, on another screen: what's there stays as it is.
         void queryClient.invalidateQueries({ queryKey: ["partners"] });
@@ -229,8 +187,12 @@ export default function AddPartnerPage() {
         void pictureLookup.current?.then((picture) => picture && keepPicture(picture));
       }
       void queryClient.invalidateQueries({ queryKey: ["partners"] });
+      setName(person.name);
       setBroughtIn(id);
       setStep(2);
+      // Last: they drop out of the list once it knows they're in.
+      void queryClient.invalidateQueries({ queryKey: ["whatsapp-chats"] });
+      void queryClient.invalidateQueries({ queryKey: ["whatsapp-contacts"] });
     } catch (err) {
       setError(parseError(err).message);
     } finally {
@@ -238,15 +200,34 @@ export default function AddPartnerPage() {
     }
   }
 
+  /** Bring in everyone ticked; the progress page shows how it's going. */
+  async function bringInAll(people: WhatsAppPerson[]) {
+    setSaving(true);
+    setError(null);
+    try {
+      const status = await importWhatsAppChats(people.map((p) => p.chatId));
+      queryClient.setQueryData(["whatsapp-import"], status);
+      void queryClient.invalidateQueries({ queryKey: ["partners"] });
+      router.push("/partners/import/progress");
+    } catch (err) {
+      setError(parseError(err).message);
+      setSaving(false);
+    }
+  }
+
   function next(event: React.FormEvent) {
     event.preventDefault();
+    if (only) {
+      void bringIn(only);
+      return;
+    }
+    if (picked.length > 0) {
+      void bringInAll(picked);
+      return;
+    }
     if (!name.trim()) {
       setError("Add their name.");
       nameInput.current?.focus();
-      return;
-    }
-    if (picked) {
-      void bringIn(picked);
       return;
     }
     setError(null);
@@ -351,29 +332,39 @@ export default function AddPartnerPage() {
           </p>
 
           <div className="mt-10 flex justify-center">
-            <button
-              type="button"
-              onClick={() => fileInput.current?.click()}
-              disabled={saving}
-              className="flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/30 bg-card shadow-card ring-8 ring-card/60 transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={
-                photoFromWhatsApp
-                  ? "Change their picture, from WhatsApp"
-                  : photo
-                    ? "Change their picture"
-                    : "Add a picture (optional)"
-              }
-            >
-              {photoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- a local preview
-                <img src={photoUrl} alt="" className="h-full w-full object-cover" />
-              ) : (
-                <span className="flex flex-col items-center gap-2 text-primary">
-                  <Camera className="h-9 w-9" aria-hidden="true" />
-                  <span className="text-xs font-bold uppercase tracking-[0.2em]">Upload</span>
+            {picked.length > 1 ? (
+              // Same size as the picture, so the list stays put while ticking.
+              <div className="flex h-40 w-40 flex-col items-center justify-center rounded-full bg-primary/10 text-secondary ring-8 ring-card/60">
+                <span className="font-serif text-5xl font-bold">
+                  {picked.length.toLocaleString()}
                 </span>
-              )}
-            </button>
+                <span className="text-xs font-bold uppercase tracking-[0.2em]">People</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={saving}
+                className="flex h-40 w-40 items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-primary/30 bg-card shadow-card ring-8 ring-card/60 transition-colors hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={
+                  photoFromWhatsApp
+                    ? "Change their picture, from WhatsApp"
+                    : photo
+                      ? "Change their picture"
+                      : "Add a picture (optional)"
+                }
+              >
+                {photoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- a local preview
+                  <img src={photoUrl} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  <span className="flex flex-col items-center gap-2 text-primary">
+                    <Camera className="h-9 w-9" aria-hidden="true" />
+                    <span className="text-xs font-bold uppercase tracking-[0.2em]">Upload</span>
+                  </span>
+                )}
+              </button>
+            )}
             <input
               ref={fileInput}
               type="file"
@@ -393,47 +384,45 @@ export default function AddPartnerPage() {
             id="partner-name"
             ref={nameInput}
             value={name}
-            onChange={(event) => typeName(event.target.value)}
+            onChange={(event) => setName(event.target.value)}
             onKeyDown={nameKeys}
             disabled={saving}
-            maxLength={picked ? undefined : 80}
+            maxLength={80}
             autoComplete="off"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={shown.length > 0}
-            aria-controls={shown.length > 0 ? LISTBOX_ID : undefined}
-            aria-activedescendant={active >= 0 && shown[active] ? optionId(active) : undefined}
-            placeholder="Their name"
+            placeholder={found.state === "linked" ? "Type a name" : "Their name"}
             aria-invalid={Boolean(error) && !name.trim()}
             className="mt-12 w-full border-b border-border bg-transparent pb-3 font-serif text-4xl placeholder:text-muted-foreground/40 focus:border-primary focus:outline-none"
           />
 
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {error}
-            </p>
-          )}
+          <WhatsAppFinder found={found} picks={picks} typed={name} disabled={saving} />
+          {picked.length > 0 && <PickedNote picked={picked} />}
 
-          {picked ? (
-            <PickedPerson person={picked} disabled={saving} onClear={clearPicked} />
-          ) : (
-            <WhatsAppFinder
-              found={found}
-              typed={name}
-              shown={shown}
-              active={active}
-              onPick={pick}
-              onShowMore={rows.showMore}
-            />
-          )}
-
-          <div className="mt-auto pt-10">
+          <div
+            className={cn(
+              "mt-auto pt-10",
+              // In reach however long the list gets.
+              picked.length > 0 &&
+                "sticky bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-20 md:bottom-6",
+            )}
+          >
+            {error && (
+              <p
+                role="alert"
+                className="mb-3 rounded-2xl bg-card px-4 py-3 text-sm text-destructive shadow-card"
+              >
+                {error}
+              </p>
+            )}
             <button
               type="submit"
               disabled={saving}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-lg font-bold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:bg-muted disabled:text-muted-foreground"
             >
-              {picked ? (saving ? "Bringing in…" : `Bring in ${firstName}`) : "Next"}
+              {picked.length === 0
+                ? "Next"
+                : saving
+                  ? "Bringing in…"
+                  : `Bring in ${only ? only.name.split(/\s+/)[0] : `${picked.length.toLocaleString()} people`}`}
               {!saving && <ArrowRight className="h-5 w-5" aria-hidden="true" />}
             </button>
           </div>

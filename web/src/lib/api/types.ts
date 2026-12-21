@@ -272,6 +272,11 @@ export interface PartnerDescribeRequest {
   tags: string[];
 }
 
+/** What you call someone you added. Only you see it. */
+export interface PartnerRenameRequest {
+  name: string;
+}
+
 /** Someone you add yourself, before any talk. */
 export interface PartnerCreateRequest {
   name: string;
