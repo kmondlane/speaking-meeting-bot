@@ -13,6 +13,8 @@ REF_TYPE="${GITHUB_REF_TYPE:-}"
 
 BRANCH_PATTERN='^(feature|fix|chore|feat|bugfix)/[a-z0-9]+(-[a-z0-9]+)*([+&][a-z0-9]+(-[a-z0-9]+)*)*$'
 PREPROD_BRANCH='preprod'
+STAGING_BRANCH='staging'
+PRODUCTION_BRANCH='production'
 
 resolve_branch_name() {
   if [[ -n "$BRANCH_NAME" ]]; then
@@ -37,7 +39,7 @@ validate_branch_name() {
   local current_branch="${1:?branch is required}"
 
   case "$current_branch" in
-    main|"$PREPROD_BRANCH")
+    main|"$PREPROD_BRANCH"|"$STAGING_BRANCH"|"$PRODUCTION_BRANCH")
       return
       ;;
   esac
@@ -58,7 +60,17 @@ validate_pull_request_target_policy() {
   fi
 
   case "$base_branch" in
-    "$PREPROD_BRANCH")
+    "$PRODUCTION_BRANCH")
+      # Merging into production deploys the live site, so only what is already
+      # on staging may go there.
+      if [[ "$current_branch" == "$STAGING_BRANCH" ]]; then
+        return
+      fi
+
+      echo "[ERROR] PRs targeting '$base_branch' must come from '$STAGING_BRANCH'. Merge this branch into '$STAGING_BRANCH' first." >&2
+      exit 1
+      ;;
+    "$PREPROD_BRANCH"|"$STAGING_BRANCH")
       if [[ "$current_branch" =~ $BRANCH_PATTERN ]]; then
         return
       fi

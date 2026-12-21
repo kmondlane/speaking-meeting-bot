@@ -63,6 +63,12 @@ if BRANCH_NAME=random-branch PR_BASE_BRANCH=main GITHUB_EVENT_NAME=pull_request 
   echo "[ERROR] A branch outside the naming convention must not target main" >&2
   exit 1
 fi
+BRANCH_NAME=feat/x PR_BASE_BRANCH=staging GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null
+BRANCH_NAME=staging PR_BASE_BRANCH=production GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null
+if BRANCH_NAME=feat/x PR_BASE_BRANCH=production GITHUB_EVENT_NAME=pull_request bash .ci/scripts/git/validate-branch-name.sh >/dev/null 2>&1; then
+  echo "[ERROR] Only staging may target production" >&2
+  exit 1
+fi
 BRANCH_NAME=feat/valid-branch GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=branch bash .ci/scripts/git/validate-branch-name.sh >/dev/null
 if BRANCH_NAME=Bad_Branch GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=branch bash .ci/scripts/git/validate-branch-name.sh >/dev/null 2>&1; then
   echo "[ERROR] Invalid branch name should be rejected" >&2

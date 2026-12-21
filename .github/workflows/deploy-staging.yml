@@ -1,0 +1,174 @@
+name: Deploy staging
+
+# Every push to `staging` (a merged pull request) deploys the two staging
+# services, beside production and apart from it. See docs/diadi-staging.md.
+#
+# What keeps it away from production: its own service names, image names and
+# database bucket; no WAHA address, keys or VPC, so it can't reach the phone.
+
+on:
+  push:
+    branches:
+      - staging
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PROJECT_ID: diadi-486721
+  REGION: us-central1
+  REGISTRY: us-central1-docker.pkg.dev/diadi-486721/meeting-bot
+  BACKEND_SERVICE: diadi-staging-backend
+  FRONTEND_SERVICE: diadi-staging-frontend
+  # Never the production bucket (DIADI_BACKUP_BUCKET).
+  DB_BUCKET: diadi-486721-staging-db
+  # Cloud Run's fixed address for each service name, so neither job has to
+  # wait for the other.
+  BACKEND_URL: https://diadi-staging-backend-800153001723.us-central1.run.app
+  FRONTEND_URL: https://diadi-staging-frontend-800153001723.us-central1.run.app
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build
+        run: |
+          gcloud builds submit --tag "$REGISTRY/$BACKEND_SERVICE" \
+            --project="$PROJECT_ID" --timeout=1200 .
+
+      - name: Deploy
+        env:
+          DIADI_EMAIL_FROM: ${{ vars.DIADI_EMAIL_FROM }}
+        run: |
+          # DIADI_CHAT_KEY is read only, pinned to the one version there is.
+          SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest"
+          SECRETS="$SECRETS,OPENAI_API_KEY=OPENAI_API_KEY:latest"
+          SECRETS="$SECRETS,CARTESIA_API_KEY=CARTESIA_API_KEY:latest"
+          SECRETS="$SECRETS,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
+          SECRETS="$SECRETS,RESEND_API_KEY=RESEND_API_KEY:latest"
+          SECRETS="$SECRETS,DIADI_CHAT_KEY=DIADI_CHAT_KEY:1"
+
+          VARS="DIADI_ENV=production|BOT_API_ENABLED=false"
+          VARS="$VARS|DIADI_COOKIE_SAMESITE=lax|DIADI_TRUSTED_PROXY_HOPS=2"
+          VARS="$VARS|DIADI_MAX_ACTIVE_TALKS=2|DIADI_LIVE_SYNC=off"
+          VARS="$VARS|DIADI_DB_BACKUP_PATH=/mnt/diadi/staging.db"
+          VARS="$VARS|DIADI_EMAIL_FROM=$DIADI_EMAIL_FROM"
+          VARS="$VARS|BASE_URL=$BACKEND_URL|DIADI_APP_URL=$FRONTEND_URL"
+          VARS="$VARS|CORS_ALLOW_ORIGINS=$FRONTEND_URL"
+
+          gcloud run deploy "$BACKEND_SERVICE" \
+            --image "$REGISTRY/$BACKEND_SERVICE" \
+            --region "$REGION" --project="$PROJECT_ID" --platform managed \
+            --allow-unauthenticated \
+            --execution-environment=gen2 \
+            --add-volume="name=diadi-data,type=cloud-storage,bucket=$DB_BUCKET" \
+            --add-volume-mount="volume=diadi-data,mount-path=/mnt/diadi" \
+            --min-instances=0 --max-instances=1 \
+            --memory=2Gi --cpu=2 --timeout=3600 --concurrency=100 \
+            --session-affinity \
+            --set-env-vars="^|^$VARS" \
+            --set-secrets="$SECRETS"
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Build
+        working-directory: web
+        run: |
+          gcloud builds submit --config=cloudbuild.yaml \
+            --substitutions="_IMAGE=$REGISTRY/$FRONTEND_SERVICE,_NEXT_PUBLIC_API_URL=/api,_NEXT_PUBLIC_WS_URL=,_DIADI_BACKEND_URL=$BACKEND_URL" \
+            --project="$PROJECT_ID" --timeout=1200
+
+      - name: Deploy
+        run: |
+          gcloud run deploy "$FRONTEND_SERVICE" \
+            --image "$REGISTRY/$FRONTEND_SERVICE" \
+            --region "$REGION" --project="$PROJECT_ID" --platform managed \
+            --allow-unauthenticated \
+            --min-instances=0 --max-instances=1 \
+            --memory=512Mi --cpu=1 --timeout=3600
+
+  smoke:
+    name: Outside check
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -s -o /dev/null --max-time 120 "$BACKEND_URL/health" || true
+          python3 scripts/diadi_smoke.py "$FRONTEND_URL" "$BACKEND_URL"
+
+  # Pull requests are tested one at a time, so what they add up to is tested
+  # here, beside the deploy. Same steps as ci-cd.yml, with stand-ins for every
+  # outside service. The unit tests are split by file into independent parts.
+  unit:
+    name: Unit tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pipx install poetry
+          poetry config virtualenvs.in-project true
+          poetry install --no-interaction --no-ansi --no-root
+      - name: Lint and unit tests
+        run: |
+          poetry run ruff check .
+          poetry run pytest $(find tests -name 'test_*.py' | sort | awk 'NR%4==${{ matrix.part }}')
+
+  browser:
+    name: Browser walk-through
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_API_URL: /api
+      DIADI_BACKEND_URL: http://localhost:7014
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          pipx install poetry
+          poetry config virtualenvs.in-project true
+          poetry install --no-interaction --no-ansi --no-root
+          poetry run pip install "playwright>=1.49,<2"
+          poetry run playwright install --with-deps chromium webkit
+      - name: Build, type-check and start the web app
+        working-directory: web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npm run type-check
+          nohup npm run start -- -p 3000 > ../e2e-web.log 2>&1 &
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/hub && break; sleep 1; done
+      - name: Walk both people through Diadi
+        run: E2E_OUT=e2e-out poetry run python e2e/run.py

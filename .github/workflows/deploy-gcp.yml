@@ -1,9 +1,17 @@
-name: Deploy to GCP Cloud Run
+name: Deploy production
+
+# Every push to `production` deploys the live site. See docs/diadi-deploy.md.
 
 on:
   push:
     branches:
+      - production
+      # The old name, until `production` replaces it.
       - gcp-deployment
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 env:
   PROJECT_ID: diadi-486721

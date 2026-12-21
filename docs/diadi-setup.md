@@ -75,7 +75,7 @@ off and nothing else changes.
 See [diadi-deploy.md](diadi-deploy.md): what the deploy sets up, every
 setting and what breaks without it, and the pre-launch checklist. In short,
 `.github/workflows/deploy-gcp.yml` deploys both services on every push to the
-`gcp-deployment` branch, and `scripts/deploy_gcp.sh` does the same by hand.
+`production` branch, and `scripts/deploy_gcp.sh` does the same by hand.
 
 ## What a talk does
 

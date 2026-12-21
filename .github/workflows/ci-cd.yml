@@ -5,6 +5,10 @@ name: Speaking Bot CI/CD
 # speaking bot, a vX.Y.Z tag on main builds and rolls prod, and
 # workflow_dispatch redeploys preprod by hand.
 #
+# In this fork only the pull request checks are used: they run on PRs into
+# `staging` and `production`. Diadi deploys with deploy-staging.yml and
+# deploy-gcp.yml; the preprod and tag paths are upstream's and never run here.
+#
 # This repository is public, so everything a pull request can trigger runs on
 # GitHub-hosted runners; only pushes to preprod, release tags and manual
 # dispatches (all maintainer-only events) reach the self-hosted cluster runner.
@@ -17,8 +21,10 @@ on:
       - reopened
       - edited
     branches:
+      - staging
+      - production
+      # Until `staging` replaces it as the default branch.
       - main
-      - preprod
 
   push:
     branches:

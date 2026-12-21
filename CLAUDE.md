@@ -354,7 +354,8 @@ Note: `NEXT_PUBLIC_*` vars are baked in at build time for Docker/production buil
 - **Backend URL**: `https://meeting-bot-backend-800153001723.us-central1.run.app`
 - **Frontend URL**: `https://meeting-bot-frontend-800153001723.us-central1.run.app`
 - **Deploy script**: `scripts/deploy_gcp.sh` (supports `--backend-only` and `--frontend-only`)
-- **CI/CD**: GitHub Actions (`.github/workflows/deploy-gcp.yml`) triggers on push to `gcp-deployment` branch
+- **Branches**: only `staging` (default) and `production` are long-lived. Branch off `staging`, open the PR into `staging`, and delete the branch once merged. Names must start with `feature/`, `fix/` or `chore/` (never `docs/`; CI rejects it)
+- **CI/CD**: a push to `staging` deploys the staging site (`.github/workflows/deploy-staging.yml`, `docs/diadi-staging.md`); a push to `production` deploys the live site (`.github/workflows/deploy-gcp.yml`). Production changes only by a PR from `staging`, merged with a merge commit, and only when Kris says so
 
 ```bash
 # Manual deploy
