@@ -842,6 +842,10 @@ async def _save(partner_id: str, **fields: Any) -> None:
 
 async def forget(partner_id: str) -> None:
     """Delete the read, and stop one being made."""
+    from core import message_drafts
+
+    # Things to say made from this chat go too.
+    message_drafts.forget_ideas(partner_id)
     for waiting in (_tasks, _later):
         task = waiting.pop(partner_id, None)
         if task is not None and task is not asyncio.current_task():

@@ -1677,6 +1677,61 @@ class MessageDrafts(BaseModel):
     )
 
 
+class LatestMessage(BaseModel):
+    """One of the last messages in a kept chat, for writing to that person.
+    `text` is None when it touches on health or anything else Diadi keeps
+    out of what it shows (core/keep_rules.py): the message is there, its
+    words aren't repeated."""
+
+    message_id: str
+    from_me: bool
+    sent_at: str
+    text: Optional[str] = None
+
+
+class WriteContext(BaseModel):
+    """What helps in writing to someone you added, beside the message. Only
+    you see it. The status and what to keep in mind come with the person and
+    the read; this adds the last messages, what is coming up with them and
+    your open goals with them.
+
+    chat: none (no kept chat) or kept. at_risk: the read shows someone may
+    be at risk, so nothing is recommended."""
+
+    chat: str = "none"
+    at_risk: bool = False
+    messages: List[LatestMessage] = Field(default_factory=list)
+    coming_up: List[ComingUpItem] = Field(default_factory=list)
+    goals: List[GoalItem] = Field(default_factory=list)
+
+
+class WriteIdea(BaseModel):
+    """Something you could say, from your chat: what to bring up, a first
+    line in your own words there, and why. Always cites messages."""
+
+    id: str
+    kind: str
+    title: str
+    opener: str
+    why: str
+    cites: List[str]
+    reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
+
+
+class WriteIdeas(BaseModel):
+    """status: ready, off (switched off), no_chat (no kept chat, or too
+    little of one), reading (the chat hasn't been read yet), not_shown
+    (someone may be at risk: no suggestions), muted (you asked Diadi to stop
+    suggesting for this person), no_model or failed."""
+
+    status: str
+    heated: bool = False
+    ideas: List[WriteIdea] = Field(default_factory=list)
+    quotes: Dict[str, CitedMessage] = Field(
+        default_factory=dict, description="The messages the ideas cite, by id"
+    )
+
+
 class MessageCheckAsk(BaseModel):
     text: str = Field(..., min_length=1, max_length=1500)
 

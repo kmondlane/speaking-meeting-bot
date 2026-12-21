@@ -1038,3 +1038,53 @@ export interface WordsSaved {
   removed: number;
 }
 
+
+/** One of the last messages in a kept chat, beside a message you're writing.
+ * `text` is null when it touches on health or anything else Diadi leaves out
+ * of what it shows. */
+export interface LatestMessage {
+  message_id: string;
+  from_me: boolean;
+  sent_at: string;
+  text: string | null;
+}
+
+/** What helps in writing to someone you added. Only you see it. The status
+ * comes with the person and what to keep in mind with the read. */
+export interface WriteContext {
+  chat: "none" | "kept";
+  /** The read shows someone may be at risk: nothing is recommended. */
+  at_risk: boolean;
+  messages: LatestMessage[];
+  coming_up: ComingUpItem[];
+  goals: GoalItem[];
+}
+
+/** Something you could say, from your chat: what to bring up, a first line
+ * in your own words there, and why. Always from messages it cites. */
+export interface WriteIdea {
+  id: string;
+  kind: SuggestionKind;
+  title: string;
+  opener: string;
+  why: string;
+  cites: string[];
+  reply_to?: string | null;
+}
+
+export type WriteIdeasStatus =
+  | "ready"
+  | "off"
+  | "no_chat"
+  | "reading"
+  | "not_shown"
+  | "muted"
+  | "no_model"
+  | "failed";
+
+export interface WriteIdeas {
+  status: WriteIdeasStatus;
+  heated: boolean;
+  ideas: WriteIdea[];
+  quotes: Record<string, CitedMessage>;
+}

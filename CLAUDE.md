@@ -146,10 +146,23 @@ FastAPI Server (app/main.py:7014)
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
-│       analysis, journey and coming-up together when it moves. Never reads a chat
+│       analysis, journey, coming-up and goals together when it moves. Never reads a chat
+├── Goals on a person's page (web/src/components/goals/proposals.tsx PartnerGoals)
+│   └── always under the lead card, with "Add goal": kept goals (private until
+│       brought into a call), goals in a planned call, Diadi's suggestion.
+│       e2e/run.py checks it; don't make it conditional on having a goal
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── Writing to someone (app/write_routes.py, core/message_drafts.py)
+│   └── beside the message: status and reason, last messages, what's waiting,
+│       Coming up, Keep in mind and open goals (GET .../write/context), and a
+│       few things to say (POST .../write/ideas), each citing messages; none
+│       when at risk or muted, and none naming a person, place or day the
+│       messages don't (keep_rules.made_up_name)
+├── WhatsApp pictures (core/profile_pictures.py)
+│   └── the server fills in missing pictures after an import and with each live
+│       sync sweep; never replaces one the owner chose
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)

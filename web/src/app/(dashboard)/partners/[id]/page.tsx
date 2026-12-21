@@ -67,8 +67,9 @@ function talkFacts(talk: PartnerTalk): string {
  * PartnerPage is a dashboard of how a pair is doing: the status and why on
  * the left; on the right, counts at a glance and a panel for each thing that
  * used to be its own page (growth path, chat history, the next talk's
- * preparation), each opening onto the full page for detail. The whole
- * journey is open across the bottom.
+ * preparation), each opening onto the full page for detail. Your goals with
+ * them sit under the lead card, always, with "Add goal". The whole journey is
+ * open across the bottom.
  */
 export default function PartnerPage() {
   const params = useParams<{ id: string }>();
@@ -122,13 +123,13 @@ export default function PartnerPage() {
             </header>
 
             <Lead partner={data} />
+
+            {/* Always here, right under the lead card, on a phone and a
+                laptop alike: the goals with this person and "Add goal". */}
+            <PartnerGoals partner={data} />
           </div>
 
           <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
-            {/* After the lead card on a phone; under the glance on a laptop. */}
-            <div className="order-1 min-w-0 space-y-6 empty:hidden lg:order-2">
-              <PartnerGoals partner={data} />
-            </div>
             <div className="order-2 min-w-0 space-y-6 lg:order-1">
               <AtAGlance partner={data} />
               <KeepInMind partner={data} />

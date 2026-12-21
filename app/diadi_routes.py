@@ -1313,6 +1313,7 @@ async def set_partner_photo(
     from datetime import datetime, timezone
 
     from core.database import set_partner_photo as save_photo
+    from core.profile_pictures import image_type
 
     await _my_partner_row(partner_id, client_request)
     if len(body.data_base64) > (MAX_PHOTO_BYTES * 4) // 3 + 8:
@@ -1323,7 +1324,7 @@ async def set_partner_photo(
         raise HTTPException(status_code=400, detail="The picture couldn't be read")
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(status_code=413, detail="Choose a picture under 2 MB")
-    content_type = _image_type(data)
+    content_type = image_type(data)
     if not content_type:
         raise HTTPException(status_code=415, detail="Choose a PNG, JPEG or WebP picture")
     await save_photo(partner_id, data, content_type, datetime.now(timezone.utc).isoformat())
@@ -1352,18 +1353,6 @@ async def get_partner_photo(partner_id: str, client_request: Request):
 
 MAX_PARTNERS = 200
 MAX_PHOTO_BYTES = 2 * 1024 * 1024
-
-
-def _image_type(data: bytes) -> Optional[str]:
-    """The picture's type, read from its first bytes, not from what the
-    browser claimed."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 @router.get(

@@ -325,6 +325,28 @@ def made_up_name(
     )
 
 
+# A day in any case; a month only with its capital ("may", "march").
+_DAY_WORDS = re.compile(
+    r"\b(?:(?i:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|weekend)"
+    r"|January|February|March|April|May|June|July|August|September|October|November|December)"
+)
+
+
+def made_up_day(text: str, cites: list[str], window: list[dict[str, Any]]) -> bool:
+    """Whether words to send name a day that the messages they rest on, and
+    the few either side, don't say. Stricter than made_up_name, which lets a
+    sentence about a message give the day it was sent on: a plan for Friday
+    isn't in a chat because someone wrote on a Friday."""
+    at = {m["message_id"]: n for n, m in enumerate(window)}
+    said = " ".join(
+        window[n]["text"]
+        for c in cites
+        if c in at
+        for n in range(max(0, at[c] - personal.NEARBY), min(len(window), at[c] + personal.NEARBY + 1))
+    ).casefold()
+    return any(day.casefold() not in said for day in _DAY_WORDS.findall(text))
+
+
 # Words English always writes with a capital, that aren't names of anything new.
 _CAPITALS = frozenset({"whatsapp", "diadi", "english"})
 

@@ -390,7 +390,7 @@ async def list_whatsapp_contacts(client_request: Request):
 async def whatsapp_picture(body: WhatsAppPictureRequest, client_request: Request):
     """The WhatsApp picture of someone you picked. Only shown to you; Diadi
     keeps it once you add them. A POST, so their number stays out of logs."""
-    from app.diadi_routes import _image_type
+    from core.profile_pictures import image_type
 
     gateway, account_id = await _importer(client_request)
     if not whatsapp_gateway.is_one_to_one(body.chat_id):
@@ -405,7 +405,7 @@ async def whatsapp_picture(body: WhatsAppPictureRequest, client_request: Request
         data = await gateway.profile_picture(body.chat_id)
     except whatsapp_gateway.WhatsAppError:
         data = None
-    content_type = _image_type(data) if data else None
+    content_type = image_type(data) if data else None
     if not content_type:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     return Response(
@@ -422,7 +422,7 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     import uuid
     from datetime import datetime, timezone
 
-    from core import chat_store
+    from core import chat_store, profile_pictures
 
     gateway, account_id = await _importer(client_request)
     enforce(
@@ -475,6 +475,7 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     for row in rows:
         if not chat_store.import_running(row["id"]):
             await chat_store.start_import(row["id"], row["whatsapp_chat_id"])
+    profile_pictures.soon()
     started = await whatsapp_import_status(client_request)
     return started.model_copy(
         update={"picked": [r["id"] for r in rows], "already_in": already_in}

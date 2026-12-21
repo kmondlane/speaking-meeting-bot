@@ -9,8 +9,9 @@ moved, so none of them shows a status the others no longer do.
 # ruff: noqa: F811  (pytest fixtures imported from other tests)
 
 import json
+from datetime import datetime, timezone
 
-from core import chat_analysis, live_sync
+from core import chat_analysis, live_sync, people_changes
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ana, _ready, model  # noqa: F401
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
@@ -155,7 +156,19 @@ def test_a_burst_of_messages_while_every_screen_is_open_reads_the_chat_once(
     assert "Message 8" in model.calls[1]["messages"][1]["content"]
 
 
-def test_the_mark_is_the_owners_alone(client, phone, model, live):
+def test_the_mark_is_the_owners_alone(client, phone, model, live, monkeypatch):
+    # The mark also moves with the hour: hold the clock, or this fails
+    # whenever the hour turns between the two looks.
+    started = datetime.now(timezone.utc)
+
+    class Held(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return started
+
+    monkeypatch.setattr(people_changes, "datetime", Held)
+    # And don't wait out the real delay before the chat is read again.
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
     ana = _ana(client)
     _ready(client, ana)
     other = _another_browser(client)
@@ -290,3 +303,22 @@ def test_adding_or_retagging_someone_moves_the_mark(client):
     (listed,) = client.get("/partners").json()["partners"]
     assert listed["tags"] == []
     assert _stamp(client) not in (first, added, retagged)
+
+
+def test_a_goal_kept_or_put_away_moves_the_mark(client):
+    """Each person's page shows the goals with them (and "Add goal"). Keeping
+    one, or putting it away, from another tab or device shows there without a
+    reload: the mark moves, and the page fetches ["goals"] again."""
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    before = _stamp(client)
+    assert _stamp(client) == before
+
+    answer = client.post("/goals/saved", json={"partner_id": carol, "goal": "Cook together"})
+    assert answer.status_code == 204, answer.text
+    kept = _stamp(client)
+    assert kept != before
+    (goal,) = [g for g in client.get("/goals").json()["goals"] if g["partner_id"] == carol]
+    assert (goal["goal"], goal["stage"]) == ("Cook together", "saved")
+
+    assert client.delete(f"/goals/saved/{goal['id']}").status_code == 204
+    assert _stamp(client) not in (before, kept)

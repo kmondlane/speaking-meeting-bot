@@ -2057,6 +2057,21 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(section.get_by_test_id("suggestion")).to_have_count(1)
         await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
         await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
+        # Beside the message, what helps: how things stand and why, the last
+        # messages and what's waiting. Only Alice sees it.
+        beside = alice.get_by_test_id("write-context")
+        await expect(beside.get_by_test_id("write-status")).to_be_visible(timeout=WAIT)
+        await expect(beside.get_by_test_id("write-latest")).to_contain_text(
+            "Are we still on for 11 on Sunday?", timeout=WAIT
+        )
+        await expect(beside).to_contain_text("Only you see this. Dana never does.")
+        # And things she could say, each from messages it cites; one that names
+        # a place nobody wrote never shows.
+        said = alice.get_by_test_id("write-ideas")
+        await expect(said.get_by_test_id("write-idea")).to_have_count(1, timeout=WAIT)
+        await expect(said).to_contain_text("The lemon cake")
+        await expect(said).not_to_contain_text("Nando")
+        await expect(said.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens WhatsApp with the text, and no
         # number is in the link (phone numbers never go in URLs).
@@ -2287,6 +2302,30 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert alice.url.endswith("/goals"), alice.url
         await goal.get_by_role("button", name="Remove").click()
         await expect(goal).to_have_count(0, timeout=WAIT)
+
+        # Dana's page always has her goals, with no goal kept as well, and
+        # "Add goal", whose goal is with her.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        goals = alice.get_by_test_id("partner-goals")
+        await expect(goals).to_contain_text("Goals with Dana", timeout=WAIT)
+        await expect(goals.get_by_role("region", name="Your goal with Dana")).to_have_count(0)
+        await goals.get_by_role("button", name="Add goal").click()
+        form = goals.get_by_role("region", name="Add a goal with Dana")
+        await expect(form.get_by_label("With")).to_have_count(0)
+        await form.get_by_label("Your goal", exact=True).fill("Walk the dog together")
+        await form.get_by_role("button", name="Save goal").click()
+        kept = goals.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await expect(kept).to_contain_text("Only you see it, unless you bring it into a call.")
+        await _midshot(alice, walk, "partner-goal-added")
+        # Still there after a reload, and gone from her page once removed.
+        await alice.reload()
+        kept = alice.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await kept.get_by_role("button", name="Remove").click()
+        await expect(kept).to_have_count(0, timeout=WAIT)
+        await expect(alice.get_by_test_id("partner-goals")).to_be_visible()
 
     async def adds_fran_by_typing():
         # Typing a name finds people on the linked WhatsApp; picking one fills
