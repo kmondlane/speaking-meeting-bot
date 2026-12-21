@@ -30,6 +30,7 @@ from app.diadi_models import (
     PartnerCreateRequest,
     PartnerDescribeRequest,
     PartnerPhotoUpload,
+    PartnerRenameRequest,
     PartnerDetail,
     PartnerListResponse,
     PartnerRememberResponse,
@@ -54,6 +55,7 @@ from app.diadi_models import (
 from app.diadi_access import (  # noqa: F401  (old names, kept for other modules)
     BOTH_ROLES,
     app_url_for as _app_url,
+    as_you_call_them as _as_you_call_them,
     creator_name as _creator_name,
     held_at as _held_at,
     inviter_id as _inviter_id,
@@ -66,6 +68,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     partner_groups as _partner_groups,
     partner_id_of as _partner_id_of,
     people as _people,
+    renamed_calls as _renamed_calls,
     require_part_of_talk as _require_part_of_talk,
     role_for as _role_for,
     role_in_talk as _role_in_talk,
@@ -201,6 +204,17 @@ async def create_talk(
             # The next talk is with the same person as the one it was asked from.
             request.partner_id = _partner_id_of(parent)
         partner_id = await _choose_partner_id(request, owner_session_id, account_id)
+        # The call is shared with them, so it goes by the name from before
+        # you changed it. You still see yours (app/diadi_access.py).
+        from core.relationship_health import partner_key
+
+        row = (await _stored(owner_session_id, account_id)).get(partner_id)
+        if (
+            row
+            and row["name_before"]
+            and partner_key(request.partner_name) == partner_key(row["name"])
+        ):
+            request.partner_name = row["name_before"]
 
         talk = await talk_service.create_talk(
             creator_name=creator_name,
@@ -303,14 +317,16 @@ async def list_talks(
     total = len(talks)
     paginated_talks = talks[offset : offset + limit]
     has_more = (offset + limit) < total
+    yours = await _renamed_calls(session_id, account_id)
+
+    def shown(t: Talk) -> Talk:
+        role = _role_of(t, session_id, account_id)
+        return _as_you_call_them(_public_talk(t), role, yours.get(t.id)).model_copy(
+            update={"viewer_role": role}
+        )
 
     return TalkListResponse(
-        talks=[
-            _public_talk(t).model_copy(
-                update={"viewer_role": _role_of(t, session_id, account_id)}
-            )
-            for t in paginated_talks
-        ],
+        talks=[shown(t) for t in paginated_talks],
         total=total,
         hasMore=has_more,
     )
@@ -388,7 +404,9 @@ async def get_talk(talk_id: str, client_request: Request):
             detail="Call not found",
         )
 
-    return _public_talk(talk)
+    who = _me(client_request)
+    yours = await _renamed_calls(*who)
+    return _as_you_call_them(_public_talk(talk), _role_of(talk, *who), yours.get(talk.id))
 
 
 @router.post(
@@ -894,6 +912,13 @@ async def _choose_partner_id(
     return "p_" + uuid.uuid4().hex[:16]
 
 
+def _by_hand(stored: dict) -> int:
+    """How many of these people count towards MAX_PARTNERS. Those brought in
+    from WhatsApp don't: there is no cap on them, and a whole address book
+    must not stop you adding someone yourself."""
+    return sum(row["source"] != "whatsapp_import" for row in stored.values())
+
+
 async def _keep_partner(talk: Talk) -> None:
     """Save who a new talk is with as one of the creator's people, as if they
     had added them, unless they already are. Only ids made for one person
@@ -906,7 +931,7 @@ async def _keep_partner(talk: Talk) -> None:
     if not talk.partner_id or not talk.partner_id.startswith("p_"):
         return
     stored = await _stored(talk.owner_session_id, talk.owner_account_id)
-    if talk.partner_id in stored or len(stored) >= MAX_PARTNERS:
+    if talk.partner_id in stored or _by_hand(stored) >= MAX_PARTNERS:
         return
     now = datetime.now(timezone.utc).isoformat()
     await save_partner(
@@ -1076,12 +1101,27 @@ async def get_health_by_invite_token(invite_token: str):
     return partner.health
 
 
+def _calls_by_your_name(partner, row: dict) -> dict:
+    """Your calls with someone you renamed, titled with your name for them."""
+    if not row["name_before"] or not isinstance(partner, PartnerDetail):
+        return {}
+    return {
+        "talks": [
+            t.model_copy(update={"title": f"Call with {row['name']}"})
+            if t.role == "creator" and (t.title or "").startswith("Call with ")
+            else t
+            for t in partner.talks
+        ]
+    }
+
+
 def _with_row(partner, row: Optional[dict]):
     """What you told Diadi about someone wins over what a talk said."""
     if not row:
         return partner
     return partner.model_copy(
         update=dict(
+            **_calls_by_your_name(partner, row),
             name=row["name"],
             relationship_context=row["relationship_context"]
             or partner.relationship_context,
@@ -1164,7 +1204,7 @@ async def add_partner(body: PartnerCreateRequest, client_request: Request):
     if not session_id and not account_id:
         raise HTTPException(status_code=401, detail="No session")
     _limit(client_request, "partner_add", 60, "You've added a lot of people. Try again later.")
-    if len(await _stored(session_id, account_id)) >= MAX_PARTNERS:
+    if _by_hand(await _stored(session_id, account_id)) >= MAX_PARTNERS:
         raise HTTPException(status_code=429, detail=f"You can add up to {MAX_PARTNERS} people")
     now = datetime.now(timezone.utc).isoformat()
     row = dict(
@@ -1207,6 +1247,30 @@ async def describe_partner(
         body.tags,
         datetime.now(timezone.utc).isoformat(),
     )
+    return await get_partner(partner_id, client_request)
+
+
+@router.put(
+    "/partners/{partner_id}/name",
+    tags=["partners"],
+    response_model=PartnerDetail,
+    responses={404: {"description": "Not someone you added"}},
+)
+async def rename_partner(
+    partner_id: str, body: PartnerRenameRequest, client_request: Request
+):
+    """Change what you call someone you added. Only you see it: the person
+    you invite to a call never does, and nothing from WhatsApp writes over it."""
+    from datetime import datetime, timezone
+
+    from core import chat_store
+    from core.database import rename_partner as save
+
+    await _my_partner_row(partner_id, client_request)
+    _limit(client_request, "partner_rename", 60, "Too many changes. Try again later.")
+    if await save(partner_id, body.name, datetime.now(timezone.utc).isoformat()):
+        # What Diadi wrote from your chat names them, so it is written again.
+        await chat_store.read_now(partner_id)
     return await get_partner(partner_id, client_request)
 
 
@@ -1641,7 +1705,10 @@ async def _tell_the_other_person(talk: Talk, from_role: str, app_url: str) -> No
         from_name = creator.name if creator else "Your partner"
     else:
         invitee = next((p for p in talk.participants if p.role == "invitee"), None)
-        from_name = invitee.name if invitee else talk.partner_name
+        yours = await _renamed_calls(talk.owner_session_id, talk.owner_account_id)
+        from_name = yours.get(talk.id) or (
+            invitee.name if invitee else talk.partner_name
+        )
     link = follow_up_link(app_url, talk.id, to_role, talk.invite_token)
     if await send_follow_up_notice(email, from_name, link):
         talk.notified_at[to_role] = datetime.utcnow().isoformat()

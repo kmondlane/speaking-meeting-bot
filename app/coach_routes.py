@@ -15,6 +15,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Request
 
+from app.diadi_access import your_name_for
 from app.diadi_models import (
     CoachAsk,
     OpenersAsk,
@@ -72,8 +73,6 @@ def _context(talk) -> str:
 @router.post("/talks/{talk_id}/coach/friction", response_model=TalkFriction)
 async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
     """Where the talk could get hard, and what might help. Only you see it."""
-    from app.diadi_routes import _other_name
-
     talk, role, note = await _ready(talk_id, body.invite_token, client_request)
     if not talk_coach.model_available():
         return TalkFriction(status="no_model")
@@ -81,7 +80,7 @@ async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
     try:
         result = await talk_coach.friction(
             goal=talk.goal,
-            other=_other_name(talk, role),
+            other=await your_name_for(talk, role, client_request),
             context=_context(talk),
             note=note,
             messages=messages,
@@ -95,15 +94,13 @@ async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
 @router.post("/talks/{talk_id}/coach/openers", response_model=TalkOpeners)
 async def talk_openers(talk_id: str, body: OpenersAsk, client_request: Request):
     """Three ways to open the talk."""
-    from app.diadi_routes import _other_name
-
     talk, role, note = await _ready(talk_id, body.invite_token, client_request)
     if not talk_coach.model_available():
         return TalkOpeners(status="no_model")
     try:
         result = await talk_coach.openers(
             goal=talk.goal,
-            other=_other_name(talk, role),
+            other=await your_name_for(talk, role, client_request),
             context=_context(talk),
             note=note,
             instruction=body.instruction,
@@ -118,13 +115,11 @@ async def talk_openers(talk_id: str, body: OpenersAsk, client_request: Request):
 @router.post("/talks/{talk_id}/coach/tone", response_model=ToneCheck)
 async def talk_tone(talk_id: str, body: ToneAsk, client_request: Request):
     """How a draft might land, in words."""
-    from app.diadi_routes import _other_name
-
     talk, role, _note = await _ready(talk_id, body.invite_token, client_request)
     if not talk_coach.model_available():
         return ToneCheck(status="no_model")
     try:
-        result = await talk_coach.tone(draft=body.draft, other=_other_name(talk, role))
+        result = await talk_coach.tone(draft=body.draft, other=await your_name_for(talk, role, client_request))
     except Exception as exc:
         logger.warning(f"[COACH] Tone check failed: {type(exc).__name__}")
         return ToneCheck(status="failed")
@@ -136,7 +131,7 @@ async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
     """Diadi plays the other person for practice: their next line, and a
     note on yours. A rehearsal, not the person; nothing is kept."""
     from app.diadi_prep_routes import _author, _talk_and_role
-    from app.diadi_routes import _limit, _other_name
+    from app.diadi_routes import _limit
     from core.database import get_private_note
 
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
@@ -148,7 +143,7 @@ async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
     try:
         result = await rehearsal.reply(
             goal=talk.goal,
-            other=_other_name(talk, role),
+            other=await your_name_for(talk, role, client_request),
             context=_context(talk),
             note=row["text"] if row else "",
             style=body.style,
