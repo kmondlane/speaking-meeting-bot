@@ -894,6 +894,13 @@ async def _choose_partner_id(
     return "p_" + uuid.uuid4().hex[:16]
 
 
+def _by_hand(stored: dict) -> int:
+    """How many of these people count towards MAX_PARTNERS. Those brought in
+    from WhatsApp don't: there is no cap on them, and a whole address book
+    must not stop you adding someone yourself."""
+    return sum(row["source"] != "whatsapp_import" for row in stored.values())
+
+
 async def _keep_partner(talk: Talk) -> None:
     """Save who a new talk is with as one of the creator's people, as if they
     had added them, unless they already are. Only ids made for one person
@@ -906,7 +913,7 @@ async def _keep_partner(talk: Talk) -> None:
     if not talk.partner_id or not talk.partner_id.startswith("p_"):
         return
     stored = await _stored(talk.owner_session_id, talk.owner_account_id)
-    if talk.partner_id in stored or len(stored) >= MAX_PARTNERS:
+    if talk.partner_id in stored or _by_hand(stored) >= MAX_PARTNERS:
         return
     now = datetime.now(timezone.utc).isoformat()
     await save_partner(
@@ -1164,7 +1171,7 @@ async def add_partner(body: PartnerCreateRequest, client_request: Request):
     if not session_id and not account_id:
         raise HTTPException(status_code=401, detail="No session")
     _limit(client_request, "partner_add", 60, "You've added a lot of people. Try again later.")
-    if len(await _stored(session_id, account_id)) >= MAX_PARTNERS:
+    if _by_hand(await _stored(session_id, account_id)) >= MAX_PARTNERS:
         raise HTTPException(status_code=429, detail=f"You can add up to {MAX_PARTNERS} people")
     now = datetime.now(timezone.utc).isoformat()
     row = dict(

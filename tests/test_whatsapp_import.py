@@ -18,6 +18,7 @@ from core.whatsapp_gateway import (
 )
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
     _another_browser,
+    _create_talk,
     _sign_in,
     client,
 )
@@ -348,6 +349,22 @@ def test_everyone_can_be_brought_in_at_once(client, phone):
     assert len(set(added.json()["picked"])) == 250
     assert added.json()["already_in"] == []
     assert len(_wait_done(client, timeout=60)) == 250
+
+
+def test_an_address_book_leaves_room_for_people_added_by_hand(
+    client, phone, monkeypatch
+):
+    monkeypatch.setattr("app.diadi_routes.MAX_PARTNERS", 2)
+    phone.chats = _chats(5)
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": [c.chat_id for c in phone.chats]})
+    assert len(_wait_done(client)) == 5
+    assert client.post("/partners", json={"name": "Sam"}).status_code == 201
+    # Someone named for a call is kept too, and the cap still holds by hand.
+    _create_talk(client, partner_name="Tess")
+    names = {p["name"]: p["source"] for p in client.get("/partners").json()["partners"]}
+    assert names["Tess"] == "manual"
+    assert client.post("/partners", json={"name": "Uma"}).status_code == 429
 
 
 def test_one_person_picked_under_both_ids_is_added_once(client, phone):
