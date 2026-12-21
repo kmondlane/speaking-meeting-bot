@@ -89,7 +89,7 @@ export function PeopleList({
             id="your-people-title"
             className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
           >
-            {listTitle(filter, "Your people")}
+            {listTitle(filter, "Your people", partners)}
           </h2>
           {picked && onFilter && (
             <button
