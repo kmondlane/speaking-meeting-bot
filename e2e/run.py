@@ -2340,41 +2340,45 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.route("**/whatsapp/picture", picture)
         try:
             await alice.goto(f"{WEB}/partners/new")
-            people = alice.get_by_role("listbox", name="People from your WhatsApp")
-            # Nothing typed: only people who aren't in Diadi yet.
+            people = alice.get_by_role("list", name="People from your WhatsApp")
+            rows = people.get_by_role("checkbox")
+            fran = people.get_by_role("checkbox", name=re.compile("Last message"))
+            # Nothing typed: only people who aren't in Diadi yet, ten to start.
             await expect(alice.get_by_role("heading", name="Not in Diadi yet")).to_be_visible(timeout=WAIT)
-            await expect(people.get_by_role("option", name=re.compile("Frances Grey"))).to_be_visible(timeout=WAIT)
-            await expect(people.get_by_role("option")).to_have_count(2)
+            await expect(people.get_by_role("checkbox", name=re.compile("Frances Grey"))).to_be_visible(timeout=WAIT)
+            await expect(rows).to_have_count(10)
+            await expect(alice.get_by_text("Showing 10 of 17")).to_be_visible()
             await expect(people.get_by_text("Dana")).to_have_count(0)
             await _midshot(alice, walk, "add-from-whatsapp")
-            # Someone already in shows as such, and opens their page.
+            # Someone already in shows as such, with a way to their page.
             name = alice.get_by_label("Their name")
             await name.fill("dan")
-            await expect(people.get_by_role("option", name=re.compile("Dana"))).to_contain_text("Already in Diadi")
+            await expect(rows).to_have_count(0)
+            await expect(alice.get_by_role("link", name=re.compile("Dana.*Already in Diadi"))).to_be_visible()
             await name.fill("fr")
-            await expect(people.get_by_role("option")).to_have_count(2)
+            await expect(rows).to_have_count(2)
             await expect(people.get_by_text("Stranger")).to_have_count(0)
             await _midshot(alice, walk, "add-typing")
             # By keyboard: the first match is Fran, from the chats.
-            await name.press("ArrowDown")
-            await expect(people.get_by_role("option", name=re.compile("Last message"))).to_have_attribute("aria-selected", "true")
-            await name.press("Enter")
-            await expect(name).to_have_value("Fran")
-            await expect(alice.get_by_role("region", name="Picked from WhatsApp")).to_be_visible()
+            await fran.press("Space")
+            await expect(fran).to_be_checked()
             await expect(alice.get_by_role("button", name="Change their picture, from WhatsApp")).to_be_visible(timeout=WAIT)
+            # Enter in the search brings nobody in.
+            await name.press("Enter")
+            await expect(alice.get_by_role("button", name="Bring in Fran")).to_be_enabled()
             # Dana's kept chat may be looked at meanwhile (live sync); Fran's isn't.
             assert "15550100023@c.us" not in [c["chat_id"] for c in waha_calls("chat_messages")], (
                 "Fran's chat was read before Alice brought it in"
             )
             await _midshot(alice, walk, "add-picked")
-            # Not them after all: the picture goes too, and the name has the focus.
-            await alice.get_by_role("button", name="Don't use Fran from WhatsApp").click()
-            await expect(name).to_be_focused()
+            # Not them after all: the picture goes too.
+            await alice.get_by_role("button", name="Clear", exact=True).click()
+            await expect(fran).not_to_be_checked()
             await expect(alice.get_by_role("button", name="Add a picture (optional)")).to_be_visible()
             # Picked again and brought in before the picture has come: it is
             # still kept, as the last check here sees.
             ready.clear()
-            await people.get_by_role("option", name=re.compile("Last message")).click()
+            await fran.click()
             await alice.get_by_role("button", name="Bring in Fran").click()
             await expect(alice.get_by_role("heading", name="Relationship context")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_test_id("prefill-status")).to_contain_text("Filled in from your WhatsApp chat", timeout=WAIT)
@@ -2396,6 +2400,66 @@ async def first_run(alice: Page, walk: Walk) -> None:
         finally:
             ready.set()
             await alice.unroute("**/whatsapp/picture")
+
+    async def adds_several_at_once():
+        # The rest of Alice's WhatsApp: everyone loaded, one ticked off again,
+        # then everyone, loaded or not.
+        await alice.goto(f"{WEB}/partners/new")
+        rows = alice.get_by_role("list", name="People from your WhatsApp").get_by_role("checkbox")
+        await expect(alice.get_by_text("Showing 10 of 16")).to_be_visible(timeout=2 * WAIT)
+        await alice.get_by_role("checkbox", name="Select 10 loaded").click()
+        await expect(alice.get_by_role("button", name="Bring in 10 people")).to_be_visible()
+        gus = rows.filter(has_text="Gus")
+        await gus.click()
+        await expect(gus).not_to_be_checked()
+        await expect(alice.get_by_role("checkbox", name="Select 10 loaded")).to_have_attribute("aria-checked", "mixed")
+        await expect(alice.get_by_role("button", name="Bring in 9 people")).to_be_visible()
+        await _midshot(alice, walk, "add-several")
+        # More load unticked, and the first of them has the focus.
+        await alice.get_by_role("button", name="Load 6 more").click()
+        await expect(rows).to_have_count(16)
+        await expect(rows.nth(10)).to_be_focused()
+        await expect(rows.nth(10)).not_to_be_checked()
+        await expect(alice.get_by_role("button", name="Bring in 9 people")).to_be_visible()
+        # A search keeps who was ticked, and clearing it brings the list back
+        # as it was.
+        await alice.get_by_label("Their name").fill("zz")
+        await expect(rows).to_have_count(0)
+        await expect(alice.get_by_role("button", name="Bring in 9 people")).to_be_visible()
+        await alice.get_by_label("Their name").fill("")
+        await expect(rows).to_have_count(16)
+        # Everyone, from a fresh start with ten loaded.
+        await alice.reload()
+        await expect(alice.get_by_text("Showing 10 of 16")).to_be_visible(timeout=2 * WAIT)
+        await alice.get_by_role("button", name="Select everyone (16)").click()
+        await expect(alice.get_by_role("button", name="Bring in 16 people")).to_be_visible()
+        await alice.get_by_role("button", name="Load 6 more").click()
+        await expect(rows.nth(15)).to_be_checked()
+        for left_out in ("Tomas", "Uma"):
+            await rows.filter(has_text=left_out).click()
+        await alice.get_by_label("Their name").fill("hana")
+        await expect(rows).to_have_count(1)
+        await assert_readable(alice.get_by_role("button", name="Bring in 14 people"))
+        await _midshot(alice, walk, "add-everyone")
+        await alice.get_by_role("button", name="Bring in 14 people").click()
+        await alice.wait_for_url("**/partners/import/progress", timeout=2 * WAIT)
+        await expect(alice.get_by_role("heading", name="Your people are in")).to_be_visible(timeout=WAIT)
+        people = await alice.evaluate(
+            "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json())"
+            ".people.map((p) => [p.partner_id, p.name])"
+        )
+        names = {name for _, name in people}
+        assert {"Gus", "Hana", "Frances Grey"} <= names and not {"Tomas", "Uma"} & names, names
+        # With Dana and Fran from before; Eli's chat was forgotten.
+        assert len(people) == 14 + 2, names
+        # Out again, so the walk goes on with only the people it knows.
+        for partner_id, name in people:
+            if name not in ("Dana", "Eli", "Fran"):
+                gone = await alice.evaluate(
+                    "async (id) => (await fetch(`/api/partners/${id}`, {method: 'DELETE', credentials: 'include'})).status",
+                    partner_id,
+                )
+                assert gone in (200, 204), gone
 
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
@@ -2437,6 +2501,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
+    await walk.step("Alice ticks everyone else on her WhatsApp, less two, and adds them at once", adds_several_at_once)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

@@ -433,7 +433,10 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     )
     picked = list(dict.fromkeys(body.chat_ids))
     try:
-        names = {c.chat_id: c.name for c in await gateway.list_chats(chat_store.CHATS_TO_OFFER)}
+        # Looks past the chats offered: a message since then moves someone down
+        # the list, and one person missing would refuse everybody picked.
+        recent = await gateway.list_chats(chat_store.CHATS_TO_OFFER * 2)
+        names = {c.chat_id: c.name for c in recent}
         if any(chat_id not in names for chat_id in picked):
             # Someone found by name who isn't in a recent chat.
             for c in await gateway.list_contacts():
@@ -450,14 +453,13 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
     now = datetime.now(timezone.utc).isoformat()
     rows: List[dict] = []
     already_in: List[str] = []
+    included: set[str] = set()
     async with _adding:
         known = {r["whatsapp_chat_id"]: r for r in await _imported_partners(account_id)}
         known = _under_both_ids(known, other_ids)
         for chat_id in picked:
             row = known.get(chat_id)
-            if row is not None:
-                already_in.append(row["id"])
-            else:
+            if row is None:
                 row = dict(
                     id="p_" + uuid.uuid4().hex[:16],
                     owner_session_id=None,
@@ -471,6 +473,14 @@ async def import_whatsapp_chats(body: WhatsAppImportRequest, client_request: Req
                     updated_at=now,
                 )
                 await database.save_partner(row)
+                known[chat_id] = row
+                if chat_id in other_ids:
+                    known.setdefault(other_ids[chat_id], row)
+            elif row["id"] in included:
+                continue  # one person, picked under both of their ids
+            else:
+                already_in.append(row["id"])
+            included.add(row["id"])
             rows.append(row)
     for row in rows:
         if not chat_store.import_running(row["id"]):
