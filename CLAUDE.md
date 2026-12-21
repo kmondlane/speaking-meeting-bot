@@ -134,6 +134,11 @@ FastAPI Server (app/main.py:7014)
 │       model; what the chat shows comes with the read (core/chat_analysis.py,
 │       "getting_on", "keep_in_mind" and "dates").
 │       core/keep_rules.py: no health facts, and only dates a message gives
+├── Names you change (PUT /partners/{id}/name, app/diadi_access.py)
+│   └── yours alone: partners.name, with the earlier name in name_before, and
+│       no import writes over it. Never saved into a call (the invited person
+│       reads that); put your name on the copy you return with
+│       as_you_call_them / your_name_for
 ├── Coming up (app/coming_up_routes.py, core/coming_up.py)
 │   └── one private list across everyone: dates, planned calls, drifting (against
 │       the pair's own rhythm, never a fixed number of days), open threads and
