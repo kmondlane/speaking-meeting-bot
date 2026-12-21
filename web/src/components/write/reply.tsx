@@ -52,7 +52,8 @@ export function ReplyQuote({
       data-testid="reply-to"
       data-message-id={to.message_id}
       className={cn(
-        "flex items-start gap-2 rounded-xl border-l-4 border-primary bg-primary/5 px-3 py-2 font-sans",
+        // WhatsApp's own look for a quoted message: a straight bar, clipped by the corners.
+        "relative flex items-start gap-2 overflow-hidden rounded-xl bg-primary/5 py-2 pl-4 pr-3 font-sans before:absolute before:inset-y-0 before:left-0 before:w-1 before:bg-primary",
         className,
       )}
     >

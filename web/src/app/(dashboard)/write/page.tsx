@@ -19,7 +19,6 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/common";
@@ -37,6 +36,7 @@ import {
   suggestionAction,
   writePath,
 } from "@/components/write/suggestions";
+import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
   WriteContextPanel,
@@ -68,6 +68,8 @@ import type {
 const NO_MODEL = "Diadi can't write suggestions on this server right now.";
 const FAILED = "Diadi couldn't do that just now. Try again in a moment.";
 const MAX_MESSAGE = 1500;
+/** Say how much room is left once this little is. */
+const NEARLY_FULL = 200;
 
 /**
  * Write: the first of the navigation's two buttons (Write and Call).
@@ -114,6 +116,8 @@ function PickSomeone() {
     (glancesQuery.data?.people ?? []).map((glance) => [glance.partner_id, glance]),
   );
   // People Diadi has something for come first.
+  // Until Diadi knows who they are, the list waits: a row never moves as you reach for it.
+  const loading = partners.isLoading || (people.length > 0 && glancesQuery.isLoading);
   const ordered = people
     .map((partner, index) => ({ partner, index }))
     .sort(
@@ -133,10 +137,10 @@ function PickSomeone() {
         </p>
       </header>
 
-      {partners.isLoading && (
-        <div className="space-y-3" aria-busy="true">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-20 animate-pulse rounded-card bg-muted" />
+      {loading && (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4" aria-busy="true">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="h-20 animate-pulse rounded-[24px] bg-muted motion-reduce:animate-none" />
           ))}
         </div>
       )}
@@ -156,7 +160,7 @@ function PickSomeone() {
         />
       )}
 
-      {ordered.length > 0 && (
+      {!loading && ordered.length > 0 && (
         <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4" aria-label="Your people">
           {ordered.map((partner) => (
             <PersonRow key={partner.id} partner={partner} glance={glances[partner.id]} />
@@ -164,7 +168,7 @@ function PickSomeone() {
         </ul>
       )}
 
-      {fromTalks > 0 && (
+      {!loading && fromTalks > 0 && (
         <p className="text-sm text-muted-foreground">
           {fromTalks === 1 ? "One person you know" : `${fromTalks} people you know`} only from a
           call {fromTalks === 1 ? "isn't" : "aren't"} listed: write to them in that call&apos;s
@@ -222,13 +226,14 @@ function WriteTo({ partnerId, suggestionId }: { partnerId: string; suggestionId:
   });
   return (
     <div className="page page-wide space-y-6">
-      <Button asChild variant="ghost" size="sm" className="md:min-h-11">
-        <Link href="/write">
-          <ArrowLeft className="mr-1 h-4 w-4" aria-hidden="true" />
-          Write
-        </Link>
-      </Button>
-      {partner.isLoading && <div className="h-48 animate-pulse rounded-card bg-muted" aria-busy="true" />}
+      <Link
+        href="/write"
+        aria-label="Back to Write"
+        className="flex h-11 w-11 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+      </Link>
+      {partner.isLoading && <div className="h-48 animate-pulse rounded-[2rem] bg-muted motion-reduce:animate-none" aria-busy="true" />}
       {partner.error && (
         <InlineErrorFallback
           message={parseError(partner.error).message}
@@ -257,13 +262,21 @@ function FromATalk({ partner }: { partner: PartnerDetail }) {
       </p>
       <Link
         href={`/partners/${partner.id}`}
-        className="mt-4 inline-flex min-h-11 items-center gap-1.5 font-semibold text-secondary hover:underline"
+        className={cn(TEXT_ACTION, "mt-4")}
       >
         Open {firstNameOf(partner.name)}&apos;s page
         <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </Link>
     </section>
   );
+}
+
+/** What was in the box before a suggestion took its place. */
+interface Replaced {
+  text: string;
+  from: MessageSuggestion | null;
+  replyTo: ReplyTarget | null;
+  about: string;
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -281,7 +294,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [text, setText] = React.useState("");
   // The suggestion the message started from, so copying it can be counted.
   const [from, setFrom] = React.useState<MessageSuggestion | null>(null);
-  const [copied, setCopied] = React.useState(false);
+  const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
+  // Your own words, kept when a suggestion takes their place, to bring back.
+  const [replaced, setReplaced] = React.useState<Replaced | null>(null);
+  // Whether what's in the box is yours, or a suggestion as Diadi wrote it.
+  const [typed, setTyped] = React.useState(false);
   const box = React.useRef<HTMLTextAreaElement>(null);
   // The message of theirs this one answers, and whether it goes along on top.
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
@@ -293,20 +310,37 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   });
   const check = useMutation({ mutationFn: (message: string) => checkMessage(partner.id, message) });
 
-  const edit = (next: string) => {
+  const put = (next: string) => {
     setText(next);
-    setCopied(false);
+    setCopied(null);
     check.reset();
   };
+  const edit = (next: string) => {
+    put(next);
+    setTyped(true);
+  };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    edit(words);
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about });
+    put(words);
+    setTyped(false);
     setFrom(suggestion);
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
-    // The other suggestions move below the message: scroll once they have.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // What it starts from shows above the message: scroll once it does.
     requestAnimationFrame(() =>
-      box.current?.scrollIntoView({ block: "center", behavior: "smooth" }),
+      box.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" }),
     );
+  };
+  const bringBack = () => {
+    if (!replaced) return;
+    edit(replaced.text);
+    // Changes made to the suggestion are your words too: they wait in turn.
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about } : null);
+    setFrom(replaced.from);
+    setReplyTo(replaced.replyTo);
+    setAbout(replaced.about);
+    box.current?.focus({ preventScroll: true });
   };
 
   // Arriving from a suggestion ("Write it" on the person's page or home):
@@ -315,6 +349,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   React.useEffect(() => {
     if (started.current || !suggestionId || analysis?.status !== "ready") return;
     started.current = true;
+    // You began before Diadi had read the chat: your words stay.
+    if (box.current?.value.trim()) return;
     const picked = analysis.suggestions.find((s) => s.id === suggestionId);
     if (picked) {
       setText(picked.draft);
@@ -337,25 +373,27 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const mark = (action: "copied" | "opened") => {
     if (from) markSuggestion(partner.id, from.id, { action, kind: from.kind }).catch(() => undefined);
   };
-  const copy = () =>
-    navigator.clipboard?.writeText(outgoing).then(
-      () => {
-        setCopied(true);
-        mark("copied");
-      },
-      () => undefined,
-    );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(outgoing);
+      setCopied("yes");
+      mark("copied");
+    } catch {
+      setCopied("failed");
+    }
+  };
 
   const applyChange = () => {
     const change = check.data?.refinement;
     if (!change) return;
     const quote = change.quote.replace(/^["'“”.…\s]+|["'“”.…\s]+$/g, "");
     const flat = text.includes(quote) ? text : text.split(/\s+/).join(" ");
-    edit(flat.replace(quote, change.instead));
+    edit(flat.replace(quote, () => change.instead));
   };
 
   const ready = analysis?.status === "ready" ? analysis : undefined;
   const empty = !text.trim();
+  const left = MAX_MESSAGE - text.length;
   // What copying and opening WhatsApp hand over: your words and the reply's target.
   const outgoing = withQuote(text, quoting ? replyTo : null);
   // With their number, WhatsApp opens at your chat with them; without it, you
@@ -364,8 +402,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const cantOpen = empty || contextQuery.isLoading;
   const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
 
-  // The suggestion the message started from stays with it, above the box; the
-  // others wait below. With none picked, they're all where you could start.
+  // The message comes first. The suggestion it started from stays with it,
+  // above the box; the others, or all of them, are below to start from.
   const suggestions = ready?.suggestions ?? [];
   const picked = suggestions.find((s) => s.id === from?.id);
   const others = suggestions.filter((s) => s !== picked);
@@ -411,12 +449,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           Write it as it comes. Diadi can help with the words.
         </p>
         <div className="mt-4 space-y-4 empty:hidden">
-          {analysis?.status === "reading" && (
-            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary" />
-              Diadi is reading your chat with {first}…
-            </p>
-          )}
           {ready && suggestions.length === 0 && <NoIdeas partner={partner} analysis={ready} />}
           {ready?.heated && suggestions.length > 0 && (
             <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
@@ -434,7 +466,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                     onClick={() =>
                       use(picked.draft, picked, replyTarget(picked.reply_to, ready.quotes))
                     }
-                    className={IDEA_ACTION}
+                    className={SOFT_ACTION}
                   >
                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
                     Put it back
@@ -445,16 +477,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
               </div>
             </div>
           )}
-          {!picked && ideas}
-          <WriteIdeasList
-            partner={partner}
-            ideas={ideasQuery.data}
-            loading={ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle"}
-            onUse={(opener, idea, to) => {
-              use(opener, null, to);
-              setAbout(idea.title);
-            }}
-          />
         </div>
         {about && (
           <p className="mt-3 flex items-start gap-2 rounded-2xl bg-muted/60 px-4 py-2 text-sm" data-testid="write-about">
@@ -475,7 +497,14 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         {replyTo && (
           <div className="mt-3">
             <p className="mb-1 text-sm font-semibold">Replying to</p>
-            <ReplyQuote to={replyTo} name={partner.name} onRemove={() => setReplyTo(null)} />
+            <ReplyQuote
+              to={replyTo}
+              name={partner.name}
+              onRemove={() => {
+                setReplyTo(null);
+                setCopied(null);
+              }}
+            />
           </div>
         )}
         <Textarea
@@ -486,85 +515,43 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           value={text}
           onChange={(event) => edit(event.target.value)}
           placeholder={`What you'll send to ${first}`}
-          className="mt-3 font-serif text-lg md:text-lg"
+          aria-describedby={left <= NEARLY_FULL ? "your-message-left" : undefined}
+          className="mt-3 max-h-[60vh] min-h-36 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
         />
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-3 min-h-11 rounded-full px-5"
-          disabled={!words || draft.isPending}
-          onClick={() => draft.mutate(words)}
-        >
-          <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
-          {draft.isPending ? "Finding the words…" : "Help me word it"}
-        </Button>
-        <Drafts
-          partner={partner}
-          draft={draft}
-          onUse={(words, to) => use(words, null, to)}
-          onCall={startTalk}
-        />
-        {replyTo && (
-          <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              checked={quoting}
-              onChange={(event) => setQuoting(event.target.checked)}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
-            />
-            <span>
-              <span className="font-semibold">Quote {first}&apos;s message above mine</span>
-              <span className="block text-xs text-muted-foreground">
-                {quoting
-                  ? "A link can't start a WhatsApp reply, so their words go on top of yours as a quote."
-                  : `To make it a reply, choose Reply on ${first}'s message in WhatsApp before you send.`}
-              </span>
-            </span>
-          </label>
+        {left <= NEARLY_FULL && (
+          <p id="your-message-left" className="mt-1 text-right text-xs tabular-nums text-muted-foreground">
+            {left === 0 ? "No room left" : `${left} ${left === 1 ? "character" : "characters"} left`}
+          </p>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <a
-            href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-disabled={cantOpen}
-            onClick={(event) => {
-              if (cantOpen) event.preventDefault();
-              else mark("opened");
-            }}
-            className={cn(
-              "inline-flex min-h-12 items-center gap-2 rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              cantOpen && "pointer-events-none opacity-50",
-            )}
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden="true" />
-            Open in WhatsApp
-          </a>
-          <Button type="button" variant="outline" className="min-h-12 rounded-full px-5" disabled={empty} onClick={copy}>
-            {copied ? (
-              <Check className="mr-2 h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Copy className="mr-2 h-4 w-4" aria-hidden="true" />
-            )}
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          <Button
+        {replaced && (
+          <p role="status" className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="write-replaced">
+            This took the place of something you wrote.
+            <button type="button" onClick={bringBack} className={TEXT_ACTION}>
+              <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              Bring my words back
+            </button>
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
             type="button"
-            variant="ghost"
-            className="min-h-12 rounded-full px-4"
+            className={SOFT_ACTION}
+            disabled={!words || draft.isPending}
+            onClick={() => draft.mutate(words)}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            {draft.isPending ? "Finding the words…" : "Help me word it"}
+          </button>
+          <button
+            type="button"
+            className={SOFT_ACTION}
             disabled={empty || check.isPending}
             onClick={() => check.mutate(text)}
           >
-            <Sparkles className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
             {check.isPending ? "Checking…" : "How might this land?"}
-          </Button>
+          </button>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          {number
-            ? `WhatsApp opens your chat with ${first}, with the message written; you press send.`
-            : `WhatsApp opens with the message written; you choose ${first}'s chat and press send.`}
-        </p>
-
         {check.isError && (
           <p role="alert" className="mt-3 text-sm text-destructive">
             {parseError(check.error).message}
@@ -577,7 +564,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         )}
         {check.data?.status === "ready" && (
           <div aria-label="How it might land" role="group" className="mt-4 rounded-3xl bg-muted/50 p-5" data-testid="message-check">
-            <h3 className="text-sm font-bold uppercase tracking-widest">How it might land</h3>
+            <h3 className="section-header font-bold">How it might land</h3>
             <dl className="mt-2 divide-y divide-border">
               <Level label="Clarity" level={check.data.clarity} />
               <Level label="Directness" level={check.data.directness} />
@@ -593,7 +580,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                 <button
                   type="button"
                   onClick={applyChange}
-                  className="mt-2 inline-flex min-h-11 items-center font-bold text-secondary hover:underline"
+                  className={cn(TEXT_ACTION, "mt-1")}
                 >
                   Use this wording
                 </button>
@@ -601,13 +588,103 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             )}
           </div>
         )}
-        {picked && ideas && <div className="mt-6 border-t border-border pt-6">{ideas}</div>}
-        <YouSend name={partner.name} className="mt-4" />
+        <Drafts
+          partner={partner}
+          draft={draft}
+          onUse={(words, to) => use(words, null, to)}
+          onCall={startTalk}
+        />
+        {replyTo && (
+          <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              checked={quoting}
+              onChange={(event) => {
+                setQuoting(event.target.checked);
+                setCopied(null);
+              }}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+            />
+            <span>
+              <span className="font-semibold">Quote {first}&apos;s message above mine</span>
+              <span className="block text-xs text-muted-foreground">
+                {quoting
+                  ? "A link can't start a WhatsApp reply, so their words go on top of yours as a quote."
+                  : `To make it a reply, choose Reply on ${first}'s message in WhatsApp before you send.`}
+              </span>
+            </span>
+          </label>
+        )}
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          <a
+            href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-disabled={cantOpen}
+            onClick={(event) => {
+              if (cantOpen) event.preventDefault();
+              else mark("opened");
+            }}
+            className={cn(
+              "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 sm:flex-none sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+              cantOpen && "pointer-events-none opacity-50",
+            )}
+          >
+            <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            Open in WhatsApp
+          </a>
+          <button
+            type="button"
+            className={cn(OUTLINE_ACTION, "min-h-12 sm:px-5")}
+            disabled={empty}
+            onClick={copy}
+          >
+            {copied === "yes" ? (
+              <Check className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Copy className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span aria-live="polite">{copied === "yes" ? "Copied" : "Copy"}</span>
+          </button>
+        </div>
+        {copied === "failed" && (
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            Your browser didn&apos;t let Diadi copy it. Select the message and copy it yourself.
+          </p>
+        )}
+        <p className="mt-2 text-xs text-muted-foreground">
+          {contextQuery.isLoading
+            ? `Finding your chat with ${first}…`
+            : number
+              ? `WhatsApp opens your chat with ${first}, with the message written; you press send.`
+              : `WhatsApp opens with the message written; you choose ${first}'s chat and press send.`}
+        </p>
+        <YouSend name={partner.name} className="mt-2" />
+
+        <div className="mt-6 space-y-6 border-t border-border pt-6 empty:hidden">
+          {analysis?.status === "reading" && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
+              Diadi is reading your chat with {first}…
+            </p>
+          )}
+          {ideas}
+          <WriteIdeasList
+            partner={partner}
+            ideas={ideasQuery.data}
+            loading={ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle"}
+            onUse={(opener, idea, to) => {
+              use(opener, null, to);
+              setAbout(idea.title);
+            }}
+          />
+        </div>
       </section>
       <WriteContextPanel
         partner={partner}
         analysis={analysis}
         context={context}
+        loading={contextQuery.isLoading}
         onAbout={(goal) => {
           setAbout(goal);
           box.current?.focus({ preventScroll: true });
@@ -633,7 +710,7 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
         <span
           className={cn(
             "font-semibold",
-            level.level === "needs_care" ? "text-amber-700 dark:text-amber-400" : "text-primary",
+            level.level === "needs_care" ? "text-status-warning" : "text-primary",
           )}
         >
           {LEVEL_WORDS[level.level]}
@@ -643,9 +720,6 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
     </div>
   );
 }
-
-const IDEA_ACTION =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /** Why there is nothing to start from, when there is a reason to give. */
 function NoIdeas({ partner, analysis }: { partner: PartnerDetail; analysis: ChatAnalysis }) {
@@ -672,13 +746,10 @@ function IdeaReason({
 }) {
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <KindTag kind={suggestion.kind} />
-        <h3 className="font-serif text-lg font-semibold">
-          {suggestionAction(suggestion.kind, partner.name)}
-        </h3>
-      </div>
-      <p className="mt-2 text-sm leading-relaxed">{suggestion.reason}</p>
+      <h4 className="font-serif text-lg font-semibold">
+        {suggestionAction(suggestion.kind, partner.name)}
+      </h4>
+      <p className="mt-1 text-sm leading-relaxed">{suggestion.reason}</p>
       <Sources point={suggestion} analysis={analysis} name={partner.name} />
     </>
   );
@@ -697,7 +768,7 @@ function PlanCall({
     <button
       type="button"
       onClick={() => onCall(suggestion.goal ?? null)}
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border bg-card px-4 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={OUTLINE_ACTION}
     >
       <Phone className="h-4 w-4" aria-hidden="true" />
       Plan the call
@@ -723,7 +794,7 @@ function Ideas({
 }) {
   return (
     <div className="space-y-3">
-      <p className="text-sm font-semibold text-muted-foreground">{title}</p>
+      <h3 className="font-sans text-sm font-semibold text-muted-foreground">{title}</h3>
       <ul aria-label={title} className="space-y-3">
         {suggestions.map((suggestion) => {
           const replyTo = replyTarget(suggestion.reply_to, analysis.quotes);
@@ -742,7 +813,7 @@ function Ideas({
                 <button
                   type="button"
                   onClick={() => onUse(suggestion.draft, suggestion, replyTo)}
-                  className={IDEA_ACTION}
+                  className={SOFT_ACTION}
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   Use this
@@ -800,7 +871,7 @@ function Drafts({
               <button
                 type="button"
                 onClick={() => onCall(result.live?.goal)}
-                className="mt-1 inline-flex min-h-11 items-center gap-1.5 font-bold text-secondary hover:underline"
+                className={TEXT_ACTION}
               >
                 <Phone className="h-4 w-4" aria-hidden="true" />
                 Plan a call with {first}
@@ -834,7 +905,7 @@ function Drafts({
                 <button
                   type="button"
                   onClick={() => onUse(item.text, replyTo)}
-                  className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className={cn(SOFT_ACTION, "mt-2")}
                 >
                   <PenLine className="h-4 w-4" aria-hidden="true" />
                   Use this
