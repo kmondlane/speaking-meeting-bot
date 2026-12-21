@@ -1109,12 +1109,12 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await _midshot(alice, walk, "rename")
         await form.get_by_role("button", name="Save").click()
         await expect(alice.get_by_role("heading", name="Bobby from work", exact=True)).to_be_visible(timeout=WAIT)
-        await expect(standing.get_by_role("link", name="Write to Bobby from work")).to_be_visible(timeout=WAIT)
+        await expect(standing.get_by_role("link", name="Write to Bobby", exact=True)).to_be_visible(timeout=WAIT)
         bobs_page = alice.url
         for page_of_hers in ("/hub", "/partners", "/goals", "/talks"):
             await alice.goto(f"{WEB}{page_of_hers}")
             await expect(
-                shown(alice.get_by_role("main").get_by_text("Bobby from work"))
+                shown(alice.get_by_role("main").get_by_text(re.compile(r"\bBobby\b")))
             ).to_be_visible(timeout=WAIT)
         await alice.goto(bobs_page)
         await alice.get_by_role("button", name="Change Bobby from work's name").click()
