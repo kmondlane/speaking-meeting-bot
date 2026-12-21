@@ -8,8 +8,8 @@ export interface Day {
   level: 0 | 1 | 2 | 3 | 4;
 }
 
-/** How many weeks the graph shows, the one we're in included. */
-export const WEEKS = 53;
+/** How many days the graph shows, today included; as in core/activity.py. */
+export const DAYS = 90;
 
 function keyOf(d: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
@@ -17,17 +17,16 @@ function keyOf(d: Date): string {
 }
 
 /**
- * Every day of the past year of whole weeks, Sunday first, up to today. How
- * busy a day was is measured against your own active days, in quarters, so a
- * quiet life and a busy one both show their shape.
+ * Every one of the past 90 days, oldest first, up to today. How busy a
+ * day was is measured against your own active days, in quarters, so a quiet
+ * life and a busy one both show their shape.
  */
-export function yearOf(active: ActivityDay[], today: Date): Day[] {
+export function recentDays(active: ActivityDay[], today: Date): Day[] {
   const kept = new Map(active.map((day) => [day.date, day]));
   const totals = active.map((day) => day.messages + day.calls).sort((a, b) => a - b);
   const cuts = [0.25, 0.5, 0.75].map((q) => totals[Math.floor(q * (totals.length - 1))] ?? 0);
   const days: Day[] = [];
-  const before = (WEEKS - 1) * 7 + today.getDay();
-  for (let ago = before; ago >= 0; ago--) {
+  for (let ago = DAYS - 1; ago >= 0; ago--) {
     // By the calendar, not by hours, so a clock change skips no day.
     const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
     const { messages = 0, calls = 0 } = kept.get(keyOf(date)) ?? {};
@@ -51,18 +50,26 @@ export function countsOf({ messages, calls }: { messages: number; calls: number 
   return parts.join(", ") || "No messages or calls";
 }
 
+/** Weeks run Sunday to Saturday, so the first is often a part of one. */
+export function weeksOf(days: Day[]): number {
+  return Math.ceil(((days[0]?.date.getDay() ?? 0) + days.length) / 7);
+}
+
 /** The weeks where a month starts, for the labels along the top. */
 export function monthsOf(days: Day[]): { week: number; name: string }[] {
   const out: { week: number; name: string }[] = [];
-  for (let week = 0; week * 7 < days.length; week++) {
-    const date = days[week * 7]!.date;
-    const before = week > 0 ? days[(week - 1) * 7]!.date : null;
+  const weeks = weeksOf(days);
+  const skipped = days[0]?.date.getDay() ?? 0;
+  const startOf = (week: number) => days[Math.max(0, week * 7 - skipped)]!.date;
+  for (let week = 0; week < weeks; week++) {
+    const date = startOf(week);
+    const before = week > 0 ? startOf(week - 1) : null;
     if (before?.getMonth() !== date.getMonth()) {
       out.push({ week, name: date.toLocaleDateString(undefined, { month: "short" }) });
     }
   }
-  // A month with only a week or two at the start has no room for its name,
+  // A month with only a week at the start has no room for its name,
   // and neither does one that starts in the last week.
-  if (out[1] && out[1].week - out[0]!.week < 3) out.shift();
-  return out.filter(({ week }) => week < WEEKS - 1);
+  if (out[1] && out[1].week - out[0]!.week < 2) out.shift();
+  return out.filter(({ week }) => week < weeks - 1);
 }

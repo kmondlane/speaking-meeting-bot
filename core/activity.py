@@ -18,8 +18,8 @@ from typing import Any, Iterable, Mapping
 
 from core import chat_analysis, database
 
-# A year of whole weeks, however the weeks fall.
-DAYS = 53 * 7
+# Today and the 89 days before it. The page draws as many (days.ts).
+DAYS = 90
 
 
 async def at_risk(partner_ids: Iterable[str]) -> set[str]:

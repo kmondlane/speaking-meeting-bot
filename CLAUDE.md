@@ -140,8 +140,8 @@ FastAPI Server (app/main.py:7014)
 │       new insights. The web page orders it, by the reader's own calendar.
 │       It is on Home (/hub); /coming-up and /events redirect there
 ├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
-│   └── messages and calls per day for the past year, across everyone, in the
-│       reader's time zone. Counts only what is kept; at-risk people are left
+│   └── messages and calls per day for the past 90 days, across everyone, in
+│       the reader's time zone. Counts only what is kept; at-risk people are left
 │       out. Drawn by web/src/components/activity/ in the wreath's palette
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts

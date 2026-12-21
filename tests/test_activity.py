@@ -101,10 +101,11 @@ def test_a_message_from_the_phone_and_an_export_counts_once(client, phone, reade
     assert _days(client) == {at.date().isoformat(): (2, 0)}
 
 
-def test_only_the_past_year_is_counted(client, phone, reader):
-    old, recent = NOW - timedelta(days=activity.DAYS + 5), NOW - timedelta(days=300)
-    _bring(client, phone, _chat(old, recent))
-    assert list(_days(client)) == [recent.date().isoformat()]
+def test_only_the_past_90_days_are_counted_today_included(client, phone, reader):
+    assert activity.DAYS == 90
+    too_old, oldest = NOW - timedelta(days=90), NOW - timedelta(days=89)
+    _bring(client, phone, _chat(too_old, oldest))
+    assert list(_days(client)) == [oldest.date().isoformat()]
 
 
 def test_someone_who_may_be_at_risk_is_left_out_with_their_calls(client, phone, reader):

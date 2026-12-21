@@ -6,7 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Lock } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
 import { getActivity, parseError } from "@/lib/api";
-import { countsOf, monthsOf, WEEKS, yearOf, type Day } from "./days";
+import { cn } from "@/lib/utils";
+import { countsOf, monthsOf, recentDays, weeksOf, type Day } from "./days";
 
 /** One green, light to dark, around the wreath's leaf (partners/wreath.ts). */
 const GREENS = ["", "#8DAF8B", "#66906F", "#457255", "#23482F"] as const;
@@ -77,7 +78,7 @@ const Days = React.memo(function Days({
       role="group"
       aria-label="Days. Arrow keys move between them."
       className="grid grid-flow-col grid-rows-7"
-      style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }}
+      style={{ gridTemplateColumns: `repeat(${weeksOf(days)}, minmax(0, 1fr))` }}
       onPointerOver={(event) => {
         if (event.pointerType === "mouse") show(event.target);
       }}
@@ -113,6 +114,8 @@ const Days = React.memo(function Days({
           data-level={day.level}
           tabIndex={index === current ? 0 : -1}
           aria-label={`${longDate(day.date)}: ${countsOf(day)}`}
+          // The first day sits on its own weekday; the rest follow it.
+          style={index === 0 ? { gridRowStart: day.date.getDay() + 1 } : undefined}
           className="aspect-square min-w-0 rounded-[5px] p-[8%] hover:bg-white/70 focus-visible:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Mark level={day.level} call={day.calls > 0} />
@@ -123,7 +126,7 @@ const Days = React.memo(function Days({
 });
 
 /**
- * Home's graph: the past year a day at a time, laid out like GitHub's
+ * Home's graph: the past 90 days a day at a time, laid out like GitHub's
  * contribution graph and cut from the same paper as the wreaths on People. A
  * day's leaf is darker and bigger the more messages and calls it had, across
  * everyone; a gold berry marks a day with a call. Only what Diadi kept is
@@ -136,10 +139,11 @@ export function ActivityGraph() {
   });
   // As of the latest answer, so the day turns over on a page left open.
   const days = React.useMemo(
-    () => yearOf(data?.days ?? [], dataUpdatedAt ? new Date(dataUpdatedAt) : new Date()),
+    () => recentDays(data?.days ?? [], dataUpdatedAt ? new Date(dataUpdatedAt) : new Date()),
     [data, dataUpdatedAt],
   );
   const months = React.useMemo(() => monthsOf(days), [days]);
+  const weeks = weeksOf(days);
   const active = days.filter((day) => day.level > 0);
   const total = active.reduce(
     (sum, day) => ({ messages: sum.messages + day.messages, calls: sum.calls + day.calls }),
@@ -162,7 +166,7 @@ export function ActivityGraph() {
     return () => window.removeEventListener("scroll", hide, true);
   }, [shown, hide]);
 
-  // Where a year doesn't fit, start at today and scroll back.
+  // On a narrow phone the weeks may not all fit: start at today and scroll back.
   const scroller = React.useRef<HTMLDivElement>(null);
   const drawn = active.length > 0;
   React.useLayoutEffect(() => {
@@ -170,7 +174,7 @@ export function ActivityGraph() {
   }, [drawn]);
 
   if (isLoading) {
-    return <div className="h-56 animate-pulse rounded-[24px] bg-muted" aria-busy="true" />;
+    return <div className="h-80 animate-pulse rounded-[24px] bg-muted" aria-busy="true" />;
   }
   if (error && !data) {
     return <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />;
@@ -181,25 +185,30 @@ export function ActivityGraph() {
     <section
       aria-labelledby="activity-title"
       data-testid="activity-graph"
-      className="rounded-[24px] border border-[#CBD7C3] bg-[#E1E9DA] px-5 py-5 shadow-card lg:px-7 lg:py-6"
+      className={cn(
+        "rounded-[24px] border border-[#CBD7C3] bg-[#E1E9DA] px-5 py-5 shadow-card lg:px-7 lg:py-6",
+        // Three months are narrow: with the room, the words go beside them.
+        drawn &&
+          "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-10",
+      )}
     >
       <h2
         id="activity-title"
         className="text-balance font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
       >
         {drawn
-          ? `In touch on ${active.length} ${active.length === 1 ? "day" : "days"} in the past year`
-          : "No messages or calls in the past year yet"}
+          ? `In touch on ${active.length} ${active.length === 1 ? "day" : "days"} in the past 90 days`
+          : "No messages or calls in the past 90 days"}
       </h2>
       {drawn ? (
         <>
           <p className="mt-1 text-sm text-[#4A5148]" data-testid="activity-total">
             {countsOf(total)}, across everyone.
           </p>
-          <div className="mt-4 flex gap-2">
+          <div className="mt-4 flex max-w-[32rem] gap-2 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-0">
             <div
               aria-hidden="true"
-              className="grid shrink-0 grid-rows-7 pt-5 text-[11px] leading-none text-[#4A5148]"
+              className="hidden shrink-0 grid-rows-7 pt-5 text-[11px] leading-none text-[#4A5148] sm:grid"
             >
               {["", "Mon", "", "Wed", "", "Fri", ""].map((name, i) => (
                 <span key={i} className="flex items-center">
@@ -209,9 +218,9 @@ export function ActivityGraph() {
             </div>
             <div
               ref={scroller}
-              className="-my-1 min-w-0 flex-1 overflow-x-auto py-1 [scrollbar-width:none]"
+              className="-mx-[18px] -my-1 min-w-0 flex-1 overflow-x-auto py-1 sm:mx-0 [scrollbar-width:none]"
             >
-              <div className="min-w-[1272px] lg:min-w-0">
+              <div className="min-w-[336px]">
                 <div
                   aria-hidden="true"
                   className="relative h-5 text-[11px] leading-none text-[#4A5148]"
@@ -220,7 +229,7 @@ export function ActivityGraph() {
                     <span
                       key={week}
                       className="absolute top-0.5"
-                      style={{ left: `${(week / WEEKS) * 100}%` }}
+                      style={{ left: `${(week / weeks) * 100}%` }}
                     >
                       {name}
                     </span>
@@ -230,7 +239,7 @@ export function ActivityGraph() {
               </div>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#4A5148]">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#4A5148] lg:mt-6 lg:content-end lg:gap-y-3">
             <p className="flex items-start gap-1.5">
               <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               From the chats you brought in, WhatsApp calls to you and your calls with Diadi. Only

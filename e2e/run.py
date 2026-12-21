@@ -358,7 +358,7 @@ async (phone) => {"""
       const r = el.getBoundingClientRect();
       // Skip links and visually hidden file inputs are 1px on purpose.
       if (r.width <= 2 && r.height <= 2) continue;
-      // A year of days can't each be 44px: WCAG's 24px, and arrow keys too.
+      // Weeks of days can't each be 44px: WCAG's 24px, and arrow keys too.
       if (el.dataset.day && Math.min(r.width, r.height) >= 24) continue;
       const small = Math.min(r.width, r.height);
       if (small < 44) out.targets.push(`${Math.round(r.width)}x${Math.round(r.height)} ${el.tagName.toLowerCase()} "${label(el)}"`);
@@ -1520,7 +1520,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Somebody added, but nothing kept yet: Home says so, and draws no days.
         await alice.goto(f"{WEB}/hub")
         graph = alice.get_by_test_id("activity-graph")
-        await expect(graph).to_contain_text("No messages or calls in the past year yet", timeout=WAIT)
+        await expect(graph).to_contain_text("No messages or calls in the past 90 days", timeout=WAIT)
         await expect(graph.get_by_role("link", name="Bring in a chat")).to_be_visible()
         await expect(graph.get_by_role("button")).to_have_count(0)
         await expect(alice.get_by_role("heading", name="Nothing needs you right now")).to_be_visible(timeout=WAIT)
@@ -1827,7 +1827,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         ).to_be_visible(timeout=later)
 
     async def sees_each_day_on_home():
-        # Home's graph: a day for every day of the past year, from the chats
+        # Home's graph: one for each of the past 90 days, from the chats
         # Alice brought in and what Dana just wrote. It says exactly what Diadi counted, day by day.
         await alice.goto(f"{WEB}/hub")
         graph = alice.get_by_test_id("activity-graph")
@@ -1835,21 +1835,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
             """async () => (await (await fetch('/api/activity?tz=' + encodeURIComponent(
                 Intl.DateTimeFormat().resolvedOptions().timeZone), {credentials: 'include'})).json()).days"""
         )
-        # The server answers with a few days more than whole weeks need.
-        today = await alice.evaluate(
-            "() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getDay()]; }"
-        )
-        first = datetime.date(*today[:3]) - datetime.timedelta(days=52 * 7 + today[3])
-        kept = [d for d in kept if d["date"] >= first.isoformat()]
         assert kept, "Dana just wrote, but no day has any history"
         # Where nothing was kept there is no leaf: no made-up days.
         leaves = graph.locator('button[data-day]:not([data-level="0"])')
         total = sum(d["messages"] for d in kept)
         await expect(graph.get_by_role("heading")).to_have_text(
-            re.compile(r"^In touch on \d+ days? in the past year$"), timeout=WAIT
+            re.compile(r"^In touch on \d+ days? in the past 90 days$"), timeout=WAIT
         )
-        listed = await graph.locator("button[data-day]").count()
-        assert 52 * 7 < listed <= 53 * 7, listed
+        await expect(graph.locator("button[data-day]")).to_have_count(90)
         assert await leaves.count() == len(kept), (await leaves.count(), kept)
         await expect(graph.get_by_test_id("activity-total")).to_contain_text(
             f"{total} message{'' if total == 1 else 's'}"
@@ -2583,7 +2576,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await expect(bob.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
             graph = bob.get_by_test_id("activity-graph")
-            await expect(graph).to_contain_text("In touch on 1 day in the past year", timeout=WAIT)
+            await expect(graph).to_contain_text("In touch on 1 day in the past 90 days", timeout=WAIT)
             await expect(graph.get_by_test_id("activity-total")).to_contain_text("1 call")
             # People: each pair in words, and starting something to the side.
             await bob.get_by_role("link", name="People", exact=True).locator("visible=true").click()

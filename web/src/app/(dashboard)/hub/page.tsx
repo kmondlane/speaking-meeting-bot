@@ -14,8 +14,8 @@ import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
 
 /**
- * HubPage is home: a call that is live or ready first, then the past year a
- * day at a time, then Coming up, what needs you across everyone in time
+ * HubPage is home: a call that is live or ready first, then the past 90
+ * days a day at a time, then Coming up, what needs you across everyone in time
  * order. How things stand with each person is on People. A new account with
  * nobody and no talks gets the welcome instead.
  *

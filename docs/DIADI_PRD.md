@@ -326,7 +326,7 @@ sizes of screen.
 - Home: what is coming up, across everyone, soonest first: planned calls,
   birthdays and plans, people it has been quiet with for longer than is usual
   for the two of you, open threads and new insights. Above it, a graph of the
-  days you were in touch in the past year. Only you see it. (Coming up was a
+  days you were in touch in the past 90 days. Only you see it. (Coming up was a
   place of its own until 2026-12-21; /coming-up leads to Home)
 - People: everyone you have in Diadi, how things stand at a glance (the
   wreaths) and the next step with each. This was Home until 2026-12-21
@@ -403,7 +403,7 @@ one: the status of the pair, and anything both people see.
 ### 7.1 Home and People
 **Requirements (Home):**
 - Show a call that is live or ready first, for as long as it is
-- Show the past year a day at a time, laid out like GitHub's contribution
+- Show the past 90 days a day at a time, laid out like GitHub's contribution
   graph in the wreaths' paper and palette: how many messages and calls each
   day had, across everyone, with the day's counts on hover, tap or arrow
   keys. Only what Diadi kept is counted; with no history it says so

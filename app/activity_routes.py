@@ -20,7 +20,7 @@ async def my_activity(
     client_request: Request,
     tz: str = Query("UTC", max_length=64, description="Your time zone, as Europe/London"),
 ):
-    """Each day of the past year you were in touch with someone."""
+    """Each of the past 90 days you were in touch with someone."""
     try:
         zone = pytz.timezone(tz)
     except (pytz.UnknownTimeZoneError, ValueError):
