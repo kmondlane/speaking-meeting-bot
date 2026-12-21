@@ -149,6 +149,9 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── WhatsApp pictures (core/profile_pictures.py)
+│   └── the server fills in missing pictures after an import and with each live
+│       sync sweep; never replaces one the owner chose
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)
