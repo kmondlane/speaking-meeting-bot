@@ -702,6 +702,20 @@ class PartnerDescribeRequest(BaseModel):
         return out
 
 
+class PartnerRenameRequest(BaseModel):
+    """What you call someone you added. Only you see it."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Add their name")
+        return value
+
+
 class PartnerCreateRequest(BaseModel):
     """Someone you add yourself, before any talk."""
 
