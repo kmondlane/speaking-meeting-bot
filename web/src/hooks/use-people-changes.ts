@@ -22,6 +22,8 @@ export const STATUS_QUERIES: readonly (readonly string[])[] = [
   ["journey"],
   ["coming-up"],
   ["goals"],
+  ["write-context"],
+  ["write-ideas"],
 ];
 
 export function refreshStatuses(queryClient: QueryClient): Promise<void> {

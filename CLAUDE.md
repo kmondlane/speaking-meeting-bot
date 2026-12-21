@@ -149,6 +149,12 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── Writing to someone (app/write_routes.py, core/message_drafts.py)
+│   └── beside the message: status and reason, last messages, what's waiting,
+│       Coming up, Keep in mind and open goals (GET .../write/context), and a
+│       few things to say (POST .../write/ideas), each citing messages; none
+│       when at risk or muted, and none naming a person, place or day the
+│       messages don't (keep_rules.made_up_name)
 ├── WhatsApp pictures (core/profile_pictures.py)
 │   └── the server fills in missing pictures after an import and with each live
 │       sync sweep; never replaces one the owner chose

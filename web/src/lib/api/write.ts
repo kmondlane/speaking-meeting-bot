@@ -3,7 +3,14 @@
  * it, and Diadi never sends anything: you send from your own WhatsApp.
  */
 import { apiRequest } from "./client";
-import type { DismissWhy, MessageDrafts, SuggestionKind, ToneCheck } from "./types";
+import type {
+  DismissWhy,
+  MessageDrafts,
+  SuggestionKind,
+  ToneCheck,
+  WriteContext,
+  WriteIdeas,
+} from "./types";
 
 function partnerPath(partnerId: string, rest: string): string {
   return `/partners/${encodeURIComponent(partnerId)}/${rest}`;
@@ -48,4 +55,16 @@ export function muteSuggestions(partnerId: string, muted: boolean): Promise<{ mu
     method: "PUT",
     body: { muted },
   });
+}
+
+/** The last messages, what is coming up and your open goals with someone,
+ * for writing to them. Never asks the model. */
+export function getWriteContext(partnerId: string): Promise<WriteContext> {
+  return apiRequest<WriteContext>(partnerPath(partnerId, "write/context"));
+}
+
+/** A few things you could say, each from messages it cites. Made again only
+ * when the chat changes. */
+export function getWriteIdeas(partnerId: string): Promise<WriteIdeas> {
+  return apiRequest<WriteIdeas>(partnerPath(partnerId, "write/ideas"), { method: "POST" });
 }

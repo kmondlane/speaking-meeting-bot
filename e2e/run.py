@@ -2037,6 +2037,21 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(section.get_by_test_id("suggestion")).to_have_count(1)
         await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
         await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
+        # Beside the message, what helps: how things stand and why, the last
+        # messages and what's waiting. Only Alice sees it.
+        beside = alice.get_by_test_id("write-context")
+        await expect(beside.get_by_test_id("write-status")).to_be_visible(timeout=WAIT)
+        await expect(beside.get_by_test_id("write-latest")).to_contain_text(
+            "Are we still on for 11 on Sunday?", timeout=WAIT
+        )
+        await expect(beside).to_contain_text("Only you see this. Dana never does.")
+        # And things she could say, each from messages it cites; one that names
+        # a place nobody wrote never shows.
+        said = alice.get_by_test_id("write-ideas")
+        await expect(said.get_by_test_id("write-idea")).to_have_count(1, timeout=WAIT)
+        await expect(said).to_contain_text("The lemon cake")
+        await expect(said).not_to_contain_text("Nando")
+        await expect(said.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens WhatsApp with the text, and no
         # number is in the link (phone numbers never go in URLs).
