@@ -16,6 +16,14 @@ and send it from your own WhatsApp.
 - PUT /partners/{id}/suggestions/muted: stop, or start again, suggesting
   messages for this person.
 - GET /chats/suggestion-counts: how many suggestions you copied, opened or dismissed.
+- GET /partners/{id}/write/context: what helps beside the message: the last
+  messages of your kept chat, what is coming up with them and your open goals
+  with them. The status and what to keep in mind come with the person and the
+  read. Never asks the model.
+- POST /partners/{id}/write/ideas: a few things you could say, from your
+  chat, each citing the messages it comes from. None where someone may be at
+  risk, nor while suggestions are muted for this person. Made again only when
+  the chat changes; nothing is stored.
 
 The suggestions themselves come with the read (GET /partners/{id}/analysis).
 """
@@ -25,7 +33,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.diadi_access import limit, me, my_partner_row, stored_partners
+from app.diadi_access import limit, me, my_partner_row, people, stored_partners
 from app.diadi_models import (
     DraftAsk,
     MessageCheckAsk,
@@ -33,8 +41,10 @@ from app.diadi_models import (
     SuggestionMark,
     SuggestionsMuted,
     ToneCheck,
+    WriteContext,
+    WriteIdeas,
 )
-from core import chat_analysis, chat_store, message_drafts, talk_coach
+from core import chat_analysis, chat_store, goal_proposals, message_drafts, talk_coach
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
@@ -129,3 +139,96 @@ async def suggestion_counts(client_request: Request):
     dismissed. Your own actions only; Diadi can't know what a message did."""
     rows = await stored_partners(*me(client_request))
     return await message_drafts.counts_for(list(rows))
+
+
+async def _open_goals(partner_id: str, client_request: Request) -> list:
+    """Your goals with this person that aren't done."""
+    from app.goals_routes import goal_items, names_of
+
+    who = me(client_request)
+    known = {pid: found for pid, found in (await people(*who)).items() if pid == partner_id}
+    stored = await stored_partners(*who)
+    names = {pid: n for pid, n in names_of(known, stored).items() if pid == partner_id}
+    goals = await goal_items(known, names, await goal_proposals.marks_for(*who))
+    return [g for g in goals if g.stage != "done"]
+
+
+@router.get("/partners/{partner_id}/write/context", response_model=WriteContext)
+async def write_context(partner_id: str, client_request: Request):
+    """The last messages, what is coming up and your open goals with this
+    person, for writing to them. Only you see it."""
+    from app.coming_up_routes import coming_up_items
+
+    row = await my_partner_row(partner_id, client_request)
+    items, say_nothing = await coming_up_items(client_request, only=row["id"])
+    at_risk = row["id"] in say_nothing
+    messages = await chat_store.messages_for(row["id"]) if chat_store.ready() else []
+    goals = await _open_goals(row["id"], client_request)
+    return WriteContext(
+        chat="kept" if messages else "none",
+        at_risk=at_risk,
+        messages=message_drafts.latest(messages),
+        coming_up=items,
+        goals=goals,
+    )
+
+
+@router.post("/partners/{partner_id}/write/ideas", response_model=WriteIdeas)
+async def write_ideas(partner_id: str, client_request: Request):
+    """A few things you could say, each from messages it cites."""
+    row = await my_partner_row(partner_id, client_request)
+    if not chat_analysis.drafts_enabled() or not chat_store.ready():
+        return WriteIdeas(status="off")
+    messages = await chat_store.messages_for(row["id"])
+    if len(messages) < chat_analysis.MIN_DRAFT_MESSAGES:
+        return WriteIdeas(status="no_chat")
+    # The read is what looks for signs that someone may be at risk: no
+    # ideas before it, and none when it found any.
+    read = await chat_analysis.kept_result(row["id"])
+    if read is None:
+        return WriteIdeas(status="reading")
+    if read.get("safety"):
+        return WriteIdeas(status="not_shown")
+    heated = bool(read.get("heated"))
+    if message_drafts.MUTED in await message_drafts.marks_for(row["id"]):
+        return WriteIdeas(status="muted", heated=heated)
+    if not talk_coach.model_available():
+        return WriteIdeas(status="no_model", heated=heated)
+    limit(client_request, "write_ideas", 40, "Diadi has suggested a lot just now. Try again in an hour.")
+    standing = await _standing_reason(row)
+    if standing is None:
+        return WriteIdeas(status="not_shown")
+    goals = [g.goal for g in await _open_goals(row["id"], client_request)][:3]
+    try:
+        found = await message_drafts.ideas(
+            partner_id=row["id"],
+            other=row["name"],
+            messages=messages,
+            context=chat_analysis.own_words(
+                row.get("relationship_context"), row.get("relationship_by")
+            ),
+            facts=await chat_analysis.facts_for(row["id"], messages),
+            goals=goals,
+            standing=standing,
+            heated=heated,
+        )
+    except Exception as exc:
+        logger.warning(f"[WRITE] Suggesting what to say failed: {type(exc).__name__}")
+        return WriteIdeas(status="failed", heated=heated)
+    if found["safety"]:
+        return WriteIdeas(status="not_shown")
+    return WriteIdeas(status="ready", heated=heated, ideas=found["ideas"], quotes=found["quotes"])
+
+
+async def _standing_reason(row: dict) -> Optional[str]:
+    """The plain reason the person's status gives, or None when Diadi gives
+    no status (someone may be at risk). Calls are left out: the reason is
+    only for the chat's ideas."""
+    from core import health
+
+    imported = next(iter(await chat_store.get_imports([row["id"]])), None)
+    evidence, _ = await health.gather(row, imported)
+    found = health.assess(evidence)
+    if found.status is None:
+        return None
+    return found.reason or ""

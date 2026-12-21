@@ -39,6 +39,12 @@ import {
 } from "@/components/write/suggestions";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
+  WriteContextPanel,
+  WriteIdeasList,
+  useWriteContext,
+  useWriteIdeas,
+} from "@/components/write/context";
+import {
   checkMessage,
   draftMessage,
   getChatGlances,
@@ -264,6 +270,13 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const first = firstNameOf(partner.name);
   const analysis = usePartnerAnalysis(partner).data;
   const startTalk = useStartTalkWithGoal(partner.id);
+  // Beside the message: how things stand, the last messages and what's open.
+  const context = useWriteContext(partner.id).data;
+  // Things to say, once the read has looked for signs someone may be at risk.
+  const ideasQuery = useWriteIdeas(
+    partner.id,
+    analysis?.status === "ready" && !analysis.safety && !analysis.muted && Boolean(analysis.drafts),
+  );
   const [text, setText] = React.useState("");
   // The suggestion the message started from, so copying it can be counted.
   const [from, setFrom] = React.useState<MessageSuggestion | null>(null);
@@ -363,7 +376,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   );
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <header className="flex items-center gap-4">
         <PartnerAvatar
           partnerId={partner.id}
@@ -379,9 +392,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         </div>
       </header>
 
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <section
         aria-labelledby="your-message-title"
-        className="rounded-[2rem] border border-primary/20 bg-card p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] sm:p-6"
+        className="max-w-3xl rounded-[2rem] border border-primary/20 bg-card p-5 shadow-[0_8px_30px_rgba(0,0,0,0.06)] sm:p-6"
       >
         <h2 id="your-message-title">
           <Label htmlFor="your-message" className="font-serif text-xl font-semibold">
@@ -427,6 +441,15 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             </div>
           )}
           {!picked && ideas}
+          <WriteIdeasList
+            partner={partner}
+            ideas={ideasQuery.data}
+            loading={ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle"}
+            onUse={(opener, idea, to) => {
+              use(opener, null, to);
+              setAbout(idea.title);
+            }}
+          />
         </div>
         {about && (
           <p className="mt-3 flex items-start gap-2 rounded-2xl bg-muted/60 px-4 py-2 text-sm" data-testid="write-about">
@@ -574,6 +597,16 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         {picked && ideas && <div className="mt-6 border-t border-border pt-6">{ideas}</div>}
         <YouSend name={partner.name} className="mt-4" />
       </section>
+      <WriteContextPanel
+        partner={partner}
+        analysis={analysis}
+        context={context}
+        onAbout={(goal) => {
+          setAbout(goal);
+          box.current?.focus({ preventScroll: true });
+        }}
+      />
+      </div>
     </div>
   );
 }

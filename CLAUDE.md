@@ -145,6 +145,12 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── Writing to someone (app/write_routes.py, core/message_drafts.py)
+│   └── beside the message: status and reason, last messages, what's waiting,
+│       Coming up, Keep in mind and open goals (GET .../write/context), and a
+│       few things to say (POST .../write/ideas), each citing messages; none
+│       when at risk or muted, and none naming a person, place or day the
+│       messages don't (keep_rules.made_up_name)
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)
