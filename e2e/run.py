@@ -1104,7 +1104,8 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await journey.get_by_role("button", name="Show the journey").click()
         await expect(journey.get_by_role("heading", name="What happened")).to_be_visible()
         # Alice changes what she calls him, and it shows wherever she sees
-        # him, but not on his side; then she changes it back.
+        # him (Home names only who needs her now), but not on his side; then
+        # she changes it back.
         await alice.get_by_role("button", name="Change Bob's name").click()
         form = alice.get_by_role("form", name="Change Bob's name")
         await form.get_by_label("Name", exact=True).fill("Bobby from work")
@@ -1113,7 +1114,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(alice.get_by_role("heading", name="Bobby from work", exact=True)).to_be_visible(timeout=WAIT)
         await expect(standing.get_by_role("link", name="Write to Bobby", exact=True)).to_be_visible(timeout=WAIT)
         bobs_page = alice.url
-        for page_of_hers in ("/hub", "/partners", "/goals", "/talks"):
+        for page_of_hers in ("/partners", "/write", "/goals", "/talks"):
             await alice.goto(f"{WEB}{page_of_hers}")
             await expect(
                 shown(alice.get_by_role("main").get_by_text(re.compile(r"\bBobby\b")))
