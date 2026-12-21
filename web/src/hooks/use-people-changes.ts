@@ -22,6 +22,7 @@ export const STATUS_QUERIES: readonly (readonly string[])[] = [
   ["journey"],
   ["coming-up"],
   ["activity"],
+  ["chat-shared"],
   ["goals"],
   ["write-context"],
   ["write-ideas"],

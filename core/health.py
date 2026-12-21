@@ -17,6 +17,10 @@ It rests on messages first. Five things are weighed:
 - Things left unresolved: a tense exchange not put right, something raised
   and not settled, a message of theirs still waiting.
 
+A photo, a voice note or any other file is a message like the rest. An emoji
+reaction is contact, and an answer to the message it's on, so it can end a
+silence or a wait; it is never taken as warm, tense or as writing.
+
 Calls add evidence when they happen (core/relationship_health.py reads the
 finished calls both people agreed Diadi may remember) and are never needed.
 
@@ -105,6 +109,20 @@ _SIGN_OFF = re.compile(rf"{_CLOSING}( {_CLOSING})*")
 def is_sign_off(text: str) -> bool:
     words = " ".join(re.findall(r"\w+", text.casefold()))
     return not words or _SIGN_OFF.fullmatch(words) is not None
+
+
+def asks_for_answer(message: Optional[dict[str, Any]]) -> bool:
+    """Whether an opened message (chat_analysis.open_messages) may be waiting
+    for an answer: not a sign-off, and not a sticker, which closes a
+    conversation as an emoji does."""
+    if message is None or message.get("media") == "sticker":
+        return False
+    return not is_sign_off(message["text"])
+
+
+def answered_by_reaction(message: dict[str, Any], reactions: list[dict[str, Any]]) -> bool:
+    """Whether the owner reacted to this message of theirs."""
+    return any(r["from_me"] and r["message_id"] == message["message_id"] for r in reactions)
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +217,8 @@ class Evidence:
     times: list[tuple[datetime, bool]] = field(default_factory=list)
     # Other times in touch: WhatsApp calls received and Diadi calls held.
     also_in_touch: list[datetime] = field(default_factory=list)
+    # Every reaction to a kept message: when, and whether it was the owner's.
+    reactions: list[tuple[datetime, bool]] = field(default_factory=list)
     # Whether the kept chat is the chat as it stands, near enough. Claims
     # about now ("you haven't written") are only made of a current chat.
     current: bool = False
@@ -377,7 +397,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     last = e.times[-1][0]
     lately = _lately(e.times)
     since = lately[0][0]
-    moments = [when for when, _ in e.times] + list(e.also_in_touch)
+    moments = [when for when, _ in [*e.times, *e.reactions]] + list(e.also_in_touch)
     last_contact = max(moments)
 
     strained: list[Reason] = []
@@ -467,9 +487,11 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
                 )
             )
     spoken_since = any(when > last for when in e.also_in_touch)
+    # A reaction of theirs answers what you had sent by then.
+    answered = max((when for when, from_me in e.reactions if not from_me), default=None)
     run = []
     for when, from_me in reversed(e.times):
-        if not from_me:
+        if not from_me or (answered and when <= answered):
             break
         run.append(when)
     if (
@@ -677,6 +699,7 @@ def as_of(e: Evidence, when: datetime) -> Optional[HealthStatus]:
         e,
         times=_enough(times) if times else [],
         also_in_touch=[at for at in e.also_in_touch if at <= when],
+        reactions=[r for r in e.reactions if r[0] <= when],
         # In touch at that moment, so there's no silence to speak of.
         current=False,
         waiting_since=None,
@@ -760,7 +783,7 @@ async def gather(
     With the read of chats switched off (DIADI_CHAT_ANALYSIS or
     DIADI_CHAT_IMPORT), nothing from the chat is used: the legal question
     about analysing the other person's messages covers this status too."""
-    from core import chat_analysis, chat_store, whatsapp_calls
+    from core import chat_analysis, chat_reactions, chat_store, whatsapp_calls
 
     now = now or datetime.now(timezone.utc)
     held = list(held)
@@ -772,6 +795,8 @@ async def gather(
     evidence.times = [(_when(m["sent_at"]), m["from_me"]) for m in times]
     received = [_when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
     evidence.also_in_touch = [*received, *held]
+    reactions = await chat_reactions.times_for(partner_id, [m["message_id"] for m in times])
+    evidence.reactions = [(_when(r["at"]), r["from_me"]) for r in reactions]
     evidence.current = is_current(row, imported, now)
     found = await chat_analysis.standing_for(partner_id, times)
     at = {m["message_id"]: _when(m["sent_at"]) for m in times}
@@ -816,8 +841,8 @@ async def gather(
         last = times[-1]
         # A call held since: whatever it was, the two have spoken.
         spoken = any(at > _when(last["sent_at"]) for at in held)
+        spoken = spoken or answered_by_reaction(last, reactions)
         opened = await chat_analysis.open_messages(partner_id, {last["message_id"]})
-        text = opened.get(last["message_id"], {}).get("text")
-        if text is not None and not spoken and not is_sign_off(text):
+        if not spoken and asks_for_answer(opened.get(last["message_id"])):
             evidence.waiting_since = _when(last["sent_at"])
     return evidence, quotes

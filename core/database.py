@@ -160,6 +160,18 @@ async def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_chat_messages_partner
                 ON chat_messages(partner_id, sent_at);
 
+            -- Emoji reactions to kept messages, one row a side
+            -- (core/chat_reactions.py). target_id is WhatsApp's own id for
+            -- the message; emoji is encrypted, and NULL once taken back.
+            CREATE TABLE IF NOT EXISTS chat_reactions (
+                partner_id TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                from_me INTEGER NOT NULL,
+                at TEXT NOT NULL,
+                emoji BLOB,
+                PRIMARY KEY (partner_id, target_id, from_me)
+            );
+
             -- How bringing in one person's chat is going.
             CREATE TABLE IF NOT EXISTS chat_imports (
                 partner_id TEXT PRIMARY KEY,
@@ -294,6 +306,17 @@ async def init_db() -> None:
         cursor = await _db.execute("PRAGMA table_info(partner_notes)")
         if "url" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partner_notes ADD COLUMN url BLOB")
+        # The kind of file in a message (core/chat_media.py): '' for none,
+        # NULL for a message kept before Diadi looked.
+        cursor = await _db.execute("PRAGMA table_info(chat_messages)")
+        if "media" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE chat_messages ADD COLUMN media TEXT")
+        # 1 once the chat was read in full for files and reactions.
+        cursor = await _db.execute("PRAGMA table_info(chat_imports)")
+        if "detailed" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute(
+                "ALTER TABLE chat_imports ADD COLUMN detailed INTEGER NOT NULL DEFAULT 0"
+            )
         await _keep_people_from_talks(_db)
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
         await _db.execute(
@@ -1060,6 +1083,7 @@ async def get_partner_photo(partner_id: str) -> Optional[tuple[bytes, str]]:
 # Everything kept for one partner, found by its partner_id alone.
 PARTNER_TABLES = (
     "chat_messages",
+    "chat_reactions",
     "chat_imports",
     "chat_analyses",
     "chat_suggestion_marks",

@@ -57,7 +57,7 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_store, database, keep_rules, personal
+from core import chat_media, chat_store, database, keep_rules, personal
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -1256,21 +1256,23 @@ async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict
         return {}
     marks = ",".join("?" for _ in ids)
     cursor = await database.get_db().execute(
-        "SELECT message_id, from_me, sent_at, body FROM chat_messages "
+        "SELECT message_id, from_me, sent_at, body, media FROM chat_messages "
         f"WHERE partner_id = ? AND message_id IN ({marks})",
         (partner_id, *ids),
     )
     out = {}
-    for message_id, from_me, sent_at, body in await cursor.fetchall():
+    for message_id, from_me, sent_at, body, media in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
             continue
+        media = media or chat_media.kind_of_text(text)
         out[message_id] = {
             "message_id": message_id,
             "from_me": bool(from_me),
             "sent_at": sent_at,
-            "text": text,
+            "text": chat_media.plain(text, media),
+            "media": media,
         }
     return out
 
@@ -1532,7 +1534,7 @@ def _quotes_of(cited: Collection[str], by_id: dict[str, Any]) -> dict[str, dict[
         c: {
             "from_me": by_id[c]["from_me"],
             "sent_at": by_id[c]["sent_at"],
-            "text": _short(by_id[c]["text"]),
+            "text": _short(chat_media.shown(by_id[c])),
         }
         for c in cited
         if c in by_id

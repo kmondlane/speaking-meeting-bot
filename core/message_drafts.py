@@ -38,7 +38,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from core import chat_analysis, database, keep_rules, personal, talk_coach
+from core import chat_analysis, chat_media, database, keep_rules, personal, talk_coach
 
 MAX_MESSAGE_CHARS = 1500
 MUTED = "*"
@@ -268,7 +268,9 @@ def latest(messages: list[dict[str, Any]], count: int = LATEST) -> list[dict[str
                 "message_id": message["message_id"],
                 "from_me": message["from_me"],
                 "sent_at": message["sent_at"],
-                "text": None if kept_out else chat_analysis._short(text, 280),
+                "text": None
+                if kept_out
+                else chat_analysis._short(chat_media.shown(message), 280),
             }
         )
     return out

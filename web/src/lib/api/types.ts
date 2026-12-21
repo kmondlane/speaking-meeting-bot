@@ -600,6 +600,19 @@ export interface ChatHistory {
   latest_at: string | null;
 }
 
+/** The kinds of file a message can hold; "other" is one Diadi can't name. */
+export type MediaKind = "image" | "video" | "voice" | "sticker" | "document" | "other";
+
+/** What one of you sent, counted. Diadi never opens a file. */
+export type SharedCounts = Record<MediaKind | "reactions", number>;
+
+export interface ChatShared {
+  from_you: SharedCounts;
+  from_them: SharedCounts;
+  /** Each day with any, newest first, in the reader's own calendar. */
+  days: { date: string; from_you: SharedCounts; from_them: SharedCounts }[];
+}
+
 export interface ChatExportResult {
   /** Messages that weren't kept already. */
   added: number;
@@ -723,6 +736,9 @@ export interface ActivityDay {
   /** YYYY-MM-DD, in the reader's own calendar. */
   date: string;
   messages: number;
+  /** How many of the messages held a photo or another file, by kind. */
+  media: Partial<Record<MediaKind, number>>;
+  reactions: number;
   calls: number;
   /**
    * How things stood with the people you were in touch with that day, on

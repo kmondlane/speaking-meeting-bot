@@ -49,6 +49,7 @@ and suggests nothing, as it already does for messages and insights.
 | Rhythm | Counted: the gaps between days in touch, against that person's own usual gap |
 | Plans made and kept | The read: a plan counts as kept or dropped only when a later message shows it |
 | Things left unresolved | The read ("still open" points, tense moments not settled) and counted (a message waiting) |
+| Files and reactions | A photo, voice note or other file is a message. An emoji reaction is contact and answers the message it is on: it can end a silence or a wait, and is never read as warm or tense (`core/chat_reactions.py`) |
 | Calls | `core/relationship_health.py`, from finished calls both agreed Diadi may remember. Never required |
 
 **Rhythm is each pair's own.** Drifting means the silence is over twice the

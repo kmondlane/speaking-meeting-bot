@@ -95,7 +95,8 @@ def test_a_message_from_the_phone_and_an_export_counts_once(client, phone, reade
     ana = _bring(client, phone, _chat(at, at + timedelta(minutes=2)))
     _run(
         client,
-        "INSERT INTO chat_messages SELECT partner_id, 'x_' || message_id, from_me, sent_at, body "
+        "INSERT INTO chat_messages (partner_id, message_id, from_me, sent_at, body, media) "
+        "SELECT partner_id, 'x_' || message_id, from_me, sent_at, body, media "
         "FROM chat_messages WHERE partner_id = ?",
         ana,
     )
@@ -122,7 +123,7 @@ def test_someone_who_may_be_at_risk_is_left_out_with_their_calls(client, phone, 
 
     assert client.portal.call(both) == [
         {"date": (NOW - timedelta(days=2)).date().isoformat(), "messages": 0, "calls": 1,
-         "tone": None, "standing": {}}
+         "media": {}, "reactions": 0, "tone": None, "standing": {}}
     ]
 
 
@@ -130,7 +131,7 @@ def test_only_counts_and_statuses_leave_the_server_and_only_for_the_owner(client
     _bring(client, phone, _chat(NOW - timedelta(days=2)))
     (day,) = client.get("/activity").json()["days"]
     # Words and counts: nobody's name, and nothing of what was said.
-    assert set(day) == {"date", "messages", "calls", "tone", "standing"}
+    assert set(day) == {"date", "messages", "calls", "media", "reactions", "tone", "standing"}
     assert day["tone"] is None and day["standing"] == {}
     client = _another_browser(client)
     assert _days(client) == {}
@@ -242,7 +243,8 @@ def test_a_new_message_or_call_moves_the_mark_that_refreshes_the_graph(client, p
     assert called != before
     _run(
         client,
-        "INSERT INTO chat_messages SELECT partner_id, 'new', 1, ?, body "
+        "INSERT INTO chat_messages (partner_id, message_id, from_me, sent_at, body, media) "
+        "SELECT partner_id, 'new', 1, ?, body, media "
         "FROM chat_messages WHERE partner_id = ?",
         (NOW - timedelta(hours=30)).isoformat(),
         ana,

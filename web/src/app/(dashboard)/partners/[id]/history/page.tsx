@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, FileText, Loader2, MessageCircle, RefreshCw, ShieldCheck } from "lucide-react";
-import { getChatHistory, getPartner, parseError, syncChatHistory } from "@/lib/api";
-import type { ChatHistory } from "@/lib/api/types";
+import { getChatHistory, getChatShared, getPartner, parseError, syncChatHistory } from "@/lib/api";
+import type { ChatHistory, ChatShared, SharedCounts } from "@/lib/api/types";
+import { filesOf, MEDIA, plural } from "@/components/activity/days";
 
 /**
  * One person's chat history, after the Stitch "Sync history with David"
@@ -28,6 +29,14 @@ export default function PartnerHistoryPage() {
       // A live chat changes by itself: look again now and then.
       return query.state.data?.live ? 20_000 : false;
     },
+  });
+  const kept = history.data?.messages ?? 0;
+  const shared = useQuery({
+    // Counted again when the kept messages change.
+    queryKey: ["chat-shared", id, kept, history.data?.synced_at],
+    queryFn: () => getChatShared(id),
+    enabled: kept > 0,
+    placeholderData: (before) => before,
   });
   const sync = useMutation({
     mutationFn: () => syncChatHistory(id),
@@ -96,6 +105,7 @@ export default function PartnerHistoryPage() {
                 {parseError(sync.error).message}
               </p>
             )}
+            {kept > 0 && shared.data && <SharedCard shared={shared.data} name={name} />}
           </div>
 
           <div className="min-w-0">
@@ -207,6 +217,86 @@ function WhatsAppCard({
         </button>
       )}
     </section>
+  );
+}
+
+const SHARED = [
+  ...MEDIA.map(({ kind, one }) => ({ what: kind, many: `${one[0]!.toUpperCase()}${one.slice(1)}s` })),
+  { what: "reactions", many: "Reactions" },
+] as const;
+
+/** Photos, voice notes, reactions and so on, counted for each of you. */
+function SharedCard({ shared, name }: { shared: ChatShared; name: string }) {
+  const rows = SHARED.filter(({ what }) => shared.from_you[what] + shared.from_them[what] > 0);
+  if (rows.length === 0) return null;
+  const them = name === "them" ? "Them" : name;
+  const number = "py-1.5 pl-4 text-right font-semibold tabular-nums";
+  return (
+    <section
+      aria-labelledby="shared-title"
+      data-testid="chat-shared"
+      className="mt-4 rounded-[2rem] border border-border/60 bg-card p-6"
+    >
+      <h2 id="shared-title" className="text-lg font-bold">
+        Photos, voice notes and more
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">Only counted. Diadi never opens a file.</p>
+      <table className="mt-4 w-full text-sm">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th scope="col" className="sr-only">
+              Kind
+            </th>
+            <th scope="col" className="w-20 pb-1 pl-4 text-right font-normal">
+              You
+            </th>
+            <th
+              scope="col"
+              className="w-28 pb-1 pl-4 text-right font-normal [overflow-wrap:anywhere]"
+            >
+              {them}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ what, many }) => (
+            <tr key={what} className="border-t border-border/60">
+              <th scope="row" className="py-1.5 text-left font-normal">
+                {many}
+              </th>
+              <td className={number}>{shared.from_you[what].toLocaleString()}</td>
+              <td className={number}>{shared.from_them[what].toLocaleString()}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details className="mt-3 text-sm">
+        <summary className="flex min-h-11 cursor-pointer items-center rounded font-semibold text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Day by day
+        </summary>
+        <ul className="max-h-80 divide-y divide-border/60 overflow-y-auto">
+          {shared.days.map((day) => (
+            <li key={day.date} className="py-2">
+              <p className="font-semibold">{longDate(`${day.date}T00:00:00`)}</p>
+              <SharedLine who="You" counts={day.from_you} />
+              <SharedLine who={them} counts={day.from_them} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
+function SharedLine({ who, counts }: { who: string; counts: SharedCounts }) {
+  const said = [filesOf(counts), counts.reactions > 0 ? plural(counts.reactions, "reaction") : ""]
+    .filter(Boolean)
+    .join(", ");
+  if (!said) return null;
+  return (
+    <p className="text-muted-foreground [overflow-wrap:anywhere]">
+      {who}: {said}
+    </p>
   );
 }
 

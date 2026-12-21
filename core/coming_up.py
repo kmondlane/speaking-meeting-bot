@@ -29,7 +29,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from core import chat_analysis, health, keep_rules, whatsapp_calls
+from core import chat_analysis, chat_media, chat_reactions, health, keep_rules, whatsapp_calls
 from core.health import is_sign_off, rhythm  # noqa: F401  (also used from here)
 
 # A message waits at least this long before it counts as unanswered.
@@ -60,7 +60,11 @@ _times = health.message_times
 
 
 async def _unanswered(
-    partner_id: str, times: list[dict[str, Any]], last_call: Optional[datetime], now: datetime
+    partner_id: str,
+    times: list[dict[str, Any]],
+    reactions: list[dict[str, Any]],
+    last_call: Optional[datetime],
+    now: datetime,
 ) -> Optional[dict[str, Any]]:
     if not times or times[-1]["from_me"]:
         return None
@@ -73,11 +77,14 @@ async def _unanswered(
     # You've had a call since: whatever it was, you two have spoken.
     if waited > timedelta(days=MAX_WAIT_DAYS) or (last_call and last_call > sent):
         return None
-    opened = await chat_analysis.open_messages(partner_id, {last["message_id"]})
-    text = opened.get(last["message_id"], {}).get("text")
-    if text is None or is_sign_off(text):
+    if health.answered_by_reaction(last, reactions):
         return None
-    words = " ".join(text.split())
+    opened = await chat_analysis.open_messages(partner_id, {last["message_id"]})
+    message = opened.get(last["message_id"])
+    if not health.asks_for_answer(message):
+        return None
+    text = message["text"]
+    words = " ".join(chat_media.shown(message).split())
     if len(words) > QUOTE_CHARS:
         words = words[: QUOTE_CHARS - 1].rstrip() + "…"
     return {
@@ -140,13 +147,15 @@ async def for_person(
     if read["unread"] and len(times) >= chat_analysis.MIN_MESSAGES:
         # Nobody has looked for signs that someone is at risk: no nudges yet.
         return out, False
-    waiting = await _unanswered(partner_id, times, max(held, default=None), now)
+    reactions = await chat_reactions.times_for(partner_id, [m["message_id"] for m in times])
+    waiting = await _unanswered(partner_id, times, reactions, max(held, default=None), now)
     if waiting:
         out.append({**waiting, "way": way, "suggestion_id": read["reply_id"]})
     elif times and not call_planned:
         calls = [chat_analysis._when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
         written = [chat_analysis._when(m["sent_at"]) for m in times]
-        drift = _drifting([*written, *calls, *held], "contact", now)
+        reacted = [chat_analysis._when(r["at"]) for r in reactions]
+        drift = _drifting([*written, *reacted, *calls, *held], "contact", now)
         if drift:
             out.append({**drift, "way": way})
     return out, False
