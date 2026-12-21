@@ -1,6 +1,6 @@
 """GET /coming-up: what needs your attention, across everyone you talk with.
 
-One list for the "Coming up" page, which puts it in order: dates and planned
+One list for Home, which puts it in order: dates and planned
 calls have a day, the rest is waiting now. Days are compared in the reader's
 own calendar, so the page does that rather than the server.
 
@@ -15,6 +15,7 @@ goals (app/goals_routes.py); the rest comes from chats you brought in
 
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -49,10 +50,23 @@ def _open_thread(goal: GoalItem, now: datetime) -> bool:
 async def list_coming_up(client_request: Request):
     """Dates, calls, people you're drifting from, open threads and new
     insights. Only you see them."""
+    items, _ = await coming_up_items(client_request)
+    return ComingUp(items=items)
+
+
+async def coming_up_items(
+    client_request: Request, only: Optional[str] = None
+) -> tuple[list[ComingUpItem], set[str]]:
+    """What GET /coming-up lists, and who Diadi must recommend nothing for
+    (someone may be at risk). `only`: one person's, for writing to them
+    (app/write_routes.py)."""
     who = me(client_request)
     known = await people(*who)
     stored = await stored_partners(*who)
     names = names_of(known, stored)
+    if only is not None:
+        names = {pid: name for pid, name in names.items() if pid == only}
+        known = {pid: found for pid, found in known.items() if pid == only}
     now = datetime.now(timezone.utc)
     items = []
 
@@ -111,7 +125,7 @@ async def list_coming_up(client_request: Request):
             at=chat_analysis._when(goal.when).isoformat(),
             open_path=goal.open_path,
         )
-    return ComingUp(items=items)
+    return items, say_nothing
 
 
 @router.post("/coming-up/{partner_id}/insights/{insight_id}/seen", status_code=204)

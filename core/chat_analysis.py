@@ -842,6 +842,10 @@ async def _save(partner_id: str, **fields: Any) -> None:
 
 async def forget(partner_id: str) -> None:
     """Delete the read, and stop one being made."""
+    from core import message_drafts
+
+    # Things to say made from this chat go too.
+    message_drafts.forget_ideas(partner_id)
     for waiting in (_tasks, _later):
         task = waiting.pop(partner_id, None)
         if task is not None and task is not asyncio.current_task():
@@ -1397,6 +1401,11 @@ async def standing_for(
     }
     if kept["safety"]:
         return out
+    # The oldest message the read saw: before it nobody looked for tone. A
+    # message kept twice (phone and export) can only make this later.
+    seen = [m["sent_at"] for m in times if m["sent_at"] <= (result.get("read_until") or "9")]
+    covered = result.get("messages_read") or 0
+    out["read_from"] = seen[-covered:][0] if seen and covered else None
     found = kept["standing"]
     points = [p for key in ("warm", "tense", "plans") for p in found[key]]
     open_points = [p for p in kept.get("getting_on") or [] if p.get("kind") == "open"]

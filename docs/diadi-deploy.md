@@ -24,8 +24,26 @@ MeetingBaas bot ──────────────── audio websocket
   minute to a Cloud Storage bucket and restored on start. Without the bucket,
   every deploy or restart starts empty.
 
-`.github/workflows/deploy-gcp.yml` runs on every push to the `gcp-deployment`
+`.github/workflows/deploy-gcp.yml` runs on every push to the `production`
 branch. `scripts/deploy_gcp.sh` does the same from a terminal.
+
+## Branches
+
+There are two long-lived branches:
+
+| Branch | Deploys to | Changes arrive by |
+|---|---|---|
+| `staging` (default) | the staging site ([diadi-staging.md](diadi-staging.md)) | pull requests from short-lived branches |
+| `production` | the live site | a pull request from `staging`, and nothing else |
+
+1. Branch off `staging`: `feature/…`, `fix/…` or `chore/…` (CI checks the
+   name). Open the pull request into `staging`.
+2. Merge it once CI passes, and delete the branch. Staging deploys.
+3. To go live, open a pull request from `staging` into `production` and merge
+   it with a merge commit. Don't squash or rebase it: the two branches would
+   stop sharing history. Production deploys.
+
+An urgent fix takes the same route.
 
 ## Settings
 
@@ -157,7 +175,7 @@ Before the first deploy:
 6. Check MeetingBaas's and each AI provider's data retention settings, since
    Diadi tells people it keeps no transcript.
 
-Deploy: push the commit you want from `main` to the `gcp-deployment` branch.
+Deploy: merge a pull request from `staging` into `production`.
 The workflow builds and deploys both services.
 
 After deploying, on a phone and a laptop:
@@ -174,7 +192,7 @@ After deploying, on a phone and a laptop:
    invite, start it with a Google Meet link, admit the bot, talk for a few
    minutes, pause and resume from both sides, end it, and read the summary on
    both sides.
-5. Redeploy (push the same commit again), then check that talk is still
+5. Redeploy (re-run the latest "Deploy production" run on GitHub), then check that talk is still
    listed. That proves the bucket backup.
 6. Delete a test account from the account page and check its talks are gone.
 7. Run the real-meeting rehearsal below. Share the link only after it passes.

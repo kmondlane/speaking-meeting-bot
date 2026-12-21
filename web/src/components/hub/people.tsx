@@ -29,8 +29,6 @@ const ATTENTION: Record<HealthStatus, number> = {
   not_shown: 2,
 };
 
-export const PEOPLE_ON_HOME = 6;
-
 export function byAttention(
   partners: PartnerSummary[],
   glances: Record<string, ChatGlance> = {},
@@ -49,7 +47,7 @@ export function byAttention(
 }
 
 /**
- * The home screen's main list: each person with how the two of you are
+ * The list on People: each person with how the two of you are
  * doing (in words), when you were last in touch, what Diadi noticed in your
  * chat (only you see that line), and what to do next: write to them, or plan
  * a call when what's open needs one. A circle or a status picked in the
@@ -72,15 +70,13 @@ export function PeopleList({
   const picked = narrowed(filter);
   const ordered = byAttention(partners, glances);
   const inFilter = picked ? ordered.filter((partner) => matches(partner, filter)) : ordered;
-  const found = words
+  const shown = words
     ? inFilter.filter((partner) =>
         [partner.name, partner.relationship_context, ...partner.tags].some((text) =>
           text.toLowerCase().includes(words),
         ),
       )
     : inFilter;
-  // Everyone the wreaths picked out; otherwise the few who matter most now.
-  const shown = words || picked ? found : found.slice(0, PEOPLE_ON_HOME);
   return (
     <section aria-labelledby="your-people-title">
       <div className="mb-4 flex items-baseline justify-between gap-3">
@@ -89,7 +85,7 @@ export function PeopleList({
             id="your-people-title"
             className="font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
           >
-            {listTitle(filter, "Your people")}
+            {listTitle(filter, "Your people", partners)}
           </h2>
           {picked && onFilter && (
             <button
@@ -132,15 +128,6 @@ export function PeopleList({
           <PersonCard key={partner.id} partner={partner} glance={glances[partner.id]} />
         ))}
       </ul>
-      {!words && !picked && ordered.length > shown.length && (
-        <Link
-          href="/partners"
-          className="mt-4 inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-secondary hover:underline"
-        >
-          See all {ordered.length} people
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </Link>
-      )}
     </section>
   );
 }

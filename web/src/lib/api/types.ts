@@ -272,6 +272,11 @@ export interface PartnerDescribeRequest {
   tags: string[];
 }
 
+/** What you call someone you added. Only you see it. */
+export interface PartnerRenameRequest {
+  name: string;
+}
+
 /** Someone you add yourself, before any talk. */
 export interface PartnerCreateRequest {
   name: string;
@@ -713,6 +718,27 @@ export interface ComingUpItem {
   way?: StepWay | null;
 }
 
+/** One day you were in touch with someone. Days with nothing aren't listed. */
+export interface ActivityDay {
+  /** YYYY-MM-DD, in the reader's own calendar. */
+  date: string;
+  messages: number;
+  calls: number;
+  /**
+   * How things stood with the people you were in touch with that day, on
+   * average. Null when Diadi can't say.
+   */
+  tone: DayTone | null;
+  /** How many of them stood at each status that day. */
+  standing: Partial<Record<DayTone, number>>;
+}
+
+export type DayTone = Extract<HealthStatus, "strained" | "needs_care" | "steady" | "flourishing">;
+
+export interface Activity {
+  days: ActivityDay[];
+}
+
 export interface ComingUp {
   items: ComingUpItem[];
 }
@@ -887,7 +913,7 @@ export interface SuggestionCounts {
   dismissed: number;
 }
 
-/** One kept chat in a line, for the home screen. Only you see it. */
+/** One kept chat in a line, for People. Only you see it. */
 export interface ChatGlance {
   partner_id: string;
   /** null while the chat is still being brought in. */
@@ -1033,3 +1059,55 @@ export interface WordsSaved {
   removed: number;
 }
 
+
+/** One of the last messages in a kept chat, beside a message you're writing.
+ * `text` is null when it touches on health or anything else Diadi leaves out
+ * of what it shows. */
+export interface LatestMessage {
+  message_id: string;
+  from_me: boolean;
+  sent_at: string;
+  text: string | null;
+}
+
+/** What helps in writing to someone you added. Only you see it. The status
+ * comes with the person and what to keep in mind with the read. */
+export interface WriteContext {
+  chat: "none" | "kept";
+  /** Their number in digits, or null when Diadi doesn't know it. */
+  whatsapp_number: string | null;
+  /** The read shows someone may be at risk: nothing is recommended. */
+  at_risk: boolean;
+  messages: LatestMessage[];
+  coming_up: ComingUpItem[];
+  goals: GoalItem[];
+}
+
+/** Something you could say, from your chat: what to bring up, a first line
+ * in your own words there, and why. Always from messages it cites. */
+export interface WriteIdea {
+  id: string;
+  kind: SuggestionKind;
+  title: string;
+  opener: string;
+  why: string;
+  cites: string[];
+  reply_to?: string | null;
+}
+
+export type WriteIdeasStatus =
+  | "ready"
+  | "off"
+  | "no_chat"
+  | "reading"
+  | "not_shown"
+  | "muted"
+  | "no_model"
+  | "failed";
+
+export interface WriteIdeas {
+  status: WriteIdeasStatus;
+  heated: boolean;
+  ideas: WriteIdea[];
+  quotes: Record<string, CitedMessage>;
+}

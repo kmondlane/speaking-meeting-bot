@@ -276,6 +276,9 @@ no design, are built in the same style as the screens named. Each step adds to t
 
 ## Home is about people (2026-12-18)
 
+Since 2026-12-21 this is the People page; Home shows what is coming up
+(docs/DIADI_PRD.md, 5.2 and 7.1).
+
 Kris: "Talks should be not centered as part of the experience as much as
 relationship health." The hub's headline was "Talk." with a large "Start a
 New Talk" card, and the people you added disappeared from it as soon as you
@@ -341,8 +344,10 @@ person win. What follows from that is built:
   or say what you want to say and get a draft; check how a message might
   land; then copy it or open WhatsApp with it written. Works for people
   added by hand too, from the person's own words alone.
-- **Diadi never sends.** WhatsApp opens with the text written and the
-  person picks the chat; Diadi never puts a phone number in a link.
+- **Diadi never sends.** WhatsApp opens at your chat with them, with the
+  text written, and you press send. Their number is in that one link (Kris,
+  2026-12-21), only for the person who brought the chat in. When Diadi
+  doesn't know the number, WhatsApp opens with the text and you pick the chat.
 
 The limits, in the prompt and again in code:
 
@@ -375,12 +380,17 @@ Kris: start by typing the name, fill in the rest, and pick from people who
 haven't been synced yet. On `/partners/new`, for this Diadi's WhatsApp owner:
 
 - Under the name is a list, "Not in Diadi yet": recent one-to-one chats,
-  then saved contacts (`GET /whatsapp/contacts`). Typing narrows it and also
-  shows people already in, who open instead of being added twice.
-- Picking someone fills in their name and WhatsApp picture
-  (`POST /whatsapp/picture`, looked up for the person picked only). No
-  message is read until "Bring in {name}".
-- That starts the same import as the picker, and step 2 fills in the bond
+  then saved contacts (`GET /whatsapp/contacts`). Typing searches it, and
+  names people already in apart, with a link to their page.
+- The list loads 10 at a time (Kris, 2026-12-21). Tick people one by one,
+  everyone loaded so far, or everyone, loaded or not (while searching: every
+  match), and untick anyone. Ticks stay while you search and load more.
+- With one person ticked, their WhatsApp picture shows
+  (`POST /whatsapp/picture`). No message is read until "Bring in ...".
+- With several ticked, all are brought in at once and the progress page
+  (`/partners/import/progress`) follows them. There's no step 2: Diadi's read
+  fills in each bond on their page.
+- With one, that starts the same import as the picker, and step 2 fills in the bond
   and a tag from Diadi's read of the chat. What the person types is never
   replaced. With too little to go on, the fields stay empty and say why.
 - Leaving step 2 keeps the person: they're in once their chat is coming in.

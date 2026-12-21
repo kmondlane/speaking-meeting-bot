@@ -18,6 +18,7 @@ from core.whatsapp_gateway import (
 )
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
     _another_browser,
+    _create_talk,
     _sign_in,
     client,
 )
@@ -334,6 +335,48 @@ def test_people_can_be_added_one_at_a_time_without_a_cap(client, phone):
         added = client.post("/whatsapp/import", json={"chat_ids": [chat.chat_id]})
         assert added.status_code == 202, added.text
     assert len(_wait_done(client)) == 40
+
+
+def test_everyone_can_be_brought_in_at_once(client, phone):
+    phone.chats = _chats(100)
+    phone.contacts = [Contact(f"44780000{i:04d}@c.us", f"Saved {i}") for i in range(150)]
+    _sign_in(client, OWNER)
+    everyone = [c.chat_id for c in phone.chats + phone.contacts]
+    # Someone new writes after the list was shown: who was picked still stands.
+    phone.chats = [ChatSummary("447999999999@c.us", "Newcomer"), *phone.chats]
+    added = client.post("/whatsapp/import", json={"chat_ids": everyone})
+    assert added.status_code == 202, added.text
+    assert len(set(added.json()["picked"])) == 250
+    assert added.json()["already_in"] == []
+    assert len(_wait_done(client, timeout=60)) == 250
+
+
+def test_an_address_book_leaves_room_for_people_added_by_hand(
+    client, phone, monkeypatch
+):
+    monkeypatch.setattr("app.diadi_routes.MAX_PARTNERS", 2)
+    phone.chats = _chats(5)
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": [c.chat_id for c in phone.chats]})
+    assert len(_wait_done(client)) == 5
+    assert client.post("/partners", json={"name": "Sam"}).status_code == 201
+    # Someone named for a call is kept too, and the cap still holds by hand.
+    _create_talk(client, partner_name="Tess")
+    names = {p["name"]: p["source"] for p in client.get("/partners").json()["partners"]}
+    assert names["Tess"] == "manual"
+    assert client.post("/partners", json={"name": "Uma"}).status_code == 429
+
+
+def test_one_person_picked_under_both_ids_is_added_once(client, phone):
+    phone.contacts = [Contact("447700900002@c.us", "Ben", "29384756@lid")]
+    _sign_in(client, OWNER)
+    added = client.post(
+        "/whatsapp/import",
+        json={"chat_ids": ["29384756@lid", "447700900002@c.us"]},
+    ).json()
+    assert len(added["picked"]) == 1
+    assert added["already_in"] == []
+    assert len(_wait_done(client)) == 1
 
 
 def test_a_picked_persons_picture(client, phone):

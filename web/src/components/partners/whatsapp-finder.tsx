@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Loader2, Lock, MessageCircle, Plus, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, Lock, MessageCircle, Minus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getWhatsAppLink, listWhatsAppChats, listWhatsAppContacts, parseError } from "@/lib/api";
 
@@ -17,8 +17,10 @@ export interface WhatsAppPerson {
   partnerId: string | null;
 }
 
-const FIRST_SHOWN = 6;
-const MORE = 20;
+/** How many people load at a time. */
+const PAGE = 10;
+/** People already in Diadi who match what was typed: enough to spot them. */
+const KNOWN_SHOWN = 3;
 
 function plain(text: string): string {
   return text
@@ -37,8 +39,8 @@ function matchRank(name: string, typed: string): number | null {
 }
 
 /**
- * The people on the linked WhatsApp, for the Add a Partner screen: recent
- * chats first, then saved contacts. Only this Diadi's WhatsApp owner gets
+ * The people on the linked WhatsApp who aren't in Diadi yet, for the Add a
+ * Partner screen: recent chats first, then saved contacts. Only this Diadi's WhatsApp owner gets
  * any; for everyone else the state is "off" and nothing shows.
  */
 export function useWhatsAppPeople(typed: string) {
@@ -75,16 +77,21 @@ export function useWhatsAppPeople(typed: string) {
     return [...fromChats, ...fromContacts];
   }, [chats.data, contacts.data]);
 
-  const people = React.useMemo(() => {
+  const { people, known } = React.useMemo(() => {
     const query = plain(typed);
-    // Nothing typed: the people you could still add. Typing also finds those
-    // already in, so you see they're there instead of adding them twice.
-    if (!query) return everyone.filter((p) => !p.partnerId);
-    return everyone
-      .map((person) => ({ person, rank: matchRank(person.name, query) }))
-      .filter((m): m is { person: WhatsAppPerson; rank: number } => m.rank !== null)
-      .sort((a, b) => a.rank - b.rank)
-      .map((m) => m.person);
+    const matches = query
+      ? everyone
+          .map((person) => ({ person, rank: matchRank(person.name, query) }))
+          .filter((m): m is { person: WhatsAppPerson; rank: number } => m.rank !== null)
+          .sort((a, b) => a.rank - b.rank)
+          .map((m) => m.person)
+      : everyone;
+    return {
+      people: matches.filter((p) => !p.partnerId),
+      // Only when looking for someone: you see they're in already, instead
+      // of adding them twice.
+      known: query ? matches.filter((p) => p.partnerId) : [],
+    };
   }, [everyone, typed]);
 
   // Bringing chats in is switched off here, or has no key: nothing to offer.
@@ -99,7 +106,12 @@ export function useWhatsAppPeople(typed: string) {
         : link.data.state === "unreachable"
           ? ("unreachable" as const)
           : ("not_linked" as const),
+    /** Who you could add, narrowed to what was typed. */
     people,
+    /** Who matches what was typed and is in Diadi already. */
+    known,
+    /** Every person on the phone, whatever was typed. */
+    everyone,
     /** Nobody on the phone to offer at all, in Diadi or not. */
     nobody: everyone.length === 0,
     loading: chats.isLoading || contacts.isLoading,
@@ -113,41 +125,67 @@ export function useWhatsAppPeople(typed: string) {
   };
 }
 
-export const LISTBOX_ID = "whatsapp-people";
-export const optionId = (index: number) => `whatsapp-person-${index}`;
-
 /** How many rows to show, starting over whenever what was typed changes. */
 export function useShownCount(typed: string) {
   const [extra, setExtra] = React.useState({ typed, count: 0 });
-  const count = FIRST_SHOWN + (extra.typed === typed ? extra.count : 0);
+  const count = PAGE + (extra.typed === typed ? extra.count : 0);
   return {
     count,
-    showMore: () => setExtra({ typed, count: count - FIRST_SHOWN + MORE }),
+    showMore: () => setExtra({ typed, count: count }),
+  };
+}
+
+/**
+ * Who is ticked. Kept while you search and load more, so you can tick people
+ * from several searches. Someone added elsewhere meanwhile drops out.
+ */
+export function usePickedPeople(everyone: WhatsAppPerson[]) {
+  const [ids, setIds] = React.useState<ReadonlySet<string>>(new Set());
+  const picked = React.useMemo(
+    () => everyone.filter((p) => !p.partnerId && ids.has(p.chatId)),
+    [everyone, ids],
+  );
+  return {
+    picked,
+    has: (person: WhatsAppPerson) => ids.has(person.chatId),
+    set: (people: WhatsAppPerson[], on: boolean) =>
+      setIds((now) => {
+        const next = new Set(now);
+        for (const { chatId } of people) {
+          if (on) next.add(chatId);
+          else next.delete(chatId);
+        }
+        return next;
+      }),
+    clear: () => setIds(new Set()),
   };
 }
 
 interface WhatsAppFinderProps {
   found: ReturnType<typeof useWhatsAppPeople>;
+  picks: ReturnType<typeof usePickedPeople>;
   typed: string;
-  shown: WhatsAppPerson[];
-  active: number;
-  onPick: (person: WhatsAppPerson) => void;
-  onShowMore: () => void;
+  disabled: boolean;
 }
 
 /**
  * The list under the name: who you could add from WhatsApp, narrowed as you
- * type. Rows follow the Stitch "Select WhatsApp History" cards
- * (partner_profile_david_17).
+ * type and loaded ten at a time. Tick people one by one, everyone loaded so
+ * far, or everyone there is. Rows follow the Stitch "Select WhatsApp
+ * History" cards (partner_profile_david_17).
  */
-export function WhatsAppFinder({
-  found,
-  typed,
-  shown,
-  active,
-  onPick,
-  onShowMore,
-}: WhatsAppFinderProps) {
+export function WhatsAppFinder({ found, picks, typed, disabled }: WhatsAppFinderProps) {
+  const rows = useShownCount(typed);
+  const list = React.useRef<HTMLUListElement>(null);
+  // The first row just loaded: the button that loaded it may be gone.
+  const focusRow = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    if (focusRow.current === null) return;
+    const row = list.current?.children[focusRow.current]?.querySelector("button");
+    focusRow.current = null;
+    row?.focus({ preventScroll: true });
+  }, [rows.count]);
+
   if (found.state === "off") return null;
   if (found.state === "unreachable") {
     return (
@@ -177,66 +215,121 @@ export function WhatsAppFinder({
   }
 
   const searching = typed.trim() !== "";
-  const rest = found.people.length - shown.length;
+  const total = found.people.length;
+  const shown = found.people.slice(0, rows.count);
+  const rest = total - shown.length;
+  const ticked = shown.filter(picks.has).length;
+  const allShown = shown.length > 0 && ticked === shown.length;
+  const allPeople = total > 0 && found.people.every(picks.has);
   return (
     <section className="mt-8" aria-labelledby="whatsapp-people-heading">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-1">
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 px-1">
         <h2 id="whatsapp-people-heading" className="font-serif text-lg font-bold">
           {searching ? "From your WhatsApp" : "Not in Diadi yet"}
         </h2>
-        <Link
-          href="/partners/import"
-          className="inline-flex min-h-11 items-center text-sm font-bold text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Pick several
-        </Link>
+        {picks.picked.length > 0 && (
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">
+            {picks.picked.length.toLocaleString()} picked
+            <button type="button" onClick={picks.clear} disabled={disabled} className={TEXT_BUTTON}>
+              Clear
+            </button>
+          </p>
+        )}
       </div>
 
       {shown.length > 0 && (
-        <ul
-          id={LISTBOX_ID}
-          role="listbox"
-          aria-label="People from your WhatsApp"
-          className="mt-2 space-y-2"
-        >
-          {shown.map((person, index) => (
-            <li
-              key={person.chatId}
-              id={optionId(index)}
-              role="option"
-              aria-selected={index === active}
-              // Keeps the keyboard up and the focus in the name field.
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onPick(person)}
-              className={cn(
-                "flex min-h-16 cursor-pointer items-center gap-4 rounded-2xl border bg-card px-4 py-3 shadow-card transition-colors hover:border-primary/40",
-                index === active ? "border-primary/60 ring-2 ring-primary/20" : "border-transparent",
-              )}
+        <>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={allShown ? true : ticked > 0 ? "mixed" : false}
+              disabled={disabled}
+              onClick={() => picks.set(shown, !allShown)}
+              className="flex min-h-11 items-center gap-2 rounded-full px-1 pr-2 text-sm font-bold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
-              <Initial name={person.name} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-bold">{person.name}</span>
-                <span className="block text-sm text-muted-foreground">{personLine(person)}</span>
-              </span>
-              {person.partnerId ? (
-                <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              ) : (
-                <Plus className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              )}
-            </li>
-          ))}
-        </ul>
+              <Tick state={allShown ? "on" : ticked > 0 ? "some" : "off"} />
+              {rest > 0 ? `Select ${shown.length} loaded` : `Select all ${shown.length}`}
+            </button>
+            {rest > 0 && (
+              <button
+                type="button"
+                // Not before the contacts are in: "everyone" would miss them.
+                disabled={disabled || found.loading || allPeople}
+                onClick={() => picks.set(found.people, true)}
+                className={TEXT_BUTTON}
+              >
+                {allPeople
+                  ? `All ${total.toLocaleString()} selected`
+                  : searching
+                    ? `Select all ${total.toLocaleString()} matches`
+                    : `Select everyone (${total.toLocaleString()})`}
+              </button>
+            )}
+          </div>
+          <ul ref={list} aria-label="People from your WhatsApp" className="mt-2 space-y-2">
+            {shown.map((person) => {
+              const on = picks.has(person);
+              return (
+                <li key={person.chatId}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    disabled={disabled}
+                    onClick={() => picks.set([person], !on)}
+                    className={cn(
+                      "flex min-h-16 w-full items-center gap-4 rounded-2xl border bg-card px-4 py-3 text-left shadow-card transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                      on ? "border-primary/60" : "border-transparent",
+                    )}
+                  >
+                    <Initial name={person.name} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-bold">{person.name}</span>
+                      <span className="block text-sm text-muted-foreground">
+                        {personLine(person)}
+                      </span>
+                    </span>
+                    <Tick state={on ? "on" : "off"} />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
       {rest > 0 && (
         <button
           type="button"
-          onClick={onShowMore}
+          onClick={() => {
+            focusRow.current = shown.length;
+            rows.showMore();
+          }}
           className="mt-2 flex min-h-11 w-full items-center justify-center rounded-full text-sm font-bold text-secondary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          Show more ({rest})
+          Load {Math.min(PAGE, rest)} more
         </button>
       )}
+      {total > PAGE && (
+        <p role="status" className="mt-1 text-center text-sm text-muted-foreground">
+          Showing {shown.length.toLocaleString()} of {total.toLocaleString()}
+        </p>
+      )}
+
+      {found.known.slice(0, KNOWN_SHOWN).map((person) => (
+        <Link
+          key={person.chatId}
+          href={`/partners/${person.partnerId}`}
+          className="mt-2 flex min-h-11 items-center gap-2 rounded-full px-4 text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            <span className="font-bold">{person.name}</span>
+            <span className="text-muted-foreground"> · Already in Diadi</span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </Link>
+      ))}
 
       <div role="status" className="px-1 text-sm text-muted-foreground">
         {found.loading ? (
@@ -244,10 +337,14 @@ export function WhatsAppFinder({
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             Looking through your WhatsApp…
           </p>
-        ) : found.people.length === 0 && !found.error ? (
+        ) : total === 0 && found.known.length === 0 && !found.error ? (
           <p className="mt-3">
             {searching
-              ? "Nobody by that name in your recent chats or saved contacts. You can still add them yourself."
+              ? `Nobody by that name in your recent chats or saved contacts. ${
+                  picks.picked.length > 0
+                    ? "To add them yourself, clear who you've picked first."
+                    : "You can still add them yourself."
+                }`
               : found.nobody
                 ? "No recent chats or saved contacts on this phone yet."
                 : "Everyone in your recent chats and saved contacts is already in Diadi."}
@@ -270,48 +367,40 @@ export function WhatsAppFinder({
   );
 }
 
-/** The person picked, in place of the list, and what happens next. */
-export function PickedPerson({
-  person,
-  disabled,
-  onClear,
-}: {
-  person: WhatsAppPerson;
-  disabled: boolean;
-  onClear: () => void;
-}) {
-  const first = person.name.split(/\s+/)[0];
+/** What bringing in the people ticked means, said before it happens. */
+export function PickedNote({ picked }: { picked: WhatsAppPerson[] }) {
+  const only = picked.length === 1 ? picked[0] : undefined;
+  const first = only?.name.split(/\s+/)[0];
   return (
-    <section
-      aria-label="Picked from WhatsApp"
-      className="mt-8 rounded-2xl border border-primary/30 bg-card p-5 shadow-card"
+    <p className="mt-6 flex gap-2 px-1 text-sm leading-relaxed text-muted-foreground">
+      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+      <span>
+        {first
+          ? `Next, Diadi brings in both sides of your chat with ${first}, keeps it encrypted on its server, and fills in the rest from it. Only you see it, and ${first} isn't told.`
+          : "Next, Diadi brings in both sides of your chat with each person you picked, keeps them encrypted on its server, and reads each one for you, a few at a time. Only you see it, and nobody is told."}
+      </span>
+    </p>
+  );
+}
+
+const TEXT_BUTTON =
+  "inline-flex min-h-11 items-center rounded-full px-1 text-sm font-bold text-secondary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground disabled:no-underline";
+
+/** The box of a tick, drawn: the button around it says its state. */
+function Tick({ state }: { state: "on" | "some" | "off" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2",
+        state === "off"
+          ? "border-muted-foreground/50"
+          : "border-primary bg-primary text-primary-foreground",
+      )}
     >
-      <div className="flex items-center gap-4">
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <MessageCircle className="h-5 w-5" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-bold">From your WhatsApp</p>
-          <p className="text-sm text-muted-foreground">{personLine(person)}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onClear}
-          disabled={disabled}
-          aria-label={`Don't use ${person.name} from WhatsApp`}
-          className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-      <p className="mt-4 flex gap-2 text-sm leading-relaxed text-muted-foreground">
-        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        <span>
-          Next, Diadi brings in both sides of your chat with {first}, keeps it encrypted on its
-          server, and fills in the rest from it. Only you see it, and {first} isn&apos;t told.
-        </span>
-      </p>
-    </section>
+      {state === "on" && <Check className="h-4 w-4" />}
+      {state === "some" && <Minus className="h-4 w-4" />}
+    </span>
   );
 }
 
@@ -327,7 +416,6 @@ function Initial({ name }: { name: string }) {
 }
 
 function personLine(person: WhatsAppPerson): string {
-  if (person.partnerId) return "Already in Diadi";
   if (!person.lastAt) return "In your contacts";
   const then = new Date(person.lastAt);
   const days = Math.floor((Date.now() - then.getTime()) / 86_400_000);

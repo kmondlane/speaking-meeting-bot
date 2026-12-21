@@ -37,7 +37,8 @@ judgment call that is Kris's to make.
   messages of the people you bring in, encrypted on its server, and analyses them for
   you. Only you see the analysis. Remove someone and Diadi deletes their messages."
   Never "end-to-end", "on your device" or "only patterns".
-- **Phone numbers are personal data**: never in logs, errors or URLs. Show "Number
+- **Phone numbers are personal data**: never in logs, errors or URLs
+  (except the wa.me link that opens your own chat with someone from Write). Show "Number
   ending 1234" at most, and only to the WhatsApp owner.
 - **Rehearsal and role-play are in** (Kris: "Build rehearsal too").
 
@@ -97,8 +98,8 @@ which is Kris's call to keep.
 - Breakthrough (`partner_profile_david_22`).
 
 ## Notes from building
-- CI runs only on PRs into `main`. A group that needs an unmerged group branches
-  from that group's branch but still targets `main`, and says so at the top of
+- CI runs only on PRs into `staging` or `production`. A group that needs an unmerged group branches
+  from that group's branch but still targets `staging`, and says so at the top of
   the PR. #24 is built this way on #23.
 - E2E on Windows: build the web app from PowerShell (Git Bash turns
   `NEXT_PUBLIC_API_URL=/api` into a file path) with
@@ -132,7 +133,7 @@ which is Kris's call to keep.
   a no-op `signal.alarm`, loaded with `-p`.
 
 ## How the work is done
-- Branch off fresh `origin/main` in a worktree under the session scratchpad, named
+- Branch off fresh `origin/staging` in a worktree under the session scratchpad, named
   `feature/diadi-<what>` (CI checks the prefix). Never edit the main checkout.
 - Checks:
   - `ruff check .`

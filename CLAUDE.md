@@ -134,17 +134,43 @@ FastAPI Server (app/main.py:7014)
 │       model; what the chat shows comes with the read (core/chat_analysis.py,
 │       "getting_on", "keep_in_mind" and "dates").
 │       core/keep_rules.py: no health facts, and only dates a message gives
+├── Names you change (PUT /partners/{id}/name, app/diadi_access.py)
+│   └── yours alone: partners.name, with the earlier name in name_before, and
+│       no import writes over it. Never saved into a call (the invited person
+│       reads that); put your name on the copy you return with
+│       as_you_call_them / your_name_for
 ├── Coming up (app/coming_up_routes.py, core/coming_up.py)
 │   └── one private list across everyone: dates, planned calls, drifting (against
 │       the pair's own rhythm, never a fixed number of days), open threads and
-│       new insights. The web page orders it, by the reader's own calendar
+│       new insights. The web page orders it, by the reader's own calendar.
+│       It is on Home (/hub); /coming-up and /events redirect there
+├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
+│   └── messages and calls per day for the past 90 days, across everyone, in
+│       the reader's time zone. Counts only what is kept; at-risk people are left
+│       out. A leaf's colour is the average status of the people you were in
+│       touch with that day, by core/health.py:as_of (the same rules, from what
+│       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
-│       analysis, journey and coming-up together when it moves. Never reads a chat
+│       analysis, journey, coming-up, activity and goals together when it
+│       moves. Never reads a chat
+├── Goals on a person's page (web/src/components/goals/proposals.tsx PartnerGoals)
+│   └── always under the lead card, with "Add goal": kept goals (private until
+│       brought into a call), goals in a planned call, Diadi's suggestion.
+│       e2e/run.py checks it; don't make it conditional on having a goal
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── Writing to someone (app/write_routes.py, core/message_drafts.py)
+│   └── beside the message: status and reason, last messages, what's waiting,
+│       Coming up, Keep in mind and open goals (GET .../write/context), and a
+│       few things to say (POST .../write/ideas), each citing messages; none
+│       when at risk or muted, and none naming a person, place or day the
+│       messages don't (keep_rules.made_up_name)
+├── WhatsApp pictures (core/profile_pictures.py)
+│   └── the server fills in missing pictures after an import and with each live
+│       sync sweep; never replaces one the owner chose
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)
@@ -169,7 +195,8 @@ Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui
 web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
-│   │   ├── hub/page.tsx       # Home: the people wreaths, your people, active talk
+│   │   ├── hub/page.tsx       # Home: active talk, the activity graph, Coming up
+│   │   ├── partners/page.tsx  # People: the wreaths and your people
 │   │   ├── talks/new/         # Talk creation wizard
 │   │   └── talks/[id]/        # Talk detail & live room
 │   │       ├── page.tsx       # Talk detail/recap page
@@ -327,7 +354,8 @@ Note: `NEXT_PUBLIC_*` vars are baked in at build time for Docker/production buil
 - **Backend URL**: `https://meeting-bot-backend-800153001723.us-central1.run.app`
 - **Frontend URL**: `https://meeting-bot-frontend-800153001723.us-central1.run.app`
 - **Deploy script**: `scripts/deploy_gcp.sh` (supports `--backend-only` and `--frontend-only`)
-- **CI/CD**: GitHub Actions (`.github/workflows/deploy-gcp.yml`) triggers on push to `gcp-deployment` branch
+- **Branches**: only `staging` (default) and `production` are long-lived. Branch off `staging`, open the PR into `staging`, and delete the branch once merged. Names must start with `feature/`, `fix/` or `chore/` (never `docs/`; CI rejects it)
+- **CI/CD**: a push to `staging` deploys the staging site (`.github/workflows/deploy-staging.yml`, `docs/diadi-staging.md`); a push to `production` deploys the live site (`.github/workflows/deploy-gcp.yml`). Production changes only by a PR from `staging`, merged with a merge commit, and only when Kris says so
 
 ```bash
 # Manual deploy

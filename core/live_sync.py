@@ -36,7 +36,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from core import chat_store, database, whatsapp_gateway
+from core import chat_store, database, profile_pictures, whatsapp_gateway
 
 # How far back one look at a chat reads. More than anyone writes between two
 # looks; the full history came in with the import.
@@ -264,6 +264,7 @@ async def sweep() -> int:
     link = await gateway.link_state()
     if link.state != "linked":
         return 0
+    profile_pictures.soon()
     chats = await gateway.list_chats(chat_store.CHATS_TO_OFFER)
     _checked_at = _now()
     imports = {
@@ -317,6 +318,7 @@ async def stop() -> None:
     for task in tasks:
         task.cancel()
     await asyncio.gather(*tasks, return_exceptions=True)
+    await profile_pictures.stop()
 
 
 def forget(partner_id: str) -> None:

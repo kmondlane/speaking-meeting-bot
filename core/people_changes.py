@@ -2,12 +2,12 @@
 
 A status (core/health.py) is worked out again on every request from the kept
 read and from who wrote when, so the server never holds a stale one. The
-screens do: Home, People, a person's page and Coming up each keep what they
+screens do: Home, People and a person's page each keep what they
 last fetched. Live sync (core/live_sync.py) keeps new messages and starts a
 new read without anyone asking, so those screens need a way to find out.
 
 `stamp` is that way: a short fingerprint of what a status, its reason, the
-chat lines on Home and Coming up rest on, for the people one person added.
+chat lines on People, Home's graph and Coming up rest on, for the people one person added.
 The screens ask for it every few seconds and fetch again only when it moved.
 
 It opens no message, asks no model and starts no read: a few indexed
@@ -25,6 +25,8 @@ What goes in:
   is still open;
 - where the read stands: running, kept or failed, and when;
 - WhatsApp calls received (core/whatsapp_calls.py);
+- goals kept, put away or brought into a call with each person
+  (core/goal_proposals.py): shown on their page, with "Add goal";
 - the hour, since a silence becomes drifting as time passes with no message.
 """
 
@@ -74,6 +76,8 @@ async def stamp(
         f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
         f"SELECT partner_id, suggestion_id, action FROM chat_suggestion_marks "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id, suggestion_id, action",
+        f"SELECT partner_id, id, status, updated_at FROM partner_goals "
+        f"WHERE partner_id IN ({marks}) ORDER BY partner_id, id",
     )
     for query in queries:
         cursor = await db.execute(query, ids)
@@ -95,7 +99,7 @@ async def stamp(
         row = rows.get(imported["partner_id"])
         if row is not None and health.is_current(dict(row), dict(imported), now):
             digest.update(f"current:{imported['partner_id']}".encode())
-    # A read under way shows as "reading" on Home; its end is a new status.
+    # A read under way shows as "reading" on People; its end is a new status.
     for partner_id in ids:
         if chat_analysis.running(partner_id):
             digest.update(f"running:{partner_id}".encode())

@@ -20,7 +20,7 @@ This fork adds Diadi, an AI facilitator for two-person talks, on top of the upst
 | Facilitation steps in the bot (control messages, pause, spoken interventions, speech activity, diarized talk time) | `scripts/diadi_pipeline.py` |
 | Facilitator personas | `config/personas/{neutral_mediator,deep_empath,decision_catalyst}` |
 | Next.js frontend | `web/` |
-| Cloud Run deploy (runs on pushes to `gcp-deployment` only) | `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |
+| Cloud Run deploy (pushes to `staging` deploy staging, pushes to `production` deploy production; see [branches](docs/diadi-deploy.md#branches)) | `.github/workflows/deploy-staging.yml`, `.github/workflows/deploy-gcp.yml`, `scripts/deploy_gcp.sh` |
 
 Starting a talk sends its bot through the same launch path as `POST /bots` (`launch_bot` in `app/routes.py`), so Diadi bots get upstream's pipeline, voice and MeetingBaas v2 handling. The only upstream code Diadi touches is `app/main.py`, `app/routes.py`, `app/websockets.py` and `scripts/meetingbaas.py`, each with a short hook marked "Diadi".
 
@@ -597,6 +597,8 @@ poetry run api --host 0.0.0.0 --port ${PORT}
 ```
 
 ### MeetingBaas hosted deployment (preprod / prod)
+
+This is upstream's own service. This fork doesn't use it: Diadi's branches are in [`docs/diadi-deploy.md`](docs/diadi-deploy.md#branches).
 
 The hosted service runs on the MeetingBaas Kubernetes clusters, rolled by `.github/workflows/ci-cd.yml` with the same conventions as the other services:
 

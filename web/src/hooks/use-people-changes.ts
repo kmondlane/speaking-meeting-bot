@@ -8,10 +8,11 @@ import { getPeopleChanges } from "@/lib/api";
 export const PEOPLE_CHANGES_EVERY_MS = 15_000;
 
 /**
- * Everything a status, its reason, the wreath, the lines on Home and Coming
+ * Everything a status, its reason, the wreath, the lines on People, Home's graph and Coming
  * up rest on. All of it is fetched again together, so no screen keeps a
  * status another one has moved on from. ["partners"] covers the list and
- * each person's page (["partners", id]).
+ * each person's page (["partners", id]); ["goals"] the goals on each
+ * person's page and on Goals, kept, put away or proposed after a read.
  */
 export const STATUS_QUERIES: readonly (readonly string[])[] = [
   ["partners"],
@@ -20,6 +21,10 @@ export const STATUS_QUERIES: readonly (readonly string[])[] = [
   ["analysis"],
   ["journey"],
   ["coming-up"],
+  ["activity"],
+  ["goals"],
+  ["write-context"],
+  ["write-ideas"],
 ];
 
 export function refreshStatuses(queryClient: QueryClient): Promise<void> {

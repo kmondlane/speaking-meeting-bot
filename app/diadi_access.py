@@ -286,3 +286,62 @@ async def people(session_id: Optional[str], account_id: Optional[str]):
         pid: (sorted(talks, key=lambda t: t.created_at), roles)
         for pid, talks in started.items()
     }
+
+
+# =============================================================================
+# Names you gave people yourself
+# =============================================================================
+#
+# A call's own record is shared: the invited person's link, the facilitator
+# and the summary read it. So a name you gave someone (partners.name, once
+# partners.name_before is set) is never written into a call. It is put on the
+# copy that goes to you, here.
+
+
+async def renamed_calls(
+    session_id: Optional[str], account_id: Optional[str]
+) -> dict[str, str]:
+    """Your calls with people you renamed: call id -> your name for them."""
+    renamed = {
+        pid: row["name"]
+        for pid, row in (await stored_partners(session_id, account_id)).items()
+        if row.get("name_before")
+    }
+    if not renamed:
+        return {}
+    return {
+        talk.id: renamed[pid]
+        for pid, (talks, _roles) in (await people(session_id, account_id)).items()
+        if pid in renamed
+        for talk in talks
+    }
+
+
+def as_you_call_them(talk: Talk, role: Optional[str], name: Optional[str]) -> Talk:
+    """A copy of a call for one person, with their own name for the other.
+    Only ever for the answer to that person: never save it."""
+    if not name or role not in BOTH_ROLES:
+        return talk
+    other = "invitee" if role == "creator" else "creator"
+    changed: dict = {
+        "participants": [
+            p.model_copy(update={"name": name}) if p.role == other else p
+            for p in talk.participants
+        ]
+    }
+    if role == "creator":
+        changed["partner_name"] = name
+        if talk.title == f"Call with {talk.partner_name}":
+            changed["title"] = f"Call with {name}"
+    return talk.model_copy(update=changed)
+
+
+async def your_name_for(talk: Talk, role: str, client_request: Request) -> str:
+    """The other person's name as the caller knows them. Someone here by an
+    invite link alone has given nobody a name."""
+    who = me(client_request)
+    if role == role_of(talk, *who):
+        yours = (await renamed_calls(*who)).get(talk.id)
+        if yours:
+            return yours
+    return other_name(talk, role)

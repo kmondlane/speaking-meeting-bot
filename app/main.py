@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 
+from app.activity_routes import router as activity_router
 from app.coming_up_routes import router as coming_up_router
 from app.customer_webhooks import webhooks as customer_webhooks
 from app.diadi_auth import router as diadi_auth_router
@@ -432,6 +433,7 @@ def create_app() -> FastAPI:
     app.include_router(profile_router)
     app.include_router(goals_router)
     app.include_router(coming_up_router)
+    app.include_router(activity_router)
     app.include_router(analysis_router)
     app.include_router(coach_router)
     app.include_router(write_router)

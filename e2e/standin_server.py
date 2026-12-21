@@ -205,6 +205,31 @@ class _Coach:
             }
             content = json.dumps(answer)
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+        if "what to say next" in system:
+            # Things to say while writing (core/message_drafts.py, ideas). One
+            # rests on the chat; one names a place nobody wrote, and must never show.
+            lemon = [line.split(" ", 1)[0] for line in user.splitlines() if "Lemon" in line and line[:1] == "m"]
+            answer = {
+                "ideas": [
+                    {
+                        "kind": "follow_through",
+                        "title": "The lemon cake",
+                        "opener": "Lemon cake it is, I'll bake it.",
+                        "why": "You two settled on lemon.",
+                        "uses": lemon,
+                    },
+                    {
+                        "kind": "reach_out",
+                        "title": "Lemon cake at Nando's",
+                        "opener": "Fancy lemon cake at Nando's?",
+                        "why": "You two settled on lemon.",
+                        "uses": lemon,
+                    },
+                ],
+                "safety": False,
+            }
+            content = json.dumps(answer)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         if "practice partner" in system:
             opening = "hasn't started" in user
             answer = {
@@ -333,6 +358,11 @@ STANDIN_CONTACTS = [
     {"id": "15550100021@c.us", "name": "Dana", "pushname": "dana"},
     {"id": "15550100024@c.us", "name": "Frances Grey", "pushname": "Frankie"},
     {"id": "15550100025@c.us", "name": "", "pushname": "Frank Stranger"},
+    # Enough saved people that the list loads in parts.
+    *(
+        {"id": f"155501002{n:02d}@c.us", "name": name, "pushname": f"{name.lower()}!"}
+        for n, name in enumerate(MORE_NAMES)
+    ),
 ]
 
 

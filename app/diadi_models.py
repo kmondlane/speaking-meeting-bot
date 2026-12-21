@@ -702,6 +702,20 @@ class PartnerDescribeRequest(BaseModel):
         return out
 
 
+class PartnerRenameRequest(BaseModel):
+    """What you call someone you added. Only you see it."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Add their name")
+        return value
+
+
 class PartnerCreateRequest(BaseModel):
     """Someone you add yourself, before any talk."""
 
@@ -1099,9 +1113,11 @@ class WhatsAppPictureRequest(BaseModel):
 
 
 class WhatsAppImportRequest(BaseModel):
-    # As many as were offered (chat_store.CHATS_TO_OFFER); there is no cap
-    # on how many people you bring in.
-    chat_ids: List[str] = Field(..., min_length=1, max_length=100)
+    # Everyone offered may be picked at once: recent chats
+    # (chat_store.CHATS_TO_OFFER) and saved contacts
+    # (whatsapp_gateway.CONTACTS_TO_READ). This only bounds the request;
+    # there is no cap on how many people you bring in.
+    chat_ids: List[str] = Field(..., min_length=1, max_length=6000)
 
 
 class WhatsAppImportItem(BaseModel):
@@ -1338,6 +1354,29 @@ class ComingUpItem(BaseModel):
 
 class ComingUp(BaseModel):
     items: List[ComingUpItem] = Field(default_factory=list)
+
+
+class ActivityDay(BaseModel):
+    date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
+    messages: int = 0
+    calls: int = 0
+    tone: Optional[str] = Field(
+        None,
+        description="How things stood with the people you were in touch with that day, on "
+        "average: 'flourishing', 'steady', 'needs_care' or 'strained'. None when Diadi "
+        "can't say",
+    )
+    standing: Dict[str, int] = Field(
+        default_factory=dict, description="How many of them stood at each status that day"
+    )
+
+
+class Activity(BaseModel):
+    """How much you were in touch each day, across everyone, and how things
+    stood. Only you see it.
+    Days with nothing kept are left out."""
+
+    days: List[ActivityDay] = Field(default_factory=list)
 
 
 class CitedMessage(BaseModel):
@@ -1660,6 +1699,64 @@ class MessageDrafts(BaseModel):
     )
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the drafts answer or cite, by id"
+    )
+
+
+class LatestMessage(BaseModel):
+    """One of the last messages in a kept chat, for writing to that person.
+    `text` is None when it touches on health or anything else Diadi keeps
+    out of what it shows (core/keep_rules.py): the message is there, its
+    words aren't repeated."""
+
+    message_id: str
+    from_me: bool
+    sent_at: str
+    text: Optional[str] = None
+
+
+class WriteContext(BaseModel):
+    """What helps in writing to someone you added, beside the message. Only
+    you see it. The status and what to keep in mind come with the person and
+    the read; this adds the last messages, what is coming up with them and
+    your open goals with them.
+
+    chat: none (no kept chat) or kept. at_risk: the read shows someone may
+    be at risk, so nothing is recommended. whatsapp_number: their number, in
+    digits, so your own WhatsApp opens at your chat with them; None when
+    Diadi doesn't know it."""
+
+    chat: str = "none"
+    whatsapp_number: Optional[str] = None
+    at_risk: bool = False
+    messages: List[LatestMessage] = Field(default_factory=list)
+    coming_up: List[ComingUpItem] = Field(default_factory=list)
+    goals: List[GoalItem] = Field(default_factory=list)
+
+
+class WriteIdea(BaseModel):
+    """Something you could say, from your chat: what to bring up, a first
+    line in your own words there, and why. Always cites messages."""
+
+    id: str
+    kind: str
+    title: str
+    opener: str
+    why: str
+    cites: List[str]
+    reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
+
+
+class WriteIdeas(BaseModel):
+    """status: ready, off (switched off), no_chat (no kept chat, or too
+    little of one), reading (the chat hasn't been read yet), not_shown
+    (someone may be at risk: no suggestions), muted (you asked Diadi to stop
+    suggesting for this person), no_model or failed."""
+
+    status: str
+    heated: bool = False
+    ideas: List[WriteIdea] = Field(default_factory=list)
+    quotes: Dict[str, CitedMessage] = Field(
+        default_factory=dict, description="The messages the ideas cite, by id"
     )
 
 
