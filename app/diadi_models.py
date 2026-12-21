@@ -1344,10 +1344,20 @@ class ActivityDay(BaseModel):
     date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
     messages: int = 0
     calls: int = 0
+    tone: Optional[str] = Field(
+        None,
+        description="How things stood with the people you were in touch with that day, on "
+        "average: 'flourishing', 'steady', 'needs_care' or 'strained'. None when Diadi "
+        "can't say",
+    )
+    standing: Dict[str, int] = Field(
+        default_factory=dict, description="How many of them stood at each status that day"
+    )
 
 
 class Activity(BaseModel):
-    """How much you were in touch each day, across everyone. Only you see it.
+    """How much you were in touch each day, across everyone, and how things
+    stood. Only you see it.
     Days with nothing kept are left out."""
 
     days: List[ActivityDay] = Field(default_factory=list)

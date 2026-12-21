@@ -1047,6 +1047,21 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
     )
 
 
+async def calls_over_time(talks) -> list:
+    """What the finished calls both people agreed Diadi may remember showed,
+    after each one: (when it was held, the result), oldest first."""
+    from datetime import datetime
+
+    from core.relationship_health import assess
+
+    out, records = [], []
+    for t in talks:
+        if t.status == TalkStatus.ENDED and _is_remembered(t) and _held_at(t):
+            records.append(await _talk_record(t))
+            out.append((datetime.fromisoformat(_held_at(t)), assess(records)))
+    return out
+
+
 @router.get(
     "/talks/invite/{invite_token}/health",
     tags=["partners"],

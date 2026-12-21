@@ -76,6 +76,25 @@ The status itself is worked out in code each time it is shown, from the kept
 read and from who wrote when. A silence or a waiting message shows up
 without asking the AI again.
 
+## A day on Home's graph
+
+Home's graph colours each day by how things stood with the people you were in
+touch with that day, on average. Diadi has no tone for every message, so it
+uses this same status, worked out again by the same rules from only what had
+happened by that day (`as_of`): an argument settled later was not settled yet,
+a plan kept later not kept yet. Everyone weighs the same, and halfway between
+two statuses is the one that asks for more care (`core/activity.py`).
+
+No extra AI call is made, so it knows only what the read cites:
+
+- Days before the oldest message the read saw have no colour, and neither do
+  days when it was too early to tell.
+- Someone who may be at risk is left out, as everywhere.
+- Something that was raised and has since been settled leaves no mark on the
+  days between, and only the few moments the read cites count.
+- A tense exchange colours the days after it until it's settled or passed, as
+  it does the status.
+
 ## What the AI may and may not decide
 
 The AI finds moments and plans. Code decides the status, by the rules

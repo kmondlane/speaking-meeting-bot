@@ -719,7 +719,16 @@ export interface ActivityDay {
   date: string;
   messages: number;
   calls: number;
+  /**
+   * How things stood with the people you were in touch with that day, on
+   * average. Null when Diadi can't say.
+   */
+  tone: DayTone | null;
+  /** How many of them stood at each status that day. */
+  standing: Partial<Record<DayTone, number>>;
 }
+
+export type DayTone = Extract<HealthStatus, "strained" | "needs_care" | "steady" | "flourishing">;
 
 export interface Activity {
   days: ActivityDay[];

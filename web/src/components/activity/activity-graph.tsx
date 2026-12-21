@@ -3,41 +3,91 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Lock } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
 import { getActivity, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { countsOf, monthsOf, recentDays, weeksOf, type Day } from "./days";
+import { INK } from "@/components/partners/wreath";
+import type { DayTone } from "@/lib/api/types";
+import { countsOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
-/** One green, light to dark, around the wreath's leaf (partners/wreath.ts). */
-const GREENS = ["", "#8DAF8B", "#66906F", "#457255", "#23482F"] as const;
-/** A busier day's leaf is bigger too, so the shade isn't all there is to go by. */
-const SIZES = [0, 0.66, 0.8, 0.92, 1] as const;
-const LEAF = "M2 18C1 8 7 2 18 2C19 12 13 19 2 18Z";
-const RIB = "M2.4 17.6Q9 12.5 15 5.2Q10.5 12.8 2.4 17.6Z";
+/** A busier day's leaf is bigger. */
+const SIZES = [0, 0.52, 0.68, 0.84, 1] as const;
 /** The gold in the middle of the wreath's flowers: a day with a call. */
 const GOLD = "#E0A93B";
+const PAPER = "#E1E9DA";
 
-/** One day, as cut paper: a leaf, a berry for a call, or a small bare round. */
-const Mark = React.memo(function Mark({ level, call }: { level: Day["level"]; call: boolean }) {
+/**
+ * A leaf for each status, in the wreath's own paper (partners/wreath.ts). As
+ * there, the shape says it as much as the colour: some people can't tell the
+ * red from the green. Drawn in a 30 by 20 box.
+ */
+const LEAVES: Record<DayTone, { d: string; rib: string }> = {
+  // Two open leaves on one stem.
+  flourishing: {
+    d: "M3 18C8 9 15 6 28 9C23 18 13 21 3 18ZM3 18C0 9 5 2 15 0C17 8 12 14 3 18Z",
+    rib: "M4 17.6Q14 15 23 11Q14 16.4 4 17.6ZM3.6 16.6Q8 10 12.6 3.6Q9.6 11 3.6 16.6Z",
+  },
+  // One broad open leaf.
+  steady: {
+    d: "M3 17.5C2 7 12 1 28 2.5C27 14 16 21 3 17.5Z",
+    rib: "M3.8 17Q14 12.5 23 5.6Q15 14 3.8 17Z",
+  },
+  // A leaf that hangs.
+  needs_care: {
+    d: "M4 2C15 0 24 6 26 19C13 19.5 4 13 4 2Z",
+    rib: "M4.6 2.8Q14 8 22 15.6Q12 10.6 4.6 2.8Z",
+  },
+  // A thin one, curled in.
+  strained: {
+    d: "M3 17C5 6 17 0.5 25 5.5C29 8.5 26 13 22.5 11.5C24.5 9 21.5 7.5 18 8C12 9 7.5 12.5 3 17Z",
+    rib: "M5.4 13.6Q11 6.8 19 5.4Q12 8.2 5.4 13.6Z",
+  },
+};
+
+/** A day as cut paper: its leaf, a closed bud when Diadi can't say, a dot. */
+const Mark = React.memo(function Mark({
+  level,
+  tone,
+  call = false,
+}: {
+  level: Day["level"];
+  tone: DayTone | null;
+  call?: boolean;
+}) {
   const size = SIZES[level];
+  const leaf = tone && LEAVES[tone];
   return (
-    <svg viewBox="0 0 20 20" aria-hidden="true" className="block h-full w-full overflow-visible">
+    <svg viewBox="0 0 30 20" aria-hidden="true" className="block h-full w-full overflow-visible">
       {level === 0 ? (
-        <circle cx="10" cy="10" r="3.2" fill="#F8F6F2" stroke="#BFCDB8" strokeWidth="0.8" />
+        <circle cx="15" cy="10" r="1.6" fill="#A9BBA3" />
       ) : (
-        <g transform={`translate(${10 - 10 * size} ${10 - 10 * size}) scale(${size})`}>
-          <path d={LEAF} transform="translate(0.5 1.1)" fill="#1C2A22" opacity="0.16" />
-          <path d={LEAF} fill={GREENS[level]} />
-          <path d={RIB} fill="#E1E9DA" />
+        <g transform={`translate(${15 - 15 * size} ${10 - 10 * size}) scale(${size})`}>
+          {leaf ? (
+            <>
+              <path d={leaf.d} transform="translate(0.5 1)" fill="#1C2A22" opacity="0.16" />
+              <path d={leaf.d} fill={INK[tone]} />
+              <path d={leaf.rib} fill={PAPER} />
+            </>
+          ) : (
+            <path
+              d="M5 15C7 7 15 4 25 5C23 13 15 17 5 15Z"
+              fill="#F8F6F2"
+              stroke={INK.too_early}
+              strokeWidth="1.4"
+            />
+          )}
         </g>
       )}
       {call && (
-        <circle cx="15" cy="14.6" r="3.7" fill={GOLD} stroke="#E1E9DA" strokeWidth="1.2" />
+        <circle cx="24" cy="16" r="3.2" fill={GOLD} stroke={PAPER} strokeWidth="1.1" />
       )}
     </svg>
   );
 });
+
+/** How tall a day is: the weeks stretch across the screen, the days don't. */
+const ROW = "clamp(2.125rem, 3.6vw, 3.5rem)";
 
 const MOVES: Record<string, number> = {
   ArrowUp: -1,
@@ -45,6 +95,14 @@ const MOVES: Record<string, number> = {
   ArrowLeft: -7,
   ArrowRight: 7,
 };
+
+/** What a day's button says to a screen reader: all that the tip shows. */
+function said(day: Day): string {
+  const counts = `${longDate(day.date)}: ${countsOf(day)}`;
+  if (day.level === 0) return counts;
+  const { name, people } = toneOf(day);
+  return `${counts}. ${name}${people ? `: ${people}` : ""}`;
+}
 
 function longDate(date: Date): string {
   return date.toLocaleDateString(undefined, {
@@ -77,8 +135,11 @@ const Days = React.memo(function Days({
     <div
       role="group"
       aria-label="Days. Arrow keys move between them."
-      className="grid grid-flow-col grid-rows-7"
-      style={{ gridTemplateColumns: `repeat(${weeksOf(days)}, minmax(0, 1fr))` }}
+      className="grid grid-flow-col"
+      style={{
+        gridTemplateColumns: `repeat(${weeksOf(days)}, minmax(0, 1fr))`,
+        gridTemplateRows: `repeat(7, ${ROW})`,
+      }}
       onPointerOver={(event) => {
         if (event.pointerType === "mouse") show(event.target);
       }}
@@ -113,24 +174,70 @@ const Days = React.memo(function Days({
           data-day={index}
           data-level={day.level}
           tabIndex={index === current ? 0 : -1}
-          aria-label={`${longDate(day.date)}: ${countsOf(day)}`}
+          data-tone={day.tone ?? undefined}
+          aria-label={said(day)}
           // The first day sits on its own weekday; the rest follow it.
           style={index === 0 ? { gridRowStart: day.date.getDay() + 1 } : undefined}
-          className="aspect-square min-w-0 rounded-[5px] p-[8%] hover:bg-white/70 focus-visible:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 rounded-lg px-px py-[3px] hover:bg-white/70 focus-visible:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Mark level={day.level} call={day.calls > 0} />
+          <Mark level={day.level} tone={day.tone} call={day.calls > 0} />
         </button>
       ))}
     </div>
   );
 });
 
+/** What a day was, and with it the key: what its leaf's shape and size mean. */
+function DayTip({ day }: { day: Day }) {
+  const { name, people } = toneOf(day);
+  return (
+    <>
+      <span className="block text-xs text-[#4A5148]">{longDate(day.date)}</span>
+      {day.level > 0 && (
+        <span className="mt-1 block font-serif text-lg font-semibold leading-snug">{name}</span>
+      )}
+      {people && <span className="block text-xs text-[#4A5148]">{people}</span>}
+      <span className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+        {countsOf(day)}
+        {day.calls > 0 && (
+          <span className="h-2.5 w-2.5 rounded-full" style={{ background: GOLD }} />
+        )}
+      </span>
+      {day.level > 0 && (
+        <span className="mt-2.5 block border-t border-[#CBD7C3] pt-2.5 text-[11px] leading-tight text-[#4A5148]">
+          <span className="grid grid-cols-4 gap-1">
+            {TONES.map(({ tone, name: label }) => (
+              <span
+                key={tone}
+                className={cn(
+                  "flex flex-col items-center gap-1 rounded-lg px-0.5 py-1 text-center",
+                  tone === day.tone && "bg-white font-semibold text-foreground",
+                )}
+              >
+                <span className="h-4 w-6">
+                  <Mark level={4} tone={tone} />
+                </span>
+                {label}
+              </span>
+            ))}
+          </span>
+          <span className="mt-1.5 block">Bigger leaf, more in touch.</span>
+        </span>
+      )}
+    </>
+  );
+}
+
 /**
  * Home's graph: the past 90 days a day at a time, laid out like GitHub's
- * contribution graph and cut from the same paper as the wreaths on People. A
- * day's leaf is darker and bigger the more messages and calls it had, across
- * everyone; a gold berry marks a day with a call. Only what Diadi kept is
- * counted (core/activity.py), so with no history there is no graph.
+ * contribution graph, right across the screen, and cut from the same paper as
+ * the wreaths on People. A leaf's colour and shape are how things stood with
+ * the people you were in touch with that day, on average; its size is how many
+ * messages and calls there were; a gold berry marks a call. Both come from
+ * what Diadi kept (core/activity.py), so with no history there is no graph.
+ *
+ * At rest it is only leaves. The months and weekdays show while you're on it,
+ * and the key is part of what a day says.
  */
 export function ActivityGraph() {
   const { data, error, isLoading, refetch, dataUpdatedAt } = useQuery({
@@ -150,12 +257,19 @@ export function ActivityGraph() {
     { messages: 0, calls: 0 },
   );
 
-  const [tip, setTip] = React.useState<{ index: number; top: number; left: number } | null>(null);
+  const [tip, setTip] = React.useState<{
+    index: number;
+    top: number;
+    left: number;
+    below: boolean;
+  } | null>(null);
   const show = React.useCallback((index: number, cell: HTMLElement) => {
     const box = cell.getBoundingClientRect();
-    // Kept clear of the window's edges: the tip is at most 15rem wide.
-    const left = Math.min(Math.max(box.left + box.width / 2, 128), window.innerWidth - 128);
-    setTip({ index, top: box.top - 6, left });
+    // Kept clear of the window's edges: the tip is 17rem wide, and goes under
+    // the day where there's no room above it.
+    const left = Math.min(Math.max(box.left + box.width / 2, 144), window.innerWidth - 144);
+    const below = box.top < 250;
+    setTip({ index, top: below ? box.bottom + 6 : box.top - 6, left, below });
   }, []);
   const hide = React.useCallback(() => setTip(null), []);
   // The tip is placed against the window, so it goes when anything scrolls.
@@ -166,7 +280,7 @@ export function ActivityGraph() {
     return () => window.removeEventListener("scroll", hide, true);
   }, [shown, hide]);
 
-  // On a narrow phone the weeks may not all fit: start at today and scroll back.
+  // On the narrowest phones the weeks don't all fit: start at today and scroll back.
   const scroller = React.useRef<HTMLDivElement>(null);
   const drawn = active.length > 0;
   React.useLayoutEffect(() => {
@@ -174,108 +288,83 @@ export function ActivityGraph() {
   }, [drawn]);
 
   if (isLoading) {
-    return <div className="h-80 animate-pulse rounded-[24px] bg-muted" aria-busy="true" />;
+    return <div className="h-96 animate-pulse bg-muted" aria-busy="true" />;
   }
   if (error && !data) {
-    return <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />;
+    return (
+      <div className="page-wide mx-auto px-6 md:px-10">
+        <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
+      </div>
+    );
   }
 
   const day = tip ? days[tip.index] : undefined;
+  const axis = cn(
+    "text-[11px] leading-none text-[#4A5148] transition-opacity duration-150 motion-reduce:transition-none",
+    shown ? "opacity-100" : "opacity-0",
+  );
   return (
     <section
       aria-labelledby="activity-title"
       data-testid="activity-graph"
-      className={cn(
-        "rounded-[24px] border border-[#CBD7C3] bg-[#E1E9DA] px-5 py-5 shadow-card lg:px-7 lg:py-6",
-        // Three months are narrow: with the room, the words go beside them.
-        drawn &&
-          "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-10",
-      )}
+      className="border-y border-[#CBD7C3] bg-[#E1E9DA] py-6 lg:py-8"
     >
-      <h2
-        id="activity-title"
-        className="text-balance font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
-      >
-        {drawn
-          ? `In touch on ${active.length} ${active.length === 1 ? "day" : "days"} in the past 90 days`
-          : "No messages or calls in the past 90 days"}
-      </h2>
-      {drawn ? (
-        <>
+      <div className="page-wide mx-auto px-6 md:px-10">
+        <h2
+          id="activity-title"
+          className="text-balance font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
+        >
+          {drawn
+            ? `In touch on ${active.length} ${active.length === 1 ? "day" : "days"} in the past 90 days`
+            : "No messages or calls in the past 90 days"}
+        </h2>
+        {drawn ? (
           <p className="mt-1 text-sm text-[#4A5148]" data-testid="activity-total">
             {countsOf(total)}, across everyone.
           </p>
-          <div className="mt-4 flex max-w-[32rem] gap-2 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mt-0">
-            <div
-              aria-hidden="true"
-              className="hidden shrink-0 grid-rows-7 pt-5 text-[11px] leading-none text-[#4A5148] sm:grid"
+        ) : (
+          <>
+            <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
+              Each day you’re in touch with someone shows here as a leaf, from the chats you bring
+              in and the calls you have.
+            </p>
+            <Link
+              href="/account#whatsapp"
+              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-semibold text-[#2C5640] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {["", "Mon", "", "Wed", "", "Fri", ""].map((name, i) => (
-                <span key={i} className="flex items-center">
+              Bring in a chat
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </>
+        )}
+      </div>
+      {drawn && (
+        <div ref={scroller} className="mt-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:px-10">
+          <div className="relative min-w-[336px]">
+            <div aria-hidden="true" data-testid="activity-axis" className={cn("relative h-5", axis)}>
+              {months.map(({ week, name }) => (
+                <span
+                  key={week}
+                  className="absolute top-1 text-center"
+                  style={{ left: `${(week / weeks) * 100}%`, width: `${100 / weeks}%` }}
+                >
                   {name}
                 </span>
               ))}
             </div>
             <div
-              ref={scroller}
-              className="-mx-[18px] -my-1 min-w-0 flex-1 overflow-x-auto py-1 sm:mx-0 [scrollbar-width:none]"
+              aria-hidden="true"
+              className={cn("absolute -left-8 bottom-0 top-5 hidden grid-rows-7 md:grid", axis)}
             >
-              <div className="min-w-[336px]">
-                <div
-                  aria-hidden="true"
-                  className="relative h-5 text-[11px] leading-none text-[#4A5148]"
-                >
-                  {months.map(({ week, name }) => (
-                    <span
-                      key={week}
-                      className="absolute top-0.5"
-                      style={{ left: `${(week / weeks) * 100}%` }}
-                    >
-                      {name}
-                    </span>
-                  ))}
-                </div>
-                <Days days={days} onShow={show} onHide={hide} />
-              </div>
+              {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name) => (
+                <span key={name} className="flex items-center">
+                  {name}
+                </span>
+              ))}
             </div>
+            <Days days={days} onShow={show} onHide={hide} />
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs text-[#4A5148] lg:mt-6 lg:content-end lg:gap-y-3">
-            <p className="flex items-start gap-1.5">
-              <Lock className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              From the chats you brought in, WhatsApp calls to you and your calls with Diadi. Only
-              you see this.
-            </p>
-            <div className="flex items-center gap-4" aria-hidden="true">
-              <span className="flex items-center gap-1">
-                <span className="mr-0.5">Fewer</span>
-                {([0, 1, 2, 3, 4] as const).map((level) => (
-                  <span key={level} className="h-4 w-4">
-                    <Mark level={level} call={false} />
-                  </span>
-                ))}
-                <span className="ml-0.5">More</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: GOLD }} />
-                A call
-              </span>
-            </div>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
-            Each day you’re in touch with someone shows here as a leaf, from the chats you bring in
-            and the calls you have.
-          </p>
-          <Link
-            href="/account#whatsapp"
-            className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-semibold text-[#2C5640] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Bring in a chat
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        </>
+        </div>
       )}
 
       {tip && day && (
@@ -284,10 +373,13 @@ export function ActivityGraph() {
           aria-hidden="true"
           data-testid="activity-day"
           style={{ top: tip.top, left: tip.left }}
-          className="pointer-events-none fixed z-50 w-max max-w-[15rem] -translate-x-1/2 -translate-y-full rounded-2xl bg-foreground px-3 py-2 text-center text-xs text-background shadow-elevated"
+          className={cn(
+            "pointer-events-none fixed z-50 -translate-x-1/2 rounded-2xl border border-[#CBD7C3] bg-[#F8F6F2] px-4 py-3 text-foreground shadow-elevated",
+            day.level > 0 ? "w-[17rem]" : "w-max",
+            !tip.below && "-translate-y-full",
+          )}
         >
-          <span className="block text-sm font-semibold">{countsOf(day)}</span>
-          <span className="block opacity-80">{longDate(day.date)}</span>
+          <DayTip day={day} />
         </div>
       )}
     </section>

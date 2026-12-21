@@ -404,9 +404,13 @@ one: the status of the pair, and anything both people see.
 **Requirements (Home):**
 - Show a call that is live or ready first, for as long as it is
 - Show the past 90 days a day at a time, laid out like GitHub's contribution
-  graph in the wreaths' paper and palette: how many messages and calls each
-  day had, across everyone, with the day's counts on hover, tap or arrow
-  keys. Only what Diadi kept is counted; with no history it says so
+  graph in the wreaths' paper and palette, right across the screen. A leaf's
+  size is how many messages and calls the day had, across everyone; its colour
+  and shape are how things stood, strained to flourishing, on average over the
+  people you were in touch with that day. A day Diadi can't judge has an
+  uncoloured bud. Only what Diadi kept is used; with no history it says so
+- At rest the graph is only leaves. The months, weekdays and the key show on
+  hover, tap or arrow keys, with the day's counts and average
 - Someone who may be at risk is left out of the graph, their calls too
 - List what is coming up, soonest first (5.2)
 - Past calls are one link away ("All your calls"), not a section of their own

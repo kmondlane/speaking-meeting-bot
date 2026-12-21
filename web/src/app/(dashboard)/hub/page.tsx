@@ -91,11 +91,11 @@ export default function HubPage() {
   }
 
   return (
-    <div className="page page-wide">
-      <HubHeader />
-      <div className="mt-8 space-y-10">
+    <>
+      <div className="page page-wide pb-8 md:pb-8">
+        <HubHeader />
         {primaryActiveTalk && (
-          <section aria-labelledby="active-call-title" className="lg:max-w-xl">
+          <section aria-labelledby="active-call-title" className="mt-8 lg:max-w-xl">
             <h2
               id="active-call-title"
               className="mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground"
@@ -105,7 +105,10 @@ export default function HubPage() {
             <ActiveTalkCard talk={primaryActiveTalk} />
           </section>
         )}
-        <ActivityGraph />
+      </div>
+      {/* Right across the screen, past the page's own width. */}
+      <ActivityGraph />
+      <div className="page page-wide space-y-10">
         <ComingUpList shownAbove={primaryActiveTalk?.id} />
         {talks.length > 0 && (
           <Link
@@ -117,7 +120,7 @@ export default function HubPage() {
           </Link>
         )}
       </div>
-    </div>
+    </>
   );
 }
 

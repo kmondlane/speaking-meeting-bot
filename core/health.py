@@ -37,7 +37,8 @@ The thresholds are reasoned defaults, not validated cut-offs.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from bisect import bisect_right
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from statistics import median, quantiles
 from typing import Any, Iterable, Optional
@@ -177,6 +178,8 @@ class Moment:
     from_them: bool = False
     settled: bool = False
     text: Optional[str] = None
+    # When the later message that settled it was sent.
+    settled_at: Optional[datetime] = None
 
 
 @dataclass
@@ -185,6 +188,8 @@ class Plan:
     cites: list[str]
     outcome: str = "unknown"  # kept | dropped | ahead | unknown
     what: Optional[str] = None
+    # When the later message that shows the outcome was sent.
+    outcome_at: Optional[datetime] = None
 
 
 @dataclass
@@ -200,6 +205,8 @@ class Evidence:
     # Whether the model has read the chat. Without it nobody has looked for
     # tone, plans or signs that someone is at risk, so there is no status.
     read: bool = False
+    # The oldest message that read saw: nobody looked for tone before it.
+    read_from: Optional[datetime] = None
     warm: list[Moment] = field(default_factory=list)
     tense: list[Moment] = field(default_factory=list)
     plans: list[Plan] = field(default_factory=list)
@@ -638,6 +645,61 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
 
 
 # ---------------------------------------------------------------------------
+# How things stood on an earlier day
+# ---------------------------------------------------------------------------
+
+
+def _enough(times: list[tuple[datetime, bool]]) -> list[tuple[datetime, bool]]:
+    """The latest messages, as many as the rules above can tell apart: they
+    never look past the last GAPS gaps, RECENT_DAYS or RECENT_MESSAGES."""
+    days: set[Any] = set()
+    start = times[-1][0] - timedelta(days=RECENT_DAYS)
+    for back, (when, _) in enumerate(reversed(times), 1):
+        days.add(when.date())
+        if back > RECENT_MESSAGES and len(days) > GAPS + 1 and when < start:
+            return times[-back:]
+    return times
+
+
+def as_of(e: Evidence, when: datetime) -> Optional[HealthStatus]:
+    """The status by the same rules, from only what had happened by `when`, a
+    moment the two were in touch. None when there is none to give: someone may
+    be at risk, too early to tell, or before anything the read looked at.
+
+    An argument settled later was not settled yet, and a plan kept later was
+    not kept yet. What the read didn't cite can't be known: something raised
+    and since settled leaves no mark. `e.calls` is what the calls had shown by
+    then, for the caller to say."""
+    if e.safety or (e.times and e.read_from and when < e.read_from):
+        return None
+    times = e.times[: bisect_right(e.times, when, key=lambda t: t[0])]
+    then = replace(
+        e,
+        times=_enough(times) if times else [],
+        also_in_touch=[at for at in e.also_in_touch if at <= when],
+        # In touch at that moment, so there's no silence to speak of.
+        current=False,
+        waiting_since=None,
+        warm=[m for m in e.warm if m.at <= when],
+        tense=[
+            replace(m, settled=m.settled and (m.settled_at is None or m.settled_at <= when))
+            for m in e.tense
+            if m.at <= when
+        ],
+        plans=[
+            p if p.outcome_at is None or p.outcome_at <= when else replace(p, outcome="unknown")
+            for p in e.plans
+            if p.made_at <= when
+        ],
+        open=[at for at in e.open if at <= when],
+        # Said of the latest exchange only.
+        heated=e.heated and len(times) == len(e.times),
+    )
+    status = assess(then, when).status
+    return None if status == HealthStatus.TOO_EARLY else status
+
+
+# ---------------------------------------------------------------------------
 # Gathering the evidence
 # ---------------------------------------------------------------------------
 
@@ -719,7 +781,13 @@ async def gather(
         evidence.safety = found["safety"]
         evidence.read = found["looked"]
         evidence.heated, evidence.left_out = found["heated"], found["left_out"]
+        if found.get("read_from"):
+            evidence.read_from = _when(found["read_from"])
         quotes = found["quotes"]
+
+        def later(point: dict[str, Any]) -> Optional[datetime]:
+            return max((at[c] for c in point.get("after") or [] if c in at), default=None)
+
         for key, into in (("warm", evidence.warm), ("tense", evidence.tense)):
             for point in found[key]:
                 into.append(
@@ -730,6 +798,7 @@ async def gather(
                         from_them=any(not mine[c] for c in point["cites"]),
                         settled=bool(point.get("settled")),
                         text=point.get("text"),
+                        settled_at=later(point),
                     )
                 )
         for point in found["plans"]:
@@ -739,6 +808,7 @@ async def gather(
                     cites=point["cites"],
                     outcome=point["outcome"],
                     what=point.get("what"),
+                    outcome_at=later(point),
                 )
             )
         evidence.open = [max(at[c] for c in p["cites"]) for p in found["open"]]

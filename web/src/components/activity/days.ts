@@ -1,9 +1,12 @@
-import type { ActivityDay } from "@/lib/api/types";
+import type { ActivityDay, DayTone } from "@/lib/api/types";
 
 export interface Day {
   date: Date;
   messages: number;
   calls: number;
+  /** How things stood that day, on average; null when Diadi can't say. */
+  tone: DayTone | null;
+  standing: ActivityDay["standing"];
   /** 0 for nothing, then 1 to 4: how busy, against your own days. */
   level: 0 | 1 | 2 | 3 | 4;
 }
@@ -29,10 +32,10 @@ export function recentDays(active: ActivityDay[], today: Date): Day[] {
   for (let ago = DAYS - 1; ago >= 0; ago--) {
     // By the calendar, not by hours, so a clock change skips no day.
     const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
-    const { messages = 0, calls = 0 } = kept.get(keyOf(date)) ?? {};
+    const { messages = 0, calls = 0, tone = null, standing = {} } = kept.get(keyOf(date)) ?? {};
     const total = messages + calls;
     const level = total === 0 ? 0 : 1 + cuts.filter((cut) => total > cut).length;
-    days.push({ date, messages, calls, level: level as Day["level"] });
+    days.push({ date, messages, calls, tone, standing, level: level as Day["level"] });
   }
   return days;
 }
@@ -48,6 +51,31 @@ export function countsOf({ messages, calls }: { messages: number; calls: number 
     ...(calls > 0 ? [plural(calls, "call")] : []),
   ];
   return parts.join(", ") || "No messages or calls";
+}
+
+/** Worst to best, as the wreaths on People name them. */
+export const TONES: readonly { tone: DayTone; name: string }[] = [
+  { tone: "strained", name: "Strained" },
+  { tone: "needs_care", name: "Needs care" },
+  { tone: "steady", name: "Steady" },
+  { tone: "flourishing", name: "Flourishing" },
+];
+
+/**
+ * How a day stood in words: "Steady", or with more than one person "Steady on
+ * average" and what it's the average of, "1 needs care, 2 flourishing".
+ */
+export function toneOf({ tone, standing }: Pick<Day, "tone" | "standing">): {
+  name: string;
+  people: string | null;
+} {
+  const found = TONES.find((t) => t.tone === tone);
+  if (!found) return { name: "Too early to tell how things stood", people: null };
+  const each = TONES.filter((t) => standing[t.tone]);
+  const count = each.reduce((sum, t) => sum + (standing[t.tone] ?? 0), 0);
+  if (count < 2) return { name: found.name, people: null };
+  const people = each.map((t) => `${standing[t.tone]} ${t.name.toLowerCase()}`).join(", ");
+  return { name: `${found.name} on average`, people };
 }
 
 /** Weeks run Sunday to Saturday, so the first is often a part of one. */

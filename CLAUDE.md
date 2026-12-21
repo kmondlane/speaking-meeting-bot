@@ -142,7 +142,9 @@ FastAPI Server (app/main.py:7014)
 ├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
 │   └── messages and calls per day for the past 90 days, across everyone, in
 │       the reader's time zone. Counts only what is kept; at-risk people are left
-│       out. Drawn by web/src/components/activity/ in the wreath's palette
+│       out. A leaf's colour is the average status of the people you were in
+│       touch with that day, by core/health.py:as_of (the same rules, from what
+│       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,

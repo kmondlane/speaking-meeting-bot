@@ -1771,7 +1771,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(family_list.get_by_test_id("person-Dana")).to_be_visible()
         await expect(family_list.get_by_test_id("person-Eli")).to_have_count(0)
         statuses = health.get_by_role("group", name="Filter by status")
-        await expect(statuses.get_by_role("button", name=re.compile("^Steady"))).to_be_disabled()
+        # A status nobody has isn't offered: no zeros.
+        await expect(statuses.get_by_role("button")).to_have_count(1)
         await statuses.get_by_role("button", name=re.compile("^Too early to tell")).click()
         await expect(
             alice.get_by_role("region", name="Family: too early to tell")
@@ -1849,8 +1850,22 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         # Tapping a day says what it had; so does hovering, and the arrow keys.
         said = graph.get_by_test_id("activity-day")
+        # At rest there are only leaves: the months show while you're on it.
+        axis = graph.get_by_test_id("activity-axis")
+        await expect(axis).to_have_css("opacity", "0")
+        # It goes right across the screen, beside the rail on desktop.
+        wide = await graph.evaluate(
+            "el => [el.getBoundingClientRect().width, document.querySelector('main').clientWidth]"
+        )
+        assert abs(wide[0] - wide[1]) < 2, wide
         day = kept[-1]
         await leaves.last.click()
+        await expect(axis).to_have_css("opacity", "1")
+        # Dana's chat is barely any chat, so the day claims no tone, and the
+        # key says what the others mean.
+        assert day["tone"] is None and day["standing"] == {}, day
+        await expect(said).to_contain_text("Too early to tell how things stood")
+        await expect(said).to_contain_text(re.compile("Strained.*Needs care.*Steady.*Flourishing"))
         await expect(said).to_contain_text(f"{day['messages']} message")
         await expect(said).to_contain_text(str(int(day["date"][-2:])))
         await expect(leaves.last).to_have_accessible_name(re.compile(rf"{day['messages']} message"))
@@ -1861,6 +1876,25 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.mouse.move(0, 0)
             await leaves.last.hover()
             await expect(said).to_contain_text(f"{day['messages']} message")
+        # A day with a tone, from a set answer: the stand-in chats are too
+        # short for one (tests/test_activity.py has how it's worked out).
+        toned = {**day, "tone": "needs_care", "standing": {"strained": 1, "steady": 1}}
+
+        async def set_answer(route):
+            await route.fulfill(json={"days": [toned]})
+
+        await alice.route("**/api/activity?*", set_answer)
+        await alice.reload()
+        await expect(leaves).to_have_count(1, timeout=WAIT)
+        await expect(leaves).to_have_attribute("data-tone", "needs_care")
+        await expect(leaves).to_have_accessible_name(
+            re.compile(r"Needs care on average: 1 strained, 1 steady$")
+        )
+        await leaves.click()
+        await expect(said).to_contain_text("Needs care on average")
+        await expect(said).to_contain_text("1 strained, 1 steady")
+        await _midshot(alice, walk, "home-graph-tone")
+        await alice.unroute("**/api/activity?*", set_answer)
         # The wreaths moved to People; Coming up is here, and has no tab.
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
         await expect(alice.get_by_role("heading", name="Coming up", exact=True)).to_be_visible()
