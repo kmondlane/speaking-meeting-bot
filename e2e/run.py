@@ -1839,15 +1839,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert kept, "Dana just wrote, but no day has any history"
         # Where nothing was kept there is no leaf: no made-up days.
         leaves = graph.locator('button[data-day]:not([data-level="0"])')
-        total = sum(d["messages"] for d in kept)
-        await expect(graph.get_by_role("heading")).to_have_text(
-            re.compile(r"^In touch on \d+ days? in the past 90 days$"), timeout=WAIT
-        )
+        await expect(leaves).to_have_count(len(kept), timeout=WAIT)
         await expect(graph.locator("button[data-day]")).to_have_count(90)
-        assert await leaves.count() == len(kept), (await leaves.count(), kept)
-        await expect(graph.get_by_test_id("activity-total")).to_contain_text(
-            f"{total} message{'' if total == 1 else 's'}"
-        )
+        for i, d in enumerate(kept):
+            many = f"{d['messages']} message{'' if d['messages'] == 1 else 's'}"
+            await expect(leaves.nth(i)).to_have_accessible_name(re.compile(rf": {many}\b"))
+        # The graph speaks for itself: no totals in words.
+        assert "In touch on" not in await graph.inner_text()
         # Tapping a day says what it had; so does hovering, and the arrow keys.
         said = graph.get_by_test_id("activity-day")
         # At rest there are only leaves: the months show while you're on it.
@@ -2610,8 +2608,9 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await expect(bob.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
             graph = bob.get_by_test_id("activity-graph")
-            await expect(graph).to_contain_text("In touch on 1 day in the past 90 days", timeout=WAIT)
-            await expect(graph.get_by_test_id("activity-total")).to_contain_text("1 call")
+            called = graph.locator('button[data-day]:not([data-level="0"])')
+            await expect(called).to_have_count(1, timeout=WAIT)
+            await expect(called).to_have_accessible_name(re.compile(": 1 call"))
             # People: each pair in words, and starting something to the side.
             await bob.get_by_role("link", name="People", exact=True).locator("visible=true").click()
             await expect(bob.get_by_role("heading", name="Your relationships.", exact=True)).to_be_visible(timeout=WAIT)

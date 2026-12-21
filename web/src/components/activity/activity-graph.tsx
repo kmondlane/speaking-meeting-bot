@@ -7,7 +7,7 @@ import { ArrowRight } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
 import { getActivity, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { INK } from "@/components/partners/wreath";
+import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
 import { countsOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
@@ -18,16 +18,11 @@ const GOLD = "#E0A93B";
 const PAPER = "#E1E9DA";
 
 /**
- * A leaf for each status, in the wreath's own paper (partners/wreath.ts). As
+ * A shape for each status, in the wreath's own paper (partners/wreath.ts). As
  * there, the shape says it as much as the colour: some people can't tell the
  * red from the green. Drawn in a 30 by 20 box.
  */
-const LEAVES: Record<DayTone, { d: string; rib: string }> = {
-  // Two open leaves on one stem.
-  flourishing: {
-    d: "M3 18C8 9 15 6 28 9C23 18 13 21 3 18ZM3 18C0 9 5 2 15 0C17 8 12 14 3 18Z",
-    rib: "M4 17.6Q14 15 23 11Q14 16.4 4 17.6ZM3.6 16.6Q8 10 12.6 3.6Q9.6 11 3.6 16.6Z",
-  },
+const LEAVES: Record<Exclude<DayTone, "flourishing">, { d: string; rib: string }> = {
   // One broad open leaf.
   steady: {
     d: "M3 17.5C2 7 12 1 28 2.5C27 14 16 21 3 17.5Z",
@@ -45,7 +40,10 @@ const LEAVES: Record<DayTone, { d: string; rib: string }> = {
   },
 };
 
-/** A day as cut paper: its leaf, a closed bud when Diadi can't say, a dot. */
+/** A flourishing day is the wreath's own flower. */
+const FLOWER = flower(15, 10.6, 10.8, -90);
+
+/** A day as cut paper: its leaf or flower, a closed bud when Diadi can't say, a dot. */
 const Mark = React.memo(function Mark({
   level,
   tone,
@@ -56,17 +54,19 @@ const Mark = React.memo(function Mark({
   call?: boolean;
 }) {
   const size = SIZES[level];
-  const leaf = tone && LEAVES[tone];
+  const leaf = tone && tone !== "flourishing" ? LEAVES[tone] : null;
   return (
     <svg viewBox="0 0 30 20" aria-hidden="true" className="block h-full w-full overflow-visible">
       {level === 0 ? (
         <circle cx="15" cy="10" r="1.6" fill="#A9BBA3" />
       ) : (
         <g transform={`translate(${15 - 15 * size} ${10 - 10 * size}) scale(${size})`}>
-          {leaf ? (
+          {tone === "flourishing" ? (
+            FLOWER.map((shape, i) => <path key={i} {...shape} />)
+          ) : leaf ? (
             <>
               <path d={leaf.d} transform="translate(0.5 1)" fill="#1C2A22" opacity="0.16" />
-              <path d={leaf.d} fill={INK[tone]} />
+              <path d={leaf.d} fill={INK[tone!]} />
               <path d={leaf.rib} fill={PAPER} />
             </>
           ) : (
@@ -80,7 +80,8 @@ const Mark = React.memo(function Mark({
         </g>
       )}
       {call && (
-        <circle cx="24" cy="16" r="3.2" fill={GOLD} stroke={PAPER} strokeWidth="1.1" />
+        // Clear of a flower's petals, whose middle is the same gold.
+        <circle cx={tone === "flourishing" ? 27 : 24} cy="16.6" r="3.2" fill={GOLD} stroke={PAPER} strokeWidth="1.1" />
       )}
     </svg>
   );
@@ -221,7 +222,7 @@ function DayTip({ day }: { day: Day }) {
               </span>
             ))}
           </span>
-          <span className="mt-1.5 block">Bigger leaf, more in touch.</span>
+          <span className="mt-1.5 block">The bigger it is, the more in touch.</span>
         </span>
       )}
     </>
@@ -231,12 +232,12 @@ function DayTip({ day }: { day: Day }) {
 /**
  * Home's graph: the past 90 days a day at a time, laid out like GitHub's
  * contribution graph, right across the screen, and cut from the same paper as
- * the wreaths on People. A leaf's colour and shape are how things stood with
+ * the wreaths on People, flowers and all. A leaf's colour and shape are how things stood with
  * the people you were in touch with that day, on average; its size is how many
  * messages and calls there were; a gold berry marks a call. Both come from
  * what Diadi kept (core/activity.py), so with no history there is no graph.
  *
- * At rest it is only leaves. The months and weekdays show while you're on it,
+ * At rest it is only leaves and flowers. The months and weekdays show while you're on it,
  * and the key is part of what a day says.
  */
 export function ActivityGraph() {
@@ -252,10 +253,6 @@ export function ActivityGraph() {
   const months = React.useMemo(() => monthsOf(days), [days]);
   const weeks = weeksOf(days);
   const active = days.filter((day) => day.level > 0);
-  const total = active.reduce(
-    (sum, day) => ({ messages: sum.messages + day.messages, calls: sum.calls + day.calls }),
-    { messages: 0, calls: 0 },
-  );
 
   const [tip, setTip] = React.useState<{
     index: number;
@@ -307,39 +304,35 @@ export function ActivityGraph() {
     <section
       aria-labelledby="activity-title"
       data-testid="activity-graph"
-      className="border-y border-[#CBD7C3] bg-[#E1E9DA] py-6 lg:py-8"
+      className="border-y border-[#CBD7C3] bg-[#E1E9DA] py-5 lg:py-6"
     >
-      <div className="page-wide mx-auto px-6 md:px-10">
-        <h2
-          id="activity-title"
-          className="text-balance font-serif text-[22px] font-semibold leading-snug lg:text-2xl"
-        >
-          {drawn
-            ? `In touch on ${active.length} ${active.length === 1 ? "day" : "days"} in the past 90 days`
-            : "No messages or calls in the past 90 days"}
-        </h2>
-        {drawn ? (
-          <p className="mt-1 text-sm text-[#4A5148]" data-testid="activity-total">
-            {countsOf(total)}, across everyone.
+      <h2
+        id="activity-title"
+        className={
+          drawn
+            ? "sr-only"
+            : "page-wide mx-auto text-balance px-6 font-serif text-[22px] font-semibold leading-snug md:px-10 lg:text-2xl"
+        }
+      >
+        {drawn ? "Your past 90 days" : "No messages or calls in the past 90 days"}
+      </h2>
+      {!drawn && (
+        <div className="page-wide mx-auto px-6 md:px-10">
+          <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
+            Each day you’re in touch with someone shows here as a leaf, from the chats you bring
+            in and the calls you have.
           </p>
-        ) : (
-          <>
-            <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
-              Each day you’re in touch with someone shows here as a leaf, from the chats you bring
-              in and the calls you have.
-            </p>
-            <Link
-              href="/account#whatsapp"
-              className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-semibold text-[#2C5640] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Bring in a chat
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
-            </Link>
-          </>
-        )}
-      </div>
+          <Link
+            href="/account#whatsapp"
+            className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-semibold text-[#2C5640] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Bring in a chat
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        </div>
+      )}
       {drawn && (
-        <div ref={scroller} className="mt-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:px-10">
+        <div ref={scroller} className="overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:px-10">
           <div className="relative min-w-[336px]">
             <div aria-hidden="true" data-testid="activity-axis" className={cn("relative h-5", axis)}>
               {months.map(({ week, name }) => (

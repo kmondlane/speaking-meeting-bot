@@ -409,7 +409,8 @@ one: the status of the pair, and anything both people see.
   and shape are how things stood, strained to flourishing, on average over the
   people you were in touch with that day. A day Diadi can't judge has an
   uncoloured bud. Only what Diadi kept is used; with no history it says so
-- At rest the graph is only leaves. The months, weekdays and the key show on
+- A flourishing day is the wreath's flower. At rest the graph is only leaves
+  and flowers, with no totals in words. The months, weekdays and the key show on
   hover, tap or arrow keys, with the day's counts and average
 - Someone who may be at risk is left out of the graph, their calls too
 - List what is coming up, soonest first (5.2)

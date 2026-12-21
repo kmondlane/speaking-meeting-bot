@@ -184,7 +184,7 @@ function bud(
 }
 
 /** An open flower, seen from the front: five petals around a gold centre. */
-function flower(x: number, y: number, radius: number, turn: number): Shape[] {
+export function flower(x: number, y: number, radius: number, turn: number): Shape[] {
   const out: Shape[] = [];
   let creases = "";
   for (let i = 0; i < 5; i++) {
