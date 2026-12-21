@@ -318,7 +318,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const edit = (next: string) => {
     put(next);
     setTyped(true);
-    setReplaced(null);
   };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
     if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about });
@@ -336,6 +335,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const bringBack = () => {
     if (!replaced) return;
     edit(replaced.text);
+    // Changes made to the suggestion are your words too: they wait in turn.
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about } : null);
     setFrom(replaced.from);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
@@ -524,7 +525,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         )}
         {replaced && (
           <p role="status" className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="write-replaced">
-            This took the place of what you wrote.
+            This took the place of something you wrote.
             <button type="button" onClick={bringBack} className={TEXT_ACTION}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               Bring my words back
