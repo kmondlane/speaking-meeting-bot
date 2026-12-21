@@ -260,3 +260,21 @@ def test_a_calls_summary_arriving_moves_the_mark(client, monkeypatch):
     after = _stamp(client)
     assert after != before
     assert _stamp(client) == after
+
+def test_a_goal_kept_or_put_away_moves_the_mark(client):
+    """Each person's page shows the goals with them (and "Add goal"). Keeping
+    one, or putting it away, from another tab or device shows there without a
+    reload: the mark moves, and the page fetches ["goals"] again."""
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    before = _stamp(client)
+    assert _stamp(client) == before
+
+    answer = client.post("/goals/saved", json={"partner_id": carol, "goal": "Cook together"})
+    assert answer.status_code == 204, answer.text
+    kept = _stamp(client)
+    assert kept != before
+    (goal,) = [g for g in client.get("/goals").json()["goals"] if g["partner_id"] == carol]
+    assert (goal["goal"], goal["stage"]) == ("Cook together", "saved")
+
+    assert client.delete(f"/goals/saved/{goal['id']}").status_code == 204
+    assert _stamp(client) not in (before, kept)

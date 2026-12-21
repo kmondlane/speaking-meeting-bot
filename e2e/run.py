@@ -2222,6 +2222,30 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("button", name="Remove").click()
         await expect(goal).to_have_count(0, timeout=WAIT)
 
+        # Dana's page always has her goals, with no goal kept as well, and
+        # "Add goal", whose goal is with her.
+        await alice.goto(f"{WEB}/partners")
+        await alice.get_by_role("main").get_by_role("link", name=re.compile("Dana")).click()
+        goals = alice.get_by_test_id("partner-goals")
+        await expect(goals).to_contain_text("Goals with Dana", timeout=WAIT)
+        await expect(goals.get_by_role("region", name="Your goal with Dana")).to_have_count(0)
+        await goals.get_by_role("button", name="Add goal").click()
+        form = goals.get_by_role("region", name="Add a goal with Dana")
+        await expect(form.get_by_label("With")).to_have_count(0)
+        await form.get_by_label("Your goal", exact=True).fill("Walk the dog together")
+        await form.get_by_role("button", name="Save goal").click()
+        kept = goals.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await expect(kept).to_contain_text("Only you see it, unless you bring it into a call.")
+        await _midshot(alice, walk, "partner-goal-added")
+        # Still there after a reload, and gone from her page once removed.
+        await alice.reload()
+        kept = alice.get_by_role("region", name="Your goal with Dana")
+        await expect(kept).to_contain_text("Walk the dog together", timeout=WAIT)
+        await kept.get_by_role("button", name="Remove").click()
+        await expect(kept).to_have_count(0, timeout=WAIT)
+        await expect(alice.get_by_test_id("partner-goals")).to_be_visible()
+
     async def adds_fran_by_typing():
         # Typing a name finds people on the linked WhatsApp; picking one fills
         # in the rest, from WhatsApp and Diadi's read of the chat only.
