@@ -15,6 +15,7 @@ import {
   RememberToggle,
   WhatsAppChat,
 } from "@/components/partners";
+import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
@@ -110,7 +111,7 @@ export default function PartnerPage() {
                   className="h-28 w-28 text-4xl shadow-card ring-4 ring-card"
                 />
               </HealthRing>
-              <h1 className="mt-3 font-serif text-3xl font-semibold">{data.name}</h1>
+              <PartnerName partner={data} />
               {data.source === "whatsapp_import" && (
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />

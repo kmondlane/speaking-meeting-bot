@@ -14,6 +14,7 @@ import type {
   NotifyResponse,
   PartnerCreateRequest,
   PartnerDescribeRequest,
+  PartnerRenameRequest,
   PartnerDetail,
   PartnerSummary,
   PartnerListResponse,
@@ -59,6 +60,14 @@ export function describePartner(
   data: PartnerDescribeRequest,
 ): Promise<PartnerDetail> {
   return apiRequest<PartnerDetail>(`/partners/${encodeURIComponent(partnerId)}/relationship`, {
+    method: "PUT",
+    body: data,
+  });
+}
+
+/** Change what you call someone you added. Only you see it. */
+export function renamePartner(partnerId: string, data: PartnerRenameRequest): Promise<PartnerDetail> {
+  return apiRequest<PartnerDetail>(`/partners/${encodeURIComponent(partnerId)}/name`, {
     method: "PUT",
     body: data,
   });

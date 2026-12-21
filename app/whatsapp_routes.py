@@ -637,7 +637,8 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
         parsed = whatsapp_export.parse(data)
     except whatsapp_export.ExportError as exc:
         raise HTTPException(400, str(exc)) from None
-    me = whatsapp_export.who_is_me(parsed, row["name"], body.me)
+    # The file has the name from the phone, not one you gave them here.
+    me = whatsapp_export.who_is_me(parsed, row["name_before"] or row["name"], body.me)
     if me is None:
         # Ask which sender is you; the names are already the person's own file.
         return JSONResponse(

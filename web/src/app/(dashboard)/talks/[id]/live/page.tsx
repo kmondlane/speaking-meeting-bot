@@ -620,18 +620,29 @@ export default function LiveTalkPage() {
     };
   }, [apiTalk, talkId, initTalk, clearTalk]);
 
+  // Live events go to both people, so they carry the names the call was made
+  // with. The call you fetched has your own name for the other person.
+  const other = apiTalk?.participants.find((p) => p.role === 'invitee');
+  const otherId = other?.id;
+  const otherName = other?.name;
+  const anonymous = apiTalk?.facilitator?.anonymous_mode ?? false;
+
   // ---------------------------------------------------------------------
   // WebSocket Event Handlers
   // ---------------------------------------------------------------------
   const handleBalanceUpdate = useCallback(
     (data: BalanceUpdateData) => {
+      const named = (side: BalanceUpdateData['participantA']) =>
+        side && otherName && !anonymous && side.id === otherId
+          ? { ...side, name: otherName }
+          : side;
       setBalance({
-        participantA: data.participantA,
-        participantB: data.participantB,
+        participantA: named(data.participantA),
+        participantB: named(data.participantB),
         status: data.status,
       });
     },
-    [setBalance]
+    [setBalance, otherId, otherName, anonymous]
   );
 
   const [tone, setTone] = useState<ToneUpdateData | null>(null);
@@ -681,7 +692,11 @@ export default function LiveTalkPage() {
         updateTalk({ durationMinutes: data.durationMinutes });
       }
       if (data.participants) {
-        updateParticipants(data.participants);
+        updateParticipants(
+          data.participants.map((p) =>
+            otherName && p.id === otherId ? { ...p, name: otherName } : p
+          )
+        );
       }
 
       // If talk ended, redirect to summary
@@ -689,7 +704,7 @@ export default function LiveTalkPage() {
         router.push(`/talks/${talkId}`);
       }
     },
-    [updateTalk, updateParticipants, setFacilitatorPaused, setAIStatus, router, talkId]
+    [updateTalk, updateParticipants, setFacilitatorPaused, setAIStatus, router, talkId, otherId, otherName]
   );
 
   const handleIntervention = useCallback(
