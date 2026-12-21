@@ -266,7 +266,7 @@ const Wreath = React.memo(function Wreath({
 
 /**
  * How things are with everyone at a glance, above the list it filters: a
- * wreath for each kind of relationship, and the five statuses. Picking a
+ * wreath for each kind of relationship, and the statuses people have. Picking a
  * circle opens it (it grows on a phone, and stays in its row on a wide
  * screen); picking a status finds everyone who has it. Statuses are words,
  * never a score.
@@ -445,7 +445,11 @@ export function PeopleHealth({
 
 const nobody = () => false;
 
-/** The five statuses, each with its leaf, flower or bud and how many people have it. */
+/**
+ * The statuses someone has, each with its leaf, flower or bud and how many
+ * people have it. One nobody has isn't offered, unless it's the one picked:
+ * then it stays, to be let go of.
+ */
 function Statuses({
   people,
   status,
@@ -457,30 +461,30 @@ function Statuses({
   onPick: (status: HealthStatus | null) => void;
   className?: string;
 }) {
+  const offered = STATUSES.map((value) => ({
+    value,
+    count: people.filter((p) => p.health.status === value).length,
+  })).filter(({ value, count }) => count > 0 || status === value);
+  if (offered.length === 0) return null;
   return (
     <div role="group" aria-label="Filter by status" className={cn("lg:gap-2", className)}>
-      {STATUSES.map((value) => {
-        const count = people.filter((p) => p.health.status === value).length;
+      {offered.map(({ value, count }) => {
         const on = status === value;
-        const none = count === 0 && !on;
         return (
           <button
             key={value}
             type="button"
             aria-pressed={on}
-            disabled={none}
             onClick={() => onPick(on ? null : value)}
             className={cn(
               "grid min-h-12 w-[calc((100%-0.75rem)/3)] grid-cols-2 content-start items-center gap-x-1.5 gap-y-0.5 rounded-[14px] border-[1.5px] px-0.5 py-1.5 text-center text-xs font-semibold leading-[17px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex lg:w-auto lg:gap-2 lg:whitespace-nowrap lg:py-1 lg:pl-2 lg:pr-3 lg:text-sm",
-              on && "border-[#2C5640] bg-card",
-              none && "border-transparent text-[#566052]",
-              !on && !none && "border-[#2C5640]/25 bg-white/40 hover:bg-white/70",
+              on ? "border-[#2C5640] bg-card" : "border-[#2C5640]/25 bg-white/40 hover:bg-white/70",
             )}
           >
             <svg
               viewBox="0 0 40 40"
               aria-hidden="true"
-              className={cn("h-8 w-8 shrink-0 justify-self-end overflow-visible lg:h-9 lg:w-9", none && "opacity-40 grayscale")}
+              className="h-8 w-8 shrink-0 justify-self-end overflow-visible lg:h-9 lg:w-9"
             >
               <Paths shapes={statusMark(value)} />
             </svg>

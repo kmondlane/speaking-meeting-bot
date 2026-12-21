@@ -64,6 +64,8 @@ def is_diadi_path(path: str) -> bool:
         # What needs your attention, across everyone.
         or path == "/coming-up"
         or path.startswith("/coming-up/")
+        # Messages and calls per day, across everyone.
+        or path == "/activity"
         # Every talk file you can see, by person.
         or path == "/artifacts"
         # The home screen's line about each chat you keep.

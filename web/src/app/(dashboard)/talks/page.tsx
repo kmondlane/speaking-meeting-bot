@@ -11,8 +11,8 @@ import { listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { transformTalk } from "@/lib/transform-talk";
 
 /**
- * Every call, planned and past, with a search. Home used to carry this list;
- * it is one link away now, so home stays about people.
+ * Every call, planned and past, with a search. One link away
+ * from Home, which shows only what is live or coming up.
  */
 export default function CallsPage() {
   const [search, setSearch] = React.useState("");

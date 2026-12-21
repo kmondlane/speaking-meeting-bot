@@ -142,11 +142,19 @@ FastAPI Server (app/main.py:7014)
 ├── Coming up (app/coming_up_routes.py, core/coming_up.py)
 │   └── one private list across everyone: dates, planned calls, drifting (against
 │       the pair's own rhythm, never a fixed number of days), open threads and
-│       new insights. The web page orders it, by the reader's own calendar
+│       new insights. The web page orders it, by the reader's own calendar.
+│       It is on Home (/hub); /coming-up and /events redirect there
+├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
+│   └── messages and calls per day for the past 90 days, across everyone, in
+│       the reader's time zone. Counts only what is kept; at-risk people are left
+│       out. A leaf's colour is the average status of the people you were in
+│       touch with that day, by core/health.py:as_of (the same rules, from what
+│       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
-│       analysis, journey, coming-up and goals together when it moves. Never reads a chat
+│       analysis, journey, coming-up, activity and goals together when it
+│       moves. Never reads a chat
 ├── Goals on a person's page (web/src/components/goals/proposals.tsx PartnerGoals)
 │   └── always under the lead card, with "Add goal": kept goals (private until
 │       brought into a call), goals in a planned call, Diadi's suggestion.
@@ -187,7 +195,8 @@ Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui
 web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
-│   │   ├── hub/page.tsx       # Home: the people wreaths, your people, active talk
+│   │   ├── hub/page.tsx       # Home: active talk, the activity graph, Coming up
+│   │   ├── partners/page.tsx  # People: the wreaths and your people
 │   │   ├── talks/new/         # Talk creation wizard
 │   │   └── talks/[id]/        # Talk detail & live room
 │   │       ├── page.tsx       # Talk detail/recap page

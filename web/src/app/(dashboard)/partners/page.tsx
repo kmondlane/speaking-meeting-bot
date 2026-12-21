@@ -1,27 +1,28 @@
 "use client";
 
+import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, Plus, Users } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/common";
+import { ArrowRight, PenLine, Phone, Users } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { AccountAvatar } from "@/components/account";
+import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
-import { HealthBadge, PartnerAvatar } from "@/components/partners";
-import { listPartners, parseError, shouldRetryQuery } from "@/lib/api";
-
-function formatDate(iso?: string | null): string {
-  if (!iso) return "";
-  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
+import { PeopleList } from "@/components/hub";
+import { EVERYONE, PeopleHealth, type PeopleFilter } from "@/components/partners/people-health";
+import { getChatGlances, listPartners, parseError, shouldRetryQuery } from "@/lib/api";
 
 /**
- * PartnersPage lists everyone you've had a talk with or added yourself, each
- * with how the two of you are doing as a status (not a score) and its trend.
- * Everyone at a glance, as wreaths, is on Home. Statuses stay current by
- * themselves as messages arrive (hooks/use-people-changes.ts).
+ * PeoplePage: how things stand with everyone at a glance (the wreaths), then
+ * each person and how the two of you are doing, with starting something
+ * beside them. Picking a circle or a status in the wreaths narrows the list.
+ * This was Home until Coming up moved there (Kris, 2026-12-21).
+ *
+ * Statuses, the wreaths and the chat lines stay current by themselves as
+ * messages arrive: hooks/use-people-changes.ts fetches them again whenever
+ * anything they rest on moved.
  */
-export default function PartnersPage() {
+export default function PeoplePage() {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["partners"],
     queryFn: listPartners,
@@ -29,19 +30,50 @@ export default function PartnersPage() {
   });
   const partners = data?.partners ?? [];
 
+  // What Diadi kept from each chat, in a line. New messages and a read
+  // finishing are picked up by usePeopleChanges, which fetches these and the
+  // statuses again together. Only a chat still being brought in is asked
+  // about more often, since its import isn't a change until it is done.
+  const hasChats = partners.some((partner) => partner.source !== "talk");
+  const glancesQuery = useQuery({
+    queryKey: ["chat-glances"],
+    queryFn: getChatGlances,
+    enabled: hasChats,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.people.some((p) => p.read === null) ? 3000 : false,
+  });
+  const glances = React.useMemo(
+    () => Object.fromEntries((glancesQuery.data?.people ?? []).map((g) => [g.partner_id, g])),
+    [glancesQuery.data],
+  );
+  const [filter, setFilter] = React.useState<PeopleFilter>(EVERYONE);
+
   return (
-    <div className="page page-wide space-y-6">
+    <div className="page page-wide">
       <header>
-        <div className="flex items-center justify-between gap-3">
-          <h1 className="font-serif text-3xl font-semibold md:text-4xl">People</h1>
-          <AccountAvatar />
-        </div>
-        <p className="mt-2 max-w-prose text-muted-foreground">
-          How things stand with each person, from your messages and your calls. Only you see
-          it.
+        {/* Beside the first line of the title; the second runs under it. */}
+        <AccountAvatar className="float-right -mb-2 ml-3" />
+        <h1 className="font-serif text-[42px] font-bold leading-[0.95] tracking-tight md:text-5xl">
+          Your relationships.
+        </h1>
+        <p className="mt-2 text-sm font-medium text-muted-foreground">
+          How things stand with each person, from your messages and your calls. Only you see it.
         </p>
       </header>
 
+      {isLoading && (
+        <div className="mt-8 animate-pulse space-y-6" aria-busy="true">
+          <div className="h-56 rounded-[24px] bg-muted" />
+          <div className="h-36 rounded-card bg-muted" />
+          <div className="h-36 rounded-card bg-muted" />
+        </div>
+      )}
+      {error && !data && (
+        <div className="mt-8">
+          <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
+        </div>
+      )}
       {data && partners.length === 0 && (
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
@@ -51,89 +83,84 @@ export default function PartnersPage() {
         />
       )}
 
-      {!(data && partners.length === 0) && (
-        <section aria-labelledby="people-list-title" className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 pt-2">
-              <h2
-                id="people-list-title"
-                className="font-serif text-xl font-semibold leading-tight md:text-2xl"
-              >
-                Your people
-              </h2>
-              {partners.length > 0 && (
-                <Link
-                  href="/hub"
-                  className="inline-flex min-h-11 items-center rounded text-sm font-semibold text-secondary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  Everyone at a glance, on Home
-                </Link>
-              )}
-            </div>
-            <Link
-              href="/partners/new"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-card transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Add someone
-            </Link>
+      {/* On a laptop: everyone at a glance across the top, then your people
+          on the left and starting something on the right. */}
+      {partners.length > 0 && (
+        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start lg:gap-x-10">
+          <div className="min-w-0 lg:col-span-2">
+            <PeopleHealth partners={partners} filter={filter} onFilter={setFilter} />
           </div>
-          {isLoading && (
-            <div className="space-y-3" aria-busy="true">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-20 rounded-card bg-muted animate-pulse" />
-              ))}
-            </div>
-          )}
-
-          {error && (
-            <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
-          )}
-          {partners.length > 0 && (
-            <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
-              {partners.map((partner) => (
-                <li key={partner.id}>
-                  <Link
-                    href={`/partners/${partner.id}`}
-                    className="block h-full rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Card className="h-full hover:bg-muted/40 transition-colors">
-                      <CardContent className="flex items-center gap-4 py-4">
-                        <PartnerAvatar
-                          partnerId={partner.id}
-                          name={partner.name}
-                          hasPhoto={partner.has_photo}
-                        />
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium">{partner.name}</span>
-                            <HealthBadge health={partner.health} />
-                            {partner.unread_follow_ups > 0 && (
-                              <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">
-                                {partner.unread_follow_ups} new {partner.unread_follow_ups === 1 ? "note" : "notes"}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-sm text-muted-foreground truncate">
-                            {partner.relationship_context || partner.tags.join(" · ")}
-                          </p>
-                          {partner.talk_count > 0 && (
-                            <p className="text-xs text-muted-foreground">
-                              {partner.talk_count} {partner.talk_count === 1 ? "call" : "calls"}
-                              {partner.last_talk_at ? ` · last on ${formatDate(partner.last_talk_at)}` : ""}
-                            </p>
-                          )}
-                        </div>
-                        <ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                      </CardContent>
-                    </Card>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          <div className="min-w-0">
+            <PeopleList
+              partners={partners}
+              glances={glances}
+              filter={filter}
+              onFilter={setFilter}
+            />
+          </div>
+          <div className="min-w-0 lg:sticky lg:top-10">
+            <StartTalkCard />
+          </div>
+        </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The two things to start, beside your people, each under a heading that
+ * says when it fits. A message is the everyday one, so it is the solid card.
+ * A call is for a harder conversation: it sits apart under its own heading
+ * and stays the quiet dashed card. There when wanted, not the headline. They
+ * replace "Start a new talk" (2026-12-18).
+ */
+function StartTalkCard() {
+  const heading =
+    "mb-4 font-sans text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground";
+  const card =
+    "group flex items-center gap-4 rounded-[24px] p-5 transition-[background-color,border-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  const choices = [
+    {
+      id: "start-keeping-in-touch",
+      heading: "Keeping in touch",
+      href: "/write",
+      icon: PenLine,
+      title: "Write a message",
+      text: "A reply, a thank-you, a check-in. Diadi helps with the words; you send it yourself.",
+      look: "bg-card shadow-card hover:shadow-elevated",
+    },
+    {
+      id: "start-harder-conversation",
+      heading: "For a harder conversation",
+      href: "/talks/new",
+      icon: Phone,
+      title: "Plan a call",
+      text: "A disagreement, a decision for two, something you keep putting off. Diadi joins you both and keeps it fair.",
+      look: "border-2 border-dashed border-border bg-transparent hover:border-primary/50 hover:bg-card",
+    },
+  ];
+  return (
+    <div className="space-y-8 lg:pt-1">
+      {choices.map(({ id, heading: label, href, icon: Icon, title, text, look }) => (
+        <section key={href} aria-labelledby={id}>
+          <h2 id={id} className={heading}>
+            {label}
+          </h2>
+          <Link href={href} aria-label={title} className={cn(card, look)}>
+            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
+              <Icon className="h-6 w-6" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-serif text-lg font-semibold">{title}</span>
+              <span className="block text-sm text-muted-foreground">{text}</span>
+            </span>
+            <ArrowRight
+              className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
+          </Link>
+        </section>
+      ))}
     </div>
   );
 }

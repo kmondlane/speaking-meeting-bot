@@ -325,17 +325,19 @@ sizes of screen.
 - Call: plan a call with someone
 
 **Places:**
-- Home ("Dashboard" on desktop): your people and the next step with each
-- People: everyone you have in Diadi (called "Partners" until 2026-12-19;
-  the address is still /partners)
-- Coming up: what needs you across everyone, soonest first: planned calls,
+- Home: what is coming up, across everyone, soonest first: planned calls,
   birthdays and plans, people it has been quiet with for longer than is usual
-  for the two of you, open threads and new insights. Only you see it
+  for the two of you, open threads and new insights. Above it, a graph of the
+  days you were in touch in the past 90 days. Only you see it. (Coming up was a
+  place of its own until 2026-12-21; /coming-up leads to Home)
+- People: everyone you have in Diadi, how things stand at a glance (the
+  wreaths) and the next step with each. This was Home until 2026-12-21
+  (called "Partners" until 2026-12-19; the address is still /partners)
 - Goals: your goals, and the calls they were brought into
 - Account: sign-in, WhatsApp, notifications and privacy
 
 Calls have no place of their own in the navigation. They are reached from the
-person they were with, from Coming up, and from "All your calls" on Home.
+person they were with, from what is coming up, and from "All your calls" on Home.
 
 ### 5.3 Primary User Journeys
 A. Bring in a person (by hand, from WhatsApp, or from an exported chat)
@@ -400,9 +402,26 @@ one: the status of the pair, and anything both people see.
 
 ## 7. Functional Requirements (Alpha)
 
-### 7.1 Home
-**Requirements:**
-- Lead with people. For each: name, last contact and whether it was a call
+### 7.1 Home and People
+**Requirements (Home):**
+- Show a call that is live or ready first, for as long as it is
+- Show the past 90 days a day at a time, laid out like GitHub's contribution
+  graph in the wreaths' paper and palette, right across the screen. A leaf's
+  size is how many messages and calls the day had, across everyone; its colour
+  and shape are how things stood, strained to flourishing, on average over the
+  people you were in touch with that day. A day Diadi can't judge has an
+  uncoloured bud. Only what Diadi kept is used; with no history it says so
+- A flourishing day is the wreath's flower. At rest the graph is only leaves
+  and flowers, with no totals in words. The months, weekdays and the key show on
+  hover, tap or arrow keys, with the day's counts and average
+- Someone who may be at risk is left out of the graph, their calls too
+- List what is coming up, soonest first (5.2)
+- Past calls are one link away ("All your calls"), not a section of their own
+
+**Requirements (People):**
+- Lead with how things stand with everyone (the wreaths); a circle or a
+  status picked there narrows the list
+- For each person: name, last contact and whether it was a call
   or a message, and the next step if there is one. How the two of you are
   doing is shown in words, from the health model (section 13,
   docs/diadi-health-model.md). "Too early to tell" is one of its five
@@ -413,12 +432,10 @@ one: the status of the pair, and anything both people see.
 - Show who each person is to you (their relationship type) under their name
 - The two things to start each say when they fit: Write under "Keeping in
   touch", the call apart from it under "For a harder conversation"
-- Show a call that is live or coming up, for as long as it is
 - Search people by name
-- Past calls are one link away ("All your calls"), not a section of their own
 
 **Acceptance criteria:**
-- With no people, a welcome says what Diadi is for (looking after the
+- With no people, a welcome on Home says what Diadi is for (looking after the
   relationships that matter, across the types in section 3), offers the ways
   to bring someone in, and says where a call fits: for the harder
   conversations. Planning a call is one way in, not the only one
@@ -426,7 +443,7 @@ one: the status of the pair, and anything both people see.
   counts, no prompt that assumes a call is missing
 - A call counts, and sets the last contact, only once it has started. Planned
   and declined calls don't
-- A person named while planning a call is on Home straight away, and stays if
+- A person named while planning a call is on People straight away, and stays if
   the call is deleted
 - With no source for a next step, none is shown. Nothing is made up
 - A search with no match says so
@@ -876,7 +893,7 @@ For detailed implementation, see [DIADI_TECHNICAL_SPEC.md](DIADI_TECHNICAL_SPEC.
 **How things stand without a call: the health model (draft, not shipped).**
 The proposal that stood here is now built as one model
 (docs/diadi-health-model.md, core/health.py):
-- A private status for one person, on the person's page, Home and People.
+- A private status for one person, on the person's page and People.
   The other person never sees it, and it never reaches their invite link
 - From messages first: warmth and tone, two-way contact, rhythm against that
   pair's own usual pattern, plans made and kept, and what is left open.

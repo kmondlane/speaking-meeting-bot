@@ -32,7 +32,8 @@ export interface Sprig {
 type Point = [x: number, y: number, heading: number];
 type Random = (index: number) => number;
 
-const INK: Record<HealthStatus, string> = {
+/** Each status's own paper. Home's graph is cut from the same. */
+export const INK: Record<HealthStatus, string> = {
   flourishing: "#7A4480",
   steady: "#2C5640",
   needs_care: "#AD6D12",
@@ -183,7 +184,7 @@ function bud(
 }
 
 /** An open flower, seen from the front: five petals around a gold centre. */
-function flower(x: number, y: number, radius: number, turn: number): Shape[] {
+export function flower(x: number, y: number, radius: number, turn: number): Shape[] {
   const out: Shape[] = [];
   let creases = "";
   for (let i = 0; i < 5; i++) {

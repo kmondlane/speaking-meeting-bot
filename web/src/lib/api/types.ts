@@ -718,6 +718,27 @@ export interface ComingUpItem {
   way?: StepWay | null;
 }
 
+/** One day you were in touch with someone. Days with nothing aren't listed. */
+export interface ActivityDay {
+  /** YYYY-MM-DD, in the reader's own calendar. */
+  date: string;
+  messages: number;
+  calls: number;
+  /**
+   * How things stood with the people you were in touch with that day, on
+   * average. Null when Diadi can't say.
+   */
+  tone: DayTone | null;
+  /** How many of them stood at each status that day. */
+  standing: Partial<Record<DayTone, number>>;
+}
+
+export type DayTone = Extract<HealthStatus, "strained" | "needs_care" | "steady" | "flourishing">;
+
+export interface Activity {
+  days: ActivityDay[];
+}
+
 export interface ComingUp {
   items: ComingUpItem[];
 }
@@ -892,7 +913,7 @@ export interface SuggestionCounts {
   dismissed: number;
 }
 
-/** One kept chat in a line, for the home screen. Only you see it. */
+/** One kept chat in a line, for People. Only you see it. */
 export interface ChatGlance {
   partner_id: string;
   /** null while the chat is still being brought in. */

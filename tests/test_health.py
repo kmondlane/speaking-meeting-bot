@@ -425,3 +425,63 @@ def test_a_message_weeks_later_does_not_show_a_plan_happened():
     }
     keep_rules.standing(result, [*WINDOW, late])
     assert result["standing"]["plans"][0]["outcome"] == "unknown"
+
+
+# --- How things stood on an earlier day --------------------------------------
+
+
+def _then(evidence, back):
+    """As of the last message on the day `back` days ago."""
+    day = (NOW - timedelta(days=back)).date()
+    return health.as_of(evidence, max(at for at, _ in evidence.times if at.date() == day))
+
+
+def test_an_earlier_day_knows_only_what_had_happened_by_then():
+    e = _good()
+    # The plan was made on day 11 and kept on day 5; warm words on day 7.
+    e.plans = [_plan(11, "kept")]
+    e.plans[0].outcome_at = NOW - timedelta(days=5)
+    e.warm = [_warm(7)]
+    assert _then(e, 1) == HealthStatus.FLOURISHING
+    assert _then(e, 5) == HealthStatus.FLOURISHING
+    assert _then(e, 7) == HealthStatus.STEADY  # not kept yet
+    # An argument on day 15, settled on day 9.
+    e.tense = [_tense(15, settled=True)]
+    e.tense[0].settled_at = NOW - timedelta(days=9)
+    assert _then(e, 17) == HealthStatus.STEADY
+    assert _then(e, 15) == HealthStatus.NEEDS_CARE
+    assert _then(e, 11) == HealthStatus.NEEDS_CARE
+    assert _then(e, 9) == HealthStatus.STEADY
+
+
+def test_an_earlier_day_has_no_status_where_nobody_looked():
+    e = _good(read_from=NOW - timedelta(days=20))
+    assert _then(e, 21) is None
+    assert _then(e, 19) == HealthStatus.STEADY
+    # Barely any chat yet, someone who may be at risk, and an unread chat.
+    assert _then(_good(), 61) is None
+    assert _then(_good(safety=True), 1) is None
+    assert _then(_good(read=False), 1) is None
+
+
+def test_an_argument_still_going_is_only_about_the_latest_exchange():
+    e = _good(heated=True, tense=[_tense(1)])
+    assert _then(e, 1) == HealthStatus.STRAINED
+    assert _then(e, 3) == HealthStatus.FLOURISHING
+
+
+def test_looking_only_at_the_latest_messages_changes_no_status(monkeypatch):
+    """as_of leaves out old messages for speed; the answer must be the same."""
+    chats = [
+        _chat(days=700, every=1),
+        _chat(days=700, every=3, mine_every=9),
+        _chat(days=700, every=20),
+        [*_chat(days=700, every=30, until=60), *_chat(days=55, every=1)],
+    ]
+    cases = [_good(times=times, tense=[_tense(back)]) for times in chats for back in (40, 110)]
+    days = [sorted({at for at, _ in e.times if at > NOW - timedelta(days=90)}) for e in cases]
+    quick = [[health.as_of(e, at) for at in on] for e, on in zip(cases, days)]
+    assert any(len(health._enough(e.times)) < len(e.times) for e in cases)
+    monkeypatch.setattr(health, "_enough", lambda times: times)
+    assert quick == [[health.as_of(e, at) for at in on] for e, on in zip(cases, days)]
+    assert len({status for found in quick for status in found}) > 1
