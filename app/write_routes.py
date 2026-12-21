@@ -17,8 +17,9 @@ and send it from your own WhatsApp.
   messages for this person.
 - GET /chats/suggestion-counts: how many suggestions you copied, opened or dismissed.
 - GET /partners/{id}/write/context: what helps beside the message: the last
-  messages of your kept chat, what is coming up with them and your open goals
-  with them. The status and what to keep in mind come with the person and the
+  messages of your kept chat, what is coming up with them, your open goals
+  with them, and their WhatsApp number so the button opens your chat with
+  them. The status and what to keep in mind come with the person and the
   read. Never asks the model.
 - POST /partners/{id}/write/ideas: a few things you could say, from your
   chat, each citing the messages it comes from. None where someone may be at
@@ -28,6 +29,7 @@ and send it from your own WhatsApp.
 The suggestions themselves come with the read (GET /partners/{id}/analysis).
 """
 
+import asyncio
 import re
 from typing import Optional
 
@@ -44,12 +46,23 @@ from app.diadi_models import (
     WriteContext,
     WriteIdeas,
 )
-from core import chat_analysis, chat_store, goal_proposals, message_drafts, talk_coach
+from core import (
+    chat_analysis,
+    chat_store,
+    goal_proposals,
+    message_drafts,
+    talk_coach,
+    whatsapp_gateway,
+)
 from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
 
 _SUGGESTION_ID = re.compile(r"[0-9a-f]{12}")
+
+# Writing never waits long on WhatsApp's gateway: without a number the button
+# still opens WhatsApp, where you choose the chat.
+_NUMBER_SECONDS = 3.0
 
 
 async def _kept_chat(row: dict) -> Optional[list]:
@@ -153,6 +166,23 @@ async def _open_goals(partner_id: str, client_request: Request) -> list:
     return [g for g in goals if g.stage != "done"]
 
 
+async def _whatsapp_number(row: dict) -> Optional[str]:
+    """Their number in digits, from the WhatsApp chat you brought in. A chat
+    kept under a private id (123@lid) needs the gateway to know the number."""
+    chat_id = chat_store.partner_chat_id(row)
+    if not chat_id:
+        return None
+    number = whatsapp_gateway.phone_of_id(chat_id)
+    gateway = whatsapp_gateway.get_gateway()
+    if number or gateway is None:
+        return number
+    try:
+        return await asyncio.wait_for(gateway.phone_for(chat_id), _NUMBER_SECONDS)
+    except Exception as exc:
+        logger.warning(f"[WRITE] Looking up a number failed: {type(exc).__name__}")
+        return None
+
+
 @router.get("/partners/{partner_id}/write/context", response_model=WriteContext)
 async def write_context(partner_id: str, client_request: Request):
     """The last messages, what is coming up and your open goals with this
@@ -166,6 +196,7 @@ async def write_context(partner_id: str, client_request: Request):
     goals = await _open_goals(row["id"], client_request)
     return WriteContext(
         chat="kept" if messages else "none",
+        whatsapp_number=await _whatsapp_number(row),
         at_risk=at_risk,
         messages=message_drafts.latest(messages),
         coming_up=items,

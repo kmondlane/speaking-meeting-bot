@@ -2073,22 +2073,24 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(said).not_to_contain_text("Nando")
         await expect(said.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
         await message.fill("Yes, still on for Sunday! See you at 11.")
-        # Diadi never sends: the button opens WhatsApp with the text, and no
-        # number is in the link (phone numbers never go in URLs).
+        # Diadi never sends: the button opens Alice's own WhatsApp at her chat
+        # with Dana, with the text in the message box.
         send = alice.get_by_role("link", name="Open in WhatsApp")
         href = await send.get_attribute("href")
         # Dana's message goes on top as a quote, since a link can't make a reply.
-        assert href == "https://wa.me/?text=" + urllib.parse.quote(
+        assert href == "https://wa.me/15550100021?text=" + urllib.parse.quote(
             "> Are we still on for 11 on Sunday?\nYes, still on for Sunday! See you at 11.", safe="!'()*"
         ), href
         quote = alice.get_by_role("checkbox", name=re.compile("Quote Dana's message"))
         await quote.uncheck()
         href = await send.get_attribute("href")
-        assert href == "https://wa.me/?text=" + urllib.parse.quote(
+        assert href == "https://wa.me/15550100021?text=" + urllib.parse.quote(
             "Yes, still on for Sunday! See you at 11.", safe="!'()*"
         ), href
         await quote.check()
-        assert "5550100021" not in await alice.content()
+        # The number is in that link and nowhere else on the page.
+        assert (await alice.content()).count("5550100021") == 1
+        await expect(section).to_contain_text("WhatsApp opens your chat with Dana")
         assert not waha_calls("send_text") or all(
             c["chat_id"] != dana for c in waha_calls("send_text")
         ), "Diadi wrote to Dana itself"

@@ -271,7 +271,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const analysis = usePartnerAnalysis(partner).data;
   const startTalk = useStartTalkWithGoal(partner.id);
   // Beside the message: how things stand, the last messages and what's open.
-  const context = useWriteContext(partner.id).data;
+  const contextQuery = useWriteContext(partner.id);
+  const context = contextQuery.data;
   // Things to say, once the read has looked for signs someone may be at risk.
   const ideasQuery = useWriteIdeas(
     partner.id,
@@ -357,6 +358,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const empty = !text.trim();
   // What copying and opening WhatsApp hand over: your words and the reply's target.
   const outgoing = withQuote(text, quoting ? replyTo : null);
+  // With their number, WhatsApp opens at your chat with them; without it, you
+  // choose the chat there. Until Diadi knows which, the button waits.
+  const number = context?.whatsapp_number ?? "";
+  const cantOpen = empty || contextQuery.isLoading;
   const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
 
   // The suggestion the message started from stays with it, above the box; the
@@ -519,17 +524,17 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         )}
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <a
-            href={empty ? undefined : `https://wa.me/?text=${encodeURIComponent(outgoing)}`}
+            href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
             target="_blank"
             rel="noopener noreferrer"
-            aria-disabled={empty}
+            aria-disabled={cantOpen}
             onClick={(event) => {
-              if (empty) event.preventDefault();
+              if (cantOpen) event.preventDefault();
               else mark("opened");
             }}
             className={cn(
               "inline-flex min-h-12 items-center gap-2 rounded-full bg-foreground px-6 text-base font-bold text-background transition-transform hover:scale-[1.01] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              empty && "pointer-events-none opacity-50",
+              cantOpen && "pointer-events-none opacity-50",
             )}
           >
             <MessageCircle className="h-5 w-5" aria-hidden="true" />
@@ -555,7 +560,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           </Button>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          WhatsApp opens with the message written; you choose {first}&apos;s chat and press send.
+          {number
+            ? `WhatsApp opens your chat with ${first}, with the message written; you press send.`
+            : `WhatsApp opens with the message written; you choose ${first}'s chat and press send.`}
         </p>
 
         {check.isError && (
