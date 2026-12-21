@@ -336,6 +336,32 @@ def test_people_can_be_added_one_at_a_time_without_a_cap(client, phone):
     assert len(_wait_done(client)) == 40
 
 
+def test_everyone_can_be_brought_in_at_once(client, phone):
+    phone.chats = _chats(100)
+    phone.contacts = [Contact(f"44780000{i:04d}@c.us", f"Saved {i}") for i in range(150)]
+    _sign_in(client, OWNER)
+    everyone = [c.chat_id for c in phone.chats + phone.contacts]
+    # Someone new writes after the list was shown: who was picked still stands.
+    phone.chats = [ChatSummary("447999999999@c.us", "Newcomer"), *phone.chats]
+    added = client.post("/whatsapp/import", json={"chat_ids": everyone})
+    assert added.status_code == 202, added.text
+    assert len(set(added.json()["picked"])) == 250
+    assert added.json()["already_in"] == []
+    assert len(_wait_done(client, timeout=60)) == 250
+
+
+def test_one_person_picked_under_both_ids_is_added_once(client, phone):
+    phone.contacts = [Contact("447700900002@c.us", "Ben", "29384756@lid")]
+    _sign_in(client, OWNER)
+    added = client.post(
+        "/whatsapp/import",
+        json={"chat_ids": ["29384756@lid", "447700900002@c.us"]},
+    ).json()
+    assert len(added["picked"]) == 1
+    assert added["already_in"] == []
+    assert len(_wait_done(client)) == 1
+
+
 def test_a_picked_persons_picture(client, phone):
     phone.pictures = {
         "447700900001@c.us": b"\xff\xd8\xff" + b"0" * 20,
