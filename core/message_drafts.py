@@ -426,11 +426,13 @@ async def ideas(
             return None
         cites = found
         cited = [by_id[c]["text"] for c in cites]
-        # Anyone, anywhere or any day the messages around it don't name.
+        # Anyone, anywhere or any day the messages around it don't name. All
+        # three together as well: a line of two words is too short to judge.
+        whole = f"{said} {made['why']}"
         if any(
-            keep_rules.made_up_name(made[f], cites, recent, other)
-            for f in ("title", "opener", "why")
-        ):
+            keep_rules.made_up_name(text, cites, recent, other)
+            for text in (made["title"], made["opener"], made["why"], whole)
+        ) or keep_rules.made_up_day(said, cites, recent):
             return None
         if personal.made_up_number(said + " " + made["why"], [*cited, *words, context]):
             return None

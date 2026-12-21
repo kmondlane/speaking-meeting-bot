@@ -115,11 +115,11 @@ def test_an_idea_that_invents_a_person_a_place_or_a_day_is_dropped(client, phone
             "why": "You talked about the cake.",
             "uses": ids[-1:],
         },
-        # Not a day any message around it was written on, or names.
+        # A message near it was sent on a Friday, but nobody said Friday.
         {
             "kind": "reach_out",
-            "title": "The cake on Saturday",
-            "opener": "Cake on Saturday?",
+            "title": "The cake on Friday",
+            "opener": "Cake on Friday?",
             "why": "You talked about the cake.",
             "uses": ids[-1:],
         },
@@ -255,3 +255,19 @@ def test_health_is_left_out_of_the_last_messages():
     shown = message_drafts.latest(messages)
     assert [m["text"] for m in shown] == [None, "Coffee on Sunday?"]
     assert [m["message_id"] for m in shown] == ["b1", "b2"]
+
+
+@pytest.mark.parametrize(
+    "opener",
+    ["Friday for cake?", "cake on friday?", "Cake tomorrow?", "Cake this weekend?", "Cake, Tom?", "Cake in May?"],
+)
+def test_an_invented_day_or_name_is_dropped_however_it_is_written(client, phone, model, ideas, opener):
+    ana = _ana(client)
+    _ready(client, ana)
+    ideas.ideas = lambda ids: [
+        {"kind": "reach_out", "title": "The cake", "opener": opener,
+         "why": "Ana asked about the cake.", "uses": ids[-1:]},
+        {"kind": "reply", "title": "Cake on Sunday", "opener": "I'll bring the cake on Sunday.",
+         "why": "Ana asked about the cake.", "uses": ids[-1:]},
+    ]
+    assert [i["title"] for i in _ideas(client, ana)["ideas"]] == ["Cake on Sunday"]
