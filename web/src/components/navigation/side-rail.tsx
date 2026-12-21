@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Flag, Home, PanelLeft, Users } from "lucide-react";
+import { Flag, Home, PanelLeft, Users } from "lucide-react";
 import { RailAccount } from "@/components/account";
 import { cn } from "@/lib/utils";
 import { NavItem } from "./nav-item";
@@ -15,9 +15,8 @@ interface SideRailProps {
 }
 
 const NAV_ITEMS = [
-  { href: "/hub", icon: Home, label: "Dashboard" },
+  { href: "/hub", icon: Home, label: "Home" },
   { href: "/partners", icon: Users, label: "People" },
-  { href: "/coming-up", icon: CalendarDays, label: "Coming up" },
   { href: "/goals", icon: Flag, label: "Goals" },
 ] as const;
 

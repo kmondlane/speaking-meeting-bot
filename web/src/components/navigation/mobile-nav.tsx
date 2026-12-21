@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarDays, Flag, Home, Users } from "lucide-react";
+import { Flag, Home, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { StartMenu } from "./start-menu";
 
@@ -19,14 +19,13 @@ const BEFORE = [
 ] as const;
 
 const AFTER = [
-  { href: "/coming-up", icon: CalendarDays, label: "Coming up" },
   { href: "/goals", icon: Flag, label: "Goals" },
 ] as const;
 
 /**
  * The phone's bottom bar: two places, the button that starts a message
- * or a call, and two more places. Your account is in the top corner of those
- * four pages instead (AccountAvatar).
+ * or a call, and your goals. Your account is in the top corner of those three
+ * pages instead (AccountAvatar).
  */
 export function MobileNav({ docked = false, className }: MobileNavProps) {
   const pathname = usePathname() ?? "";
@@ -45,7 +44,7 @@ export function MobileNav({ docked = false, className }: MobileNavProps) {
         className,
       )}
     >
-      <div className="grid w-full grid-cols-5 items-center px-1 py-2">
+      <div className="grid w-full grid-cols-4 items-center px-1 py-2">
         {BEFORE.map(item)}
         <StartMenu
           side="top"

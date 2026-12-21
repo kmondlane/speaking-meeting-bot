@@ -152,8 +152,8 @@ every ten minutes. Showing a status costs no AI call.
 ## Keeping every screen current
 
 A status is worked out again on every request, so the server never holds a
-stale one; the screens could. Home (with the wreaths), People, a person's
-page and Coming up now find out by themselves when it may have changed.
+stale one; the screens could. People (with the wreaths), a person's page and
+Home (Coming up and its graph) now find out by themselves when it may have changed.
 Every few seconds the web app asks `GET /people/changes` for a short mark of
 what the statuses rest on: each person's row, how many messages are kept and
 the newest, the import, where the read stands, WhatsApp calls received, your

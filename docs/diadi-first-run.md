@@ -276,6 +276,9 @@ no design, are built in the same style as the screens named. Each step adds to t
 
 ## Home is about people (2026-12-18)
 
+Since 2026-12-21 this is the People page; Home shows what is coming up
+(docs/DIADI_PRD.md, 5.2 and 7.1).
+
 Kris: "Talks should be not centered as part of the experience as much as
 relationship health." The hub's headline was "Talk." with a large "Start a
 New Talk" card, and the people you added disappeared from it as soon as you

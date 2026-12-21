@@ -1,6 +1,6 @@
 """GET /coming-up: what needs your attention, across everyone you talk with.
 
-One list for the "Coming up" page, which puts it in order: dates and planned
+One list for Home, which puts it in order: dates and planned
 calls have a day, the rest is waiting now. Days are compared in the reader's
 own calendar, so the page does that rather than the server.
 

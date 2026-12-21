@@ -1340,6 +1340,19 @@ class ComingUp(BaseModel):
     items: List[ComingUpItem] = Field(default_factory=list)
 
 
+class ActivityDay(BaseModel):
+    date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
+    messages: int = 0
+    calls: int = 0
+
+
+class Activity(BaseModel):
+    """How much you were in touch each day, across everyone. Only you see it.
+    Days with nothing kept are left out."""
+
+    days: List[ActivityDay] = Field(default_factory=list)
+
+
 class CitedMessage(BaseModel):
     """A message a point comes from, as kept now, shortened."""
 

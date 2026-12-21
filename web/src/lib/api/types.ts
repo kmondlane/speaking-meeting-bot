@@ -713,6 +713,18 @@ export interface ComingUpItem {
   way?: StepWay | null;
 }
 
+/** One day you were in touch with someone. Days with nothing aren't listed. */
+export interface ActivityDay {
+  /** YYYY-MM-DD, in the reader's own calendar. */
+  date: string;
+  messages: number;
+  calls: number;
+}
+
+export interface Activity {
+  days: ActivityDay[];
+}
+
 export interface ComingUp {
   items: ComingUpItem[];
 }
@@ -887,7 +899,7 @@ export interface SuggestionCounts {
   dismissed: number;
 }
 
-/** One kept chat in a line, for the home screen. Only you see it. */
+/** One kept chat in a line, for People. Only you see it. */
 export interface ChatGlance {
   partner_id: string;
   /** null while the chat is still being brought in. */
