@@ -252,6 +252,8 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 - A message that answers one of theirs is a reply: their message is shown above
   it, and goes along as a quote when you copy it or open WhatsApp
 - A check on how a draft might land
+- "Open in WhatsApp" opens your chat with them, with the message written. When
+  Diadi doesn't know their number, you choose the chat in WhatsApp
 - Diadi never sends. You send from your own WhatsApp
 
 **WhatsApp calls**

@@ -245,6 +245,39 @@ def test_the_context_shows_the_last_messages_and_nobody_else_sees_it(client, pho
     assert other.post(f"/partners/{ana}/write/ideas").status_code == 404
 
 
+def test_the_number_opens_your_chat_with_them(client, phone, model, ideas):
+    ana = _ana(client)
+    context = client.get(f"/partners/{ana}/write/context").json()
+    assert context["whatsapp_number"] == "447700900001"
+    # Diadi only hands over the number: nothing is sent.
+    assert not [c for c in phone.calls if c["op"] == "send_text"]
+
+
+def test_a_private_id_is_looked_up_and_never_used_as_a_number(client, phone, model, ideas, monkeypatch):
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["29384756@lid"]})
+    (ben,) = _wait_done(client)
+    url = f"/partners/{ben['partner_id']}/write/context"
+    assert client.get(url).json()["whatsapp_number"] is None
+    phone.lids["29384756"] = "447700900002"
+    assert client.get(url).json()["whatsapp_number"] == "447700900002"
+
+    async def broken(sender_id):
+        raise RuntimeError("gateway down")
+
+    monkeypatch.setattr(phone, "phone_for", broken)
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.json()["whatsapp_number"] is None
+
+
+def test_someone_added_by_hand_has_no_number(client, ideas):
+    _sign_in(client, OWNER)
+    added = client.post("/partners", json={"name": "Sam"}).json()
+    context = client.get(f"/partners/{added['id']}/write/context").json()
+    assert context["whatsapp_number"] is None
+
+
 def test_health_is_left_out_of_the_last_messages():
     messages = [
         {"message_id": "b1", "from_me": False, "sent_at": "2026-12-01T09:00:00+00:00",

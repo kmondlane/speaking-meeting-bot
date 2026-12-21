@@ -702,6 +702,20 @@ class PartnerDescribeRequest(BaseModel):
         return out
 
 
+class PartnerRenameRequest(BaseModel):
+    """What you call someone you added. Only you see it."""
+
+    name: str = Field(..., min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Add their name")
+        return value
+
+
 class PartnerCreateRequest(BaseModel):
     """Someone you add yourself, before any talk."""
 
@@ -1099,9 +1113,11 @@ class WhatsAppPictureRequest(BaseModel):
 
 
 class WhatsAppImportRequest(BaseModel):
-    # As many as were offered (chat_store.CHATS_TO_OFFER); there is no cap
-    # on how many people you bring in.
-    chat_ids: List[str] = Field(..., min_length=1, max_length=100)
+    # Everyone offered may be picked at once: recent chats
+    # (chat_store.CHATS_TO_OFFER) and saved contacts
+    # (whatsapp_gateway.CONTACTS_TO_READ). This only bounds the request;
+    # there is no cap on how many people you bring in.
+    chat_ids: List[str] = Field(..., min_length=1, max_length=6000)
 
 
 class WhatsAppImportItem(BaseModel):
@@ -1705,9 +1721,12 @@ class WriteContext(BaseModel):
     your open goals with them.
 
     chat: none (no kept chat) or kept. at_risk: the read shows someone may
-    be at risk, so nothing is recommended."""
+    be at risk, so nothing is recommended. whatsapp_number: their number, in
+    digits, so your own WhatsApp opens at your chat with them; None when
+    Diadi doesn't know it."""
 
     chat: str = "none"
+    whatsapp_number: Optional[str] = None
     at_risk: bool = False
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)

@@ -358,6 +358,11 @@ STANDIN_CONTACTS = [
     {"id": "15550100021@c.us", "name": "Dana", "pushname": "dana"},
     {"id": "15550100024@c.us", "name": "Frances Grey", "pushname": "Frankie"},
     {"id": "15550100025@c.us", "name": "", "pushname": "Frank Stranger"},
+    # Enough saved people that the list loads in parts.
+    *(
+        {"id": f"155501002{n:02d}@c.us", "name": name, "pushname": f"{name.lower()}!"}
+        for n, name in enumerate(MORE_NAMES)
+    ),
 ]
 
 

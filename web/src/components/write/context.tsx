@@ -3,12 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, ChevronDown, Lightbulb, Lock, PenLine, Target } from "lucide-react";
+import { CalendarDays, ChevronDown, Lock, PenLine, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthBadge, HealthReasons } from "@/components/partners";
 import { Sources } from "@/components/partners/analysis";
 import { KindTag, firstNameOf } from "@/components/write/suggestions";
 import { ReplyQuote, replyTarget, type ReplyTarget } from "@/components/write/reply";
+import { SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { getWriteContext, getWriteIdeas, listPartnerNotes } from "@/lib/api";
 import type {
   ChatAnalysis,
@@ -58,9 +59,6 @@ function dayOf(date: string): string {
   });
 }
 
-const IDEA_ACTION =
-  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-4 text-sm font-semibold text-secondary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
-
 // ---------------------------------------------------------------------------
 // Things you could say
 // ---------------------------------------------------------------------------
@@ -83,7 +81,7 @@ export function WriteIdeasList({
   if (loading) {
     return (
       <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+        <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
         Diadi is looking for things you could say to {first}…
       </p>
     );
@@ -91,10 +89,7 @@ export function WriteIdeasList({
   if (!ideas || ideas.status !== "ready" || ideas.ideas.length === 0) return null;
   return (
     <div className="space-y-3" data-testid="write-ideas">
-      <p className="flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
-        <Lightbulb className="h-4 w-4" aria-hidden="true" />
-        Things you could say
-      </p>
+      <h3 className="font-sans text-sm font-semibold text-muted-foreground">Things you could say</h3>
       <ul aria-label="Things you could say" className="space-y-3">
         {ideas.ideas.map((idea) => {
           const replyTo = replyTarget(idea.reply_to, ideas.quotes);
@@ -102,15 +97,15 @@ export function WriteIdeasList({
             <li key={idea.id} data-testid="write-idea" className="rounded-2xl border border-border/60 p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <KindTag kind={idea.kind} />
-                <h3 className="font-serif text-lg font-semibold">{idea.title}</h3>
+                <h4 className="font-serif text-lg font-semibold">{idea.title}</h4>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">{idea.why}</p>
+              <p className="mt-1 text-sm leading-relaxed">{idea.why}</p>
+              <Sources point={idea} analysis={ideas} name={partner.name} />
               <blockquote className="mt-2 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
                 {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
                 {idea.opener}
               </blockquote>
-              <Sources point={idea} analysis={ideas} name={partner.name} />
-              <button type="button" onClick={() => onUse(idea.opener, idea, replyTo)} className={IDEA_ACTION}>
+              <button type="button" onClick={() => onUse(idea.opener, idea, replyTo)} className={cn(SOFT_ACTION, "mt-3")}>
                 <PenLine className="h-4 w-4" aria-hidden="true" />
                 Start from this
               </button>
@@ -144,7 +139,7 @@ function Section({
 }) {
   return (
     <section data-testid={testId} className="border-t border-border/60 pt-4 first:border-t-0 first:pt-0">
-      <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-muted-foreground">
+      <h3 className="section-header flex items-center gap-1.5 font-bold">
         {icon}
         {title}
       </h3>
@@ -180,11 +175,13 @@ export function WriteContextPanel({
   partner,
   analysis,
   context,
+  loading,
   onAbout,
 }: {
   partner: PartnerDetail;
   analysis?: ChatAnalysis;
   context?: WriteContext;
+  loading: boolean;
   onAbout: (about: string) => void;
 }) {
   const first = firstNameOf(partner.name);
@@ -240,6 +237,14 @@ export function WriteContextPanel({
           </>
         )}
       </Section>
+
+      {loading && (
+        <div aria-busy="true" className="space-y-2 border-t border-border/60 pt-4">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-12 animate-pulse rounded-2xl bg-muted/60 motion-reduce:animate-none" />
+          ))}
+        </div>
+      )}
 
       {messages.length > 0 && (
         <Section title="Last messages" testId="write-latest">
@@ -307,7 +312,7 @@ export function WriteContextPanel({
                 <span>
                   {note.text}
                   {note.url && (
-                    <a href={note.url} target="_blank" rel="noopener noreferrer" className="ml-1 text-secondary hover:underline">
+                    <a href={note.url} target="_blank" rel="noopener noreferrer" className="ml-1 rounded-sm text-secondary underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       link
                     </a>
                   )}
@@ -323,13 +328,13 @@ export function WriteContextPanel({
           <ul className="space-y-2 text-sm">
             {goals.map((goal) => (
               <li key={goal.id} className="flex flex-wrap items-center gap-x-2">
-                <Link href={goal.open_path} className="font-semibold hover:underline">
+                <Link href={goal.open_path} className={cn(TEXT_ACTION, "text-foreground")}>
                   {goal.goal}
                 </Link>
                 <button
                   type="button"
                   onClick={() => onAbout(goal.goal)}
-                  className="inline-flex min-h-11 items-center text-xs font-bold text-secondary hover:underline"
+                  className={cn(TEXT_ACTION, "text-xs")}
                 >
                   Write about this
                 </button>

@@ -285,6 +285,11 @@ async def init_db() -> None:
         cursor = await _db.execute("PRAGMA table_info(partners)")
         if "relationship_by" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute("ALTER TABLE partners ADD COLUMN relationship_by TEXT")
+        # The name someone had before you changed it; NULL until you do.
+        # While it is set, the name is yours and no import writes over it.
+        cursor = await _db.execute("PRAGMA table_info(partners)")
+        if "name_before" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE partners ADD COLUMN name_before TEXT")
         # A note can carry a link (core/partner_notes.py).
         cursor = await _db.execute("PRAGMA table_info(partner_notes)")
         if "url" not in {row[1] for row in await cursor.fetchall()}:
@@ -903,7 +908,7 @@ async def whatsapp_groups_made_since(since_iso: str) -> int:
 _PARTNER_COLUMNS = (
     "id, owner_session_id, owner_account_id, name, relationship_context, tags, "
     "source, whatsapp_chat_id, photo_type, created_at, updated_at, "
-    "photo IS NOT NULL AS has_photo, relationship_by"
+    "photo IS NOT NULL AS has_photo, relationship_by, name_before"
 )
 
 
@@ -917,7 +922,8 @@ def _partner_row(row) -> dict:
 
 
 async def save_partner(row: dict) -> None:
-    """Insert or update a partner (everything but the photo)."""
+    """Insert or update a partner (everything but the photo). A name the
+    person set themselves (rename_partner) stays, whatever comes in here."""
     import json
 
     db = get_db()
@@ -925,7 +931,8 @@ async def save_partner(row: dict) -> None:
         "INSERT INTO partners (id, owner_session_id, owner_account_id, name, "
         "relationship_context, tags, source, whatsapp_chat_id, created_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(id) DO UPDATE SET name = excluded.name, "
+        "ON CONFLICT(id) DO UPDATE SET "
+        "name = CASE WHEN partners.name_before IS NULL THEN excluded.name ELSE partners.name END, "
         "relationship_context = excluded.relationship_context, tags = excluded.tags, "
         "whatsapp_chat_id = excluded.whatsapp_chat_id, updated_at = excluded.updated_at",
         (
@@ -957,6 +964,20 @@ async def describe_partner(
         (relationship_context, json.dumps(tags), now, partner_id),
     )
     await db.commit()
+
+
+async def rename_partner(partner_id: str, name: str, now: str) -> bool:
+    """The person's own name for someone. The name from before the first
+    change is kept: it is what a WhatsApp export and the other person's side
+    of a call go by. True when the name changed."""
+    db = get_db()
+    cursor = await db.execute(
+        "UPDATE partners SET name_before = COALESCE(name_before, name), name = ?, "
+        "updated_at = ? WHERE id = ? AND name != ?",
+        (name, now, partner_id, name),
+    )
+    await db.commit()
+    return cursor.rowcount > 0
 
 
 async def suggest_partner_relationship(
