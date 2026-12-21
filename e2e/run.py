@@ -2086,6 +2086,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(drafts).to_contain_text("Nothing you asked here is kept.")
         await drafts.get_by_role("button", name="Use this").first.click()
         await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        # It took the place of words Alice typed, which she can have back.
+        await alice.get_by_role("button", name="Bring my words back").click()
+        await expect(message).to_have_value("I can't make Sunday and want another day")
+        await drafts.get_by_role("button", name="Use this").first.click()
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
         # It still answers Dana's question, until Alice says it doesn't.
         replying = alice.locator("[data-testid=reply-to]:has(button)")
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")

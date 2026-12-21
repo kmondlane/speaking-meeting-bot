@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Lock, PenLine, Phone, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { markSuggestion, muteSuggestions } from "@/lib/api";
+import { markSuggestion, muteSuggestions, parseError } from "@/lib/api";
 import type {
   ChatAnalysis,
   DismissWhy,
@@ -149,6 +149,11 @@ export function Dismiss({
           {label}
         </button>
       ))}
+      {dismiss.isError && (
+        <p role="alert" className="w-full text-sm text-destructive">
+          {parseError(dismiss.error).message}
+        </p>
+      )}
     </div>
   );
 }
