@@ -1595,6 +1595,7 @@ async def main(
             # The referee asks about each finished line (scripts/diadi_conduct.py).
             referee_ask=build_goal_asker(persona_data, max_tokens=120),
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
+            names=wake_phrases,
         )
         if talk_id
         else ([], [], [])

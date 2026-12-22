@@ -3,6 +3,7 @@
 import asyncio
 from collections import deque
 
+from core import stage
 from core.connection import registry
 from core.converter import converter
 from meetingbaas_pipecat.utils.logger import logger
@@ -176,6 +177,13 @@ class MessageRouter:
             self.logger.debug(
                 f"Skipping send from Pipecat for closing client {client_id}"
             )
+            return
+
+        if stage.plays_voice(client_id):
+            # The page that is this bot's camera is also its voice.
+            audio_data = self.converter.protobuf_to_raw(message)
+            if audio_data:
+                await stage.play(client_id, audio_data)
             return
 
         client = self.registry.get_client(client_id)

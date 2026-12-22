@@ -456,14 +456,18 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
         TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_after_closing(talk_id))
 
 
-async def end_talk_after_closing(talk_id: str) -> None:
+async def end_talk_after_closing(
+    talk_id: str, after_secs: Optional[float] = None
+) -> None:
     """End a talk the facilitator has just closed, once it has said so."""
     import os
 
     from app.services.talk_service import talk_service
 
     try:
-        await asyncio.sleep(END_AFTER_CLOSING_SECS)
+        await asyncio.sleep(
+            END_AFTER_CLOSING_SECS if after_secs is None else after_secs
+        )
         await talk_service.end_talk(talk_id, os.getenv("MEETING_BAAS_API_KEY", ""))
         logger.info(f"Talk {talk_id} ended: the facilitator closed it")
     except Exception as e:
@@ -948,6 +952,13 @@ async def broadcast_talk_event(
         except Exception:
             # Connection closed, will be cleaned up on disconnect
             pass
+    # The facilitator's video tile follows the same events (core/stage.py).
+    from core import stage
+
+    try:
+        await stage.on_talk_event(talk_id, event_type, data)
+    except Exception as e:
+        logger.warning(f"Talk {talk_id}: the video tile didn't update: {e}")
 
 
 async def close_event_connections(talk_id: str) -> None:

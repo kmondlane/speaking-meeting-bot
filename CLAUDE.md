@@ -178,6 +178,12 @@ FastAPI Server (app/main.py:7014)
 ├── WhatsApp calls (core/whatsapp_calls.py)
 │   └── when someone whose chat is kept calls the owner: on the Journey, for
 │       the owner alone. No outgoing calls, answers or durations (WAHA limit)
+├── Cards on the facilitator's video (core/stage.py, app/stage_routes.py)
+│   └── on Meet and Teams the bot's camera is our page (/stage), which also
+│       plays its voice; needs DIADI_VIDEO_CARDS=on, never Zoom. Both people see
+│       it: fixed wording only, no names, numbers, goal or words from the call.
+│       Requests by voice ("Diadi, take a break"): core/voice_commands.py matches
+│       on the bot, stage.handle_command acts. docs/diadi-video-cards.md
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
 │   └── summary_service.py - AI summary generation
@@ -326,6 +332,7 @@ Optional:
 - `BASE_URL` - WebSocket base URL for MeetingBaas bot callbacks (set to Cloudflare tunnel URL for local dev, production domain for deploy). **Bot will join but not speak if this is stale.**
 - `DIADI_DB_PATH` - SQLite database path (default: `diadi.db`)
 - `DIADI_ENV` - Environment mode (default: `development`). Controls cookie security and log format: `development` = colored text logs, `production` = JSON structured logs for Cloud Run.
+- `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)
 - `REPLICATE_KEY` - AI image generation

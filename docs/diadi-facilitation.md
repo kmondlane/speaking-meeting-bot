@@ -8,6 +8,9 @@ What the facilitator says in a live call, when, and why. The code is in
 Diadi is a facilitator. It is not a therapist, a mediator with a licence or a
 crisis service, and no line it speaks says otherwise.
 
+On Google Meet and Teams each card also shows on the facilitator's video, and
+people answer it by voice: [diadi-video-cards.md](diadi-video-cards.md).
+
 ## The setting
 
 Chosen for each call, on the Facilitator step of the new-call wizard
@@ -129,8 +132,8 @@ In a real call (staging, never production while testing):
    then it ends the call about 20 seconds after saying so.
 5. Start another call with "Stay in the background". No opening round; step 3
    still happens in the first minute.
-6. Say "Diadi, we're ready" after a break: it answers, as it does whenever it
-   is called by name.
+6. Say "Diadi, we're ready" after a break: it welcomes you back. The other
+   things to say are in [diadi-video-cards.md](diadi-video-cards.md).
 
 ## Sources
 

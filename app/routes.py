@@ -56,6 +56,7 @@ from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
 from config.cartesia_voices import voice_id_or_none, working_voice_id
 from config.persona_utils import persona_manager
+from core import stage
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS
 from core.lifecycle import ShutdownReason, shutdown_bot, track_bot_process
 from core.process import start_pipecat_process
@@ -657,8 +658,13 @@ async def launch_bot(
         client_request, configured_base_url=os.getenv("BASE_URL")
     )
     webhook_url = f"{with_pod_prefix(public_base_url)}/webhook"
-    try:
-        meetingbaas_bot_id = create_meeting_bot(
+    # Diadi: a page of ours as the camera, so cards can show on it (core/stage.py).
+    camera_page = stage.camera_page_url(
+        resolved_persona_data, request.meeting_url, with_pod_prefix(public_base_url)
+    )
+
+    def create_bot(camera_page_url: Optional[str]) -> str:
+        return create_meeting_bot(
             meeting_url=request.meeting_url,
             websocket_url=websocket_url,
             bot_id=bot_client_id,
@@ -671,7 +677,19 @@ async def launch_bot(
             webhook_url=webhook_url,
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
+            camera_page_url=camera_page_url,
         )
+
+    try:
+        try:
+            meetingbaas_bot_id = create_bot(camera_page)
+        except MeetingBaasError as e:
+            # Refused as invalid, so no bot was made: join with the still picture.
+            if not camera_page or e.status_code not in (400, 422):
+                raise
+            logger.warning(f"No cards on the video, the page was refused: {e.status_code}")
+            stage.use_still_picture(resolved_persona_data)
+            meetingbaas_bot_id = create_bot(None)
     except MeetingBaasError as e:
         # Surface the upstream rejection (409 bot-already-exists, 401 bad key, …)
         # instead of a generic 500 the caller can't act on.
