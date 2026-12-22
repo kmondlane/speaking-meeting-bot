@@ -19,6 +19,7 @@ from app.diadi_models import (
     ConsentResponse,
     CreateTalkRequest,
     CreateTalkResponse,
+    DeleteTalkResponse,
     EndTalkResponse,
     FollowUp,
     FollowUpListResponse,
@@ -40,6 +41,9 @@ from app.diadi_models import (
     RememberRequest,
     RememberResponse,
     PauseResumeResponse,
+    RecordingAgreementRequest,
+    RecordingAgreementResponse,
+    RecordingDeletionsResponse,
     StartTalkRequest,
     StartTalkResponse,
     Talk,
@@ -183,7 +187,8 @@ async def create_talk(
     Create a new Diadi facilitation talk.
 
     Creates a talk in pending_consent status and generates an invite token
-    for the partner. The creator is implicitly consented.
+    for the partner. The creator is implicitly consented to the facilitator, but
+    still has to agree to the recording before the call can start.
     """
     if request.skip_consent and not is_development():
         raise HTTPException(
@@ -406,7 +411,9 @@ async def get_talk(talk_id: str, client_request: Request):
 
     who = _me(client_request)
     yours = await _renamed_calls(*who)
-    return _as_you_call_them(_public_talk(talk), _role_of(talk, *who), yours.get(talk.id))
+    role = _role_of(talk, *who)
+    shown = _public_talk(talk).model_copy(update={"viewer_role": role})
+    return _as_you_call_them(shown, role, yours.get(talk.id))
 
 
 @router.post(
@@ -449,6 +456,7 @@ async def record_consent(
             invite_token=request.invite_token,
             invitee_name=request.invitee_name,
             consented=request.consented,
+            recording_agreed=request.recording_agreed,
         )
         # A signed-in partner keeps the talk on their account from the start.
         _session_id, account_id = _me(client_request)
@@ -484,6 +492,36 @@ async def record_consent(
 
 
 @router.post(
+    "/talks/{talk_id}/recording-agreement",
+    tags=["talks"],
+    response_model=RecordingAgreementResponse,
+    responses={
+        400: {"description": "The partner hasn't accepted the invite yet"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def agree_to_recording(
+    talk_id: str, body: RecordingAgreementRequest, client_request: Request
+):
+    """You agree that this call is recorded and transcribed. It can't start
+    until both of you have. Each person can only agree for themselves."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    try:
+        agreed_at = await talk_service.agree_to_recording(talk_id, role)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return RecordingAgreementResponse(
+        talk_id=talk_id, role=role, recording_agreed_at=agreed_at
+    )
+
+
+@router.post(
     "/talks/{talk_id}/start",
     tags=["talks"],
     response_model=StartTalkResponse,
@@ -510,6 +548,7 @@ async def start_talk(
 
     Prerequisites:
     - Talk must exist and be in "ready" status (both participants consented)
+    - Both participants agreed that the call is recorded and transcribed
     - A valid meeting URL must be provided
 
     Args:
@@ -1407,8 +1446,9 @@ async def get_partner(partner_id: str, client_request: Request):
 @router.delete(
     "/talks/{talk_id}",
     tags=["talks"],
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=DeleteTalkResponse,
     responses={
+        204: {"description": "Deleted; the call never started, so nothing was recorded"},
         403: {"description": "Only the talk's creator can delete it"},
         404: {"description": "Talk not found"},
         409: {"description": "End the talk first"},
@@ -1419,7 +1459,12 @@ async def delete_talk(talk_id: str, client_request: Request):
     notes, check-ins and any email address. If the pair synced with WhatsApp,
     Diadi also deletes both phone numbers it kept for them, says so in their
     WhatsApp chat and leaves it. The partner's invite link stops working. It
-    can't be undone."""
+    can't be undone.
+
+    The recording and transcript at MeetingBaas are deleted too. When
+    MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
+    keeps asking (core/recording_deletion.py)."""
+    from core import recording_deletion
     from core.talk_store import forget_talk, get_talk_async
 
     talk = await get_talk_async(talk_id)
@@ -1429,15 +1474,36 @@ async def delete_talk(talk_id: str, client_request: Request):
         raise HTTPException(status_code=403, detail="Only the call's creator can delete it")
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
+    me = _me(client_request)
+    if talk.bot_id:
+        # First, so the recording can't be lost track of.
+        await recording_deletion.ask(talk.bot_id, *me)
     await forget_talk(talk_id)
     # Someone known only from this talk (an older one, so never saved as one of
     # your people) is gone with it, and so are the goals kept for them.
     from core import goal_proposals
 
-    me = _me(client_request)
     partner_id = _partner_id_of(talk)
     if partner_id not in await _people(*me) and partner_id not in await _stored(*me):
         await goal_proposals.forget(*me, partner_id)
+    if not talk.bot_id:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return DeleteTalkResponse(
+        recording=await recording_deletion.attempt(
+            talk.bot_id, getattr(client_request.state, "api_key", None)
+        )
+    )
+
+
+@router.get(
+    "/me/recording-deletions", tags=["talks"], response_model=RecordingDeletionsResponse
+)
+async def recording_deletions(client_request: Request):
+    """Recordings of calls you deleted that MeetingBaas hasn't confirmed
+    deleting yet."""
+    from core import recording_deletion
+
+    return await recording_deletion.pending_for(*_me(client_request))
 
 
 async def _claim(talk: Talk, account_id: str) -> None:

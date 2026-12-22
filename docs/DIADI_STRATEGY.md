@@ -928,7 +928,7 @@ Tier 4: SAFETY (crisis only)
 | **Visible AI presence** | Constant indicator showing AI is active | Transparency builds trust |
 | **Symmetric access** | In a talk and in everything made from one, both see identical information. Private coaching between talks (PRD 2.1) is for one person and never feeds what both see | No asymmetric advantage in the room |
 | **Instant disable** | Either can say "pause" or tap kill switch | Autonomy preserved |
-| **Data minimization** | Default: session-only, no storage | Privacy-first; earn trust before asking for data |
+| **Data minimization** | Calls are recorded and transcribed by MeetingBaas, with both people's agreement (Kris, 2026-12-22; see diadi-recording.md) | Privacy-first; earn trust before asking for data |
 | **Transparency report** | Users can see exactly what data exists | No hidden collection |
 
 ### 8.2 Consent Flow Design
@@ -940,13 +940,13 @@ INVITATION FLOW
 │   "This AI observes your conversation and occasionally helps
 │    keep things balanced. BOTH of you see the same information.
 │    Either of you can pause facilitation at any time.
-│    Nothing is stored unless you both opt in."
+│    The call is recorded and transcribed; you both agree first."
 ├── User A sends invitation link to User B
 └── User B receives invitation with same explanation
 
 ACCEPTANCE FLOW
 ├── User B reviews what AI will observe
-├── User B reviews what data may be stored (default: nothing)
+├── User B reviews what is recorded and kept, and agrees to it
 ├── User B actively taps "I consent" (not just "Continue")
 ├── Decline option available; A is not notified of decline
 └── Only after both consent does facilitation begin
@@ -977,8 +977,8 @@ SESSION END
 
 | Data Type | Default | With Consent |
 |-----------|---------|--------------|
-| **Real-time audio** | Processed, not stored | Same |
-| **Transcript** | Not stored | Stored if BOTH opt in |
+| **Call video and audio** | The call can't start | Recorded and held by MeetingBaas |
+| **Transcript** | The call can't start | Made and held by MeetingBaas |
 | **Summary** | Shown once, then discarded | Stored if BOTH opt in |
 | **Balance metrics** | Shown once, then discarded | Stored for trends if BOTH opt in |
 | **Intervention history** | Not stored | Stored for improvement if BOTH opt in |
@@ -991,7 +991,7 @@ SESSION END
 | Provide private reports | No "how your partner performed" analysis |
 | Share with third parties | Never; not even anonymized |
 | Use for training | Conversation data never used for model training without explicit consent |
-| Store without consent | Default is always session-only |
+| Store without consent | A call is recorded only once both people agree |
 | Continue after consent withdrawal | Immediate stop if either says "pause" |
 
 ---
@@ -1527,7 +1527,8 @@ escalation_voice:
 │    conversation                     │
 │  • BOTH of you see the same info    │
 │  • Either can pause anytime         │
-│  • Nothing is stored by default     │
+│  • The call is recorded and         │
+│    transcribed; you agree first     │
 │                                     │
 │  ┌─────────────────────────────┐   │
 │  │    Learn More (optional)    │   │

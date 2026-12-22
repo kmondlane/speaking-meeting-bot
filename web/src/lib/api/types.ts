@@ -17,6 +17,8 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** When they agreed the call is recorded and transcribed; null until then. */
+  recording_agreed_at?: string | null;
 }
 
 export interface FacilitatorConfig {
@@ -122,6 +124,8 @@ export interface ConsentRequest {
   invite_token: string;
   invitee_name: string;
   consented: boolean;
+  /** Needed to accept: they agree the call is recorded and transcribed. */
+  recording_agreed?: boolean;
 }
 
 export interface ConsentResponse {
@@ -142,6 +146,17 @@ export interface PauseResumeResponse {
   status: TalkStatus;
   /** Who has asked to resume; the facilitator returns once both have. */
   resume_requested_by?: ParticipantRole[];
+}
+
+/** What became of a deleted call's recording at MeetingBaas. */
+export interface DeleteTalkResponse {
+  recording: "deleted" | "waiting" | "not_found";
+}
+
+/** Recordings of calls you deleted that MeetingBaas hasn't confirmed deleting. */
+export interface RecordingDeletions {
+  waiting: number;
+  not_found: number;
 }
 
 export interface EndTalkResponse {

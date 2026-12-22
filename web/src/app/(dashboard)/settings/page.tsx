@@ -4,9 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, Link2, Lock, UserRound } from "lucide-react";
+import { ArrowLeft, ChevronRight, Disc, Link2, Lock, UserRound } from "lucide-react";
 import { getAccount, getPreferences, parseError, savePreferences, signOut } from "@/lib/api";
 import type { Preferences } from "@/lib/api/types";
+import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -142,6 +143,16 @@ export default function SettingsPage() {
                 and the notes and links you add about them, which it doesn&apos;t read. Remove someone and Diadi deletes all of it.
               </p>
             </div>
+            <div className="flex gap-3 py-3 text-sm">
+              <Disc className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p>
+                Calls with Diadi are recorded and transcribed by MeetingBaas, the service that brings Diadi
+                into your meeting. You both agree before a call starts. MeetingBaas holds the recording and
+                transcript. Delete a call you set up and Diadi has MeetingBaas delete them too; otherwise
+                MeetingBaas deletes them on its own schedule.
+              </p>
+            </div>
+            <RecordingDeletions className="mt-3" />
           </Group>
         </div>
 

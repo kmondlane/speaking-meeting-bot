@@ -471,7 +471,7 @@ one: the status of the pair, and anything both people see.
 **Acceptance criteria:**
 - Invitee sees goal, time, duration, and AI consent explanation
 - Invitee can accept or decline privately
-- Session cannot start until both consented
+- Session cannot start until both consented and both agreed that it is recorded and transcribed
 - Consent state visible to both participants
 
 ### 7.4 Launch and Waiting
@@ -844,7 +844,7 @@ None of these events is recorded today. This is what to record when they are.
 - Screen reader labels for controls and status indicators
 
 **Privacy and Security:**
-- Session-only data by default, no recording unless explicitly enabled
+- Every call is recorded and transcribed by MeetingBaas; both people agree to that before it can start, and Diadi says it in the meeting ([diadi-recording.md](diadi-recording.md))
 - Clear consent language before any facilitation begins
 - Audit logging for consent and kill switch events
 
@@ -925,6 +925,6 @@ The proposal that stood here is now built as one model
 **Earlier:**
 - Authentication approach (email link, SSO, or internal only)
 - First meeting platform to support (Zoom vs Meet vs Teams)
-- Data retention policy for summaries and transcripts
+- Data retention policy for summaries, recordings and transcripts
 - How to validate interventions are not intrusive in early pilots
 - Storage for artifacts (S3, UploadThing, or local for alpha)

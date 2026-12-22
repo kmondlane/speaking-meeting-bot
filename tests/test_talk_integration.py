@@ -298,6 +298,7 @@ class TestInviteAndConsent:
                 "invite_token": invite_token,
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True,
             },
             headers=HEADERS,
         )
@@ -367,6 +368,7 @@ class TestInviteAndConsent:
                 "invite_token": "wrong-token",
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True,
             },
             headers=HEADERS,
         )
@@ -417,8 +419,12 @@ class TestTalkLifecycle:
                 "invite_token": data["invite_token"],
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True,
             },
             headers=HEADERS,
+        )
+        await client.post(
+            f"/talks/{data['id']}/recording-agreement", json={"agreed": True}, headers=HEADERS
         )
 
         return data["id"]

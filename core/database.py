@@ -269,6 +269,18 @@ async def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            -- Recordings of deleted calls that MeetingBaas hasn't confirmed
+            -- deleting (core/recording_deletion.py). Nothing about the call.
+            CREATE TABLE IF NOT EXISTS recording_deletions (
+                bot_id TEXT PRIMARY KEY,
+                session_id TEXT,
+                account_id TEXT,
+                asked_at TEXT NOT NULL,
+                next_try_at TEXT NOT NULL,
+                tries INTEGER NOT NULL DEFAULT 0,
+                outcome TEXT NOT NULL DEFAULT 'waiting'
+            );
+
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_partner
                 ON whatsapp_pairs(partner_id);
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_group
@@ -597,6 +609,12 @@ async def delete_account(account_id: str) -> None:
         await db.execute("DELETE FROM sign_in_tokens WHERE email = ?", (account["email"],))
     await db.execute(
         "UPDATE user_sessions SET account_id = NULL WHERE account_id = ?", (account_id,)
+    )
+    # Recordings they already asked to delete are still deleted, for nobody.
+    await db.execute(
+        "UPDATE recording_deletions SET account_id = NULL, session_id = NULL "
+        "WHERE account_id = ?",
+        (account_id,),
     )
     await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
     await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))

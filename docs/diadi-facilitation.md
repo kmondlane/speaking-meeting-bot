@@ -15,7 +15,7 @@ Chosen for each call, on the Facilitator step of the new-call wizard
 
 | | Lead from the start (default) | Stay in the background |
 |---|---|---|
-| Greeting | Greets, sets the ground rules, asks the invited person what they want from the call | Greets and says how to call on it |
+| Greeting | Greets, says the call is recorded, sets the ground rules, asks the invited person what they want from the call | Greets, says the call is recorded, says how to call on it |
 | Opening round | After the first answer and a pause, asks the other person, then hands over | None |
 | One-sided talk | Spoken at 65/35 for 3 minutes | On screen at 65/35 for 3 minutes, spoken at 70/30 for 5 |
 | 5 minutes left, drifting from the goal | Spoken | On screen |

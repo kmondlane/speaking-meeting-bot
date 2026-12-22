@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.diadi_websockets import handle_pipecat_message, handle_speaker_state
+from core.recording_notice import handle_meeting_people
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
 from core.lifecycle import track_bot_process
 from core.process import start_pipecat_process
@@ -276,6 +277,8 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                 _update_floor_from_speaker_state(
                     meeting_url, text_data, internal_client_id
                 )
+                # Diadi: tell anyone who joins late that it is recorded.
+                handle_meeting_people(text_data, internal_client_id, persona_name)
                 # Diadi: talk balance (app/diadi_websockets.py).
                 handle_speaker_state(text_data, internal_client_id, persona_name)
     except WebSocketDisconnect:

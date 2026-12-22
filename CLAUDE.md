@@ -266,7 +266,7 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 1. Create talk with partner info, goal, and facilitator persona
 2. System generates invite link with token
 3. Partner accepts/declines via consent endpoint
-4. Both parties consent → status changes to "ready"
+4. Both parties consent → status changes to "ready". MeetingBaas records and transcribes every call, so both must also agree to that (`recording_agreed_at`) or `/start` is refused; never write that calls aren't recorded (`docs/diadi-recording.md`). Deleting a call also deletes its recording there, retried until confirmed (`core/recording_deletion.py`); deleting an account doesn't
 5. Talk starts → bot joins meeting, timer/balance tracker/intervention engine start
 6. Pause/Resume available during talk (kill switch)
 7. End talk → captures metrics → cleanup (bot leave, WS close, process kill) → generates summary

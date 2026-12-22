@@ -37,6 +37,8 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** They agreed that the call is recorded and transcribed. */
+  recordingAgreed?: boolean;
 }
 
 /** How active the facilitator is: it leads, or it stays in the background. */

@@ -111,10 +111,14 @@ On every start the backend logs one warning per missing setting
   WhatsApp chat, never logged or shown to the other person, and deleted on
   opt-out and with the talk. The linked WhatsApp number runs on an
   unofficial client and can be banned; see [diadi-whatsapp.md](diadi-whatsapp.md).
-- The bot keeps no transcript of a Diadi talk. What's kept is the talk's
-  details, its AI summary and the follow-ups, until the talk is deleted.
-  MeetingBaas and the AI providers receive the audio to do their work; check
-  their retention settings before launch.
+- MeetingBaas records every call (video and sound), has it transcribed and
+  holds both. A call can't start until both people agree to that, and Diadi
+  says it in the meeting for anyone else; see
+  [diadi-recording.md](diadi-recording.md), with what isn't covered. Diadi's
+  own server keeps no transcript: only the talk's details, its AI summary and
+  the follow-ups, until the talk is deleted. Deleting it deletes the recording
+  and transcript at MeetingBaas too; deleting an account doesn't. The AI providers receive the audio
+  to do their work.
 - Logs never hold what people say or a talk's goal. The bot logs spoken
   words only when an operator sets `SPEAKING_LOG_HEARD=1`, and never for a
   Diadi talk; entry messages are logged by length only.
@@ -172,8 +176,10 @@ Before the first deploy:
    Admin on that bucket) and to read secrets (Secret Manager Secret Accessor).
 5. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
    OpenAI, Deepgram and Cartesia.
-6. Check MeetingBaas's and each AI provider's data retention settings, since
-   Diadi tells people it keeps no transcript.
+6. Check how long MeetingBaas keeps recordings and transcripts on our plan, and
+   each AI provider's data retention settings. Diadi tells people that
+   MeetingBaas deletes them on its own schedule, unless the call is deleted in
+   Diadi first, which deletes them too.
 
 Deploy: merge a pull request from `staging` into `production`.
 The workflow builds and deploys both services.
