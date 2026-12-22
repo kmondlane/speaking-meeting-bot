@@ -327,6 +327,25 @@ def create_meeting_bot(
         raise MeetingBaasError(502, f"Could not reach the MeetingBaas API: {e}")
 
 
+def send_chat_message(bot_id: str, message: str, api_key: str) -> bool:
+    """Post a message in the meeting's chat, as the bot. Never raises: a
+    meeting can have its chat turned off."""
+    try:
+        response = requests.post(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{bot_id}/send-chat-message",
+            json={"message": message},
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 30),
+        )
+    except requests.RequestException as e:
+        logger.warning(f"Could not post in the meeting chat: {type(e).__name__}")
+        return False
+    if response.status_code != 200:
+        logger.warning(f"Could not post in the meeting chat: {response.status_code}")
+        return False
+    return True
+
+
 def leave_meeting_bot(bot_id: str, api_key: str) -> bool:
     """
     Call the MeetingBaas API to make a bot leave a meeting.

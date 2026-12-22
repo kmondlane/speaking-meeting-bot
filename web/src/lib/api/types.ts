@@ -17,6 +17,8 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** When they agreed the call is recorded and transcribed; null until then. */
+  recording_agreed_at?: string | null;
 }
 
 export interface FacilitatorConfig {
@@ -120,6 +122,8 @@ export interface ConsentRequest {
   invite_token: string;
   invitee_name: string;
   consented: boolean;
+  /** Needed to accept: they agree the call is recorded and transcribed. */
+  recording_agreed?: boolean;
 }
 
 export interface ConsentResponse {

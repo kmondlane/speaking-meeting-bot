@@ -38,7 +38,8 @@ export function DeleteTalk({ talkId, partnerName }: { talkId: string; partnerNam
     <div className="space-y-2 rounded-card border p-4 text-sm">
       <p>
         This deletes the call&apos;s summary, follow-ups, notes and check-ins for you and {partnerName}, and
-        their invite link stops working. You can&apos;t undo it.
+        their invite link stops working. You can&apos;t undo it. It doesn&apos;t delete the recording and
+        transcript MeetingBaas holds; MeetingBaas deletes those on its own schedule.
       </p>
       <div className="flex gap-2">
         <Button variant="destructive" size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate()}>

@@ -1620,8 +1620,9 @@ async def main(
     async def periodic_transcript_save():
         while True:
             await asyncio.sleep(10)  # Save every 10 seconds
-            # Diadi keeps no transcript of a talk: nothing reads one, and
-            # the people in the talk are told none is kept.
+            # Diadi's own server keeps no transcript of a talk: nothing reads
+            # one. MeetingBaas does record and transcribe the call, and the
+            # people in it are told so (core/recording_notice.py).
             if not talk_id:
                 try:
                     save_transcript(bot_id, persona_name, context.messages, memory.as_records())

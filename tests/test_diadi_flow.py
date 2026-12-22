@@ -807,7 +807,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     assert bob.post(f"/talks/{talk_id}/claim", json={"invite_token": "wrong"}).status_code == 403
     consent = bob.post(
         f"/talks/{talk_id}/consent",
-        json={"invite_token": token, "invitee_name": "Bob", "consented": True},
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True},
     )
     assert consent.status_code == 200, consent.text
 

@@ -40,6 +40,8 @@ from app.diadi_models import (
     RememberRequest,
     RememberResponse,
     PauseResumeResponse,
+    RecordingAgreementRequest,
+    RecordingAgreementResponse,
     StartTalkRequest,
     StartTalkResponse,
     Talk,
@@ -183,7 +185,8 @@ async def create_talk(
     Create a new Diadi facilitation talk.
 
     Creates a talk in pending_consent status and generates an invite token
-    for the partner. The creator is implicitly consented.
+    for the partner. The creator is implicitly consented to the facilitator, but
+    still has to agree to the recording before the call can start.
     """
     if request.skip_consent and not is_development():
         raise HTTPException(
@@ -406,7 +409,9 @@ async def get_talk(talk_id: str, client_request: Request):
 
     who = _me(client_request)
     yours = await _renamed_calls(*who)
-    return _as_you_call_them(_public_talk(talk), _role_of(talk, *who), yours.get(talk.id))
+    role = _role_of(talk, *who)
+    shown = _public_talk(talk).model_copy(update={"viewer_role": role})
+    return _as_you_call_them(shown, role, yours.get(talk.id))
 
 
 @router.post(
@@ -449,6 +454,7 @@ async def record_consent(
             invite_token=request.invite_token,
             invitee_name=request.invitee_name,
             consented=request.consented,
+            recording_agreed=request.recording_agreed,
         )
         # A signed-in partner keeps the talk on their account from the start.
         _session_id, account_id = _me(client_request)
@@ -484,6 +490,36 @@ async def record_consent(
 
 
 @router.post(
+    "/talks/{talk_id}/recording-agreement",
+    tags=["talks"],
+    response_model=RecordingAgreementResponse,
+    responses={
+        400: {"description": "The partner hasn't accepted the invite yet"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def agree_to_recording(
+    talk_id: str, body: RecordingAgreementRequest, client_request: Request
+):
+    """You agree that this call is recorded and transcribed. It can't start
+    until both of you have. Each person can only agree for themselves."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    try:
+        agreed_at = await talk_service.agree_to_recording(talk_id, role)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return RecordingAgreementResponse(
+        talk_id=talk_id, role=role, recording_agreed_at=agreed_at
+    )
+
+
+@router.post(
     "/talks/{talk_id}/start",
     tags=["talks"],
     response_model=StartTalkResponse,
@@ -510,6 +546,7 @@ async def start_talk(
 
     Prerequisites:
     - Talk must exist and be in "ready" status (both participants consented)
+    - Both participants agreed that the call is recorded and transcribed
     - A valid meeting URL must be provided
 
     Args:

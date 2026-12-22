@@ -740,6 +740,11 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
         await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
+        # Accepting needs their own agreement to the recording.
+        await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("MeetingBaas")
+        await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
+        await expect(shown(bob.get_by_role("alert").filter(has_text="agree to the recording"))).to_be_visible()
+        await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
@@ -860,6 +865,11 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(alice.get_by_role("link", name=re.compile("Get ready with Diadi"))).to_be_visible(timeout=WAIT)
 
     async def alice_starts():
+        # Alice agrees to the recording too; until then there's no starting.
+        await expect(shown(alice.get_by_text("Almost ready."))).to_be_visible(timeout=20_000)
+        await _midshot(alice, walk, "recording-agreement")
+        await alice.get_by_role("checkbox", name=re.compile("recorded and transcribed")).check()
+        await alice.get_by_role("button", name="Agree", exact=True).click()
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
             lambda r: r.url.endswith(f"/talks/{state['talk_id']}/start")

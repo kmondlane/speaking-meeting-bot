@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight, Link2, Lock, UserRound } from "lucide-react";
+import { ArrowLeft, ChevronRight, Disc, Link2, Lock, UserRound } from "lucide-react";
 import { getAccount, getPreferences, parseError, savePreferences, signOut } from "@/lib/api";
 import type { Preferences } from "@/lib/api/types";
 import { Button } from "@/components/ui/button";
@@ -140,6 +140,14 @@ export default function SettingsPage() {
                 Diadi keeps the messages of the people you bring in, encrypted on its server, and analyses
                 them for you. Only you see the analysis. It also keeps when they call you on WhatsApp,
                 and the notes and links you add about them, which it doesn&apos;t read. Remove someone and Diadi deletes all of it.
+              </p>
+            </div>
+            <div className="flex gap-3 py-3 text-sm">
+              <Disc className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <p>
+                Calls with Diadi are recorded and transcribed by MeetingBaas, the service that brings Diadi
+                into your meeting. You both agree before a call starts. MeetingBaas holds the recording and
+                transcript and deletes them on its own schedule; deleting a call in Diadi doesn&apos;t.
               </p>
             </div>
           </Group>

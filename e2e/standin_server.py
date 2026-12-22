@@ -640,6 +640,7 @@ def main() -> None:
         patch("app.routes.start_pipecat_process", return_value=MagicMock(pid=0)),
         patch("core.process.terminate_process_gracefully", return_value=True),
         patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True),
+        patch("scripts.meetingbaas_api.send_chat_message", return_value=True),
     ]
     inbox_port = os.environ.get("STANDIN_EMAIL_PORT")
     if inbox_port:

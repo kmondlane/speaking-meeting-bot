@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/talks";
 import { parseError } from "@/lib/api";
 import { ConsentForm } from "@/components/talk/consent-form";
+import { RecordingAgreement } from "@/components/talk/recording-agreement";
 import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
 import { Button } from "@/components/ui/button";
@@ -91,6 +92,8 @@ export default function InvitePage() {
         invite_token: token,
         invitee_name: inviteeName,
         consented: true,
+        // The form only lets them accept with the box ticked.
+        recording_agreed: true,
       },
     });
   };
@@ -247,6 +250,15 @@ export default function InvitePage() {
               />
             )}
           </div>
+          {/* Accepted before Diadi asked about the recording: it asks now. */}
+          {invitee && !invitee.recording_agreed_at && (
+            <RecordingAgreement
+              talkId={talk.id}
+              inviteToken={token}
+              agreed={false}
+              onAgreed={() => refetch()}
+            />
+          )}
           {talk.status !== "in_progress" && talk.status !== "paused" && (
             <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
           )}

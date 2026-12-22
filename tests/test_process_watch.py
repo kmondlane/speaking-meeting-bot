@@ -224,8 +224,12 @@ async def ready_talk(client) -> str:
             "invite_token": created["invite_token"],
             "invitee_name": "Partner Name",
             "consented": True,
+            "recording_agreed": True,
         },
         headers=HEADERS,
+    )
+    await client.post(
+        f"/talks/{created['id']}/recording-agreement", json={"agreed": True}, headers=HEADERS
     )
     return created["id"]
 

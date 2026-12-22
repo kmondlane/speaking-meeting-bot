@@ -20,6 +20,7 @@ from app.diadi_models import (
     Talk,
     TalkStatus,
 )
+from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
     close_event_connections,
     create_talk as store_create_talk,
@@ -61,7 +62,15 @@ MAX_MEETING_URL_LENGTH = 2000
 # work alongside the name the meeting shows. A bare "facilitator" or "mediator"
 # is left out: people say those about the facilitator, not to it.
 FACILITATOR_WAKE_PHRASES = ["Diadi", "Dyadi", "hey facilitator"]
+RECORDING_NOT_AGREED = (
+    "Both of you have to agree that the call is recorded and transcribed "
+    "before it can start"
+)
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 class TalkService:
@@ -215,6 +224,8 @@ class TalkService:
                     consented=True,  # Test partner auto-consents
                 )
             )
+            for person in participants:
+                person.recording_agreed_at = _now()
             initial_status = TalkStatus.READY
             logger.info(f"Skipping consent for talk {talk_id} (dev mode)")
         else:
@@ -282,6 +293,7 @@ class TalkService:
         invite_token: str,
         invitee_name: str,
         consented: bool,
+        recording_agreed: bool = False,
     ) -> Talk:
         """Record partner consent and transition status if both consented.
 
@@ -290,6 +302,8 @@ class TalkService:
             invite_token: The invite token for verification.
             invitee_name: Name of the invitee.
             consented: Whether the invitee consented.
+            recording_agreed: Whether they agreed that the call is recorded and
+                transcribed. Accepting needs it; declining doesn't.
 
         Returns:
             The updated Talk object.
@@ -305,6 +319,11 @@ class TalkService:
         ):
             raise ValueError("Invalid invite token")
 
+        if consented and not recording_agreed:
+            raise ValueError(
+                "To accept, you have to agree that the call is recorded and "
+                "transcribed. Reload the page if you don't see where."
+            )
         if consented:
             invitee_id = secrets.token_urlsafe(8)
             talk.participants.append(
@@ -313,6 +332,7 @@ class TalkService:
                     name=invitee_name,
                     role="invitee",
                     consented=True,
+                    recording_agreed_at=_now(),
                 )
             )
             # Check if both consented
@@ -326,6 +346,31 @@ class TalkService:
 
         store_update_talk(talk_id, talk)
         return talk
+
+    async def agree_to_recording(self, talk_id: str, role: str) -> str:
+        """Note that one person agrees the call is recorded and transcribed.
+
+        The creator does so on the call's page; the partner when accepting, or
+        here if they accepted before Diadi asked.
+
+        Returns:
+            When they agreed (the first time, if they already had).
+
+        Raises:
+            ValueError: If the talk isn't found or that person isn't in it yet.
+        """
+        talk = await store_get_talk_async(talk_id)
+        if not talk:
+            raise ValueError("Call not found")
+        people = [p for p in talk.participants if p.role == role]
+        if not people:
+            raise ValueError("Accept the invite first")
+        agreed_at = people[0].recording_agreed_at or _now()
+        for person in people:
+            person.recording_agreed_at = person.recording_agreed_at or agreed_at
+        store_update_talk(talk_id, talk)
+        logger.info(f"Talk {talk_id}: the {role} agreed to the recording")
+        return agreed_at
 
     async def start_talk(
         self,
@@ -358,6 +403,8 @@ class TalkService:
             )
         if talk.platform == Platform.DIADI:
             raise ValueError("Diadi platform is coming soon")
+        if not all(p.recording_agreed_at for p in talk.participants):
+            raise ValueError(RECORDING_NOT_AGREED)
 
         meeting_url = meeting_url or talk.meeting_url
         meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
@@ -386,8 +433,10 @@ class TalkService:
             f"Hello, I'm {persona_data.get('name', 'AI Facilitator')}. "
             f"I'm here to help facilitate your conversation about: {talk.goal}"
         )
+        # Someone who came straight from the meeting link hasn't been told it is
+        # recorded. This is said aloud, and MeetingBaas posts it in the chat.
         # It stays quiet until called on, so it has to say how to do that.
-        entry_message = f"{entry_message.rstrip()} {HOW_TO_CALL_ON_IT}"
+        entry_message = f"{entry_message.rstrip()} {RECORDING_NOTICE} {HOW_TO_CALL_ON_IT}"
 
         # Shared text files (chat exports, notes both people added) are
         # background for the facilitator. Private preparation never is.
@@ -445,6 +494,7 @@ class TalkService:
         store_update_talk(talk_id, talk)
         logger.info(f"Talk {talk_id} started successfully")
 
+        forget_people(talk_id)
         # Start time tracking and broadcast initial state
         start_talk_timer(talk_id, talk.duration_minutes)
         start_balance_tracker(talk)
@@ -680,6 +730,7 @@ class TalkService:
         stop_talk_timer(talk_id)
         stop_intervention_engine(talk_id)
         stop_balance_tracker(talk_id)
+        forget_people(talk_id)
 
         # =====================================================================
         # STEP 10: Update talk status to ENDED

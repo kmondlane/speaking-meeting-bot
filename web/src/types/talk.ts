@@ -37,6 +37,8 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** They agreed that the call is recorded and transcribed. */
+  recordingAgreed?: boolean;
 }
 
 export interface FacilitatorConfig {

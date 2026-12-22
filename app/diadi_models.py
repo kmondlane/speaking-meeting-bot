@@ -79,6 +79,13 @@ class Participant(BaseModel):
         default=False,
         description="Whether the participant has consented to AI facilitation",
     )
+    recording_agreed_at: Optional[str] = Field(
+        None,
+        description=(
+            "When they agreed that the call is recorded and transcribed (ISO8601). "
+            "A call can't start until both have"
+        ),
+    )
 
 
 class FacilitatorConfig(BaseModel):
@@ -260,7 +267,7 @@ class Talk(BaseModel):
     viewer_role: Optional[str] = Field(
         None,
         description="In a list of your talks: whether you started it ('creator') or "
-        "were invited ('invitee'). Never stored.",
+        "were invited ('invitee'). Also on a call you open. Never stored.",
     )
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
@@ -464,6 +471,30 @@ class ConsentRequest(BaseModel):
     invite_token: str = Field(..., description="Invitation token from the invite link")
     invitee_name: str = Field(..., max_length=100, description="Name of the invitee")
     consented: bool = Field(..., description="Whether the invitee consents")
+    recording_agreed: bool = Field(
+        False,
+        description=(
+            "Whether the invitee agrees that the call is recorded and "
+            "transcribed. Needed to accept"
+        ),
+    )
+
+
+class RecordingAgreementRequest(BaseModel):
+    """You agree that this call is recorded and transcribed."""
+
+    agreed: Literal[True] = Field(..., description="Only true can be recorded")
+    invite_token: Optional[str] = Field(
+        None, description="For the invited partner: their invite token"
+    )
+
+
+class RecordingAgreementResponse(BaseModel):
+    """Who has agreed that the call is recorded and transcribed."""
+
+    talk_id: str
+    role: str = Field(..., description="Your role: 'creator' or 'invitee'")
+    recording_agreed_at: str
 
 
 class ConsentResponse(BaseModel):

@@ -1,0 +1,132 @@
+"use client";
+
+import * as React from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Check, Disc } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { parseError } from "@/lib/api";
+import { agreeToRecording } from "@/lib/api/talks";
+import { cn } from "@/lib/utils";
+
+/**
+ * What happens to a call's recording. Say only what is so: MeetingBaas makes
+ * and holds it (docs/diadi-recording.md), and how long it keeps it depends on
+ * our plan there, so no number of days is given here.
+ */
+export function RecordingFacts({ className }: { className?: string }) {
+  return (
+    <div className={cn("space-y-2 text-sm text-muted-foreground", className)} data-testid="recording-facts">
+      <p className="flex items-center gap-2 font-medium text-foreground">
+        <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
+        This call is recorded and transcribed
+      </p>
+      <p>
+        MeetingBaas, the service that brings Diadi into your meeting, records the picture and sound and
+        has what is said transcribed. It holds the recording and transcript; Diadi&apos;s own server doesn&apos;t. The
+        people who run Diadi can open them.
+      </p>
+      <p>
+        MeetingBaas deletes them on its own schedule. Deleting the call in Diadi doesn&apos;t delete them.
+      </p>
+    </div>
+  );
+}
+
+/** The box you tick yourself: it never starts ticked. */
+export function RecordingCheckbox({
+  checked,
+  onChange,
+  disabled,
+  describedBy,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  describedBy?: string;
+}) {
+  const id = React.useId();
+  return (
+    // The real checkbox is a 44x44 tap target laid, unseen, over the 20px box drawn beside it.
+    <div className="relative flex items-start gap-3 text-left">
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={describedBy}
+        onChange={(event) => onChange(event.target.checked)}
+        className="peer absolute -left-3 -top-2.5 z-10 h-11 w-11 cursor-pointer opacity-0"
+      />
+      <span
+        aria-hidden="true"
+        className={cn(
+          "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-sm border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2",
+          checked ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground bg-background",
+        )}
+      >
+        {checked && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
+      </span>
+      <label htmlFor={id} className="cursor-pointer text-sm">
+        I agree that this call is recorded and transcribed. If anyone else will join, I&apos;ll tell them
+        first.
+      </label>
+    </div>
+  );
+}
+
+/**
+ * One person's agreement to the recording, before the call can start: the
+ * person who set the call up, or a partner who accepted before Diadi asked.
+ */
+export function RecordingAgreement({
+  talkId,
+  inviteToken,
+  agreed,
+  onAgreed,
+}: {
+  talkId: string;
+  inviteToken?: string;
+  agreed: boolean;
+  onAgreed: () => void;
+}) {
+  const [ticked, setTicked] = React.useState(false);
+  const agree = useMutation({
+    mutationFn: () => agreeToRecording(talkId, inviteToken),
+    onSuccess: onAgreed,
+  });
+  const done = agreed || agree.isSuccess;
+
+  return (
+    <section
+      aria-label="Recording"
+      className="space-y-4 rounded-card border bg-card p-4 text-left"
+      data-testid="recording-agreement"
+    >
+      <RecordingFacts />
+      {done ? (
+        <p className="flex items-center gap-2 text-sm" role="status">
+          <Check className="h-4 w-4 text-status-active" aria-hidden="true" />
+          You&apos;ve agreed to this.
+        </p>
+      ) : (
+        <>
+          <RecordingCheckbox checked={ticked} onChange={setTicked} disabled={agree.isPending} />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!ticked || agree.isPending}
+            onClick={() => agree.mutate()}
+          >
+            Agree
+          </Button>
+          <p className="text-xs text-muted-foreground">The call can&apos;t start until you both agree.</p>
+        </>
+      )}
+      {agree.isError && (
+        <p role="alert" className="text-sm text-status-error">
+          {parseError(agree.error).message}
+        </p>
+      )}
+    </section>
+  );
+}

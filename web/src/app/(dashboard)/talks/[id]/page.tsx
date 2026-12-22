@@ -16,7 +16,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, startTalk, getTalkSummary } from '@/lib/api/talks';
 import { TalkPrep } from '@/components/prep/talk-prep';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
+import { RecordingAgreement } from '@/components/talk/recording-agreement';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Talk as ApiTalk, TalkSummary as ApiTalkSummary } from '@/lib/api/types';
 import type { Talk, TalkStatus, TalkSummary } from '@/types/talk';
@@ -56,6 +58,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
       name: p.name,
       role: p.role,
       consented: p.consented,
+      recordingAgreed: !!p.recording_agreed_at,
     })),
     facilitator: {
       persona: apiTalk.facilitator.persona,
@@ -71,6 +74,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     inviteToken: apiTalk.invite_token,
     botId: apiTalk.bot_id,
     clientId: apiTalk.client_id,
+    viewerRole: apiTalk.viewer_role ?? undefined,
     rememberedBy: apiTalk.remembered_by ?? [],
   };
 }
@@ -129,7 +133,9 @@ function getInviteLink(inviteToken: string): string {
 function createReadinessItems(
   partnerHasConsented: boolean,
   platform: string,
-  meetingUrl: string | undefined
+  meetingUrl: string | undefined,
+  youAgreed: boolean,
+  otherAgreed: boolean
 ): ReadinessItem[] {
   // Only what Diadi can actually check before the talk. The facilitator
   // joins the meeting when you start, so it isn't listed as ready here.
@@ -139,6 +145,16 @@ function createReadinessItems(
       label: 'Partner',
       status: partnerHasConsented ? 'ready' : 'pending',
       detail: partnerHasConsented ? 'Accepted the invite' : "Hasn't accepted yet",
+    },
+    {
+      id: 'recording',
+      label: 'Recording',
+      status: youAgreed && otherAgreed ? 'ready' : 'pending',
+      detail: !youAgreed
+        ? "You haven't agreed yet"
+        : otherAgreed
+          ? 'You both agreed'
+          : "Your partner hasn't agreed yet",
     },
   ];
   if (platform !== 'diadi') {
@@ -196,9 +212,11 @@ function PreTalkView({
   onStartTalk,
   isStarting,
   startError,
+  onAgreed,
 }: {
   talk: Talk;
   onStartTalk: () => void;
+  onAgreed: () => void;
   isStarting: boolean;
   startError: string | null;
 }) {
@@ -213,14 +231,25 @@ function PreTalkView({
   const canStart = talk.status === 'ready';
 
   // Create readiness items
-  const readinessItems = createReadinessItems(partner.hasConsented, talk.platform, talk.meetingUrl);
+  // The invited person can open this page too, once the call is on their account.
+  const yourRole = talk.viewerRole ?? 'creator';
+  const agreed = (yours: boolean) =>
+    talk.participants.some((p) => (p.role === yourRole) === yours && p.recordingAgreed);
+  const youAgreed = agreed(true);
+  const readinessItems = createReadinessItems(
+    partner.hasConsented,
+    talk.platform,
+    talk.meetingUrl,
+    youAgreed,
+    agreed(false)
+  );
 
   return (
     <div className="page page-wide">
       <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Setup</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
-          ? 'Ready to begin facilitation'
+          ? 'Your partner has accepted'
           : 'Waiting for your partner to join'}
       </p>
 
@@ -232,6 +261,8 @@ function PreTalkView({
 
       {/* On a laptop: starting the call stays in view beside getting ready for it. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
+        {!youAgreed && <RecordingAgreement talkId={talk.id} agreed={false} onAgreed={onAgreed} />}
         <WaitingRoom
           partnerName={partner.name}
           partnerId={talk.partnerId}
@@ -242,8 +273,10 @@ function PreTalkView({
           goal={talk.goal}
           onStartSession={canStart ? onStartTalk : undefined}
           isStarting={isStarting}
-          className="min-w-0 max-w-none lg:sticky lg:top-10"
+          className="min-w-0 max-w-none"
         />
+        {youAgreed && <RecordingAgreement talkId={talk.id} agreed onAgreed={onAgreed} />}
+        </div>
 
         <div className="min-w-0 space-y-6">
           <TalkPrep talkId={talk.id} partnerName={partner.name} />
@@ -615,9 +648,9 @@ export default function TalkDetailPage() {
 
   // Render based on talk status
   const statusViews: Record<TalkStatus, JSX.Element> = {
-    draft: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
-    pending_consent: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
-    ready: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
+    draft: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    pending_consent: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    ready: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
     in_progress: <TalkDetailSkeleton />, // Will redirect via useEffect
     paused: <TalkDetailSkeleton />, // Will redirect via useEffect
     ended: (

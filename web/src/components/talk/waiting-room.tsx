@@ -212,10 +212,10 @@ export function WaitingRoom({
         {/* Headline */}
         <div className="space-y-2">
           <h2 className="text-2xl font-serif font-medium">
-            {partnerReady ? "You are Ready." : `Waiting for ${partnerName}...`}
+            {!partnerReady ? `Waiting for ${partnerName}...` : canStart ? "You are Ready." : "Almost ready."}
           </h2>
           <p className="text-sm text-muted-foreground uppercase tracking-wider">
-            {partnerReady ? "READY TO BEGIN" : "WAITING FOR YOUR PARTNER"}
+            {!partnerReady ? "WAITING FOR YOUR PARTNER" : canStart ? "READY TO BEGIN" : "SOMETHING IS LEFT TO DO"}
           </p>
         </div>
 
@@ -304,11 +304,13 @@ export function WaitingRoom({
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-3xl font-serif">
-              {partnerReady ? "You are Ready." : `Waiting for ${partnerName}...`}
+              {!partnerReady ? `Waiting for ${partnerName}...` : canStart ? "You are Ready." : "Almost ready."}
             </CardTitle>
             <CardDescription className="text-base">
               {partnerReady
-                ? "Both participants are ready. You can start the facilitated call."
+                ? canStart
+                  ? "Both participants are ready. You can start the facilitated call."
+                  : "You can start the call once everything below is done."
                 : `${partnerName} hasn't accepted the invite yet. You can send them the invite link again.`}
             </CardDescription>
           </CardHeader>

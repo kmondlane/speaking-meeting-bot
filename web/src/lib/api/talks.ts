@@ -41,6 +41,14 @@ export function recordConsent(talkId: string, data: ConsentRequest): Promise<Con
   return apiRequest<ConsentResponse>(talkPath(talkId, "/consent"), { method: "POST", body: data });
 }
 
+/** You agree the call is recorded and transcribed. The partner passes their invite token. */
+export function agreeToRecording(talkId: string, inviteToken?: string): Promise<void> {
+  return apiRequest<void>(talkPath(talkId, "/recording-agreement"), {
+    method: "POST",
+    body: { agreed: true, invite_token: inviteToken },
+  });
+}
+
 export function startTalk(
   talkId: string,
   request: StartTalkRequest = {},

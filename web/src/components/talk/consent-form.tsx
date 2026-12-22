@@ -13,6 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Shield, Eye, Pause, Lock } from "lucide-react";
+import { RecordingCheckbox, RecordingFacts } from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
 
@@ -51,13 +52,22 @@ export function ConsentForm({
   const nameId = `invitee-name-${fieldId}`;
   const errorId = `name-error-${fieldId}`;
   const [error, setError] = React.useState("");
+  const [recordingAgreed, setRecordingAgreed] = React.useState(false);
+  const [recordingError, setRecordingError] = React.useState("");
+  const recordingErrorId = `recording-error-${fieldId}`;
 
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setRecordingError("");
 
     if (!inviteeName.trim()) {
       setError("Please enter your name to continue");
+      return;
+    }
+
+    if (!recordingAgreed) {
+      setRecordingError("To accept, tick the box to agree to the recording. If you don't agree, you can decline.");
       return;
     }
 
@@ -202,22 +212,26 @@ export function ConsentForm({
               </li>
               <li className="flex items-start gap-2">
                 <Pause className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>Either can pause anytime</span>
+                <span>
+                  Either of you can pause Diadi anytime. Pausing doesn&apos;t stop the recording; ending the
+                  call in Diadi does.
+                </span>
               </li>
               <li className="flex items-start gap-2">
                 <Lock className="h-4 w-4 mt-0.5 shrink-0" />
                 <span>
-                  Diadi keeps no transcript. It keeps the call&apos;s details and an AI summary until
-                  the call is deleted.
+                  Diadi&apos;s own server keeps the call&apos;s details and an AI summary until the call is
+                  deleted.
                 </span>
               </li>
             </ul>
           </div>
 
-          {/* What happens to the audio */}
+          <RecordingFacts className="rounded-lg border border-border p-4" />
+
+          {/* What else happens to the audio */}
           <p className="text-xs text-muted-foreground text-center">
-            To listen, the facilitator&apos;s audio passes through the meeting service and AI
-            providers.
+            For Diadi to listen and speak, the call&apos;s sound also goes to AI providers.
           </p>
 
           {/* Name Input */}
@@ -236,6 +250,21 @@ export function ConsentForm({
               {error && (
                 <p id={errorId} className="text-sm text-destructive">
                   {error}
+                </p>
+              )}
+            </div>
+
+            {/* Agreeing to the recording is its own choice, never ticked for you */}
+            <div className="space-y-2">
+              <RecordingCheckbox
+                checked={recordingAgreed}
+                onChange={setRecordingAgreed}
+                disabled={isSubmitting}
+                describedBy={recordingError ? recordingErrorId : undefined}
+              />
+              {recordingError && (
+                <p id={recordingErrorId} role="alert" className="text-sm text-destructive">
+                  {recordingError}
                 </p>
               )}
             </div>
