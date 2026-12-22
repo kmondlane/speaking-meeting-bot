@@ -9,7 +9,7 @@ import { getActivity, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
-import { countsOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
+import { countsOf, filesOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
 /** A busier day's leaf is bigger. */
 const SIZES = [0, 0.52, 0.68, 0.84, 1] as const;
@@ -99,7 +99,8 @@ const MOVES: Record<string, number> = {
 
 /** What a day's button says to a screen reader: all that the tip shows. */
 function said(day: Day): string {
-  const counts = `${longDate(day.date)}: ${countsOf(day)}`;
+  const files = filesOf(day.media);
+  const counts = `${longDate(day.date)}: ${countsOf(day)}${files ? `, with ${files}` : ""}`;
   if (day.level === 0) return counts;
   const { name, people } = toneOf(day);
   return `${counts}. ${name}${people ? `: ${people}` : ""}`;
@@ -191,6 +192,7 @@ const Days = React.memo(function Days({
 /** What a day was, and with it the key: what its leaf's shape and size mean. */
 function DayTip({ day }: { day: Day }) {
   const { name, people } = toneOf(day);
+  const files = filesOf(day.media);
   return (
     <>
       <span className="block text-xs text-[#4A5148]">{longDate(day.date)}</span>
@@ -204,6 +206,7 @@ function DayTip({ day }: { day: Day }) {
           <span className="h-2.5 w-2.5 rounded-full" style={{ background: GOLD }} />
         )}
       </span>
+      {files && <span className="block text-xs text-[#4A5148]">With {files}</span>}
       {day.level > 0 && (
         <span className="mt-2.5 block border-t border-[#CBD7C3] pt-2.5 text-[11px] leading-tight text-[#4A5148]">
           <span className="grid grid-cols-4 gap-1">

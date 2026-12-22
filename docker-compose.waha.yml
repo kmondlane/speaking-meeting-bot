@@ -34,7 +34,7 @@ services:
       # "message" is only what comes in. call.received puts calls from people
       # whose chats are kept on their timelines.
       WHATSAPP_HOOK_URL: http://host.docker.internal:7014/whatsapp/webhook
-      WHATSAPP_HOOK_EVENTS: message.any,call.received
+      WHATSAPP_HOOK_EVENTS: message.any,message.reaction,call.received
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_KEY:?Set WAHA_WEBHOOK_HMAC_KEY in .env}
     extra_hosts:
       # Lets WAHA reach the backend on this machine (Linux needs this line;

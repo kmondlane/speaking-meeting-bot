@@ -18,7 +18,9 @@ the owner alone.
 What goes in:
 
 - each person's row (name, relationship, tags: the circles of the wreath);
-- how many messages are kept and the newest one, as live sync keeps them;
+- how many messages are kept, how many hold a file, and the newest one, as
+  live sync keeps them;
+- how many reactions are kept, and the newest (core/chat_reactions.py);
 - where the chat's import stands, and whether it counts as current
   (core/health.py:is_current), which lapses when the phone stops answering;
 - open points hidden or marked (chat_suggestion_marks), which change what
@@ -65,7 +67,7 @@ async def stamp(
     queries = (
         f"SELECT id, name, relationship_context, tags, updated_at FROM partners "
         f"WHERE id IN ({marks}) ORDER BY id",
-        f"SELECT partner_id, COUNT(*), MAX(sent_at) FROM chat_messages "
+        "SELECT partner_id, COUNT(*), MAX(sent_at), COUNT(NULLIF(media, '')) FROM chat_messages "
         f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
         f"SELECT partner_id, status, messages, newest_at FROM chat_imports "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id",
@@ -73,6 +75,8 @@ async def stamp(
         f"body IS NOT NULL FROM chat_analyses WHERE partner_id IN ({marks}) "
         f"ORDER BY partner_id",
         f"SELECT partner_id, COUNT(*), MAX(at) FROM whatsapp_calls "
+        f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
+        "SELECT partner_id, COUNT(*), COUNT(emoji), MAX(at) FROM chat_reactions "
         f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
         f"SELECT partner_id, suggestion_id, action FROM chat_suggestion_marks "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id, suggestion_id, action",

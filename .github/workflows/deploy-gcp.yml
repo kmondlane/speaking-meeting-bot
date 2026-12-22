@@ -6,8 +6,6 @@ on:
   push:
     branches:
       - production
-      # The old name, until `production` replaces it.
-      - gcp-deployment
 
 concurrency:
   group: deploy-production

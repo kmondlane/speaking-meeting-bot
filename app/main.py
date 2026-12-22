@@ -239,6 +239,7 @@ def create_app() -> FastAPI:
         # Imports a stopped server left half-way can't finish: say so.
         if not chat_store._tasks:
             await chat_store.fail_orphaned_imports()
+        await chat_store.fill_media()
         live_sync.start()
 
     @app.on_event("shutdown")

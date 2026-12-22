@@ -1,8 +1,10 @@
-import type { ActivityDay, DayTone } from "@/lib/api/types";
+import type { ActivityDay, DayTone, MediaKind } from "@/lib/api/types";
 
 export interface Day {
   date: Date;
   messages: number;
+  media: ActivityDay["media"];
+  reactions: number;
   calls: number;
   /** How things stood that day, on average; null when Diadi can't say. */
   tone: DayTone | null;
@@ -22,32 +24,74 @@ function keyOf(d: Date): string {
 /**
  * Every one of the past 90 days, oldest first, up to today. How busy a
  * day was is measured against your own active days, in quarters, so a quiet
- * life and a busy one both show their shape.
+ * life and a busy one both show their shape. Messages and calls make it: a
+ * photo is one of the messages already, and a reaction is too slight to count
+ * as one, so a day with nothing else is the smallest there is.
  */
 export function recentDays(active: ActivityDay[], today: Date): Day[] {
   const kept = new Map(active.map((day) => [day.date, day]));
-  const totals = active.map((day) => day.messages + day.calls).sort((a, b) => a - b);
+  const totals = active
+    .map((day) => day.messages + day.calls)
+    .filter((total) => total > 0)
+    .sort((a, b) => a - b);
   const cuts = [0.25, 0.5, 0.75].map((q) => totals[Math.floor(q * (totals.length - 1))] ?? 0);
   const days: Day[] = [];
   for (let ago = DAYS - 1; ago >= 0; ago--) {
     // By the calendar, not by hours, so a clock change skips no day.
     const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ago);
-    const { messages = 0, calls = 0, tone = null, standing = {} } = kept.get(keyOf(date)) ?? {};
+    const {
+      messages = 0,
+      media = {},
+      reactions = 0,
+      calls = 0,
+      tone = null,
+      standing = {},
+    } = kept.get(keyOf(date)) ?? {};
     const total = messages + calls;
-    const level = total === 0 ? 0 : 1 + cuts.filter((cut) => total > cut).length;
-    days.push({ date, messages, calls, tone, standing, level: level as Day["level"] });
+    const level =
+      total + reactions === 0 ? 0 : 1 + (total && cuts.filter((cut) => total > cut).length);
+    days.push({
+      date,
+      messages,
+      media,
+      reactions,
+      calls,
+      tone,
+      standing,
+      level: level as Day["level"],
+    });
   }
   return days;
 }
 
-function plural(n: number, one: string): string {
+/** Each kind of file, as one of them is called. In the order they're shown. */
+export const MEDIA: readonly { kind: MediaKind; one: string }[] = [
+  { kind: "image", one: "photo" },
+  { kind: "video", one: "video" },
+  { kind: "voice", one: "voice note" },
+  { kind: "sticker", one: "sticker" },
+  { kind: "document", one: "document" },
+  { kind: "other", one: "other file" },
+];
+
+/** "3 photos, 1 voice note", or "" when there were none. */
+export function filesOf(media: Partial<Record<MediaKind, number>>): string {
+  return MEDIA.flatMap(({ kind, one }) => (media[kind] ? [plural(media[kind], one)] : [])).join(", ");
+}
+
+export function plural(n: number, one: string): string {
   return `${n.toLocaleString()} ${one}${n === 1 ? "" : "s"}`;
 }
 
-/** "12 messages, 1 call", or "No messages or calls". */
-export function countsOf({ messages, calls }: { messages: number; calls: number }): string {
+/** "12 messages, 2 reactions, 1 call", or "No messages or calls". */
+export function countsOf({
+  messages,
+  reactions,
+  calls,
+}: Pick<Day, "messages" | "reactions" | "calls">): string {
   const parts = [
     ...(messages > 0 ? [plural(messages, "message")] : []),
+    ...(reactions > 0 ? [plural(reactions, "reaction")] : []),
     ...(calls > 0 ? [plural(calls, "call")] : []),
   ];
   return parts.join(", ") || "No messages or calls";

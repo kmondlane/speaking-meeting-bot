@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 from loguru import logger
 
-from core import database, whatsapp_gateway
+from core import chat_media, database, whatsapp_gateway
 from core.diadi_env import is_development
 
 # How much of each chat to read, and how many recent chats to offer: guesses
@@ -93,15 +93,16 @@ def _now() -> str:
 async def save_messages(
     partner_id: str, messages: list[whatsapp_gateway.ChatMessage]
 ) -> int:
-    """Store messages for a partner; ones already stored are skipped."""
+    """Store messages for a partner; ones already stored are skipped, but
+    for the kind of file in them if Diadi hadn't looked before."""
     fernet = _fernet()
     if fernet is None:
         raise RuntimeError("no key to keep messages with")
     db = database.get_db()
     before = db.total_changes
     await db.executemany(
-        "INSERT OR IGNORE INTO chat_messages (partner_id, message_id, from_me, sent_at, body) "
-        "VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO chat_messages "
+        "(partner_id, message_id, from_me, sent_at, body, media) VALUES (?, ?, ?, ?, ?, ?)",
         [
             (
                 partner_id,
@@ -109,40 +110,81 @@ async def save_messages(
                 1 if m.from_me else 0,
                 m.sent_at,
                 fernet.encrypt(m.text.encode()),
+                m.media or "",
             )
             for m in messages
         ],
     )
+    added = db.total_changes - before
+    await db.executemany(
+        "UPDATE chat_messages SET media = ? "
+        "WHERE partner_id = ? AND message_id = ? AND media IS NULL",
+        [(m.media or "", partner_id, m.message_id) for m in messages],
+    )
     await db.commit()
-    return db.total_changes - before
+    return added
+
+
+async def fill_media(partner_id: Optional[str] = None) -> int:
+    """Note the kind of file in messages kept before Diadi looked, from the
+    word kept in its place ("[photo]"). For one partner, once the phone has
+    said what it knows; otherwise for every chat export, which nothing reads
+    again (when the app starts). Each message is opened for this once."""
+    fernet = _fernet()
+    if fernet is None:
+        return 0
+    db = database.get_db()
+    which = "partner_id = ?" if partner_id else "substr(message_id, 1, 2) = 'x_'"
+    cursor = await db.execute(
+        f"SELECT partner_id, message_id, body FROM chat_messages WHERE media IS NULL AND {which}",
+        (partner_id,) if partner_id else (),
+    )
+    found = []
+    for owner, message_id, body in await cursor.fetchall():
+        try:
+            text = fernet.decrypt(bytes(body)).decode()
+        except Exception:
+            continue  # kept with another key
+        found.append((chat_media.kind_of_text(text) or "", owner, message_id))
+    await db.executemany(
+        "UPDATE chat_messages SET media = ? WHERE partner_id = ? AND message_id = ?", found
+    )
+    await db.commit()
+    return len(found)
 
 
 async def messages_for(partner_id: str) -> list[dict[str, Any]]:
-    """A partner's messages, oldest first, decrypted."""
+    """A partner's messages, oldest first, decrypted. "media" is the kind of
+    file in one, or None; the text never says it (core/chat_media.py), since
+    this is where the model's prompts get their messages."""
     fernet = _fernet()
     if fernet is None:
         return []
     db = database.get_db()
     cursor = await db.execute(
-        "SELECT message_id, from_me, sent_at, body FROM chat_messages "
+        "SELECT message_id, from_me, sent_at, body, media FROM chat_messages "
         "WHERE partner_id = ? ORDER BY sent_at",
         (partner_id,),
     )
     # The same message can arrive from the linked phone and from an export
-    # (ids starting "x_"). Per minute, side and words, keep as many as the
-    # source with more has: "ok" sent twice stays two, but the phone's copy
-    # and the export's copy of one message are one.
+    # (ids starting "x_"), which may name a file differently or not at all.
+    # Per minute, side and words, keep as many as the source with more has: "ok"
+    # sent twice stays two, but the phone's copy and the export's copy of one
+    # message are one.
     groups: dict[tuple, dict[bool, list]] = {}
-    for message_id, from_me, sent_at, body in await cursor.fetchall():
+    for message_id, from_me, sent_at, body, media in await cursor.fetchall():
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
             continue  # kept with another key
+        media = chat_media.kind_of_text(text) if media is None else media or None
+        text = chat_media.plain(text, media)
         message = {
             "message_id": message_id,
             "from_me": bool(from_me),
             "sent_at": sent_at,
             "text": text,
+            "media": media,
         }
         same = (sent_at[:16], bool(from_me), text)
         from_export = message_id.startswith("x_")
@@ -171,7 +213,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     db = database.get_db()
     marks = ",".join("?" for _ in partner_ids)
     cursor = await db.execute(
-        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at "
+        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at, detailed "
         f"FROM chat_imports WHERE partner_id IN ({marks})",
         partner_ids,
     )
@@ -184,6 +226,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
         "error",
         "started_at",
         "finished_at",
+        "detailed",
     )
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
@@ -214,7 +257,8 @@ async def words_left_out(account_id: Optional[str]) -> list[str]:
 def _left_out(text: str, words: list[str]) -> bool:
     """Whether a word starts any word of the text: "loan" leaves out "loans",
     but "hi" doesn't leave out "this" or "which"."""
-    lowered = text.lower()
+    # The word kept in place of a file isn't the person's: "photo" leaves out no photo.
+    lowered = chat_media.plain(text, chat_media.kind_of_text(text)).lower()
     return any(re.search(r"(?<!\w)" + re.escape(word), lowered) for word in words)
 
 
@@ -259,7 +303,10 @@ async def set_words_left_out(account_id: str, words: list[str]) -> int:
         if doomed:
             # Count messages as the person sees them: one kept from both the
             # phone and an export is one message, though two rows.
+            from core import chat_reactions
+
             before = len(await messages_for(partner_id))
+            await chat_reactions.drop(partner_id, [m for _, m in doomed])
             await db.executemany(
                 "DELETE FROM chat_messages WHERE partner_id = ? AND message_id = ?",
                 doomed,
@@ -301,6 +348,7 @@ async def purge(partner_id: str) -> None:
     live_sync.forget(partner_id)
     db = database.get_db()
     await db.execute("DELETE FROM chat_messages WHERE partner_id = ?", (partner_id,))
+    await db.execute("DELETE FROM chat_reactions WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM chat_imports WHERE partner_id = ?", (partner_id,))
     await db.execute("DELETE FROM whatsapp_calls WHERE partner_id = ?", (partner_id,))
     await db.commit()
@@ -312,17 +360,28 @@ async def purge(partner_id: str) -> None:
     await database.clear_suggested_relationship(partner_id, _now())
 
 
-async def keep(partner_id: str, messages: list[whatsapp_gateway.ChatMessage]) -> bool:
-    """Save messages and the summary, unless the partner was removed
-    meanwhile: then nothing is left behind. False when they're gone."""
+async def keep(
+    partner_id: str, messages: list[whatsapp_gateway.ChatMessage], in_full: bool = False
+) -> bool:
+    """Save messages, the reactions they came with and the summary, unless the
+    partner was removed meanwhile: then nothing is left behind. False when
+    they're gone. `in_full` says this was all the phone has of the chat."""
+    from core import chat_reactions
+
     if not await _partner_exists(partner_id):
         await purge(partner_id)
         return False
     words = await words_left_out(await _owner_account(partner_id))
     if words:
+        left_out = [m.message_id for m in messages if _left_out(m.text, words)]
         messages = [m for m in messages if not _left_out(m.text, words)]
+        await chat_reactions.drop(partner_id, left_out)
     await save_messages(partner_id, messages)
-    await summarise(partner_id)
+    if in_full:
+        await fill_media(partner_id)
+    await summarise(partner_id, **({"detailed": 1} if in_full else {}))
+    # After the summary: a reaction is kept only for a chat that is.
+    await chat_reactions.save(partner_id, [r for m in messages for r in m.reactions])
     # Removed while saving: the removal's delete may have run before ours.
     if not await _partner_exists(partner_id):
         await purge(partner_id)
@@ -382,7 +441,7 @@ async def _run_import(partner_id: str, chat_id: str) -> None:
         async with _reading_gate():
             await _set_import(partner_id, status="reading")
             messages = await gateway.chat_messages(chat_id, MESSAGES_PER_CHAT)
-            kept = await keep(partner_id, messages)
+            kept = await keep(partner_id, messages, in_full=True)
         if kept:
             await read_now(partner_id)
     except Exception as exc:  # the person sees "couldn't read", never the details

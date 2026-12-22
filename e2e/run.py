@@ -618,6 +618,20 @@ def whatsapp_call(chat_id: str, video: bool = False) -> dict:
         return json.loads(r.read())
 
 
+def whatsapp_reaction(
+    chat_id: str, message_id: str, emoji: str, at: int, from_me: bool = False
+) -> dict:
+    """Someone reacts to a message on WhatsApp; an empty emoji takes it back."""
+    ask = urllib.request.Request(
+        f"{WAHA}/_standin/incoming",
+        data=json.dumps({"chat_id": chat_id, "phone": chat_id.split("@")[0], "react_to": message_id,
+                         "emoji": emoji, "from_me": from_me, "timestamp": at}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(ask, timeout=15) as r:
+        return json.loads(r.read())
+
+
 def waha_calls(op: str) -> list:
     """What Diadi asked of the stand-in WhatsApp gateway, oldest first."""
     import json as _json
@@ -1692,6 +1706,27 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_text("Last synced just now")).to_be_visible(timeout=WAIT)
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
+
+        # Dana's photo is counted, not opened, and so is each reaction; one
+        # taken back isn't.
+        dana = "15550100021@c.us"
+        shared = alice.get_by_test_id("chat-shared")
+        await expect(shared.get_by_role("row", name=re.compile("^Photos 0 1$"))).to_be_visible(timeout=WAIT)
+        await expect(shared.get_by_role("row", name=re.compile("^Reactions"))).to_have_count(0)
+        for ask, outcome in (
+            ((dana, "d2", "\U0001f602", 1741863700), "reaction kept"),
+            ((dana, "d3", "\u2764\ufe0f", 1765900100, True), "reaction kept"),
+            ((dana, "d1", "\U0001f44d", 1741860100, True), "reaction kept"),
+            ((dana, "d1", "", 1741860200, True), "reaction taken back"),
+        ):
+            answer = whatsapp_reaction(*ask)
+            assert answer.get("outcome") == outcome, answer
+        await alice.reload()
+        await expect(shared.get_by_role("row", name=re.compile("^Reactions 1 1$"))).to_be_visible(timeout=WAIT)
+        await assert_readable(shared.get_by_role("row", name=re.compile("^Reactions")))
+        await shared.get_by_text("Day by day").click()
+        await expect(shared.get_by_text("Dana: 1 photo")).to_be_visible()
+        await _midshot(alice, walk, "shared-counts")
 
         # The export is read in a browser set to a zone whose clocks have
         # changed between Dana's March messages and today, whatever zone this

@@ -39,6 +39,8 @@ from urllib.parse import quote, urlsplit
 
 from loguru import logger
 
+from core import chat_media
+
 # Reading chats can be slow: for a few minutes after a phone is linked, WAHA
 # is busy taking in the phone's history and a chat list can take well over
 # the usual 15 seconds on a small machine.
@@ -103,14 +105,28 @@ class Contact:
 
 
 @dataclass
+class Reaction:
+    """One person's emoji on one message; None once they took it back."""
+
+    message_id: str
+    from_me: bool
+    emoji: Optional[str]
+    at: str
+
+
+@dataclass
 class ChatMessage:
     """One message from a chat: text only. Media is kept as a word in
-    brackets, like "[photo]", and never downloaded."""
+    brackets, like "[photo]", and never downloaded. `media` is its kind
+    (core/chat_media.py), also when the text is its caption."""
 
     message_id: str
     from_me: bool
     sent_at: str
     text: str
+    media: Optional[str] = None
+    # Those the message already had in the phone's history.
+    reactions: List[Reaction] = field(default_factory=list)
 
 
 @dataclass
@@ -380,15 +396,58 @@ def _chat_from(entry: Any) -> Optional[ChatSummary]:
     return ChatSummary(chat_id=chat_id, name=name.strip()[:100], last_at=last_at)
 
 
-_MEDIA_WORDS = {
-    "image": "[photo]",
-    "video": "[video]",
-    "audio": "[voice message]",
-    "ptt": "[voice message]",
-    "document": "[document]",
-    "sticker": "[sticker]",
-    "location": "[location]",
+# For an engine that names the type; GOWS doesn't (core/chat_media.py).
+_MEDIA_TYPES = {
+    "image": "image",
+    "video": "video",
+    "audio": "other",
+    "ptt": "voice",
+    "document": "document",
+    "sticker": "sticker",
 }
+
+
+def _raw(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """The message as the engine had it from WhatsApp."""
+    raw = entry.get("_data")
+    return raw if isinstance(raw, dict) else {}
+
+
+def _media_kind(entry: Dict[str, Any]) -> Optional[str]:
+    kind = chat_media.kind_in(_raw(entry).get("Message"))
+    kind = kind or _MEDIA_TYPES.get(str(entry.get("type") or "").lower())
+    return kind or ("other" if entry.get("hasMedia") else None)
+
+
+def reaction(message_id: str, from_me: bool, text: Optional[str], at: str) -> Reaction:
+    """As kept: the time always to the millisecond, so times sort as text."""
+    from datetime import datetime
+
+    when = datetime.fromisoformat(at).isoformat(timespec="milliseconds")
+    return Reaction(message_id, from_me, (text or "").strip()[:32] or None, when)
+
+
+def _reactions_in(entry: Dict[str, Any], message_id: str) -> List[Reaction]:
+    """The reactions a message had when the phone's history reached the
+    gateway. GOWS keeps WhatsApp's own record of such a message in
+    _data.SourceWebMsg; messages that arrived later have none."""
+    source = _raw(entry).get("SourceWebMsg")
+    if not isinstance(source, dict) or not isinstance(source.get("reactions"), list):
+        return []
+    key = source.get("key")
+    own = key.get("ID") if isinstance(key, dict) else None
+    out = []
+    for item in source["reactions"]:
+        if not isinstance(item, dict) or not isinstance(item.get("key"), dict):
+            continue
+        # The key is the reaction's own, so it says who reacted. One that
+        # names the message instead can't say, and Diadi doesn't guess.
+        if own and item["key"].get("ID") == own:
+            continue
+        at, text = _iso_from_timestamp(item.get("senderTimestampMS")), item.get("text")
+        if at and (text is None or isinstance(text, str)):
+            out.append(reaction(message_id, bool(item["key"].get("fromMe")), text, at))
+    return out
 
 
 def _message_from(entry: Any) -> Optional[ChatMessage]:
@@ -399,15 +458,21 @@ def _message_from(entry: Any) -> Optional[ChatMessage]:
     if not message_id or not sent_at:
         return None
     text = entry.get("body")
+    media = _media_kind(entry)
     if not isinstance(text, str) or not text.strip():
-        if not entry.get("hasMedia") and not entry.get("type"):
+        if media:
+            text = chat_media.WORDS[media]
+        elif entry.get("type"):
+            text = "[location]" if entry["type"] == "location" else chat_media.PLAIN
+        else:
             return None
-        text = _MEDIA_WORDS.get(str(entry.get("type") or "").lower(), "[attachment]")
     return ChatMessage(
         message_id=message_id[:200],
         from_me=bool(entry.get("fromMe")),
         sent_at=sent_at,
         text=text[:10_000],
+        media=media,
+        reactions=_reactions_in(entry, message_id[:200]),
     )
 
 

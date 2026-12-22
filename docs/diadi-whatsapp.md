@@ -125,10 +125,11 @@ backend over HTTPS. Set on the backend: `WAHA_URL` (WAHA's address),
 `WAHA_SESSION`, `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` and
 `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES`. On WAHA, set `WHATSAPP_HOOK_URL` to
 `https://<backend address>/whatsapp/webhook`,
-`WHATSAPP_HOOK_EVENTS=message.any,call.received` (so Diadi hears about messages the owner
+`WHATSAPP_HOOK_EVENTS=message.any,message.reaction,call.received` (so Diadi hears about messages the owner
 writes as well as ones coming in; with plain `message`, the owner's own
 messages reach kept chats at the next sweep, see "Live sync" below; without
-`call.received`, no calls are kept, see "Calls") and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
+`call.received`, no calls are kept, see "Calls"; without `message.reaction`, no
+new reactions are, see "Reactions") and `WHATSAPP_HOOK_HMAC_KEY` to the same value as `WAHA_WEBHOOK_HMAC_KEY`.
 Keep WAHA's dashboard and API off the open internet, or behind its API key
 and dashboard password at the very least.
 
@@ -189,7 +190,47 @@ time (`core/live_sync.py`):
   an active chat costs up to six reads an hour while it is active.
 
 Production's WAHA VM has been set to `WHATSAPP_HOOK_EVENTS=message.any` since
-2026-12-18. It doesn't send `call.received` yet, so no calls are kept there.
+2026-12-18. It doesn't send `call.received` or `message.reaction` yet, so no calls
+and no new reactions are kept there.
+
+## Photos, voice notes and other files
+
+Diadi counts the files in a kept chat by kind (photo, video, voice note,
+sticker, document, other), for each person and each day, and never opens one
+(`core/chat_media.py`): chats are read with `downloadMedia=false`. GOWS doesn't
+name the kind, so Diadi takes it from which field of WhatsApp's raw message
+(`_data.Message`) the file is in; nothing else in there is looked at or kept. A
+chat export without media names the kind on an iPhone; an Android one says only
+"<Media omitted>", which counts as "other".
+
+A file is a message like any other, so it already counts in the health status
+and in the size of a day on Home's graph; a day also says how many there were.
+The AI is told only that a message was an "[attachment]", never the kind. A
+caption is text, as before.
+
+## Reactions
+
+Who reacted to which message, with which emoji and when, for both people
+(`core/chat_reactions.py`). One per person and message, as on WhatsApp: a
+changed one replaces the last, and one taken back is no longer shown or
+counted. The emoji is encrypted like a message, nothing about reactions goes to
+the AI, and forgetting the chat or removing the person removes them.
+
+- **As they happen**: only from the webhook event `message.reaction`. WAHA leaves
+  reactions out of its list of a chat's messages and doesn't send them as
+  `message.any`, so one missed while the event isn't sent is lost.
+- **From before**: when a phone is linked, WhatsApp sends its history, and GOWS
+  2026.11.1 keeps each message's raw record (`_data.SourceWebMsg.reactions`).
+  Diadi reads the reactions the message had at that moment from there. This is
+  from WAHA's source; it isn't in its documentation.
+- Between linking the phone and turning the event on, there is a gap.
+
+In the health status a reaction is contact: it can end a silence, and it answers
+the message it is on. It is never warmth, tension or writing. On Home's graph a
+day says how many there were; a day with nothing else gets the smallest leaf.
+
+A chat brought in before this is read in full once more by the sweep, three chats
+at a time, to count its files and find its old reactions. No AI call is made.
 
 ## Calls
 

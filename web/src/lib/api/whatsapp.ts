@@ -8,6 +8,7 @@ import type {
   WordsSaved,
   ChatExportResult,
   ChatHistory,
+  ChatShared,
   WhatsAppChatList,
   WhatsAppContactList,
   WhatsAppDeploymentStatus,
@@ -102,6 +103,14 @@ export function getWhatsAppImport(): Promise<WhatsAppImportStatus> {
 /** How much of your chat with this person Diadi keeps, and from when. */
 export function getChatHistory(partnerId: string): Promise<ChatHistory> {
   return apiRequest<ChatHistory>(`/partners/${encodeURIComponent(partnerId)}/history`);
+}
+
+/** How many photos, voice notes, reactions and so on each of you sent. */
+export function getChatShared(partnerId: string): Promise<ChatShared> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  return apiRequest<ChatShared>(
+    `/partners/${encodeURIComponent(partnerId)}/history/shared?tz=${encodeURIComponent(tz)}`,
+  );
 }
 
 /** Read this person's chat from the linked phone again. */

@@ -20,3 +20,11 @@ def fresh_rate_limits():
 def no_llm_key_check_over_the_network():
     with mock.patch("app.routes.llm_key_rejected", new=mock.AsyncMock(return_value=False)):
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_voice_check_over_the_network():
+    with mock.patch(
+        "config.cartesia_voices.voice_exists", new=mock.AsyncMock(return_value=None)
+    ):
+        yield

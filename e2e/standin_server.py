@@ -25,7 +25,7 @@ engine. Only the calls that leave the server are replaced:
   /_standin/incoming signs a message event with the webhook key and posts it
   to the backend, as WAHA does when someone writes in the group (or, with
   chat_id, in a one-to-one chat, which live sync then reads again; with call
-  too, they call instead). No real
+  too, they call instead; with react_to, they react to that message). No real
   WhatsApp service is involved.
 
 Run with the project's environment, for example:
@@ -341,7 +341,9 @@ STANDIN_MESSAGES = {
     "15550100021@c.us": [
         {"id": "d1", "timestamp": 1741860000, "fromMe": False, "body": "Are we still on for Sunday?"},
         {"id": "d2", "timestamp": 1741863600, "fromMe": True, "body": "Yes! I'll bring the kids."},
-        {"id": "d3", "timestamp": 1765900000, "fromMe": False, "body": "", "hasMedia": True, "type": "image"},
+        {"id": "d3", "timestamp": 1765900000, "fromMe": False, "body": "", "hasMedia": True,
+         # GOWS gives no type: the kind is in WhatsApp's own record.
+         "_data": {"Message": {"imageMessage": {"mimetype": "image/jpeg"}}}},
     ],
     "15550100022@c.us": [
         {"id": "e1", "timestamp": 1765800000, "fromMe": True, "body": "Can we talk about the rota?"},
@@ -529,7 +531,9 @@ class _Waha(BaseHTTPRequestHandler):
         the event names the chat alone."""
         with self.lock:
             count = len(self.calls)
-        if ask.get("chat_id") and not ask.get("call"):
+        if ask.get("chat_id") and ask.get("react_to"):
+            ask = dict(ask, group_id=ask["chat_id"], text="")
+        elif ask.get("chat_id") and not ask.get("call"):
             ask = dict(ask, group_id=ask["chat_id"])
             with self.lock:
                 type(self).written += 1
@@ -561,6 +565,20 @@ class _Waha(BaseHTTPRequestHandler):
         if ask.get("chat_id") and not ask.get("call"):
             del event["payload"]["participant"]
             event["payload"]["fromMe"] = bool(ask.get("from_me"))
+        if ask.get("react_to"):
+            # What GOWS reports of a reaction; an empty emoji takes it back.
+            event["event"] = "message.reaction"
+            event["payload"] = {
+                "id": f"{str(bool(ask.get('from_me'))).lower()}_{ask['chat_id']}_REACT{count}",
+                "from": ask["chat_id"],
+                "fromMe": bool(ask.get("from_me")),
+                "to": None,
+                "timestamp": int(ask["timestamp"]),
+                "reaction": {
+                    "text": ask["emoji"],
+                    "messageId": f"true_{ask['chat_id']}_{ask['react_to']}",
+                },
+            }
         if ask.get("call"):
             # What GOWS reports of a call: the caller by private id.
             event["event"] = "call.received"

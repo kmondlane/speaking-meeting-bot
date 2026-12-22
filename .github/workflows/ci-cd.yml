@@ -23,8 +23,6 @@ on:
     branches:
       - staging
       - production
-      # Until `staging` replaces it as the default branch.
-      - main
 
   push:
     branches:

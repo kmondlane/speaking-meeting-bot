@@ -1,10 +1,12 @@
 """How much you were in touch each day, across everyone, and how things stood
 with the people you were in touch with, for Home's graph.
 
-How much is only counts, of what Diadi already keeps: messages in the chats you brought in
-(both ways), calls someone made to you on WhatsApp (core/whatsapp_calls.py)
-and Diadi calls that took place. No message is opened to be counted, no model
-is asked and nothing is stored. A day with nothing kept isn't listed, so a
+How much is only counts, of what Diadi already keeps: messages in the chats you
+brought in (both ways), how many of them held a photo or another file
+(core/chat_media.py), emoji reactions (core/chat_reactions.py), calls someone
+made to you on WhatsApp (core/whatsapp_calls.py) and Diadi calls that took
+place. No message is opened to be counted, no model is asked and nothing is
+stored. A day with nothing kept isn't listed, so a
 gap is never filled in.
 
 How things stood is the health model's own status (core/health.py:as_of),
@@ -28,7 +30,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any, Iterable, Mapping
 
-from core import chat_analysis, database, health
+from core import chat_analysis, chat_media, chat_reactions, database, health
 from core.relationship_health import HealthResult, HealthStatus
 
 # Today and the 89 days before it. The page draws as many (days.ts).
@@ -84,7 +86,7 @@ def _days_of(person: Person, zone: tzinfo, first: date) -> dict[date, str]:
     # A day early whatever the zone, so older ones needn't be converted.
     since = datetime(first.year, first.month, first.day, tzinfo=timezone.utc) - timedelta(days=1)
     last: dict[date, datetime] = {}
-    for at in [*(at for at, _ in e.times), *e.also_in_touch, *person.held]:
+    for at in [*(at for at, _ in [*e.times, *e.reactions]), *e.also_in_touch, *person.held]:
         if at >= since and (day := at.astimezone(zone).date()) >= first:
             last[day] = max(at, last.get(day, at))
     out = {}
@@ -148,8 +150,9 @@ async def by_day(
     now: datetime | None = None,
     people: Mapping[str, Person] | None = None,
 ) -> list[dict[str, Any]]:
-    """Each day with something on it, oldest first: {date, messages, calls,
-    tone, standing}.
+    """Each day with something on it, oldest first: {date, messages, media,
+    reactions, calls, tone, standing}. `media` is how many of the messages held
+    a file, by kind.
 
     `chats` are the people you added; `held` is when your Diadi calls with
     each person took place; `people` is what says how things stood with each.
@@ -162,6 +165,8 @@ async def by_day(
     ids = sorted(set(chats) - hidden)
     messages: Counter[date] = Counter()
     calls: Counter[date] = Counter()
+    reactions: Counter[date] = Counter()
+    media: dict[date, Counter[str]] = defaultdict(Counter)
 
     def day(at: datetime) -> date:
         return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone(zone).date()
@@ -169,6 +174,10 @@ async def by_day(
     if ids:
         for minute, count in await _message_minutes(ids, since):
             messages[day(datetime.fromisoformat(minute))] += count
+        for minute, kinds in await chat_media.by_minute(ids, since):
+            media[day(datetime.fromisoformat(minute))] += kinds
+        for at in await chat_reactions.moments(ids, since):
+            reactions[day(chat_analysis._when(at))] += 1
         marks = ", ".join("?" for _ in ids)
         cursor = await database.get_db().execute(
             f"SELECT at FROM whatsapp_calls WHERE partner_id IN ({marks}) AND at >= ?",
@@ -188,10 +197,12 @@ async def by_day(
         {
             "date": d.isoformat(),
             "messages": messages[d],
+            "media": {kind: media[d][kind] for kind in chat_media.KINDS if media[d][kind]},
+            "reactions": reactions[d],
             "calls": calls[d],
             "tone": average(standing.get(d, {})),
             "standing": dict(standing.get(d, {})),
         }
-        for d in sorted(messages.keys() | calls.keys())
+        for d in sorted(messages.keys() | reactions.keys() | calls.keys())
         if first <= d <= today
     ]
