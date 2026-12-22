@@ -130,6 +130,7 @@ interface TalkFormData {
   durationMinutes: number;
   facilitator: {
     persona: "neutral_mediator" | "deep_empath" | "decision_catalyst";
+    activity?: "lead" | "background";
     interruptAuthority: boolean;
     directInquiry: boolean;
     silenceDetection: boolean;
@@ -380,6 +381,7 @@ export default function NewTalkPage() {
         new_partner: formData.partnerChoice === "new" || undefined,
         facilitator: {
           persona: formData.facilitator.persona,
+          activity: formData.facilitator.activity ?? "lead",
           interrupt_authority: formData.facilitator.interruptAuthority,
           direct_inquiry: formData.facilitator.directInquiry,
           silence_detection: formData.facilitator.silenceDetection,

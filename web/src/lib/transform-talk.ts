@@ -25,6 +25,7 @@ export function transformTalk(apiTalk: ApiTalk): Talk {
     })),
     facilitator: {
       persona: apiTalk.facilitator.persona as Talk["facilitator"]["persona"],
+      activity: apiTalk.facilitator.activity ?? "lead",
       interruptAuthority: apiTalk.facilitator.interrupt_authority,
       anonymousMode: apiTalk.facilitator.anonymous_mode ?? false,
       sentimentAnalysis: apiTalk.facilitator.sentiment_analysis ?? true,

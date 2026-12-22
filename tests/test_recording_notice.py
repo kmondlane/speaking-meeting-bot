@@ -158,16 +158,34 @@ async def test_declining_needs_no_agreement(app):
 
 
 @pytest.mark.asyncio
-async def test_the_greeting_said_and_posted_in_the_meeting_says_so(app, create_bot):
+@pytest.mark.parametrize(
+    "activity, ending",
+    [
+        ("lead", "what do you most want from this call?"),
+        ("background", "just say Diadi."),
+    ],
+)
+async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
+    app, create_bot, activity, ending
+):
     async with _browser(app) as alice, _browser(app) as bob:
-        talk = (await alice.post("/talks", json=TALK)).json()
+        made = await alice.post(
+            "/talks", json={**TALK, "facilitator": {"activity": activity}}
+        )
+        talk = made.json()
         await _accept(bob, talk, recording_agreed=True)
         await _agree(alice, talk)
         await _start(alice, talk)
     sent = create_bot.call_args.kwargs
     # MeetingBaas posts entry_message in the chat; the bot says the same text.
-    assert notice.RECORDING_NOTICE in sent["entry_message"]
-    assert sent["entry_message"].endswith("just say Diadi.")
+    greeting = sent["entry_message"]
+    assert notice.RECORDING_NOTICE in greeting
+    assert "just say Diadi." in greeting
+    assert greeting.endswith(ending)
+    # Leading, it opens with the ground rules too, after the recording.
+    assert ("ground rules" in greeting) == (activity == "lead")
+    if activity == "lead":
+        assert greeting.index("recorded") < greeting.index("ground rules")
     # What people are told has to stay true.
     assert sent["transcription_enabled"] is True
 

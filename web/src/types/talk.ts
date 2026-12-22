@@ -41,8 +41,13 @@ export interface Participant {
   recordingAgreed?: boolean;
 }
 
+/** How active the facilitator is: it leads, or it stays in the background. */
+export type FacilitatorActivity = "lead" | "background";
+
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** Chosen for each call; "lead" when unset. */
+  activity?: FacilitatorActivity;
   interruptAuthority: boolean;
   directInquiry: boolean;
   silenceDetection: boolean;

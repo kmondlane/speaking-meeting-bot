@@ -158,7 +158,11 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     assert persona_data["respond_mode"] == "mentioned"
     assert max_nudges_for(persona_data["respond_mode"], 3) == 0
     assert "Diadi" in persona_data["wake_phrases"]
-    assert persona_data["entry_message"].endswith("just say Diadi.")
+    # It leads unless told otherwise: the ground rules, how to call on it,
+    # then the invited person is asked first (tests/test_referee.py).
+    entry = persona_data["entry_message"]
+    assert "just say Diadi." in entry and "ground rules" in entry
+    assert entry.endswith("Bob, to start us off: what do you most want from this call?")
 
     with client.websocket_connect(f"/talks/{talk_id}/events") as feed:
         state = feed.receive_json()

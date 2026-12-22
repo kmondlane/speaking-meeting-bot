@@ -95,7 +95,7 @@ const initialState: InterventionState = {
 
 function createInterventionWithMeta(intervention: Intervention): InterventionWithMeta {
   const priority = getInterventionPriority(intervention.type);
-  const autoDismiss = shouldAutoDismiss(intervention.modality);
+  const autoDismiss = shouldAutoDismiss(intervention.modality, intervention.type);
   const autoDismissMs = autoDismiss ? getAutoDismissDelay(intervention.type) : undefined;
 
   return {

@@ -88,12 +88,27 @@ class Participant(BaseModel):
     )
 
 
+class FacilitatorActivity(str, Enum):
+    """How active the facilitator is in a call."""
+
+    LEAD = "lead"  # opens with ground rules, asks each person, keeps turns fair
+    BACKGROUND = "background"  # speaks only when hostile, tense or one-sided
+
+
 class FacilitatorConfig(BaseModel):
     """Configuration for the AI facilitator."""
 
     persona: FacilitatorPersona = Field(
         default=FacilitatorPersona.NEUTRAL_MEDIATOR,
         description="The facilitator persona to use",
+    )
+    activity: FacilitatorActivity = Field(
+        default=FacilitatorActivity.LEAD,
+        description=(
+            "How active the facilitator is: 'lead' opens with the ground rules, "
+            "asks each person what they want from the call and keeps turns fair; "
+            "'background' speaks only when things get hostile, tense or one-sided"
+        ),
     )
     interrupt_authority: bool = Field(
         default=True,

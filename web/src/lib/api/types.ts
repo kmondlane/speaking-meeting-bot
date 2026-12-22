@@ -23,6 +23,8 @@ export interface Participant {
 
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** How active it is: "lead" (the default) or "background". */
+  activity?: "lead" | "background";
   interrupt_authority: boolean;
   direct_inquiry: boolean;
   silence_detection: boolean;
