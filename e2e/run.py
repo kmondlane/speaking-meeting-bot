@@ -672,6 +672,47 @@ async def sign_in_from(page: Page, email: str, name: str = "") -> None:
         await page.get_by_role("link", name="Open the sign-in link (local development only)").click()
 
 
+async def choose_a_voice(page: Page, name: str) -> None:
+    """The six voices, one clip at a time, and a choice made by keyboard."""
+    # Sound can't be heard here, and WebKit on Linux may not decode MP3: the
+    # clips are fetched, and playing them is a stand-in that never ends.
+    await page.evaluate(
+        """() => {
+            window.clips = [];
+            HTMLMediaElement.prototype.play = function () {
+                window.clips.push(this);
+                this.sounding = true;
+                return Promise.resolve();
+            };
+            HTMLMediaElement.prototype.pause = function () { this.sounding = false; };
+        }"""
+    )
+    voices = page.get_by_role("radiogroup", name="Which voice should it have?")
+    await expect(voices.get_by_role("radio")).to_have_count(6)
+    # Nobody has chosen, so it is the Neutral Mediator's own.
+    await expect(voices.get_by_role("radio", name=re.compile("^Jacqueline"))).to_be_checked()
+    await voices.get_by_role("button", name="Play Alfie").click()
+    await expect(voices.get_by_role("button", name="Stop Alfie")).to_be_visible()
+    await voices.get_by_role("button", name=f"Play {name}").press("Enter")
+    await expect(voices.get_by_role("button", name=f"Stop {name}")).to_be_visible()
+    await expect(voices.get_by_role("button", name="Play Alfie")).to_be_visible()
+    sounding = await page.evaluate("window.clips.filter((c) => c.sounding).map((c) => c.src)")
+    assert len(sounding) == 1 and sounding[0].endswith(f"/voices/{name.lower()}.mp3"), sounding
+    await voices.get_by_role("button", name=f"Stop {name}").click()
+    assert not await page.evaluate("window.clips.some((c) => c.sounding)")
+    # Playing isn't choosing.
+    await expect(voices.get_by_role("radio", name=re.compile("^Jacqueline"))).to_be_checked()
+    for clip in await voices.get_by_role("button", name=re.compile("^Play ")).all():
+        voice = (await clip.get_attribute("aria-label")).removeprefix("Play ").lower()
+        answer = await page.request.get(f"{WEB}/voices/{voice}.mp3")
+        assert answer.ok and "audio" in answer.headers["content-type"], (voice, answer.status)
+    # Arrow keys move between the voices: Jacqueline, Saira, Ailsa.
+    await voices.get_by_role("radio", name=re.compile("^Jacqueline")).focus()
+    await page.keyboard.press("ArrowDown")
+    await page.keyboard.press("ArrowDown")
+    await expect(voices.get_by_role("radio", name=re.compile(f"^{name}"))).to_be_checked()
+
+
 async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False) -> None:
     async def wizard_identity():
         await page.goto(f"{WEB}/talks/new")
@@ -701,8 +742,11 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
         await lead.click()
         await expect(lead).to_have_attribute("aria-checked", "true")
+        await choose_a_voice(page, "Ailsa")
         await page.get_by_role("button", name="Review & Connect").click()
         await expect(page.get_by_role("heading", name="Final Review")).to_be_visible()
+        await expect(page.get_by_role("button", name="Edit the voice: Ailsa")).to_be_visible()
+        await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
         # Privacy and live analysis switches: Anonymous Mode starts off, the
         # three live analysis switches start on.
         anon = page.get_by_role("switch", name="Anonymous Mode")
@@ -729,6 +773,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
         assert facilitator["activity"] == "lead", facilitator
+        assert facilitator["voice"] == "ailsa", facilitator
         state["anonymous"] = anonymous
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]

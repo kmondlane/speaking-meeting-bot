@@ -301,6 +301,8 @@ Persona loading is handled by `config/persona_utils.py` via `PersonaManager` cla
 - `deep_empath` - Emotionally-focused facilitator
 - `decision_catalyst` - Goal-oriented, decision-focused facilitator
 
+Each has its own Cartesia voice, unless whoever sets up the call chooses another (`FacilitatorConfig.voice`, `config/cartesia_voices.py` `CHOICES`; clips in `web/public/voices`). How to add one: `docs/diadi-voices.md`.
+
 ## Code Style
 
 **Python (Backend):**

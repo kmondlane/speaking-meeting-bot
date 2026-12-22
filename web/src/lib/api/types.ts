@@ -7,6 +7,7 @@ import type {
   BalanceStatus,
   FacilitatorPersona,
   KeyAgreement,
+  FacilitatorVoice,
   ParticipantRole,
   Platform,
   TalkStatus,
@@ -25,6 +26,8 @@ export interface FacilitatorConfig {
   persona: FacilitatorPersona;
   /** How active it is: "lead" (the default) or "background". */
   activity?: "lead" | "background";
+  /** The voice chosen for the call; none means the persona's own. */
+  voice?: FacilitatorVoice | null;
   interrupt_authority: boolean;
   direct_inquiry: boolean;
   silence_detection: boolean;

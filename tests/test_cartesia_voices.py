@@ -1,15 +1,20 @@
 """A bot never goes into a meeting with a voice Cartesia doesn't have."""
 
 import asyncio
+import re
 import uuid
+from pathlib import Path
 from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.diadi_models import FacilitatorVoice
 from config.cartesia_voices import (
+    CHOICES,
     FALLBACK_VOICE_IDS,
+    USUAL,
     voice_id_or_none,
     working_voice_id,
 )
@@ -37,6 +42,24 @@ def no_server_default(monkeypatch):
 def test_each_facilitator_has_a_real_voice_id(name):
     voice = persona_manager.get_persona(name)["cartesia_voice_id"]
     assert voice_id_or_none(voice) and voice != RETIRED
+
+
+def test_the_voices_offered_match_on_the_server_and_the_web():
+    web = Path(__file__).resolve().parents[1] / "web"
+    page = (web / "src/components/talk/voice-selector.tsx").read_text("utf-8")
+    assert {v.value for v in FacilitatorVoice} == set(CHOICES)
+    assert set(re.findall(r'\{ id: "(\w+)"', page)) == set(CHOICES)
+    assert all(voice_id_or_none(v) for v in CHOICES.values())
+    clips = set(CHOICES) | set(re.findall(r'clip: "(\w+)"', page))
+    for clip in clips:
+        assert (web / f"public/voices/{clip}.mp3").stat().st_size > 10_000, clip
+
+
+@pytest.mark.parametrize("name", FACILITATORS)
+def test_the_preview_of_a_facilitators_own_voice_is_that_voice(name):
+    # Changed a persona's voice? Update USUAL, record its clip again
+    # (scripts/make_voice_previews.py) and check voice-selector.tsx.
+    assert persona_manager.get_persona(name)["cartesia_voice_id"] == USUAL[name]
 
 
 @pytest.mark.parametrize("value", [None, "", "TBD", "TBD (matched at runtime)"])

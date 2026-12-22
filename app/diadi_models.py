@@ -95,6 +95,17 @@ class FacilitatorActivity(str, Enum):
     BACKGROUND = "background"  # speaks little: hostile, tense, one-sided or a long pause
 
 
+class FacilitatorVoice(str, Enum):
+    """Voices to choose from (config/cartesia_voices.py CHOICES)."""
+
+    JACQUELINE = "jacqueline"
+    ALFIE = "alfie"
+    MARVIN = "marvin"
+    RONAN = "ronan"
+    AILSA = "ailsa"
+    SAIRA = "saira"
+
+
 class FacilitatorConfig(BaseModel):
     """Configuration for the AI facilitator."""
 
@@ -110,6 +121,10 @@ class FacilitatorConfig(BaseModel):
             "'background' speaks only when things get hostile, tense or one-sided, "
             "or now and then after a long pause"
         ),
+    )
+    voice: Optional[FacilitatorVoice] = Field(
+        default=None,
+        description="The voice it speaks with; none means the persona's own",
     )
     interrupt_authority: bool = Field(
         default=True,

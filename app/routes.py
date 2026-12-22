@@ -128,13 +128,16 @@ async def launch_bot(
     api_key: str | None = None,
     allow_forward: bool = True,
     persona_extras: Dict[str, Any] | None = None,
+    voice_id: str | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
 
     api_key overrides the request's x-meeting-baas-api-key header. Diadi passes
     allow_forward=False because a talk's state lives in this process, so its
     bot must run here rather than on the meeting's owner pod. persona_extras
-    are merged into the persona dict the Pipecat child receives.
+    are merged into the persona dict the Pipecat child receives. voice_id is
+    the Cartesia voice chosen for this call, in place of the persona's own; it
+    goes through the same check and fallback.
     """
     # Validate required parameters
     if not request.meeting_url:
@@ -313,7 +316,7 @@ async def launch_bot(
     if not str(resolved_persona_data.get("image") or "").startswith("http"):
         resolved_persona_data["image"] = None
     resolved_persona_data["cartesia_voice_id"] = voice_id_or_none(
-        resolved_persona_data.get("cartesia_voice_id")
+        voice_id or resolved_persona_data.get("cartesia_voice_id")
     )
 
     # Populate image if not present
