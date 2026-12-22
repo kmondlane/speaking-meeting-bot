@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1280">
+<meta name="robots" content="noindex">
+<title>Diadi</title>
+<style>
+  @font-face {
+    font-family: "Manrope";
+    font-weight: 500 800;
+    src: url("{{MANROPE}}") format("woff2");
+  }
+  @font-face {
+    font-family: "Noto Serif";
+    font-weight: 600 700;
+    src: url("{{NOTO_SERIF}}") format("woff2");
+  }
+
+  /* A fixed 1280x720 frame, usually seen at a quarter of that or less: nothing
+     here is set smaller than 48px. */
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 720px; overflow: hidden; background: #0d0e0f; }
+  body { position: relative; font-family: "Manrope", sans-serif; }
+
+  #picture {
+    position: absolute; inset: 0;
+    background: #161819 center / cover no-repeat;
+    transition: filter .32s ease-out;
+  }
+  .has-card #picture { filter: blur(16px) brightness(.35); transform: scale(1.06); }
+  #name {
+    position: absolute; inset: 0; display: grid; place-content: center;
+    font: 700 200px/1 "Noto Serif", serif; color: #cddcd4;
+  }
+  .has-picture #name, .has-card #name { display: none; }
+
+  #card {
+    position: absolute; left: 36px; right: 36px; top: 50%;
+    transform: translateY(-50%);
+    padding: 40px 56px 44px;
+    border-radius: 56px;
+    background: var(--paper); color: var(--ink);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, .5);
+  }
+  #card[hidden] { display: none; }
+  #card.enter { animation: enter .32s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes enter { from { opacity: 0; transform: translateY(calc(-50% + 28px)); } }
+  @media (prefers-reduced-motion: reduce) { #card.enter { animation: none; } }
+
+  .warm {
+    --paper: #f7f3ea; --ink: #1c1917; --text: #44403c;
+    --badge: #fef3c7; --badge-ink: #b45309; --badge-line: #fcd34d;
+    --first: #b45309; --first-ink: #fff; --other: #e7e2d6; --other-ink: #292524;
+  }
+  .sage {
+    --paper: #cddcd4; --ink: #16211a; --text: #2c3e34;
+    --badge: #1a2c24; --badge-ink: #fff; --badge-line: #1a2c24;
+    --first: #222528; --first-ink: #fff; --other: #e9f0ec; --other-ink: #1a2c24;
+  }
+
+  #badge {
+    display: grid; place-items: center; flex: none;
+    width: 104px; height: 104px; border-radius: 50%;
+    background: var(--badge); color: var(--badge-ink);
+    border: 4px solid var(--badge-line);
+  }
+  #badge svg { width: 60px; height: 60px; }
+  h1 {
+    font: 700 72px/1.1 "Noto Serif", serif;
+    text-transform: uppercase; letter-spacing: .02em; text-wrap: balance;
+  }
+  #body { font-size: 50px; font-weight: 600; line-height: 1.28; color: var(--text); text-wrap: balance; }
+  #body:empty, #say:empty { display: none; }
+
+  .warm #top { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .warm { text-align: center; }
+  .warm #body { margin-top: 12px; }
+  .sage #top { display: flex; align-items: center; gap: 32px; }
+  .sage #body { margin-top: 28px; padding-top: 24px; border-top: 3px solid rgba(26, 44, 36, .22); }
+
+  #say { list-style: none; padding: 0; margin-top: 28px; display: grid; gap: 16px; }
+  #say li {
+    padding: 14px 32px 18px; border-radius: 28px; text-align: center;
+    font-size: 54px; font-weight: 800; line-height: 1.2;
+    background: var(--other); color: var(--other-ink);
+  }
+  #say li:first-child { background: var(--first); color: var(--first-ink); }
+  #say span { font-weight: 500; margin-right: .3em; }
+
+  /* A short answer to something just said: no words to read but the title. */
+  .brief { padding: 72px 56px; }
+  .brief h1 { font-size: 80px; }
+</style>
+</head>
+<body>
+<div id="picture"></div>
+<div id="name">Diadi</div>
+<section id="card" hidden>
+  <div id="top"><div id="badge"></div><h1 id="title"></h1></div>
+  <p id="body"></p>
+  <ul id="say"></ul>
+</section>
+
+<script nonce="{{NONCE}}">
+"use strict";
+const el = (id) => document.getElementById(id);
+
+// One stroke style throughout.
+const ICONS = {
+  warning: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.1"/>',
+  hand: '<path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-.5v-6a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6 7-2.6 0-4-1.2-5.3-3.4L3.5 14a1.5 1.5 0 0 1 2.5-1.6L8 15"/>',
+  rules: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/>',
+  again: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5"/><path d="M4 3.5v5h5"/>',
+  pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/>',
+  leave: '<path d="M14 4H6v16h8"/><path d="M10.5 12H21m-3.5-3.5L21 12l-3.5 3.5"/>',
+  shield: '<path d="M12 3 4.5 6v5.5c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6z"/><path d="M12 8.5v4M12 15.7v.1"/>',
+  speech: '<path d="M4 5h16v11H11l-4.5 4v-4H4z"/>',
+  balance: '<path d="M12 4v16M7.5 20h9M5 7h14"/><path d="M5 7 2.5 13.5a2.7 2.7 0 0 0 5 0zM19 7l-2.5 6.5a2.7 2.7 0 0 0 5 0z"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.3l3.5 2"/>',
+  quiet: '<circle cx="12" cy="12" r="8.5"/><path d="M8 12h.1M12 12h.1M16 12h.1" stroke-width="2.8"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.8"/><path d="M12 12h.1" stroke-width="2.8"/>',
+  check: '<path d="m4.5 12.5 5 5 10-11" stroke-width="2.8"/>',
+};
+
+function showPicture(url) {
+  if (!url) return;
+  const image = new Image();
+  // Until it has loaded, and if it can't, the name stands in for it.
+  image.onload = () => {
+    el("picture").style.backgroundImage = `url(${JSON.stringify(url)})`;
+    document.body.classList.add("has-picture");
+  };
+  image.src = url;
+}
+
+function showCard(card) {
+  const box = el("card");
+  document.body.classList.toggle("has-card", !!card);
+  box.hidden = !card;
+  if (!card) return;
+  const brief = !card.body && !card.say.length;
+  box.className = `${card.tone === "warm" ? "warm" : "sage"}${brief ? " brief" : ""}`;
+  el("badge").innerHTML =
+    `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ` +
+    `stroke-linecap="round" stroke-linejoin="round">${ICONS[card.icon] || ICONS.speech}</svg>`;
+  el("title").textContent = card.title;
+  el("body").textContent = card.body;
+  el("say").replaceChildren(...card.say.map((phrase) => {
+    const line = document.createElement("li");
+    const say = document.createElement("span");
+    say.textContent = "Say";
+    line.append(say, `“${phrase}”`);
+    return line;
+  }));
+  void box.offsetWidth;
+  box.classList.add("enter");
+}
+
+// The facilitator's voice: 16-bit mono PCM, played as it arrives. The bot
+// already sends it at speaking pace, so only a little is held back to cover
+// uneven arrival.
+const HOLD_SECS = 0.12;
+let sound = null;
+let playAt = 0;
+
+function startVoice(rate) {
+  if (sound && sound.sampleRate === rate) return;
+  if (sound) sound.close();
+  sound = new AudioContext({ sampleRate: rate });
+  playAt = 0;
+}
+
+function playVoice(bytes) {
+  if (!sound || bytes.byteLength < 2) return;
+  if (sound.state === "suspended") sound.resume();
+  const pcm = new Int16Array(bytes, 0, bytes.byteLength >> 1);
+  const buffer = sound.createBuffer(1, pcm.length, sound.sampleRate);
+  const out = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] / 32768;
+  const source = sound.createBufferSource();
+  source.buffer = buffer;
+  source.connect(sound.destination);
+  if (playAt < sound.currentTime) playAt = sound.currentTime + HOLD_SECS;
+  source.start(playAt);
+  playAt += buffer.duration;
+}
+
+function follow(token) {
+  let wait = 500;
+  const connect = () => {
+    const url = new URL("stage/feed", location.href);
+    url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    const feed = new WebSocket(url);
+    feed.binaryType = "arraybuffer";
+    // In a message, so it stays out of the server's address logs.
+    feed.onopen = () => feed.send(JSON.stringify({ token }));
+    feed.onmessage = ({ data }) => {
+      wait = 500;
+      if (typeof data !== "string") return playVoice(data);
+      const message = JSON.parse(data);
+      if (message.type === "hello") {
+        startVoice(message.rate);
+        showPicture(message.picture);
+      } else if (message.type === "card") {
+        showCard(message.card);
+      }
+    };
+    feed.onclose = () => {
+      setTimeout(connect, wait);
+      wait = Math.min(wait * 2, 8000);
+    };
+  };
+  connect();
+}
+
+const token = new URLSearchParams(location.search).get("token");
+if (token) follow(token);
+</script>
+</body>
+</html>

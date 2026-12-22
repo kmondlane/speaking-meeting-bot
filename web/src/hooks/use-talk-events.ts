@@ -16,6 +16,7 @@ import type {
   AIStatusData,
   GoalDriftData,
   ToneUpdateData,
+  InterventionClosedData,
   ErrorData,
 } from '@/types/events';
 import type { Intervention } from '@/types/intervention';
@@ -117,6 +118,9 @@ export function useTalkEvents(
         break;
       case 'intervention':
         currentHandlers.onIntervention?.(event.data as Intervention);
+        break;
+      case 'intervention_closed':
+        currentHandlers.onInterventionClosed?.(event.data as InterventionClosedData);
         break;
       case 'escalation':
         currentHandlers.onEscalation?.(event.data as Intervention);

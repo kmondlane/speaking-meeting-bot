@@ -23,6 +23,8 @@ hand, and never force-push.
   from the copy were fetched once by hand on 2026-12-21; a fresh copy needs it
   again until PR #80 is live in production.) Chats already brought in
   can be read, but no new messages, calls or imports arrive.
+- The facilitator's cards show on its video (`DIADI_VIDEO_CARDS=on`), which
+  production doesn't have yet. See [diadi-video-cards.md](diadi-video-cards.md).
 - Both services scale to zero, so the first visit after a quiet spell is slow.
 - Two talks at most at once. Talks, AI reads and sign-in emails are real and
   use the same MeetingBaas, OpenAI, Deepgram, Cartesia and Resend accounts.

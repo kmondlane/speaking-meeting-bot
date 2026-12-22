@@ -45,6 +45,8 @@ export interface InterventionActions {
   push: (intervention: Intervention) => void;
   dismiss: () => void;
   acknowledge: () => void;
+  /** Close one intervention, shown or still waiting, that was answered elsewhere */
+  close: (interventionId: string) => void;
   clear: () => void;
 
   // Display
@@ -123,7 +125,7 @@ function sortByPriority(a: InterventionWithMeta, b: InterventionWithMeta): numbe
 
 export const useInterventionStore = create<InterventionStore>()(
   devtools(
-    (set) => ({
+    (set, get) => ({
       ...initialState,
 
       // =========================================================================
@@ -209,6 +211,15 @@ export const useInterventionStore = create<InterventionStore>()(
             acknowledgedCount: state.acknowledgedCount + 1,
           };
         });
+      },
+
+      close: (interventionId) => {
+        const { current, queue, acknowledge } = get();
+        if (current?.id === interventionId) {
+          acknowledge();
+        } else {
+          set({ queue: queue.filter((item) => item.id !== interventionId) });
+        }
       },
 
       clear: () => {
