@@ -1402,7 +1402,8 @@ async def main(
     else:
         stt_settings_kwargs: dict = {"language": language}
         if talk_id:
-            # Diadi's talk balance comes from Deepgram's speaker labels.
+            # Diadi's talk balance uses these labels until the meeting's own
+            # speaker list has placed both people (core/talk_store.py).
             stt_settings_kwargs["diarize"] = True
         if keyterms:
             stt_settings_kwargs["keyterm"] = keyterms

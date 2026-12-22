@@ -6,6 +6,7 @@ WebSocket connections) and SQLite for persistent talk/summary data.
 
 import asyncio
 import math
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -62,6 +63,9 @@ TALK_TIMER_TASKS: Dict[str, asyncio.Task] = {}
 TALK_INTERVENTION_ENGINES: Dict[str, InterventionEngine] = {}
 TALK_BALANCE_TRACKERS: Dict[str, BalanceTracker] = {}
 TALK_SPEAKER_MAPS: Dict[str, Dict[str, str]] = {}
+# Talks whose balance comes from the meeting's own speaker list: each name the
+# meeting shows, and which of the two people it is (None: can't tell).
+TALK_MEETING_NAMES: Dict[str, Dict[str, Optional[str]]] = {}
 TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
 TALK_IS_SPEAKING: Dict[str, bool] = {}
 # Latest tension level the bot sent for each talk, and when (see core/tension.py).
@@ -369,7 +373,9 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     if talk:
                         await speak_intervention(talk, intervention)
                     if tracker and intervention.type == InterventionType.BALANCE:
-                        tracker.reset_intervention_timers()
+                        tracker.reset_intervention_timers(
+                            spoken=intervention.modality == InterventionModality.VOICE
+                        )
 
             if remaining <= 0:
                 # Time's up: end the talk so the bot leaves the meeting. Ending
@@ -535,6 +541,7 @@ def start_balance_tracker(talk: Talk) -> None:
     """Initialize talk balance tracking for a talk."""
     TALK_BALANCE_TRACKERS[talk.id] = BalanceTracker(talk.id)
     TALK_SPEAKER_MAPS[talk.id] = {}
+    TALK_MEETING_NAMES.pop(talk.id, None)
     TALK_LAST_SPEECH_AT[talk.id] = datetime.utcnow()
     TALK_IS_SPEAKING[talk.id] = False
 
@@ -543,6 +550,7 @@ def stop_balance_tracker(talk_id: str) -> None:
     """Stop and clean up balance tracking state."""
     TALK_BALANCE_TRACKERS.pop(talk_id, None)
     TALK_SPEAKER_MAPS.pop(talk_id, None)
+    TALK_MEETING_NAMES.pop(talk_id, None)
     TALK_LAST_SPEECH_AT.pop(talk_id, None)
     TALK_IS_SPEAKING.pop(talk_id, None)
     TALK_TENSION.pop(talk_id, None)
@@ -574,10 +582,8 @@ def _resolve_speaker_id(talk_id: str, speaker_label: str) -> Optional[str]:
             mapping[speaker_label] = participant.id
             return participant.id
 
-    if talk.participants:
-        mapping[speaker_label] = talk.participants[0].id
-        return mapping[speaker_label]
-
+    # A label beyond the two people could be either of them, or someone else in
+    # the room. Counting it as the first person's made them seem to dominate.
     return None
 
 
@@ -602,6 +608,67 @@ def record_speaker_activity(
     )
 
     return tracker
+
+
+def match_meeting_names(
+    participants: List[Any], names: List[str]
+) -> Dict[str, Optional[str]]:
+    """Which of the two people each name in the meeting is.
+
+    A name is the person whose name it shares the most words with. If one is
+    left without a name and one name without a person, they go together; with
+    no match at all, two names go in the order given. Anyone else is None.
+    """
+
+    def words(name: str) -> Set[str]:
+        return {w for w in re.findall(r"\w+", name.lower()) if len(w) > 1}
+
+    found: Dict[str, Optional[str]] = {name: None for name in names}
+    for name in names:
+        shared = [len(words(name) & words(p.name)) for p in participants]
+        if max(shared) and shared.count(max(shared)) == 1:
+            found[name] = participants[shared.index(max(shared))].id
+    free = [p for p in participants if p.id not in found.values()]
+    left = [name for name in names if found[name] is None]
+    if len(left) == len(free):
+        for name, person in zip(left, free):
+            found[name] = person.id
+    return found
+
+
+def record_meeting_speakers(talk_id: str, speaking: Dict[str, bool]) -> None:
+    """Talk time from the meeting's own list of who is speaking.
+
+    The meeting knows who is who. The transcriber's labels are only a guess
+    from the sound, and it can split or merge two voices, so once this list
+    places both people it replaces them (see record_speaker_durations). A
+    name missing from the list is not speaking.
+    """
+    tracker = TALK_BALANCE_TRACKERS.get(talk_id)
+    talk = get_talk(talk_id)
+    if not tracker or not talk or len(talk.participants) != 2:
+        return
+    known = TALK_MEETING_NAMES.get(talk_id, {})
+    if any(name not in known for name in speaking):
+        found = match_meeting_names(talk.participants, list({**known, **speaking}))
+        if {p.id for p in talk.participants} - set(found.values()):
+            if not known:
+                return
+            # Someone else joined: the two already placed stay as they were.
+            found = {**dict.fromkeys(speaking), **known}
+        if not known:
+            # Drop what the labels had guessed before the list arrived.
+            tracker.speakers.clear()
+        TALK_MEETING_NAMES[talk_id] = known = found
+    if not known:
+        return
+    for participant in talk.participants:
+        tracker.update_speaker(
+            participant.id,
+            any(speaking.get(n) for n, pid in known.items() if pid == participant.id),
+        )
+    if any(speaking.values()):
+        TALK_LAST_SPEECH_AT[talk_id] = datetime.utcnow()
 
 
 def record_speech_activity(talk_id: str, is_speaking: bool) -> None:
@@ -654,10 +721,15 @@ def get_on_goal(talk_id: str, now: Optional[datetime] = None) -> bool:
 def record_speaker_durations(
     talk_id: str, durations_ms: Dict[str, int]
 ) -> Optional[BalanceTracker]:
-    """Update balance tracker with diarized speaker durations."""
+    """Update balance tracker with diarized speaker durations.
+
+    Only until the meeting's own speaker list has placed both people.
+    """
     tracker = TALK_BALANCE_TRACKERS.get(talk_id)
     if not tracker:
         return None
+    if talk_id in TALK_MEETING_NAMES:
+        return tracker
 
     updated = False
     for speaker_label, duration_ms in durations_ms.items():
