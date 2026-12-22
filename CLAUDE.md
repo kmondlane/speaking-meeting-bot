@@ -152,7 +152,8 @@ FastAPI Server (app/main.py:7014)
 │       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette.
 │       The leaves bend as the cursor or a finger goes through them (breeze.ts):
 │       one rule for every leaf, whatever its status, and it stops by itself.
-│       See it with made-up days: node e2e/sample_home.mjs [many|few|one|none]
+│       People's wreaths move the same way (partners/ring-breeze.ts, same numbers).
+│       See both with made-up people: node e2e/sample_home.mjs [many|few|one|none]
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
