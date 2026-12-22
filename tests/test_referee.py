@@ -1,0 +1,535 @@
+"""The referee: what counts as a hostile remark, what the facilitator says
+about it, and how active it is the rest of the time.
+
+The model's own judgement is tested with real runs by
+scripts/diadi_referee_eval.py; here the model is faked.
+"""
+
+import asyncio
+import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from core import referee
+from core.intervention_engine import (
+    InterventionEngine,
+    InterventionModality,
+    InterventionType,
+)
+
+
+def engine(activity="lead", started_secs_ago=5, **config):
+    made = InterventionEngine(
+        "talk-1",
+        datetime.utcnow() - timedelta(seconds=started_secs_ago),
+        30,
+        {"activity": activity, **config},
+    )
+    made.set_participant_names({"a": "Ana", "b": "Ben"})
+    return made
+
+
+def later(made, seconds):
+    """Move the engine's memory of its last call-out back in time."""
+    made.last_conduct_at -= timedelta(seconds=seconds)
+
+
+class VerdictTest(unittest.TestCase):
+    def test_reads_the_models_json(self):
+        verdict = referee.parse_verdict(
+            'Sure: {"flag": "insult", "need": "You feel ignored when plans change."}'
+        )
+        self.assertEqual(verdict.kind, referee.INSULT)
+        self.assertEqual(verdict.need, "feel ignored when plans change")
+
+    def test_anything_unclear_is_none(self):
+        for answer in (
+            "",
+            "yes",
+            "{bad",
+            '{"flag": "rude"}',
+            '["insult"]',
+            '{"flag": "none"}',
+        ):
+            self.assertEqual(referee.parse_verdict(answer).kind, referee.NONE, answer)
+
+    def test_a_flag_must_quote_words_from_the_line_it_is_about(self):
+        answer = '{"flag": "insult", "words": "you\'re such an idiot", "need": ""}'
+        self.assertEqual(
+            referee.parse_verdict(answer, "Honestly, you're such an idiot.").kind,
+            referee.INSULT,
+        )
+        # The model flagged the calm reply for what the line before it said.
+        self.assertEqual(
+            referee.parse_verdict(answer, "That's not fair. I said I'm sorry.").kind,
+            referee.NONE,
+        )
+        self.assertEqual(
+            referee.parse_verdict('{"flag": "insult"}', "You never listen").kind,
+            referee.NONE,
+        )
+
+    def test_the_line_to_judge_is_set_apart_from_the_lines_before_it(self):
+        prompt = referee.build_prompt(["A: I'm sorry.", "B: You're an idiot."])
+        before, judged = prompt.split("LINE TO JUDGE:")
+        self.assertIn("A: I'm sorry.", before)
+        self.assertEqual(judged.strip(), "B: You're an idiot.")
+
+    def test_a_safety_concern_carries_no_phrase(self):
+        verdict = referee.parse_verdict('{"flag": "safety", "need": "be safe"}')
+        self.assertEqual((verdict.kind, verdict.need), (referee.SAFETY, ""))
+
+    def test_a_phrase_that_could_break_the_sentence_is_dropped(self):
+        self.assertEqual(referee.clean_need("want {name} to listen"), "")
+        self.assertEqual(referee.clean_need(" ".join(["word"] * 30)), "")
+
+    def test_without_the_model_only_plain_name_calling_counts(self):
+        self.assertTrue(referee.obvious_insult("Honestly you're such an idiot"))
+        self.assertTrue(referee.obvious_insult("you are pathetic"))
+        for text in (
+            "He called me an idiot, you're an idiot he said",
+            "This traffic is stupid",
+            "I was an idiot to trust that",
+            "You never listen to me",
+            "That's a damn shame",
+        ):
+            self.assertFalse(referee.obvious_insult(text), text)
+
+
+class LineTest(unittest.TestCase):
+    def test_the_call_out_names_the_behaviour_protects_and_asks_again(self):
+        line = referee.line_for(referee.CALL_OUT, referee.INSULT, "Ana", "Ben")
+        self.assertIn("Ana, that was name-calling", line)
+        self.assertIn("Ben deserves respect", line)
+        self.assertTrue(line.endswith("?"))
+        # About what was done, never what the person is.
+        for word in ("you are", "you're a", "rude", "abusive", "toxic"):
+            self.assertNotIn(word, line.lower())
+
+    def test_it_works_without_names(self):
+        line = referee.line_for(referee.CALL_OUT, referee.CONTEMPT)
+        self.assertIn("That came across as a put-down", line)
+        self.assertIn("The person you're talking to deserves respect", line)
+
+    def test_the_steps_go_up_and_stop_at_ending_the_call(self):
+        self.assertEqual(
+            [referee.step_for(n) for n in range(1, 8)],
+            ["call_out", "ground_rules", "reframe", "break", "end", "end", "end"],
+        )
+
+    def test_the_reframe_takes_the_bots_phrase_or_a_general_one(self):
+        line = referee.line_for(referee.REFRAME, referee.INSULT, "Ana", "Ben")
+        self.assertIn("{need}", line)
+        filled = referee.fill_need(line, "feel ignored when plans change")
+        self.assertIn("Ana, it sounds like you feel ignored when plans change.", filled)
+        self.assertNotIn("{", referee.fill_need(line, ""))
+
+    def test_no_line_claims_to_be_therapy(self):
+        lines = [
+            referee.line_for(step, kind, "Ana", "Ben")
+            for step in referee.STEPS
+            for kind in referee.HOSTILE
+        ]
+        for line in lines:
+            for word in ("therapy", "diagnos", "disorder", "as your therapist"):
+                self.assertNotIn(word, line.lower())
+        self.assertIn("I'm not a therapist", referee.SAFETY_LINE)
+
+
+class ConductTest(unittest.TestCase):
+    def test_a_hostile_remark_is_answered_in_the_first_minute_in_both_modes(self):
+        for activity in ("lead", "background"):
+            made = engine(activity)
+            found = made.on_conduct(referee.INSULT, "a")
+            self.assertIsNotNone(found, activity)
+            self.assertEqual(found.type, InterventionType.CONDUCT)
+            self.assertEqual(found.modality, InterventionModality.VOICE)
+            self.assertEqual(found.metadata["step"], "call_out")
+            self.assertIn("Ana, that was name-calling", found.message)
+            self.assertIn("Ben deserves respect", found.message)
+
+    def test_both_people_go_up_the_same_steps(self):
+        made = engine()
+        steps = []
+        for speaker in ("a", "b", "a", "b", "a"):
+            found = made.on_conduct(referee.CONTEMPT, speaker)
+            steps.append(found.metadata["step"])
+            later(made, 60)
+        self.assertEqual(steps, list(referee.STEPS))
+        self.assertTrue(found.metadata["end_call"])
+        # Once it has closed the call it says nothing more.
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+        self.assertIsNone(made.evaluate("severe_imbalance", {"quiet_speaker": "b"}))
+
+    def test_two_flagged_lines_in_one_outburst_are_one_remark(self):
+        made = engine()
+        self.assertIsNotNone(made.on_conduct(referee.INSULT, "a"))
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+        self.assertEqual(made.conduct_count, 1)
+
+    def test_other_prompts_do_not_delay_a_call_out(self):
+        made = engine()
+        made._create_intervention(
+            InterventionType.BALANCE, InterventionModality.VOICE, "Ben, your turn."
+        )
+        self.assertIsNotNone(made.on_conduct(referee.THREAT, "a"))
+
+    def test_nothing_is_said_while_paused(self):
+        made = engine()
+        made.pause()
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+
+    def test_unknown_kinds_and_none_do_nothing(self):
+        made = engine()
+        self.assertIsNone(made.on_conduct(referee.NONE, "a"))
+        self.assertIsNone(made.on_conduct("something", "a"))
+
+    def test_a_safety_concern_stops_the_mediating(self):
+        made = engine()
+        found = made.on_conduct(referee.SAFETY, "a")
+        self.assertEqual(found.type, InterventionType.SAFETY)
+        self.assertIn("emergency number", found.message)
+        self.assertIn("988", found.message)
+        # No call-outs and no other prompts for the rest of the talk.
+        self.assertIsNone(made.on_conduct(referee.INSULT, "b"))
+        self.assertIsNone(made.evaluate("severe_imbalance", {"quiet_speaker": "b"}))
+        self.assertIsNone(made.opening_tick(1.0, False, False))
+
+    def test_the_reframe_reaches_the_bot_with_its_slot(self):
+        made = engine()
+        for _ in range(3):
+            found = made.on_conduct(referee.INSULT, "a")
+            later(made, 60)
+        self.assertEqual(found.metadata["step"], "reframe")
+        self.assertIn("{need}", found.metadata["spoken"])
+        self.assertNotIn("{", found.message)
+
+
+class ActivityTest(unittest.TestCase):
+    def tick(self, made, seconds, speaking=False, bot=False):
+        found = None
+        for _ in range(int(seconds)):
+            found = found or made.opening_tick(1.0, speaking, bot)
+        return found
+
+    def test_leading_it_asks_each_person_in_turn_then_hands_over(self):
+        made = engine("lead")
+        made.set_opening_order(["Ben", "Ana"])
+        # Nothing until the greeting has been spoken.
+        self.assertIsNone(self.tick(made, 5))
+        made.bot_has_greeted = True
+        self.assertIsNone(self.tick(made, 2, bot=True))
+        self.assertIsNone(self.tick(made, 1))
+        # Ben answers; it waits for him to finish and for a pause.
+        self.assertIsNone(self.tick(made, 12, speaking=True))
+        second = self.tick(made, 4)
+        self.assertEqual(second.type, InterventionType.OPENING)
+        self.assertIn("Ana, how about you", second.message)
+        self.assertIsNone(self.tick(made, 3, bot=True))
+        self.assertIsNone(self.tick(made, 9, speaking=True))
+        close = self.tick(made, 4)
+        self.assertIn("Thank you both", close.message)
+        self.assertIsNone(self.tick(made, 30))
+
+    def test_it_never_asks_the_next_question_while_someone_is_speaking(self):
+        made = engine("lead")
+        made.bot_has_greeted = True
+        self.tick(made, 1)
+        self.assertIsNone(self.tick(made, 120, speaking=True))
+
+    def test_it_drops_the_round_when_the_two_are_already_deep_in_it(self):
+        made = engine("lead")
+        made.bot_has_greeted = True
+        self.tick(made, 1)
+        self.assertIsNone(self.tick(made, 60, speaking=True))
+        self.assertIsNone(self.tick(made, 10))
+        self.assertEqual(made.opening_state, "done")
+
+    def test_it_moves_on_when_nobody_answers(self):
+        made = engine("lead")
+        made.bot_has_greeted = True
+        self.tick(made, 1)
+        self.assertIsNotNone(self.tick(made, 30))
+
+    def test_in_the_background_there_is_no_opening_round(self):
+        made = engine("background")
+        made.bot_has_greeted = True
+        self.assertIsNone(self.tick(made, 60))
+
+    def test_a_hostile_remark_ends_the_opening_round(self):
+        made = engine("lead")
+        made.bot_has_greeted = True
+        self.tick(made, 1)
+        made.on_conduct(referee.INSULT, "a")
+        self.assertIsNone(self.tick(made, 60))
+
+    def test_the_greeting_carries_the_ground_rules_only_when_it_leads(self):
+        from app.services.talk_service import opening_message
+
+        lead = opening_message("Hello.", "lead", ["Ben", "Ana"])
+        self.assertIn("ground rules", lead)
+        self.assertIn("no name-calling or put-downs", lead)
+        self.assertIn("Ben, to start us off", lead)
+        self.assertIn("say Diadi", lead)
+        background = opening_message("Hello.", "background", ["Ben", "Ana"])
+        self.assertNotIn("ground rules", background)
+        self.assertIn("say Diadi", background)
+        # Anonymous talks have no names to ask by.
+        self.assertIn("Who'd like to start", opening_message("Hello.", "lead", []))
+
+    def test_leading_it_speaks_the_balance_prompt_and_not_twice_in_a_row(self):
+        made = engine("lead", started_secs_ago=400)
+        made.opening_state = "done"
+        first = made.evaluate("mild_imbalance", {"quiet_speaker": "b"})
+        self.assertEqual(first.modality, InterventionModality.VOICE)
+        self.assertIn("Ben", first.message)
+        # Soon after, a prompt of another kind is shown instead of spoken.
+        made.last_intervention -= timedelta(seconds=40)
+        made.goal_drift_start = datetime.utcnow() - timedelta(minutes=3)
+        second = made.evaluate("balanced", is_on_goal=False, session_goal="money")
+        self.assertEqual(second.type, InterventionType.GOAL_DRIFT)
+        self.assertEqual(second.modality, InterventionModality.VISUAL)
+
+    def test_in_the_background_a_mild_imbalance_stays_on_screen(self):
+        made = engine("background", started_secs_ago=400)
+        found = made.evaluate("mild_imbalance", {"quiet_speaker": "b"})
+        self.assertEqual(found.modality, InterventionModality.VISUAL)
+        made.last_intervention = None
+        made.last_intervention_by_type.clear()
+        severe = made.evaluate("severe_imbalance", {"quiet_speaker": "b"})
+        self.assertEqual(severe.modality, InterventionModality.VOICE)
+
+    def test_the_setting_defaults_to_lead(self):
+        from app.diadi_models import FacilitatorActivity, FacilitatorConfig
+
+        self.assertEqual(FacilitatorConfig().activity, FacilitatorActivity.LEAD)
+        self.assertEqual(
+            FacilitatorConfig(activity="background").activity,
+            FacilitatorActivity.BACKGROUND,
+        )
+        self.assertTrue(InterventionEngine("t", datetime.utcnow()).leads)
+
+
+class CheckerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_the_model_sees_a_and_b_never_names(self):
+        from scripts.diadi_conduct import ConductChecker
+
+        asked = []
+
+        async def ask(prompt):
+            asked.append(prompt)
+            return (
+                '{"flag": "contempt", "words": "another genius plan", '
+                '"need": "want to be taken seriously"}'
+            )
+
+        checker = ConductChecker(ask)
+        await checker.check("I think we should wait a month", "Ana Lopez")
+        verdict = await checker.check("Oh brilliant, another genius plan", "Ben Okoro")
+        self.assertEqual(verdict.kind, referee.CONTEMPT)
+        self.assertIn("A: I think we should wait a month", asked[-1])
+        self.assertTrue(asked[-1].endswith("B: Oh brilliant, another genius plan"))
+        self.assertNotIn("Ana", asked[-1])
+        self.assertNotIn("Ben", asked[-1])
+
+    async def test_a_failing_model_falls_back_to_plain_name_calling(self):
+        from scripts.diadi_conduct import ConductChecker
+
+        async def ask(prompt):
+            raise RuntimeError("down")
+
+        checker = ConductChecker(ask)
+        self.assertEqual(
+            (await checker.check("you're such an idiot")).kind, referee.INSULT
+        )
+        self.assertEqual(
+            (await checker.check("that plan is a mess")).kind, referee.NONE
+        )
+
+    async def test_the_processor_sends_the_kind_and_keeps_the_words(self):
+        from pipecat.frames.frames import TranscriptionFrame
+        from pipecat.processors.frame_processor import FrameDirection
+
+        from scripts.diadi_conduct import ConductProcessor
+
+        async def ask(prompt):
+            return '{"flag": "insult", "words": "an idiot", "need": "want to be heard"}'
+
+        emitter = SimpleNamespace(emit=AsyncMock())
+        needs = []
+        processor = ConductProcessor(
+            emitter, ask, speaker_of=lambda: "Ana Lopez", remember_need=needs.append
+        )
+        processor.push_frame = AsyncMock()
+        frame = TranscriptionFrame("you're an idiot, Ben", "user", "now")
+        await processor.process_frame(frame, FrameDirection.DOWNSTREAM)
+        for _ in range(20):
+            await asyncio.sleep(0.01)
+            if emitter.emit.await_count:
+                break
+        emitter.emit.assert_awaited_once_with(
+            "conduct", {"kind": "insult", "speaker": "Ana Lopez"}
+        )
+        self.assertEqual(needs, ["want to be heard"])
+        processor.push_frame.assert_awaited_once()
+        await processor.cleanup()
+
+
+class GateTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from scripts.diadi_pipeline import FacilitationGate, FacilitationState
+
+        self.state = FacilitationState()
+        self.emitter = SimpleNamespace(emit=AsyncMock())
+        self.gate = FacilitationGate(self.state, self.emitter)
+        self.gate.push_frame = AsyncMock()
+
+    def spoken(self):
+        from pipecat.frames.frames import TTSSpeakFrame
+
+        return [
+            call.args[0].text
+            for call in self.gate.push_frame.await_args_list
+            if isinstance(call.args[0], TTSSpeakFrame)
+        ]
+
+    async def test_a_held_line_waits_until_the_speaker_has_finished(self):
+        from pipecat.frames.frames import (
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
+        )
+        from pipecat.processors.frame_processor import FrameDirection
+
+        await self.gate.process_frame(
+            VADUserStartedSpeakingFrame(), FrameDirection.DOWNSTREAM
+        )
+        await self.gate.say("Let me pause us there.", wait=True)
+        await asyncio.sleep(0.3)
+        self.assertEqual(self.spoken(), [])
+        await self.gate.process_frame(
+            VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM
+        )
+        await asyncio.sleep(self.gate.QUIET_SECS + 0.4)
+        self.assertEqual(self.spoken(), ["Let me pause us there."])
+        await self.gate.cleanup()
+
+    async def test_it_tells_the_server_when_its_own_voice_starts_and_stops(self):
+        from pipecat.frames.frames import (
+            BotStartedSpeakingFrame,
+            BotStoppedSpeakingFrame,
+        )
+        from pipecat.processors.frame_processor import FrameDirection
+
+        await self.gate.process_frame(
+            BotStartedSpeakingFrame(), FrameDirection.UPSTREAM
+        )
+        await self.gate.process_frame(
+            BotStoppedSpeakingFrame(), FrameDirection.UPSTREAM
+        )
+        self.assertEqual(
+            [call.args for call in self.emitter.emit.await_args_list],
+            [
+                ("bot_speaking", {"is_speaking": True}),
+                ("bot_speaking", {"is_speaking": False}),
+            ],
+        )
+
+    async def test_the_reframe_slot_is_filled_on_the_bot(self):
+        import json
+
+        from pipecat.frames.frames import TextFrame
+        from pipecat.processors.frame_processor import FrameDirection
+
+        from scripts.diadi_pipeline import ControlMessageProcessor
+
+        self.state.need = "feel ignored when plans change"
+        self.gate._quiet_since -= 5
+        control = ControlMessageProcessor(self.state, speaker=self.gate)
+        control.push_frame = AsyncMock()
+        message = {
+            "type": "control",
+            "data": {
+                "action": "speak",
+                "text": "Ana, {need} Say it to Ben.",
+                "wait": True,
+            },
+        }
+        await control.process_frame(
+            TextFrame(json.dumps(message)), FrameDirection.DOWNSTREAM
+        )
+        self.assertEqual(
+            self.spoken(),
+            ["Ana, it sounds like you feel ignored when plans change. Say it to Ben."],
+        )
+
+
+class ServerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_reported_remark_is_shown_spoken_and_can_end_the_talk(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[
+                SimpleNamespace(id="a", name="Ana Lopez", role="creator"),
+                SimpleNamespace(id="b", name="Ben Okoro", role="invitee"),
+            ],
+            facilitator=SimpleNamespace(interrupt_authority=False),
+        )
+        ended = AsyncMock()
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()) as shown,
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0.01),
+        ):
+            # The meeting calls her "Ana L."; that is enough to place her.
+            await talk_store.record_conduct("talk-1", "insult", "Ana L.")
+            said = notify.await_args.args[1]
+            self.assertEqual(said["action"], "speak")
+            self.assertTrue(said["wait"])
+            self.assertIn("Ana, that was name-calling", said["text"])
+            self.assertIn("Ben deserves respect", said["text"])
+            self.assertEqual(shown.await_args.args[1], "intervention")
+
+            for _ in range(4):
+                later(made, 60)
+                await talk_store.record_conduct("talk-1", "insult", "Ana L.")
+            self.assertIn("end this call", notify.await_args.args[1]["text"])
+            await asyncio.sleep(0.1)
+            ended.assert_awaited_once()
+
+    async def test_a_name_that_cannot_be_placed_gets_a_nameless_call_out(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[
+                SimpleNamespace(id="a", name="Ana Lopez", role="creator"),
+                SimpleNamespace(id="b", name="Ben Okoro", role="invitee"),
+            ],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+        ):
+            await talk_store.record_conduct("talk-1", "contempt", "iPhone")
+        text = notify.await_args.args[1]["text"]
+        self.assertTrue(
+            text.startswith("Let me pause us there. That came across"), text
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

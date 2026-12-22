@@ -186,6 +186,8 @@ function InterventionIcon({
         </svg>
       );
     case 'escalation':
+    case 'conduct':
+    case 'safety':
       return (
         <svg
           className={className}
@@ -214,6 +216,7 @@ function InterventionIcon({
         </svg>
       );
     case 'icebreaker':
+    case 'opening':
       return (
         <svg
           className={className}
@@ -280,6 +283,22 @@ interface InterventionCardProps {
   onDismiss: () => void;
 }
 
+/** Card titles for the steps a hostile remark goes through (core/referee.py). */
+const CONDUCT_TITLES: Record<string, string> = {
+  call_out: 'A pause',
+  ground_rules: 'Ground rules',
+  reframe: 'Another way to say it',
+  break: 'Time for a break',
+  end: 'Ending the call',
+};
+
+/** Shown with a safety note. Diadi is not a crisis service. */
+const SAFETY_RESOURCES = [
+  'In immediate danger: call your local emergency number.',
+  'In the US, call or text 988 (Suicide & Crisis Lifeline), any time.',
+  'National Domestic Violence Hotline (US): 1-800-799-7233, or text START to 88788.',
+];
+
 /**
  * The actual intervention card content
  */
@@ -299,6 +318,9 @@ function InterventionCard({
     balance: 'Making room',
     goal_drift: 'Back to the goal',
     time_warning: 'Time check',
+    opening: 'Getting started',
+    conduct: CONDUCT_TITLES[String(intervention.metadata?.step ?? '')] ?? 'A pause',
+    safety: 'Safety first',
   };
   const CTA: Partial<Record<InterventionType, string>> = {
     icebreaker: "I'll start",
@@ -307,6 +329,9 @@ function InterventionCard({
     balance: 'Got it',
     goal_drift: 'Refocus',
     time_warning: 'Got it',
+    opening: 'Got it',
+    conduct: intervention.metadata?.step === 'break' ? "Let's take a break" : 'Understood',
+    safety: 'Understood',
   };
   const title = TITLES[intervention.type] ?? 'A note';
   // Tension always offers "We're okay"; other critical notes can't be skipped.
@@ -342,6 +367,16 @@ function InterventionCard({
       <p id="intervention-message" className="mt-4 text-base sm:text-lg leading-relaxed opacity-90">
         {intervention.message}
       </p>
+
+      {intervention.type === 'safety' && (
+        <ul className="mt-4 space-y-1 text-left text-sm leading-relaxed">
+          {SAFETY_RESOURCES.map((line) => (
+            <li key={line} className="rounded-xl bg-white/60 px-4 py-2">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
 
       <div className={cn('mt-6 grid gap-3', secondary && !warm && 'grid-cols-2')}>
         <button

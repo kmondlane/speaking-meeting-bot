@@ -90,7 +90,7 @@ class TimeUpTest(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
-    async def _spoken(self, modality, interrupt_authority=True):
+    async def _spoken(self, modality, interrupt_authority=True, kind=None):
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -101,7 +101,9 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
             client_id="client-1",
             facilitator=SimpleNamespace(interrupt_authority=interrupt_authority),
         )
-        intervention = SimpleNamespace(modality=modality, message="Bob, your turn.")
+        intervention = SimpleNamespace(
+            modality=modality, message="Bob, your turn.", type=kind, metadata={}
+        )
         with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
             await speak_intervention(talk, intervention)
         return notify
@@ -111,7 +113,7 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
 
         notify = await self._spoken(InterventionModality.VOICE)
         notify.assert_awaited_once_with(
-            "client-1", {"action": "speak", "text": "Bob, your turn."}
+            "client-1", {"action": "speak", "text": "Bob, your turn.", "wait": True}
         )
 
     async def test_visual_interventions_stay_on_screen(self):
@@ -124,6 +126,17 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
 
         notify = await self._spoken(InterventionModality.VOICE, interrupt_authority=False)
         notify.assert_not_awaited()
+
+    async def test_a_call_out_is_spoken_even_without_interrupt_authority(self):
+        # It waits for the speaker to finish, so it interrupts nobody.
+        from core.intervention_engine import InterventionModality, InterventionType
+
+        notify = await self._spoken(
+            InterventionModality.VOICE,
+            interrupt_authority=False,
+            kind=InterventionType.CONDUCT,
+        )
+        notify.assert_awaited_once()
 
 
 class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):
@@ -333,4 +346,5 @@ class BuildProcessorsTest(unittest.TestCase):
         gate = before_tts[0]
         self.assertIsInstance(gate, FacilitationGate)
         self.assertIs(control._state, gate._state)
-        self.assertEqual(len(after_stt), 2)
+        # Talk time, tension and the referee.
+        self.assertEqual(len(after_stt), 3)

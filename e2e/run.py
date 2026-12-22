@@ -692,6 +692,15 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await page.get_by_role("button", name="15 min").click()
         await page.get_by_role("button", name="Continue to Facilitator").click()
         await expect(page.get_by_role("heading", name="Facilitator.")).to_be_visible()
+        # How active it is: it leads unless you choose otherwise, for each call.
+        lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
+        background = page.get_by_role("radio", name=re.compile("Stay in the background"))
+        await expect(lead).to_have_attribute("aria-checked", "true")
+        await background.click()
+        await expect(background).to_have_attribute("aria-checked", "true")
+        await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
+        await lead.click()
+        await expect(lead).to_have_attribute("aria-checked", "true")
         await page.get_by_role("button", name="Review & Connect").click()
         await expect(page.get_by_role("heading", name="Final Review")).to_be_visible()
         # Privacy and live analysis switches: Anonymous Mode starts off, the
@@ -719,6 +728,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         assert facilitator["anonymous_mode"] is anonymous, facilitator
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
+        assert facilitator["activity"] == "lead", facilitator
         state["anonymous"] = anonymous
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]

@@ -50,6 +50,7 @@ export const stepFacilitatorSchema = z.object({
       "deep_empath",
       "decision_catalyst",
     ] as const),
+    activity: z.enum(["lead", "background"] as const).optional(),
     interruptAuthority: z.boolean(),
     directInquiry: z.boolean(),
     silenceDetection: z.boolean(),
@@ -170,6 +171,7 @@ type WizardAction =
 
 export const DEFAULT_FACILITATOR_CONFIG: FacilitatorConfig = {
   persona: "neutral_mediator",
+  activity: "lead",
   interruptAuthority: true,
   directInquiry: true,
   silenceDetection: true,

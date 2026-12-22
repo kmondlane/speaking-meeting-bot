@@ -21,6 +21,8 @@ from core.talk_store import (
     broadcast_talk_event,
     get_talk_async,
     get_talk_by_client_id,
+    record_bot_speaking,
+    record_conduct,
     record_meeting_speakers,
     record_speaker_activity,
     record_speaker_durations,
@@ -126,6 +128,23 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
         on_goal = event_data.get("on_goal")
         if isinstance(on_goal, bool):
             record_on_goal(talk_id, on_goal)
+        return True
+
+    if event_type == "conduct":
+        # The kind of remark and who said it, never the words: a hostile
+        # remark is called out now, a safety concern stops the mediating.
+        kind = event_data.get("kind")
+        speaker = event_data.get("speaker")
+        if isinstance(kind, str):
+            await record_conduct(
+                talk_id, kind, speaker if isinstance(speaker, str) else None
+            )
+        return True
+
+    if event_type == "bot_speaking":
+        is_speaking = event_data.get("is_speaking")
+        if isinstance(is_speaking, bool):
+            record_bot_speaking(talk_id, is_speaking)
         return True
 
     if event_type == "speaker_activity":

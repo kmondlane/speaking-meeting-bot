@@ -3,15 +3,21 @@
 import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { PersonaSelector } from "@/components/talk/persona-selector";
 import { ParameterToggles } from "@/components/talk/parameter-toggles";
+import { ActivitySelector } from "@/components/talk/activity-selector";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, ArrowLeft } from "lucide-react";
-import type { FacilitatorPersona, FacilitatorConfig } from "@/types/talk";
+import type {
+  FacilitatorActivity,
+  FacilitatorConfig,
+  FacilitatorPersona,
+} from "@/types/talk";
 
 /**
  * Step 2: Facilitator Calibration
  *
  * Third step of the talk creation wizard where users configure:
  * - AI facilitator persona (Neutral Mediator, Deep Empath, Decision Catalyst)
+ * - How active it is in this call (lead from the start, or stay in the background)
  * - Agent parameters (Interrupt Authority, Direct Inquiry, Silence Detection)
  *
  * Reference: requirements.md Section 6.4 Step 2
@@ -27,8 +33,15 @@ export function StepFacilitator() {
     });
   };
 
+  const handleActivityChange = (activity: FacilitatorActivity) => {
+    setFieldValue("facilitator", {
+      ...formData.facilitator,
+      activity,
+    });
+  };
+
   const handleParameterChange = (
-    key: keyof Omit<FacilitatorConfig, "persona">,
+    key: keyof Omit<FacilitatorConfig, "persona" | "activity">,
     value: boolean
   ) => {
     setFieldValue("facilitator", {
@@ -58,6 +71,14 @@ export function StepFacilitator() {
       <h1 className="text-3xl md:text-4xl font-serif text-foreground mb-8 text-balance">
         Facilitator.
       </h1>
+
+      {/* How active it is, chosen for each call */}
+      <div className="mb-8">
+        <ActivitySelector
+          value={formData.facilitator.activity}
+          onChange={handleActivityChange}
+        />
+      </div>
 
       {/* Form content - Two columns on desktop */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-2 gap-8">
