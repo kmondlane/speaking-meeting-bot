@@ -558,6 +558,24 @@ class EndTalkResponse(BaseModel):
     )
 
 
+class DeleteTalkResponse(BaseModel):
+    """What became of a deleted call's recording at MeetingBaas."""
+
+    recording: Literal["deleted", "waiting", "not_found"] = Field(
+        ...,
+        description="'deleted' once MeetingBaas confirms; 'waiting' when it hasn't "
+        "yet and Diadi keeps asking; 'not_found' when it has no such recording, "
+        "which Diadi doesn't take as confirmed",
+    )
+
+
+class RecordingDeletionsResponse(BaseModel):
+    """Recordings of calls you deleted that MeetingBaas hasn't confirmed."""
+
+    waiting: int = Field(..., description="Not deleted yet; Diadi keeps asking")
+    not_found: int = Field(..., description="MeetingBaas can't find these")
+
+
 class TalkListResponse(BaseModel):
     """Response for listing talks."""
 

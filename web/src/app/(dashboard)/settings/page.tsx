@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight, Disc, Link2, Lock, UserRound } from "lucide-react";
 import { getAccount, getPreferences, parseError, savePreferences, signOut } from "@/lib/api";
 import type { Preferences } from "@/lib/api/types";
+import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -147,9 +148,11 @@ export default function SettingsPage() {
               <p>
                 Calls with Diadi are recorded and transcribed by MeetingBaas, the service that brings Diadi
                 into your meeting. You both agree before a call starts. MeetingBaas holds the recording and
-                transcript and deletes them on its own schedule; deleting a call in Diadi doesn&apos;t.
+                transcript. Delete a call you set up and Diadi has MeetingBaas delete them too; otherwise
+                MeetingBaas deletes them on its own schedule.
               </p>
             </div>
+            <RecordingDeletions className="mt-3" />
           </Group>
         </div>
 

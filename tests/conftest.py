@@ -23,6 +23,14 @@ def no_llm_key_check_over_the_network():
 
 
 @pytest.fixture(autouse=True)
+def no_recording_deleted_over_the_network():
+    """Deleting can't be undone, so no test may reach MeetingBaas with it."""
+    with mock.patch("scripts.meetingbaas_api.requests.delete") as sent:
+        sent.return_value = mock.Mock(status_code=200, json=lambda: {"success": True})
+        yield sent
+
+
+@pytest.fixture(autouse=True)
 def no_voice_check_over_the_network():
     with mock.patch(
         "config.cartesia_voices.voice_exists", new=mock.AsyncMock(return_value=None)

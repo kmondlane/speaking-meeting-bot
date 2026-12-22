@@ -7,9 +7,11 @@ import type {
   ConsentResponse,
   CreateTalkRequest,
   CreateTalkResponse,
+  DeleteTalkResponse,
   EndTalkResponse,
   ListTalksParams,
   PauseResumeResponse,
+  RecordingDeletions,
   StartTalkRequest,
   StartTalkResponse,
   Talk,
@@ -82,7 +84,16 @@ export function getTalkSummary(talkId: string): Promise<TalkSummary> {
   return apiRequest<TalkSummary>(talkPath(talkId, "/summary"));
 }
 
-/** The creator deletes a talk and everything Diadi kept from it. */
-export function deleteTalk(talkId: string): Promise<void> {
-  return apiRequest<void>(`/talks/${encodeURIComponent(talkId)}`, { method: "DELETE" });
+/**
+ * The creator deletes a talk, everything Diadi kept from it, and its recording
+ * at MeetingBaas. No body when the call never started: nothing was recorded.
+ */
+export function deleteTalk(talkId: string): Promise<DeleteTalkResponse | undefined> {
+  return apiRequest<DeleteTalkResponse | undefined>(`/talks/${encodeURIComponent(talkId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function getRecordingDeletions(): Promise<RecordingDeletions> {
+  return apiRequest<RecordingDeletions>("/me/recording-deletions");
 }

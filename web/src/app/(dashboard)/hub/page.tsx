@@ -9,6 +9,7 @@ import { ActivityGraph } from "@/components/activity/activity-graph";
 import { ComingUpList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
+import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
@@ -85,6 +86,7 @@ export default function HubPage() {
   if (talks.length === 0 && partners.length === 0) {
     return (
       <div className="page page-wide">
+        <RecordingDeletions className="mb-8" />
         <Welcome />
       </div>
     );
@@ -94,6 +96,7 @@ export default function HubPage() {
     <>
       <div className="page page-wide pb-8 md:pb-8">
         <HubHeader />
+        <RecordingDeletions className="mt-6 lg:max-w-xl" />
         {primaryActiveTalk && (
           <section aria-labelledby="active-call-title" className="mt-8 lg:max-w-xl">
             <h2

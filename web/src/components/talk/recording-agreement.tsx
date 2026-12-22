@@ -26,7 +26,8 @@ export function RecordingFacts({ className }: { className?: string }) {
         people who run Diadi can open them.
       </p>
       <p>
-        MeetingBaas deletes them on its own schedule. Deleting the call in Diadi doesn&apos;t delete them.
+        If the person who set up this call deletes it in Diadi, Diadi has MeetingBaas delete them too.
+        Otherwise MeetingBaas deletes them on its own schedule.
       </p>
     </div>
   );

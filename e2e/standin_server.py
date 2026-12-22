@@ -36,6 +36,7 @@ Run with the project's environment, for example:
 import base64
 import hashlib
 import hmac
+import itertools
 import json
 import os
 import sys
@@ -628,6 +629,16 @@ def main() -> None:
     # minutes; here that is five seconds so the nudges can be checked.
     InterventionEngine.FIRST_MINUTES_QUIET = timedelta(seconds=5)
 
+    refused: set[str] = set()
+
+    def delete_recording(bot_id: str, _api_key: str) -> int:
+        """Refuses once for each bot: still being transcribed, as right after
+        a real call."""
+        if bot_id in refused:
+            return 200
+        refused.add(bot_id)
+        return 409
+
     stand_ins = [
         patch("config.validation.run_startup_validation"),
         patch("core.process.start_pipecat_warmup"),
@@ -636,11 +647,15 @@ def main() -> None:
         patch("app.routes._poll_bot_admission", new=AsyncMock()),
         # The check that asks OpenAI whether the server's key works.
         patch("app.routes.llm_key_rejected", new=AsyncMock(return_value=False)),
-        patch("app.routes.create_meeting_bot", return_value="standin-bot"),
+        patch(
+            "app.routes.create_meeting_bot",
+            side_effect=(f"standin-bot-{n}" for n in itertools.count(1)),
+        ),
         patch("app.routes.start_pipecat_process", return_value=MagicMock(pid=0)),
         patch("core.process.terminate_process_gracefully", return_value=True),
         patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True),
         patch("scripts.meetingbaas_api.send_chat_message", return_value=True),
+        patch("scripts.meetingbaas_api.delete_recording", side_effect=delete_recording),
     ]
     inbox_port = os.environ.get("STANDIN_EMAIL_PORT")
     if inbox_port:

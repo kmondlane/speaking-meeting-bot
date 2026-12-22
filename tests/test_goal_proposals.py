@@ -239,7 +239,7 @@ def test_goals_kept_for_someone_stay_until_they_are_removed(
     (proposal,) = _goals(client)["proposals"]
     _accept(client, proposal, "Something private")
     # They stay one of your people without the talk, so the goal does too.
-    assert client.delete(f"/talks/{talk_id}").status_code == 204
+    assert client.delete(f"/talks/{talk_id}").json() == {"recording": "deleted"}
     (goal,) = _goals(client)["goals"]
     assert (goal["goal"], goal["stage"]) == ("Something private", "saved")
     assert client.delete(f"/partners/{goal['partner_id']}").status_code == 204

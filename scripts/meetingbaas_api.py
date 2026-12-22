@@ -3,6 +3,7 @@ import logging
 import os
 from enum import Enum
 from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 import requests
 from pydantic import BaseModel
@@ -344,6 +345,33 @@ def send_chat_message(bot_id: str, message: str, api_key: str) -> bool:
         logger.warning(f"Could not post in the meeting chat: {response.status_code}")
         return False
     return True
+
+
+def delete_recording(bot_id: str, api_key: str) -> Optional[int]:
+    """Delete a bot's video, sound and transcript at MeetingBaas for good, and
+    the copy its transcription service has. Can't be undone.
+
+    Never raises. Returns MeetingBaas's status code: 200 only when it says it
+    deleted them, 404 when it has no such bot, 409 while the bot is still in
+    the call or being transcribed. None when there was no clear answer.
+    """
+    try:
+        response = requests.delete(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{quote(bot_id, safe='')}/delete-data",
+            params={"delete_from_provider": "true"},
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 20),
+        )
+        confirmed = response.status_code == 200 and response.json().get("success") is True
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.warning(f"No clear answer on deleting a recording: {type(e).__name__}")
+        return None
+    if response.status_code == 200 and not confirmed:
+        logger.warning("MeetingBaas answered 200 without confirming a deletion")
+        return None
+    if not confirmed:
+        logger.warning(f"MeetingBaas didn't delete a recording: {response.status_code}")
+    return response.status_code
 
 
 def leave_meeting_bot(bot_id: str, api_key: str) -> bool:

@@ -19,6 +19,7 @@ from app.diadi_models import (
     ConsentResponse,
     CreateTalkRequest,
     CreateTalkResponse,
+    DeleteTalkResponse,
     EndTalkResponse,
     FollowUp,
     FollowUpListResponse,
@@ -42,6 +43,7 @@ from app.diadi_models import (
     PauseResumeResponse,
     RecordingAgreementRequest,
     RecordingAgreementResponse,
+    RecordingDeletionsResponse,
     StartTalkRequest,
     StartTalkResponse,
     Talk,
@@ -1444,8 +1446,9 @@ async def get_partner(partner_id: str, client_request: Request):
 @router.delete(
     "/talks/{talk_id}",
     tags=["talks"],
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=DeleteTalkResponse,
     responses={
+        204: {"description": "Deleted; the call never started, so nothing was recorded"},
         403: {"description": "Only the talk's creator can delete it"},
         404: {"description": "Talk not found"},
         409: {"description": "End the talk first"},
@@ -1456,7 +1459,12 @@ async def delete_talk(talk_id: str, client_request: Request):
     notes, check-ins and any email address. If the pair synced with WhatsApp,
     Diadi also deletes both phone numbers it kept for them, says so in their
     WhatsApp chat and leaves it. The partner's invite link stops working. It
-    can't be undone."""
+    can't be undone.
+
+    The recording and transcript at MeetingBaas are deleted too. When
+    MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
+    keeps asking (core/recording_deletion.py)."""
+    from core import recording_deletion
     from core.talk_store import forget_talk, get_talk_async
 
     talk = await get_talk_async(talk_id)
@@ -1466,15 +1474,36 @@ async def delete_talk(talk_id: str, client_request: Request):
         raise HTTPException(status_code=403, detail="Only the call's creator can delete it")
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
+    me = _me(client_request)
+    if talk.bot_id:
+        # First, so the recording can't be lost track of.
+        await recording_deletion.ask(talk.bot_id, *me)
     await forget_talk(talk_id)
     # Someone known only from this talk (an older one, so never saved as one of
     # your people) is gone with it, and so are the goals kept for them.
     from core import goal_proposals
 
-    me = _me(client_request)
     partner_id = _partner_id_of(talk)
     if partner_id not in await _people(*me) and partner_id not in await _stored(*me):
         await goal_proposals.forget(*me, partner_id)
+    if not talk.bot_id:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return DeleteTalkResponse(
+        recording=await recording_deletion.attempt(
+            talk.bot_id, getattr(client_request.state, "api_key", None)
+        )
+    )
+
+
+@router.get(
+    "/me/recording-deletions", tags=["talks"], response_model=RecordingDeletionsResponse
+)
+async def recording_deletions(client_request: Request):
+    """Recordings of calls you deleted that MeetingBaas hasn't confirmed
+    deleting yet."""
+    from core import recording_deletion
+
+    return await recording_deletion.pending_for(*_me(client_request))
 
 
 async def _claim(talk: Talk, account_id: str) -> None:

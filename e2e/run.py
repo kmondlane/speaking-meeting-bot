@@ -2924,8 +2924,15 @@ async def phone(pw, report: Report) -> None:
 
     async def delete_talk():
         await alice.get_by_role("button", name="Delete this call").click()
+        await expect(alice.get_by_text("it also deletes the recording")).to_be_visible()
         await alice.get_by_role("button", name="Delete for good").click()
         await alice.wait_for_url("**/hub", timeout=WAIT)
+        # The stand-in MeetingBaas refuses the first time, as it does while a
+        # call is still being transcribed: Home and Settings say so.
+        notice = alice.get_by_test_id("recording-deletions")
+        await expect(notice).to_contain_text("haven’t been deleted yet", timeout=WAIT)
+        await alice.goto(f"{WEB}/settings")
+        await expect(notice).to_contain_text("haven’t been deleted yet", timeout=WAIT)
         await bob.goto(f"{WEB}/invite/{state['token']}")
         await expect(bob.get_by_role("heading", name="Invalid Invitation")).to_be_visible(timeout=WAIT)
 

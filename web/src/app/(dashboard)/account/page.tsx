@@ -177,7 +177,8 @@ function SignedIn({ email, name }: { email: string; name: string }) {
             invite links stop working. On calls you were invited to, it removes your check-ins,
             your email address and your choice to remember them. Your partner keeps their side and
             the notes you both wrote. It doesn&apos;t delete recordings and transcripts of your calls,
-            which MeetingBaas holds and deletes on its own schedule.
+            which MeetingBaas holds and deletes on its own schedule. To delete those too, delete each
+            call you started first.
           </p>
           {!confirming ? (
             <Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>

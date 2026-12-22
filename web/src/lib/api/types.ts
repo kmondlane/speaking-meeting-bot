@@ -146,6 +146,17 @@ export interface PauseResumeResponse {
   resume_requested_by?: ParticipantRole[];
 }
 
+/** What became of a deleted call's recording at MeetingBaas. */
+export interface DeleteTalkResponse {
+  recording: "deleted" | "waiting" | "not_found";
+}
+
+/** Recordings of calls you deleted that MeetingBaas hasn't confirmed deleting. */
+export interface RecordingDeletions {
+  waiting: number;
+  not_found: number;
+}
+
 export interface EndTalkResponse {
   status: TalkStatus;
   summary_available: boolean;

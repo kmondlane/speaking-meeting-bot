@@ -116,7 +116,8 @@ On every start the backend logs one warning per missing setting
   says it in the meeting for anyone else; see
   [diadi-recording.md](diadi-recording.md), with what isn't covered. Diadi's
   own server keeps no transcript: only the talk's details, its AI summary and
-  the follow-ups, until the talk is deleted. The AI providers receive the audio
+  the follow-ups, until the talk is deleted. Deleting it deletes the recording
+  and transcript at MeetingBaas too; deleting an account doesn't. The AI providers receive the audio
   to do their work.
 - Logs never hold what people say or a talk's goal. The bot logs spoken
   words only when an operator sets `SPEAKING_LOG_HEARD=1`, and never for a
@@ -177,7 +178,8 @@ Before the first deploy:
    OpenAI, Deepgram and Cartesia.
 6. Check how long MeetingBaas keeps recordings and transcripts on our plan, and
    each AI provider's data retention settings. Diadi tells people that
-   MeetingBaas deletes them on its own schedule.
+   MeetingBaas deletes them on its own schedule, unless the call is deleted in
+   Diadi first, which deletes them too.
 
 Deploy: merge a pull request from `staging` into `production`.
 The workflow builds and deploys both services.

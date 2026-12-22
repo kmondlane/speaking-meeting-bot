@@ -242,12 +242,20 @@ def create_app() -> FastAPI:
         await chat_store.fill_media()
         live_sync.start()
 
+    @app.on_event("startup")
+    async def _finish_deleting_recordings() -> None:
+        # Recordings MeetingBaas hasn't confirmed deleting are asked for again.
+        from core import recording_deletion
+
+        recording_deletion.start()
+
     @app.on_event("shutdown")
     async def _diadi_db_shutdown() -> None:
-        from core import live_sync
+        from core import live_sync, recording_deletion
         from core.database import close_db
 
         await live_sync.stop()
+        await recording_deletion.stop()
 
         await close_db()
         backups = getattr(app.state, "diadi_backups", None)

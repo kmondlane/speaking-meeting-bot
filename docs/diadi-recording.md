@@ -7,7 +7,7 @@ is told, and agrees, before a call.
 
 | What | Where | How long |
 |---|---|---|
-| Video, sound, transcript (and the transcriber's raw output) | MeetingBaas | Until MeetingBaas deletes them; see below |
+| Video, sound, transcript (and the transcriber's raw output) | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them; see below |
 | The call's details and AI summary | Diadi's server | Until the call is deleted in Diadi |
 | The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings |
 
@@ -23,9 +23,28 @@ periods on request. Its [privacy policy](https://www.meetingbaas.com/en/legal/pr
 says 90 days at most by default. Which applies to us shows in the MeetingBaas
 dashboard, so the app gives no number.
 
-Deleting a call or an account in Diadi doesn't delete anything at MeetingBaas.
-MeetingBaas has a call for that (`DELETE /v2/bots/{bot_id}/delete-data`, with
-`delete_transcription=true` for the transcriber's copy); Diadi doesn't use it.
+## Deleting a call deletes its recording
+
+When the person who set up a call deletes it in Diadi, Diadi asks MeetingBaas
+to delete the video, sound and transcript for good, with the transcription
+service's copy (`DELETE /v2/bots/{bot_id}/delete-data?delete_from_provider=true`,
+`core/recording_deletion.py`). The partner can't delete the call.
+
+- MeetingBaas refuses while the call is still being transcribed (409), and can
+  be out of reach. The call is deleted in Diadi anyway. Diadi keeps the bot's
+  id, who asked (session and account id) and when, and nothing about the call,
+  and asks again: after 2 minutes, then less often, up to every 6 hours, until
+  MeetingBaas confirms. Then the row goes.
+- Until then Home and Settings tell the person who deleted it that the
+  recording hasn't been deleted yet.
+- If MeetingBaas says it has no such bot (404), Diadi doesn't call that
+  deleted: the server's key may be for another account. It says it can't
+  confirm it, and keeps asking.
+- **Deleting an account doesn't delete its calls' recordings**, and the Account
+  page says so. Deleting each call first does.
+- The retries need the row, which is in Diadi's database. If the server is lost
+  before its next backup copy, a recording still waiting then is not asked for
+  again.
 
 `transcription_enabled` defaults to true in `app/models.py`, and MeetingBaas
 records video (`speaker_view`) unless told otherwise.
