@@ -5,7 +5,9 @@ import { ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { RELATIONSHIP_TAGS } from "./relationship";
-import { spot, statusMark, wreath, type Shape } from "./wreath";
+import { useBreeze } from "@/components/leaves/breeze";
+import { Bloom, Paths } from "@/components/leaves/paper";
+import { spot, statusMark, wreath } from "./wreath";
 
 const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
 export const STATUS_WORDS: Record<HealthStatus, string> = {
@@ -174,23 +176,6 @@ function Name({ children }: { children: string }) {
   );
 }
 
-function Paths({ shapes }: { shapes: Shape[] }) {
-  return (
-    <>
-      {shapes.map((shape, i) => (
-        <path
-          key={i}
-          d={shape.d}
-          fill={shape.fill}
-          stroke={shape.stroke}
-          strokeWidth={shape.strokeWidth}
-          strokeLinejoin="round"
-        />
-      ))}
-    </>
-  );
-}
-
 /**
  * One circle: a stretch of wreath per person, on a round of lighter paper.
  * `children` sits in the middle. People the filter leaves out fade, and the
@@ -225,7 +210,8 @@ const Wreath = React.memo(function Wreath({
       <svg
         viewBox="0 0 200 200"
         aria-hidden="true"
-        className="absolute inset-0 h-full w-full overflow-visible"
+        data-ring="100 100 72"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
       >
         {people.length > 0 ? (
           <circle cx="100" cy="100" r="72" fill="#F8F6F2" />
@@ -235,11 +221,27 @@ const Wreath = React.memo(function Wreath({
         {sprigs.map((sprig, i) => (
           <g
             key={people[i]!.id}
+            data-sprig=""
             className="transition-opacity duration-200 motion-reduce:transition-none"
             opacity={found(people[i]!) ? 1 : 0.2}
           >
-            <path d={sprig.shadow} transform="translate(0.8 1.8)" fill="#1C2A22" opacity="0.16" />
-            <Paths shapes={sprig.shapes} />
+            {/* One shadow in all: where two leaves overlap it's no darker. */}
+            <g transform="translate(0.8 1.8)" fill="#1C2A22" opacity="0.16">
+              <path d={sprig.twig.d} />
+              {sprig.parts.map((part, j) => (
+                <path key={j} data-shade="" d={part.shadow} />
+              ))}
+            </g>
+            <Paths shapes={[sprig.twig]} />
+            {sprig.parts.map((part, j) =>
+              part.turn === undefined ? (
+                <g key={j} data-leaf={part.at.join(" ")}>
+                  <Paths shapes={part.shapes} />
+                </g>
+              ) : (
+                <Bloom key={j} at={part.at} turn={part.turn} shapes={part.shapes} />
+              ),
+            )}
           </g>
         ))}
       </svg>
@@ -296,6 +298,11 @@ export function PeopleHealth({
   const inScope = open ? open.people : partners;
   const early = partners.every((p) => p.health.status === "too_early");
 
+  // The leaves part as the cursor or a finger goes through a circle. The
+  // buttons they're in stay put, so a click lands where it was aimed.
+  const section = React.useRef<HTMLElement>(null);
+  const breeze = useBreeze(section, [circles, circle, status]);
+
   // On a phone the circle you tapped gives way to the open one, so focus
   // follows: to the way back, and then to the circle you came from.
   const back = React.useRef<HTMLButtonElement>(null);
@@ -311,6 +318,7 @@ export function PeopleHealth({
 
   return (
     <section
+      ref={section}
       aria-labelledby="people-health-title"
       data-testid="people-health"
       className="overflow-hidden rounded-[24px] border border-[#CBD7C3] bg-[var(--wreath-paper)] shadow-card"
@@ -355,7 +363,7 @@ export function PeopleHealth({
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             All circles
           </button>
-          <div className="mx-auto mb-7 mt-5 w-56 duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
+          <div className="mx-auto mb-7 mt-5 w-56 [touch-action:pan-y_pinch-zoom] duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
             <Wreath people={open.people} found={found} initials big>
               <span className="flex flex-col items-center font-serif text-2xl font-semibold leading-tight">
                 <Name>{open.label}</Name>
@@ -374,7 +382,7 @@ export function PeopleHealth({
       <ul
         aria-label="Circles"
         className={cn(
-          "flex-wrap justify-center gap-y-3 px-2 pt-5 lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
+          "flex-wrap justify-center gap-y-3 px-2 pt-5 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
           open ? "hidden" : "flex",
         )}
       >
@@ -421,6 +429,9 @@ export function PeopleHealth({
                 aria-pressed={on}
                 aria-label={`${label}: ${mixOf(people).join(", ").toLowerCase()}`}
                 onClick={() => move(on ? null : name)}
+                onFocus={(event) => {
+                  if (event.target.matches(":focus-visible")) breeze.stir(event.target);
+                }}
                 className={cn(
                   "flex h-full w-full flex-col rounded-[20px] pb-2 transition-colors duration-200 hover:bg-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   on && "bg-white/60 hover:bg-white/60",

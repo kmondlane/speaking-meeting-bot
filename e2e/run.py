@@ -1952,15 +1952,18 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(said).to_contain_text(f"{day['messages']} message")
             # The leaf moves as the cursor goes through it, its button doesn't,
             # and with the cursor gone it comes back to rest.
-            leaf = leaves.last.locator("> span")
+            blade = leaves.last.locator("[data-leaf] path").first
+            await alice.mouse.move(0, 0)
+            await alice.wait_for_timeout(6000)
+            drawn = await blade.get_attribute("d")
             at = await leaves.last.bounding_box()
             middle = at["y"] + at["height"] / 2
             await alice.mouse.move(at["x"] - 120, middle)
             await alice.mouse.move(at["x"] + at["width"], middle, steps=8)
-            await expect(leaf).to_have_attribute("style", re.compile("matrix"))
+            await expect(blade).not_to_have_attribute("d", drawn)
             assert await leaves.last.bounding_box() == at, "The day moved, not only its leaf"
             await alice.mouse.move(0, 0)
-            await expect(leaf).to_have_css("transform", "none", timeout=WAIT)
+            await expect(blade).to_have_attribute("d", drawn, timeout=WAIT)
         # A day with a tone, from a set answer: the stand-in chats are too
         # short for one (tests/test_activity.py has how it's worked out).
         toned = {**day, "tone": "needs_care", "standing": {"strained": 1, "steady": 1}}

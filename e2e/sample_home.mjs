@@ -1,27 +1,50 @@
 /**
- * Home with made-up people and days, to look at its graph by hand. Nothing
- * here is anyone's data, and neither a backend nor a key is needed.
+ * Home and People with made-up people and days, to look at the leaves by hand.
+ * Nothing here is anyone's data, and neither a backend nor a key is needed.
  *
  *   node e2e/sample_home.mjs          many people, most days in touch
  *   node e2e/sample_home.mjs few      two people, a day here and there
  *   node e2e/sample_home.mjs one      a single day
  *   node e2e/sample_home.mjs none     somebody added, nothing kept yet
  *
- * Then open http://localhost:3210/hub. Add --api-only to leave out the web app.
+ * Then open http://localhost:3210. A bar at the foot of the page, which only
+ * this sample has, goes between Home and People and between ways for the
+ * leaves to move (web/src/components/leaves/breeze.ts).
+ *
+ * --built serves the last `npm run build` made with NEXT_PUBLIC_API_URL=/api,
+ * to measure speed.
  */
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, request as forward } from "node:http";
+import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const WEB_PORT = 3210;
-const API_PORT = 7214;
+const PORT = 3210;
+/** The web app itself, behind this script. */
+const WEB_PORT = 3211;
 const TONES = ["strained", "needs_care", "steady", "flourishing"];
-const NAMES = ["Juniper", "Marlow", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian", "Linnea", "Bram"];
+/** Name, kind of relationship, and how it stands: everyone here is made up. */
+const PEOPLE = [
+  ["Juniper", "Life Partner", "flourishing"],
+  ["Marlow", "Family", "needs_care"],
+  ["Tamsin", "Friend", "steady"],
+  ["Orrin", "Professional", "strained"],
+  ["Wren", "Co-Parent", "steady"],
+  ["Isolde", "Family", "steady"],
+  ["Caspian", "Friend", "flourishing"],
+  ["Linnea", "Professional", "steady"],
+  ["Bram", "Family", "flourishing"],
+  ["Odette", "Friend", "too_early"],
+  ["Fenn", "Professional", "steady"],
+  ["Sorrel", "Family", "strained"],
+  ["Alder", "Friend", "needs_care"],
+  ["Maeve", "Professional", "too_early"],
+];
 
 const args = process.argv.slice(2);
 const amount = args.find((arg) => !arg.startsWith("--")) ?? "many";
-const count = { many: 9, few: 2, one: 1, none: 1 }[amount];
+const count = { many: PEOPLE.length, few: 2, one: 1, none: 1 }[amount];
 if (!count) {
   console.error(`Not one of many, few, one, none: ${amount}`);
   process.exit(1);
@@ -75,16 +98,16 @@ const health = (status) => ({
   signals: {},
   private: true,
 });
-const partners = NAMES.slice(0, count).map((name, i) => ({
+const partners = PEOPLE.slice(0, count).map(([name, tag, status], i) => ({
   id: `sample-${i}`,
   name,
   relationship_context: "",
   talk_count: 0,
-  health: health(["steady", "flourishing", "needs_care", "strained", "too_early"][i % 5]),
+  health: health(status),
   you_remember: false,
   remembered_talks: 0,
   unread_follow_ups: 0,
-  tags: [["Family", "Friend", "Professional"][i % 3]],
+  tags: [tag],
   source: "manual",
   has_photo: false,
   relationship_suggested: false,
@@ -106,33 +129,143 @@ const ANSWERS = {
   "/partners": { partners, total: partners.length },
   "/talks": { talks: [], total: 0 },
   "/coming-up": { items: comingUp },
+  "/chats/glances": { people: [] },
   "/people/changes": { stamp: "sample" },
   "/me/recording-deletions": { waiting: 0, not_found: 0 },
   "/auth/me": { signed_in: true, name: "Sample Person", email: null, sign_in_available: true },
 };
 
-createServer((request, response) => {
-  const { pathname } = new URL(request.url, "http://localhost");
-  const answer = ANSWERS[pathname];
-  response.writeHead(request.method === "OPTIONS" ? 204 : answer ? 200 : 404, {
-    "Access-Control-Allow-Origin": request.headers.origin ?? "*",
-    "Access-Control-Allow-Credentials": "true",
-    "Access-Control-Allow-Headers": "content-type",
-    "Access-Control-Allow-Methods": "GET, POST, PATCH, PUT, DELETE",
-    "Content-Type": "application/json",
+/** The bar at the foot of the page. It runs in the browser, on the sample only. */
+function bar() {
+  const WAYS = [
+    ["through", "Through the leaves", "They part around you, bend over, and close behind."],
+    ["wind", "Wind", "A wide, soft gust follows where you went."],
+    ["pond", "Pond", "Ripples travel out from you across everything."],
+  ];
+  const kept = () => localStorage.getItem("sample-leaves") ?? "through";
+  const root = document.createElement("div");
+  root.id = "sample-bar";
+  root.innerHTML = `<style>
+    #sample-bar{position:fixed;z-index:90;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;
+      align-items:center;padding:6px;border-radius:999px;background:#2B2D2F;color:#fff;
+      font:600 13px/1 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.25);white-space:nowrap}
+    #sample-bar a,#sample-bar button{all:unset;cursor:pointer;padding:10px 13px;border-radius:999px}
+    #sample-bar :is(a,button):hover{background:#ffffff1f}
+    #sample-bar :is(a,button):focus-visible{outline:2px solid #fff}
+    #sample-bar [aria-current],#sample-bar [aria-pressed=true]{background:#fff;color:#2B2D2F}
+    #sample-bar i{width:1px;height:20px;margin:0 4px;background:#ffffff40}
+    @media(max-width:767px){#sample-bar{bottom:96px;flex-wrap:wrap;justify-content:center;border-radius:22px;
+      width:max-content;max-width:calc(100vw - 24px);font-size:12px}#sample-bar i{display:none}
+      #sample-bar :is(a,button){padding:9px 10px}}
+  </style>`;
+  for (const [path, name] of [["/hub", "Home"], ["/partners", "People"]]) {
+    const link = Object.assign(document.createElement("a"), { href: path, textContent: name });
+    if (location.pathname === path) link.setAttribute("aria-current", "page");
+    root.append(link);
+  }
+  root.append(document.createElement("i"));
+  const buttons = WAYS.map(([way, name, title]) => {
+    const button = Object.assign(document.createElement("button"), { textContent: name, title });
+    button.onclick = () => choose(way);
+    root.append(button);
+    return button;
   });
-  response.end(
-    request.method === "OPTIONS" ? "" : JSON.stringify(answer ?? { detail: "Not in the sample" }),
-  );
-}).listen(API_PORT, "127.0.0.1");
-
-if (!args.includes("--api-only")) {
-  const web = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
-  console.log(`\n  Sample data (${amount}): open http://localhost:${WEB_PORT}/hub\n`);
-  const next = join(web, "node_modules", "next", "dist", "bin", "next");
-  spawn(process.execPath, [next, "dev", "-p", String(WEB_PORT)], {
-    cwd: web,
-    stdio: "inherit",
-    env: { ...process.env, NEXT_PUBLIC_API_URL: `http://127.0.0.1:${API_PORT}` },
-  }).on("exit", (code) => process.exit(code ?? 0));
+  function choose(way) {
+    localStorage.setItem("sample-leaves", way);
+    document.documentElement.dataset.leaves = way;
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(WAYS[i][0] === way)));
+  }
+  choose(kept());
+  document.documentElement.append(root);
 }
+
+/**
+ * Both pages are made before anyone sees one: a browser that asks while the
+ * first is still being made can be left waiting for half a script.
+ */
+let ready = false;
+async function warm() {
+  for (const path of ["/hub", "/partners", "/hub"]) {
+    for (;;) {
+      try {
+        const page = await fetch(`http://localhost:${WEB_PORT}${path}`);
+        await page.text();
+        if (page.ok) break;
+      } catch {
+        // Not up yet.
+      }
+      await new Promise((again) => setTimeout(again, 300));
+    }
+  }
+  ready = true;
+  console.log(`  Ready: http://localhost:${PORT}\n`);
+}
+const starting = (response) => {
+  response.writeHead(503, { "Content-Type": "text/html", Refresh: "1" });
+  response.end("Starting\u2026");
+};
+
+const server = createServer((request, response) => {
+  const { pathname } = new URL(request.url, "http://localhost");
+  if (pathname === "/") return response.writeHead(302, { Location: "/hub" }).end();
+  if (pathname.startsWith("/api/")) {
+    const answer = ANSWERS[pathname.slice(4)];
+    response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" });
+    return response.end(JSON.stringify(answer ?? { detail: "Not in the sample" }));
+  }
+  if (!ready) return starting(response);
+  const headers = { ...request.headers, "accept-encoding": "identity" };
+  const asked = forward(
+    { port: WEB_PORT, host: "localhost", method: request.method, path: request.url, headers },
+    (answer) => {
+      const page = answer.headers["content-type"]?.startsWith("text/html");
+      if (page) delete answer.headers["content-length"];
+      response.writeHead(answer.statusCode, answer.headers);
+      answer.on("error", () => response.destroy());
+      answer.pipe(response, { end: !page });
+      // After React has the page, so the bar is no part of it.
+      if (page) {
+        answer.on("end", () =>
+          response.end(`<script>addEventListener("load",()=>setTimeout(${bar},300))</script>`),
+        );
+      }
+    },
+  );
+  asked.on("error", () => (response.headersSent ? response.destroy() : starting(response)));
+  request.pipe(asked);
+});
+// The web app's own live reload.
+server.on("upgrade", (request, socket, head) => {
+  const web = connect(WEB_PORT, "localhost", () => {
+    const lines = Object.entries(request.headers).map(([name, value]) => `${name}: ${value}`);
+    web.write(`${request.method} ${request.url} HTTP/1.1\r\n${lines.join("\r\n")}\r\n\r\n`);
+    web.write(head);
+    web.pipe(socket).pipe(web);
+  });
+  web.on("error", () => socket.destroy());
+  socket.on("error", () => web.destroy());
+});
+server.on("error", (error) => {
+  console.error(
+    error.code === "EADDRINUSE"
+      ? `Port ${PORT} is in use. Is the sample already running? Try http://localhost:${PORT}`
+      : error.message,
+  );
+  process.exit(1);
+});
+
+server.listen(PORT, "127.0.0.1", () => {
+  const web = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
+  const next = join(web, "node_modules", "next", "dist", "bin", "next");
+  const how = args.includes("--built") ? "start" : "dev";
+  const child = spawn(process.execPath, [next, how, "-p", String(WEB_PORT)], {
+    cwd: web,
+    stdio: ["ignore", "ignore", "inherit"],
+    env: { ...process.env, NEXT_PUBLIC_API_URL: "/api", DIADI_BACKEND_URL: "" },
+  });
+  child.on("exit", (code) => process.exit(code ?? 0));
+  process.on("exit", () => child.kill());
+  for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(0));
+  console.log(`\n  Sample data (${amount}). Getting both pages ready. Ctrl+C stops it.`);
+  warm();
+});

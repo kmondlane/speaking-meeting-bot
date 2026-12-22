@@ -21,10 +21,21 @@ export interface Shape {
   strokeWidth?: number;
 }
 
-export interface Sprig {
+/** One leaf, bud or flower, with what the breeze needs to move it. */
+export interface Part {
+  /** Where it's held: a leaf's stalk on the twig, or a flower's middle. */
+  at: [x: number, y: number];
   shapes: Shape[];
-  /** The same outlines in one path, for the paper's shadow. */
+  /** Its outlines in one path, for the paper's shadow. */
   shadow: string;
+  /** For a flower, the heading of its first petal, in degrees. */
+  turn?: number;
+}
+
+export interface Sprig {
+  /** This person's stretch of twig, and what grows on it, from back to front. */
+  twig: Shape;
+  parts: Part[];
   /** The middle of this person's stretch, in degrees. */
   middle: number;
 }
@@ -183,10 +194,13 @@ function bud(
   ];
 }
 
-/** An open flower, seen from the front: five petals around a gold centre. */
+/**
+ * An open flower, seen from the front: five petals, then the creases of each,
+ * then the gold centre.
+ */
 export function flower(x: number, y: number, radius: number, turn: number): Shape[] {
   const out: Shape[] = [];
-  let creases = "";
+  const creased: Shape[] = [];
   for (let i = 0; i < 5; i++) {
     const heading = turn + i * 72;
     const [bx, by] = step(x, y, heading, radius * 0.12);
@@ -200,6 +214,7 @@ export function flower(x: number, y: number, radius: number, turn: number): Shap
       stroke: PAPER,
       strokeWidth: radius * 0.045,
     });
+    let creases = "";
     for (const off of [-13, 0, 13]) {
       const [cx, cy] = step(x, y, heading + off, radius * 0.3);
       creases += around(
@@ -207,8 +222,9 @@ export function flower(x: number, y: number, radius: number, turn: number): Shap
         (t) => radius * 0.03 * (1 - 0.8 * t),
       );
     }
+    creased.push({ d: creases, fill: PAPER });
   }
-  out.push({ d: creases, fill: PAPER });
+  out.push(...creased);
   const disc = (r: number) => around(spine(x - r, y, 0, 0, r * 2), (t) => r * 2 * Math.sqrt(t * (1 - t)));
   out.push({ d: disc(radius * 0.25), fill: "#E0A93B", stroke: PAPER, strokeWidth: radius * 0.045 });
   out.push({ d: disc(radius * 0.1), fill: "#8A5A12" });
@@ -225,6 +241,17 @@ const SPACING: Record<HealthStatus, number> = {
   not_shown: 29,
 };
 
+function part(at: [number, number], shapes: Shape[]): Part {
+  return {
+    at,
+    shapes,
+    shadow: shapes
+      .filter((s) => s.fill !== PAPER && s.fill !== "none")
+      .map((s) => s.d)
+      .join(""),
+  };
+}
+
 function grow(
   status: HealthStatus,
   at: (degrees: number) => Point,
@@ -233,7 +260,7 @@ function grow(
   veins: number,
   random: Random,
   parted: boolean,
-): Shape[] {
+): Part[] {
   // No status is given: the twig stays bare.
   if (status === "not_shown") return [];
   const arc = rad(to - from) * RING;
@@ -244,9 +271,9 @@ function grow(
   // Crowded circles get smaller leaves, so each person keeps their own. The
   // ones that hang need the most room to stay on their own stretch.
   const size = Math.min(1, Math.max(0.45, arc / (status === "needs_care" ? 40 : 24)));
-  const out: Shape[] = [];
+  const out: Part[] = [];
   // Flowers lie on top of the leaves.
-  const blooms: Shape[] = [];
+  const blooms: Part[] = [];
   for (let i = 0; i < count; i++) {
     const wobble = (k: number) => random(i * 7 + k) * 2 - 1;
     const pace = (to - from) / count;
@@ -262,12 +289,16 @@ function grow(
     const scale = size * (1 + wobble(1) * 0.13);
     if (blooming) {
       const [fx, fy] = step(x, y, along - 78 + wobble(2) * 10, 11 * scale);
-      blooms.push(...flower(fx, fy, 15 * scale, wobble(4) * 36));
+      const turn = wobble(4) * 36;
+      blooms.push({ ...part([fx, fy], flower(fx, fy, 15 * scale, turn)), turn });
     } else if (status === "steady" || status === "flourishing") {
       const [ix, iy, inward] = at(place + pace * 0.42);
       out.push(
-        ...leaf([ix, iy, inward + 22], -34, 15 * scale, 4 * scale, INK.steady, 0),
-        ...leaf([x, y, along - 46 + wobble(2) * 10], 30, 33 * scale, 8.4 * scale, INK.steady, veins),
+        part([ix, iy], leaf([ix, iy, inward + 22], -34, 15 * scale, 4 * scale, INK.steady, 0)),
+        part(
+          [x, y],
+          leaf([x, y, along - 46 + wobble(2) * 10], 30, 33 * scale, 8.4 * scale, INK.steady, veins),
+        ),
       );
     } else if (status === "needs_care") {
       // Out from the twig, then over and down towards the foot of the page.
@@ -275,21 +306,38 @@ function grow(
       const fall = ((((90 - out0) % 360) + 540) % 360) - 180;
       const stalk = spine(x, y, out0, fall * 0.62, 17 * scale);
       const [sx, sy, hang] = stalk[stalk.length - 1]!;
-      out.push({ d: around(stalk, () => 0.9 * size), fill: TWIG });
       out.push(
-        ...leaf([sx, sy, hang], fall * 0.38, 28 * scale, 7.4 * scale, INK.needs_care, veins),
+        part(
+          [x, y],
+          [
+            { d: around(stalk, () => 0.9 * size), fill: TWIG },
+            ...leaf([sx, sy, hang], fall * 0.38, 28 * scale, 7.4 * scale, INK.needs_care, veins),
+          ],
+        ),
       );
     } else if (status === "strained") {
       const stalk = spine(x, y, along - 82 + wobble(2) * 12, 16, 8 * scale);
       const [sx, sy, curl] = stalk[stalk.length - 1]!;
-      out.push({ d: around(stalk, () => 0.8 * size), fill: TWIG });
       out.push(
-        ...leaf([sx, sy, curl - 6], 250, 44 * scale, 5.6 * scale, INK.strained, veins, true),
+        part(
+          [x, y],
+          [
+            { d: around(stalk, () => 0.8 * size), fill: TWIG },
+            ...leaf([sx, sy, curl - 6], 250, 44 * scale, 5.6 * scale, INK.strained, veins, true),
+          ],
+        ),
       );
     } else {
       const stalk = spine(x, y, along - 34 + wobble(2) * 12, -22, 7 * scale);
-      out.push({ d: around(stalk, () => 0.9 * size), fill: TWIG });
-      out.push(...bud(stalk[stalk.length - 1]!, 22 * scale, random, veins > 5));
+      out.push(
+        part(
+          [x, y],
+          [
+            { d: around(stalk, () => 0.9 * size), fill: TWIG },
+            ...bud(stalk[stalk.length - 1]!, 22 * scale, random, veins > 5),
+          ],
+        ),
+      );
     }
   }
   return [...out, ...blooms];
@@ -320,10 +368,9 @@ export function wreath(
       Array.from({ length: bends + 1 }, (_, i) => at(from + ((to - from) * i) / bends)),
       (t) => 1.5 - 0.7 * t,
     );
-    const leaves = grow(person.status, at, from, to, veins, random, parted);
     return {
-      shapes: [{ d: twig, fill: TWIG }, ...leaves],
-      shadow: twig + leaves.filter((s) => s.fill !== PAPER && s.fill !== "none").map((s) => s.d).join(""),
+      twig: { d: twig, fill: TWIG },
+      parts: grow(person.status, at, from, to, veins, random, parted),
       middle: (from + to) / 2,
     };
   });
