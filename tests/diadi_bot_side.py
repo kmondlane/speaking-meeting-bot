@@ -201,3 +201,70 @@ def bot_turns_from_speech(said: list, wake_phrases: list) -> dict:
     """What a running pipeline does with these spoken lines: which ones reach
     the model, and the speech_activity events sent to the server."""
     return json.loads(_run(_RUN_TURNS, json.dumps([said, wake_phrases])))
+
+
+_RUN_YIELD = """
+import asyncio, json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from pipecat.frames.frames import (
+    EndFrame, InterruptionFrame, TextFrame, TTSSpeakFrame,
+    VADUserStartedSpeakingFrame, VADUserStoppedSpeakingFrame,
+)
+from pipecat.processors.frame_processor import FrameProcessor
+from scripts import meetingbaas as m
+from scripts.diadi_pipeline import build_diadi_processors
+
+class Sink(FrameProcessor):
+    def __init__(self):
+        super().__init__()
+        self.words, self.interruptions = [], 0
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TTSSpeakFrame):
+            self.words.append(frame.text)
+        elif isinstance(frame, InterruptionFrame):
+            self.interruptions += 1
+        await self.push_frame(frame, direction)
+
+async def run():
+    output = SimpleNamespace(send_message=AsyncMock())
+    before_stt, after_stt, before_tts = build_diadi_processors(output, "talk")
+    sink = Sink()
+    worker, runner = await m.build_pipeline_runner(
+        m.Pipeline([*before_stt, *after_stt, *before_tts, sink])
+    )
+    running = asyncio.create_task(runner.run())
+    ask = {"type": "control", "data": {"action": "speak_into_pause", "people": []}}
+    await worker.queue_frames([TextFrame(json.dumps(ask))])
+    await asyncio.sleep(0.5)
+
+    async def talk(seconds):
+        before = sink.interruptions
+        await worker.queue_frames([VADUserStartedSpeakingFrame()])
+        await asyncio.sleep(seconds)
+        await worker.queue_frames([VADUserStoppedSpeakingFrame()])
+        await asyncio.sleep(0.6)
+        return sink.interruptions - before
+
+    cough = await talk(0.1)
+    speaker = await talk(0.9)
+    await worker.queue_frames([EndFrame()])
+    await asyncio.wait_for(running, timeout=15)
+    events = [call.args[0].message for call in output.send_message.await_args_list]
+    print(json.dumps({
+        "spoken": sink.words,
+        "interrupted_by_cough": cough,
+        "interrupted_by_speaker": speaker,
+        "reported": [e["data"] for e in events if e.get("type") == "pause_prompt"],
+    }))
+
+asyncio.run(run())
+"""
+
+
+def bot_yields_to_a_speaker() -> dict:
+    """A line spoken into a pause in a running pipeline, then a cough, then
+    someone talking over it."""
+    return json.loads(_run(_RUN_YIELD, ""))

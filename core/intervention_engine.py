@@ -20,6 +20,9 @@ spoken call-out with no start-up wait, going up in steps when it repeats, and
 a mention of violence, abuse or self-harm stops the mediating (on_conduct,
 core/referee.py).
 
+In both, it also speaks into some long pauses (pause_tick): after
+PAUSE_BEFORE_SPEAKING with nobody talking, and less often in the background.
+
 Intervention Priority Order:
 1. Escalation (tension > 0.7 for 30s) - Voice
 2. Severe Balance (>70/30 for 5 min) - Voice
@@ -35,7 +38,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 import uuid
 
-from core import referee
+from core import pause_prompt, referee
 
 LEAD = "lead"
 BACKGROUND = "background"
@@ -227,6 +230,19 @@ class InterventionEngine:
     OPENING_GIVE_UP_SECS = 120.0
     GOAL_DRIFT_THRESHOLD = timedelta(minutes=2)
 
+    # Speaking into a pause (pause_tick). This is how long nobody, the
+    # facilitator included, has to have spoken before it says something.
+    PAUSE_BEFORE_SPEAKING = timedelta(seconds=30)
+    # It fills some pauses, not all of them: this long between two...
+    PAUSE_PROMPT_GAP = {LEAD: timedelta(minutes=2), BACKGROUND: timedelta(minutes=5)}
+    # ...and after this many that nobody answered it stays quiet until
+    # somebody talks again.
+    PAUSE_MAX_UNANSWERED = {LEAD: 2, BACKGROUND: 1}
+    # Seconds of talk that count as an answer, and that show a break the
+    # facilitator suggested is over (or was never taken).
+    PAUSE_ANSWER_SECS = 2.0
+    BREAK_OVER_SECS = 30.0
+
     # Time warning thresholds
     TIME_WARNING_5_MIN = timedelta(minutes=5)
     TIME_WARNING_2_MIN = timedelta(minutes=2)
@@ -274,6 +290,15 @@ class InterventionEngine:
         self.last_conduct_at: Optional[datetime] = None
         self.last_voice_prompt: Optional[datetime] = None
         self.end_requested = False
+
+        # Speaking into a pause.
+        self.someone_has_spoken = False
+        self.last_pause_prompt: Optional[datetime] = None
+        self.pauses_unanswered = 0
+        self.talk_since_pause_prompt = 0.0
+        self.on_break = False
+        self.talk_since_break = 0.0
+        self.resumed_at: Optional[datetime] = None
 
         # The opening round, when it leads: None until the greeting is over.
         self.opening_state: Optional[str] = None if self.leads else "done"
@@ -351,6 +376,8 @@ class InterventionEngine:
         self.tension_start = None
         self.goal_drift_start = None
         self.silence_start = None
+        # A pause is counted from here, not from before the facilitator was off.
+        self.resumed_at = datetime.utcnow()
 
     def get_talk_elapsed(self) -> timedelta:
         """Get time elapsed since talk start."""
@@ -498,6 +525,7 @@ class InterventionEngine:
                 self.tension_start = now
             elif (now - self.tension_start) >= self.TENSION_DURATION:
                 if self.can_intervene(InterventionType.ESCALATION):
+                    self._start_break()
                     return self._create_intervention(
                         InterventionType.ESCALATION,
                         InterventionModality.VOICE,
@@ -665,8 +693,11 @@ class InterventionEngine:
         return None
 
     def _prompt_modality(self) -> InterventionModality:
-        """Spoken when it leads and hasn't just spoken; on screen otherwise."""
-        if not self.leads:
+        """Spoken when it leads and hasn't just spoken; on screen otherwise.
+
+        Also on screen when nobody answered the last thing said into a pause.
+        """
+        if not self.leads or self.pauses_unanswered:
             return InterventionModality.VISUAL
         now = datetime.utcnow()
         if (
@@ -720,6 +751,8 @@ class InterventionEngine:
         spoken = referee.line_for(step, kind, name, self._other_name(speaker_id))
         if step == referee.END:
             self.end_requested = True
+        elif step == referee.BREAK:
+            self._start_break()
         return self._create_intervention(
             InterventionType.CONDUCT,
             InterventionModality.VOICE,
@@ -799,6 +832,86 @@ class InterventionEngine:
         self.opening_waited = 0.0
         self.opening_heard = 0.0
         self.opening_quiet = 0.0
+
+    def _start_break(self) -> None:
+        """The facilitator has suggested a break: leave the quiet alone."""
+        self.on_break = True
+        self.talk_since_break = 0.0
+
+    def pause_tick(
+        self,
+        seconds: float,
+        someone_speaking: bool,
+        bot_speaking: bool,
+        last_heard_at: Optional[datetime],
+    ) -> bool:
+        """Whether to say something into a long pause now, asked every second.
+
+        ``last_heard_at`` is when anyone, the facilitator included, was last
+        heard. True means the bot should be asked for a line; the bot finds the
+        words (scripts/diadi_pause.py) and reports back (note_pause_prompt).
+        Stays False while the talk is paused, during a break the facilitator
+        suggested, after a safety concern and once it is ending the call, and
+        when Silence Detection is switched off in the talk's setup.
+        """
+        if self.is_paused or self.crisis_detected or self.end_requested:
+            return False
+        if not self.silence_detection:
+            return False
+        if someone_speaking:
+            self.someone_has_spoken = True
+            self.talk_since_pause_prompt += seconds
+            if self.talk_since_pause_prompt >= self.PAUSE_ANSWER_SECS:
+                self.pauses_unanswered = 0
+            if self.on_break:
+                self.talk_since_break += seconds
+                self.on_break = self.talk_since_break < self.BREAK_OVER_SECS
+            return False
+        if bot_speaking or not self.bot_has_greeted or not self.someone_has_spoken:
+            return False
+        if self.on_break or self.emotional_disclosure or self.repair_in_progress:
+            return False
+
+        now = datetime.utcnow()
+        if not self.leads and self.get_talk_elapsed() < self.FIRST_MINUTES_QUIET:
+            return False
+        heard = [
+            at for at in (last_heard_at, self.resumed_at, self.last_voice_prompt) if at
+        ]
+        if not heard or now - max(heard) <= self.PAUSE_BEFORE_SPEAKING:
+            return False
+        activity = LEAD if self.leads else BACKGROUND
+        if self.pauses_unanswered >= self.PAUSE_MAX_UNANSWERED[activity]:
+            return False
+        if (
+            self.last_pause_prompt
+            and now - self.last_pause_prompt < self.PAUSE_PROMPT_GAP[activity]
+        ):
+            return False
+
+        self.last_pause_prompt = now
+        self.pauses_unanswered += 1
+        self.talk_since_pause_prompt = 0.0
+        # Nothing else is said while the bot finds its words, and a pause this
+        # long means the opening round is over.
+        self.last_intervention = now
+        self.opening_state = "done"
+        return True
+
+    def note_pause_prompt(self, move: str) -> Intervention:
+        """Record that the bot spoke into a pause. Its words stay on the bot."""
+        return self._create_intervention(
+            InterventionType.SILENCE,
+            InterventionModality.VOICE,
+            pause_prompt.ON_SCREEN,
+            priority=InterventionPriority.LOW,
+            metadata={"move": move},
+        )
+
+    def pause_prompt_missed(self) -> None:
+        """Someone spoke before the bot could: that pause doesn't count."""
+        self.last_pause_prompt = None
+        self.pauses_unanswered = max(self.pauses_unanswered - 1, 0)
 
     def create_icebreaker(self, session_goal: str = "") -> Optional[Intervention]:
         """Create an icebreaker intervention for talk start.
