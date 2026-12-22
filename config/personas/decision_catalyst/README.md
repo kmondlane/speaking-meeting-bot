@@ -17,6 +17,6 @@ You are a focused, action-oriented facilitator. You help participants move from 
 ## Metadata
 - image: TBD (generated at runtime via Replicate SDXL)
 - entry_message: Let's make this conversation count. I'll help you stay focused and reach decisions you both feel good about.
-- cartesia_voice_id: TBD (matched at runtime via VoiceUtils based on gender/characteristics)
+- cartesia_voice_id: aa2cafe9-97ba-4052-ac3c-875000f95212
 - gender: male
 - relevant_links:
