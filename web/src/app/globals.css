@@ -221,3 +221,31 @@
     animation: pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   }
 }
+
+/* Home's graph (components/activity). A day is about two thirds as tall as it
+   is wide, so the leaves fill the field at any width; by the window's width
+   where the browser can't go by the field's own. */
+.leaf-field {
+  container-type: inline-size;
+}
+.leaf-days {
+  grid-template-rows: repeat(7, clamp(1.875rem, 3.8vw, 3.5rem));
+  grid-template-rows: repeat(7, clamp(1.875rem, 4.9cqw, 3.5rem));
+}
+/* Reading about a day brings forward the others that stood the same. Every
+   status steps back alike, and days with nothing kept stay as they are. */
+.leaf-days svg {
+  transition: opacity 220ms ease-out;
+}
+.leaf-days[data-near="strained"] :not([data-tone="strained"], [data-level="0"]) > span > svg,
+.leaf-days[data-near="needs_care"] :not([data-tone="needs_care"], [data-level="0"]) > span > svg,
+.leaf-days[data-near="steady"] :not([data-tone="steady"], [data-level="0"]) > span > svg,
+.leaf-days[data-near="flourishing"] :not([data-tone="flourishing"], [data-level="0"]) > span > svg,
+.leaf-days[data-near="too_early"] [data-tone] > span > svg {
+  opacity: 0.36;
+}
+@media (prefers-reduced-motion: reduce) {
+  .leaf-days svg {
+    transition: none;
+  }
+}
