@@ -210,7 +210,7 @@ web/src/
 │   ├── (dashboard)/           # Dashboard layout group
 │   │   ├── hub/page.tsx       # Home: active talk, the activity graph, Coming up
 │   │   ├── partners/page.tsx  # People: the wreaths and your people
-│   │   ├── talks/new/         # Talk creation wizard
+│   │   ├── talks/new/         # Set up a call: one screen, then talks/[id]
 │   │   └── talks/[id]/        # Talk detail & live room
 │   │       ├── page.tsx       # Talk detail/recap page
 │   │       └── live/page.tsx  # Live facilitation room
@@ -218,7 +218,7 @@ web/src/
 ├── components/
 │   ├── live/                  # Talk balance, timer, AI status, goal snippet
 │   ├── intervention/          # Balance prompt, escalation alert, goal resync
-│   ├── talk/                  # Talk cards, forms, wizard steps
+│   ├── talk/                  # Talk cards, call setup (setup/), call links
 │   ├── hub/                   # Dashboard hub components
 │   ├── recap/                 # Post-talk summary components
 │   ├── error/                 # Error boundaries, WS disconnect fallbacks
@@ -237,6 +237,7 @@ web/src/
 ```
 
 **Key frontend patterns:**
+- **Setting up a call**: one screen (`components/talk/setup/call-setup.tsx`) asks for the person and the meeting link; everything else has a default and opens in place. Call prep is `/talks/{id}`. A call has no invite link until it exists: make it only with `lib/call-links.ts`, and show both links with `CallLinks`.
 - **snake_case ↔ camelCase**: Backend uses snake_case, frontend uses camelCase. Transformation happens in `live/page.tsx:transformTalk()` and API response types live in `lib/api/types.ts` (snake_case) vs `types/talk.ts` (camelCase).
 - **State management**: Zustand stores for talk state and interventions, React Query for API data fetching.
 - **Real-time events**: `use-talk-events` hook connects to `/talks/{id}/events` WebSocket, dispatches typed events to Zustand stores.
@@ -283,7 +284,7 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 ### Intervention Engine Policy
 The intervention engine (`core/intervention_engine.py`) follows a minimal intervention philosophy:
 - The bot speaks only when called on ("Diadi", its display name, or "hey facilitator") or when this policy triggers a voice intervention. It never answers every turn (`respond_mode="mentioned"`, set in `TalkService.start_talk`)
-- How active it is comes from the talk's setup (`FacilitatorConfig.activity`, chosen on the wizard's Facilitator step). `lead` (default): the greeting sets the ground rules and asks the invited person what they want from the call, an opening round asks the other, and balance, 5-minutes-left and drift prompts are spoken. `background`: it speaks only when things get hostile, tense or one-sided, and leaves silence and drift alone for the first 3 minutes
+- How active it is comes from the talk's setup (`FacilitatorConfig.activity`, chosen when setting up the call). `lead` (default): the greeting sets the ground rules and asks the invited person what they want from the call, an opening round asks the other, and balance, 5-minutes-left and drift prompts are spoken. `background`: it speaks only when things get hostile, tense or one-sided, and leaves silence and drift alone for the first 3 minutes
 - A hostile remark (name-calling, insults, contempt, threats) is called out as soon as that person finishes, in both settings, with no start-up wait. It goes up in steps for the call, the same for both people: call-out, ground rules, reframe, break, end the call. A mention of violence, abuse or self-harm stops the mediating (`core/referee.py`, `InterventionEngine.on_conduct`). The bot asks the talk's model about each finished line (`scripts/diadi_conduct.py`) and sends the server only the kind and the speaker; lines it is asked to speak wait until nobody is mid-sentence. Frames, sources and how to test: `docs/diadi-facilitation.md`. Don't change the wording of the check without running `scripts/diadi_referee_eval.py`
 - After more than 30 seconds with nobody talking (`PAUSE_BEFORE_SPEAKING`, the only place that sets it) it may say one short thing about what was just said. Not every pause: at least 2 minutes apart when it leads, 5 in the background, and it stops when nobody answers. Never during a break it suggested, while paused or after a safety concern; off with Silence Detection. The server decides when (`InterventionEngine.pause_tick`), the bot decides what (`scripts/diadi_pause.py`, `core/pause_prompt.py`) and reports only the kind of line. Don't change its wording without running `scripts/diadi_pause_eval.py`
 - No more than 1 intervention every 2 minutes

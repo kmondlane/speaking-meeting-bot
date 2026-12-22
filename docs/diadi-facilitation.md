@@ -14,7 +14,7 @@ people answer it by voice: [diadi-video-cards.md](diadi-video-cards.md).
 
 ## The setting
 
-Chosen for each call, on the Facilitator step of the new-call wizard
+Chosen for each call, under "How active it is" when setting it up
 (`FacilitatorConfig.activity`):
 
 | | Lead from the start (default) | Stay in the background |
@@ -120,7 +120,7 @@ the end of the last thing anyone said, Diadi included. It stays quiet:
   again;
 - when it spoke into a pause too recently, or nobody answered (the table at
   the top); two seconds of talk count as an answer;
-- when Silence Detection is off in the call's setup. The wizard switches it on;
+- when Silence Detection is off in the call's setup. Setting up a call switches it on;
   a call made through the API without it has it off.
 
 "Interrupt Authority" doesn't affect it, because nobody is speaking.

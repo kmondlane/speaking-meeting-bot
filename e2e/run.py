@@ -713,26 +713,60 @@ async def choose_a_voice(page: Page, name: str) -> None:
     await expect(voices.get_by_role("radio", name=re.compile(f"^{name}"))).to_be_checked()
 
 
+async def open_setting(page: Page, label: str) -> None:
+    """Open one of the things already set on the call setup screen."""
+    row = page.get_by_role("button", name=re.compile(f"^{re.escape(label)}: "))
+    await expect(row).to_be_visible(timeout=WAIT)
+    if await row.get_attribute("aria-expanded") == "false":
+        await row.click()
+    await expect(row).to_have_attribute("aria-expanded", "true")
+
+
 async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False) -> None:
-    async def wizard_identity():
-        await page.goto(f"{WEB}/talks/new")
-        await expect(page.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
+    async def what_is_missing():
+        await page.goto(f"{WEB}/hub")
+        # The way in most people take: Call on a computer, New > Call on a phone.
+        new = page.get_by_role("button", name="New message or call")
+        call = page.get_by_role("link", name="Call", exact=True)
+        await expect(new.or_(call).locator("visible=true").first).to_be_visible(timeout=WAIT)
+        if await new.is_visible():
+            await new.click()
+        await shown(call).click()
+        await page.wait_for_url("**/talks/new", timeout=WAIT)
+        await expect(page.get_by_role("heading", name="Set up a call")).to_be_visible(timeout=WAIT)
+        # Only a person and a meeting are asked for; the rest is already set.
+        await expect(page.get_by_role("button", name="Goal: Talk things through together")).to_be_visible(
             timeout=WAIT
         )
-        # Continue with a field missing, then fix it: the button must not stay stuck.
-        await page.locator("#creatorName").fill("Alice")
-        await page.get_by_role("button", name="Continue to Setup").click()
-        await expect(page.get_by_text("Partner's name is required")).to_be_visible()
+        await expect(page.get_by_role("button", name="Facilitator: Neutral Mediator")).to_be_visible()
+        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
+        await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
+        # There is no call yet, so there is no invite link to copy.
+        assert "/invite/" not in await page.content(), "setup showed an invite link before there was a call"
+        go = page.get_by_role("button", name="Continue to call prep")
+        await go.click()
+        await expect(page.get_by_text("Add the name of the person you'll talk with.")).to_be_visible()
+        await expect(page.locator("#partnerName")).to_be_focused()
         await page.locator("#partnerName").fill("Bob")
-        await page.locator("#relationshipContext").fill("Co-founders, three years in")
-        await page.get_by_role("button", name="Continue to Setup").click()
-        await expect(page.get_by_role("heading", name="What do you want to accomplish?")).to_be_visible()
+        await page.locator("#meeting-link").fill("https://example.com/call")
+        await go.click()
+        await expect(page.locator("#meeting-link-error")).to_contain_text("Google Meet, Zoom or Teams")
+        await expect(page.locator("#meeting-link")).to_be_focused()
+        # The platform comes from the link; nobody has to say it.
+        await page.locator("#meeting-link").fill(MEETING)
+        await expect(page.locator("#meeting-link-hint")).to_contain_text("Google Meet")
+        await expect(page.get_by_role("link", name="Open it to check")).to_have_attribute("href", MEETING)
 
-    async def wizard_rest():
+    async def set_up():
+        await open_setting(page, "Your name")
+        await page.locator("#creatorName").fill("Alice")
+        await open_setting(page, "About the two of you")
+        await page.locator("#relationshipContext").fill("Co-founders, three years in")
+        await open_setting(page, "Goal")
         await page.locator("#goal").fill(GOAL)
+        await open_setting(page, "When")
         await page.get_by_role("button", name="15 min").click()
-        await page.get_by_role("button", name="Continue to Facilitator").click()
-        await expect(page.get_by_role("heading", name="Facilitator.")).to_be_visible()
+        await open_setting(page, "How active it is")
         # How active it is: it leads unless you choose otherwise, for each call.
         lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
         background = page.get_by_role("radio", name=re.compile("Stay in the background"))
@@ -742,11 +776,13 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
         await lead.click()
         await expect(lead).to_have_attribute("aria-checked", "true")
+        await open_setting(page, "Voice")
         await choose_a_voice(page, "Ailsa")
-        await page.get_by_role("button", name="Review & Connect").click()
-        await expect(page.get_by_role("heading", name="Final Review")).to_be_visible()
-        await expect(page.get_by_role("button", name="Edit the voice: Ailsa")).to_be_visible()
+        # Closed, the row still says and plays the voice.
+        await page.get_by_role("button", name="Voice: Ailsa").click()
+        await expect(page.get_by_role("radiogroup", name="Which voice should it have?")).to_have_count(0)
         await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
+        await open_setting(page, "Privacy and behaviour")
         # Privacy and live analysis switches: Anonymous Mode starts off, the
         # three live analysis switches start on.
         anon = page.get_by_role("switch", name="Anonymous Mode")
@@ -758,13 +794,11 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         if not anonymous:
             await anon.click()
             await expect(anon).to_have_attribute("aria-checked", "false")
-        await page.get_by_role("button", name="Continue to Meeting Link").click()
-        await expect(page.get_by_role("heading", name="Invite Your Partner")).to_be_visible()
-        await page.locator("#meeting-url").fill(MEETING)
+        await _midshot(page, walk, "setup")
         async with page.expect_response(
             lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
         ) as created:
-            await page.get_by_role("button", name="Create Call").click()
+            await page.get_by_role("button", name="Continue to call prep").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
         # The create response holds only ids; the switches are in the request.
@@ -774,22 +808,43 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         assert facilitator["dialogue_equity"], facilitator
         assert facilitator["activity"] == "lead", facilitator
         assert facilitator["voice"] == "ailsa", facilitator
+        sent = (await created.value).request.post_data_json
+        assert (sent["platform"], sent["meeting_url"]) == ("meet", MEETING), sent
+        assert (sent["goal"], sent["duration_minutes"]) == (GOAL, 15), sent
         state["anonymous"] = anonymous
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]
         await page.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
 
     async def waiting_room():
+        await expect(page.get_by_role("heading", name="Call prep")).to_be_visible(timeout=WAIT)
         await expect(shown(page.get_by_text(re.compile(r"Waiting for Bob")))).to_be_visible(timeout=WAIT)
 
-    await walk.step("Alice fills in the new talk wizard (and fixes a missing name)", wizard_identity, True)
-    await walk.step("Alice creates the talk", wizard_rest, True)
+    async def its_links():
+        # Two links, each named for what it is. The invite link is the call's own.
+        links = page.get_by_role("region", name="Links for this call")
+        invite = links.get_by_role("textbox", name="Invite link")
+        await expect(invite).to_have_value(f"{WEB}/invite/{state['token']}")
+        await expect(links.get_by_role("textbox", name="Meeting link")).to_have_value(MEETING)
+        await expect(links.get_by_role("link", name="Open meeting")).to_have_attribute("href", MEETING)
+        state["invite_link"] = await invite.input_value()
+        # It opens for the person who set the call up, too.
+        tab = await page.context.new_page()
+        try:
+            await tab.goto(state["invite_link"])
+            await expect(shown(tab.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
+        finally:
+            await tab.close()
+
+    await walk.step("Alice opens New > Call: one screen, which says what is missing", what_is_missing, True)
+    await walk.step("Alice sets up the call", set_up, True)
     await walk.step("Alice's talk page says it is waiting for Bob", waiting_room)
+    await walk.step("Call prep shows the invite link and the meeting link, and both work", its_links)
 
 
 async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
     async def bob_accepts():
-        await bob.goto(f"{WEB}/invite/{state['token']}")
+        await bob.goto(state["invite_link"])
         await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("Diadi, an AI, joins the two of you")
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
@@ -1379,22 +1434,16 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
 
     async def alice_sets_up():
         await alice.get_by_role("link", name="Set up this call").click()
-        await expect(alice.get_by_role("heading", name="Who are you connecting with?")).to_be_visible(
-            timeout=WAIT
-        )
-        await expect(alice.locator("#partnerName")).to_have_value("Bob")
-        await alice.get_by_role("button", name="Continue to Setup").click()
-        await expect(alice.locator("#goal")).to_have_value(NEXT_GOAL)
+        await expect(alice.get_by_role("heading", name="Set up a call")).to_be_visible(timeout=WAIT)
+        await expect(alice.locator("#partnerName")).to_have_value("Bob", timeout=WAIT)
+        await expect(alice.get_by_role("button", name=f"Goal: {NEXT_GOAL}")).to_be_visible()
+        await open_setting(alice, "When")
         await expect(alice.locator("#scheduledAt")).to_have_value(NEXT_TIME)
-        await alice.get_by_role("button", name="Continue to Facilitator").click()
-        await alice.get_by_role("button", name="Review & Connect").click()
-        await expect(alice.get_by_role("heading", name="Final Review")).to_be_visible()
-        await alice.get_by_role("button", name="Continue to Meeting Link").click()
-        await alice.locator("#meeting-url").fill(MEETING)
+        await alice.locator("#meeting-link").fill(MEETING)
         async with alice.expect_response(
             lambda r: r.url.rstrip("/").endswith("/talks") and r.request.method == "POST"
         ) as created:
-            await alice.get_by_role("button", name="Create Call").click()
+            await alice.get_by_role("button", name="Continue to call prep").click()
         body = await (await created.value).json()
         assert (await created.value).status == 201, body
         state["next_talk_id"] = body["id"]
@@ -1493,25 +1542,29 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
 
     async def alice_schedules_a_talk():
         await alice.get_by_role("link", name="Schedule a call").click()
-        await expect(alice.get_by_role("heading", name="Schedule a call")).to_be_visible(timeout=WAIT)
-        await alice.get_by_role("button", name="Schedule call").click()
-        await expect(alice.locator("form").get_by_role("alert")).to_have_text("Add a topic.")
-        await alice.get_by_label("Topic").fill("Weekly check-in")
+        await alice.wait_for_url("**/talks/new?when=later", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Set up a call")).to_be_visible(timeout=WAIT)
+        # The short form's old address is the same screen, with the time open.
+        await alice.goto(f"{WEB}/events/new")
+        await alice.wait_for_url("**/talks/new?when=later", timeout=WAIT)
+        await expect(alice.locator("#scheduledAt")).to_be_visible(timeout=WAIT)
         await alice.get_by_role("button", name="Bob", exact=True).click()
-        tomorrow = await alice.evaluate(
-            """() => { const d = new Date(); d.setDate(d.getDate() + 1);
+        await open_setting(alice, "Goal")
+        await alice.locator("#goal").fill("Weekly check-in")
+        await alice.locator("#meeting-link").fill(MEETING)
+        day = """(days) => { const d = new Date(); d.setDate(d.getDate() + days);
                  const p = (n) => String(n).padStart(2, "0");
-                 return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }"""
-        )
-        await alice.get_by_label("Date").fill(tomorrow)
-        await alice.get_by_label("Time").fill("18:30")
-        await alice.get_by_role("button", name=re.compile("Empathetic")).click()
-        await alice.get_by_label("Meeting link").fill("https://example.com/call")
-        await alice.get_by_role("button", name="Schedule call").click()
-        await expect(alice.locator("form").get_by_role("alert")).to_contain_text("Google Meet, Zoom or Teams")
-        await alice.get_by_label("Meeting link").fill(MEETING)
+                 return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T18:30`; }"""
+        await alice.locator("#scheduledAt").fill(await alice.evaluate(day, -1))
+        await open_setting(alice, "Facilitator")
+        await alice.get_by_role("radio", name=re.compile("Deep Empath")).click()
+        # A time that has passed is said where it is, even with its row closed.
+        await alice.get_by_role("button", name=re.compile("^When: ")).click()
+        await alice.get_by_role("button", name="Continue to call prep").click()
+        await expect(alice.locator("#scheduledAt-error")).to_contain_text("That time has passed")
+        await alice.locator("#scheduledAt").fill(await alice.evaluate(day, 1))
         await _midshot(alice, walk, "schedule")
-        await alice.get_by_role("button", name="Schedule call").click()
+        await alice.get_by_role("button", name="Continue to call prep").click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+$"), timeout=WAIT)
         talk = await alice.evaluate(
             f"async () => (await fetch('/api/talks/{alice.url.rsplit('/', 1)[-1]}', {{credentials: 'include'}})).json()"
@@ -1613,7 +1666,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     async def start_talk_with_carol():
         await alice.get_by_role("link", name="Plan a call with Carol").click()
         await expect(alice.locator("#partnerName")).to_have_value("Carol", timeout=WAIT)
-        await expect(alice.get_by_role("button", name="Carol")).to_have_attribute("aria-pressed", "true")
+        await expect(alice.get_by_role("button", name="Carol", exact=True)).to_have_attribute("aria-pressed", "true")
         await expect(alice.get_by_text("This is your first call with Carol.")).to_be_visible()
 
     async def hub_and_list_show_carol():
@@ -2131,6 +2184,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("link", name="Plan a call with Dana").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         await expect(alice.locator("#partnerName")).to_have_value("Dana", timeout=WAIT)
+        await open_setting(alice, "About the two of you")
         # Typing the start of a name offers your people; picking one fills it in.
         # Until then it's someone else, who doesn't get Dana's description.
         await alice.locator("#partnerName").fill("Da")
@@ -2138,14 +2192,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.locator("#relationshipContext")).to_have_value("")
         await alice.get_by_role("option", name=re.compile("Dana")).click()
         await expect(alice.locator("#partnerName")).to_have_value("Dana")
-        if not await alice.locator("#creatorName").input_value():
-            await alice.locator("#creatorName").fill("Alice")
         # What Alice wrote about Dana is already there for her to edit.
         await expect(alice.locator("#relationshipContext")).to_have_value(
             "My cousin. We plan Sundays with the kids.", timeout=WAIT
         )
-        await alice.get_by_role("button", name="Continue to Setup").click()
+        # Her goal came from the chat and Dana would see it, so it is open to read.
         await expect(alice.locator("#goal")).to_have_value("Agree on a regular Sunday together", timeout=WAIT)
+        await expect(alice.get_by_test_id("goal-prefilled")).to_be_visible()
         assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
 
         await alice.goto(f"{WEB}/partners/{dana_id}/journey")
@@ -2491,16 +2544,17 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await goal.get_by_role("link", name="Plan a call").click()
         await alice.wait_for_url(re.compile(r".*/talks/new\?partner="), timeout=WAIT)
         assert "Sunday" not in alice.url, "the goal shouldn't travel in the address"
-        await alice.get_by_role("button", name="Continue to Setup").click()
+        await open_setting(alice, "Goal")
         await expect(alice.locator("#goal")).to_have_value("Pick one Sunday a month for us", timeout=WAIT)
         # It is about Dana: picking someone else doesn't carry it to them.
-        await alice.get_by_role("button", name="Back", exact=True).click()
+        await open_setting(alice, "About the two of you")
         await alice.get_by_role("button", name="Eli", exact=True).click()
         # Neither is what she wrote about Dana: Eli has no description yet.
         await expect(alice.locator("#relationshipContext")).to_have_value("")
-        await alice.locator("#relationshipContext").fill("My neighbour")
-        await alice.get_by_role("button", name="Continue to Setup").click()
         await expect(alice.locator("#goal")).to_have_value("", timeout=WAIT)
+        # Picked again, Dana has her goal back.
+        await alice.get_by_role("button", name="Dana", exact=True).click()
+        await expect(alice.locator("#goal")).to_have_value("Pick one Sunday a month for us")
 
         await alice.goto(f"{WEB}/goals")
         await goal.get_by_role("button", name="Remove").click()
@@ -2704,7 +2758,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
     await walk.step("A new account opens on the welcome, not an empty hub", welcome)
     await walk.step("Alice adds Carol by hand, with a picture and a tag, before any talk", adds_carol)
-    await walk.step("Starting a talk from Carol's page picks Carol in the wizard", start_talk_with_carol)
+    await walk.step("Starting a talk from Carol's page picks Carol for the call", start_talk_with_carol)
     await walk.step("Home has nothing to show yet and People shows Carol while there are no talks", hub_and_list_show_carol)
     await walk.step("Alice removes Carol and the welcome comes back", removes_carol)
     await walk.step("From the welcome, Alice links WhatsApp with the code shown in Diadi", links_whatsapp)

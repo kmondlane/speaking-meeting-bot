@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Settings } from "lucide-react";
 import { getProfile, parseError } from "@/lib/api";
 import type { Profile, ProfileTalk } from "@/lib/api/types";
+import { invitePath } from "@/lib/call-links";
 
 /**
  * Your profile, after the Stitch "User HQ" screens (user_hq_profile_1,
@@ -43,7 +44,7 @@ function minutesWords(minutes: number): string {
 
 function talkHref(talk: ProfileTalk): string {
   return talk.role === "invitee" && talk.invite_token
-    ? `/invite/${encodeURIComponent(talk.invite_token)}`
+    ? invitePath(talk.invite_token)
     : `/talks/${encodeURIComponent(talk.talk_id)}`;
 }
 

@@ -6,6 +6,8 @@
  * to match the backend. Use transformation utilities to convert.
  */
 
+import { invitePath } from "@/lib/call-links";
+
 // =============================================================================
 // Enums / Literals
 // =============================================================================
@@ -90,7 +92,7 @@ export interface Talk {
 
 /** Where you open a talk: invited talks open through their invite link. */
 export function talkHref(talk: Pick<Talk, "id" | "inviteToken" | "viewerRole">): string {
-  return talk.viewerRole === "invitee" ? `/invite/${talk.inviteToken}` : `/talks/${talk.id}`;
+  return talk.viewerRole === "invitee" ? invitePath(talk.inviteToken) : `/talks/${talk.id}`;
 }
 
 /** The other person in the talk, as you know them. */
@@ -151,36 +153,6 @@ export interface TalkSummary {
   balance: TalkBalanceMetrics;
   interventionCount: number;
   keyAgreements: KeyAgreement[];
-}
-
-// =============================================================================
-// Wizard / Form Types
-// =============================================================================
-
-export interface TalkWizardFormData {
-  // Step 0: Identity & Bond
-  partnerName: string;
-  relationshipContext: string;
-
-  // Step 1: Talk Goal
-  goal: string;
-  scheduledAt?: string;
-  durationMinutes: number;
-
-  // Step 2: Facilitator Calibration
-  facilitator: FacilitatorConfig;
-
-  // Step 4: Launch Hub
-  platform: Platform;
-  meetingUrl?: string;
-}
-
-export interface WizardStep {
-  id: number;
-  title: string;
-  description: string;
-  isComplete: boolean;
-  isActive: boolean;
 }
 
 // =============================================================================
