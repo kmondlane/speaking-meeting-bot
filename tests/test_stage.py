@@ -5,7 +5,7 @@ Nothing here joins a call: MeetingBaas and the bot's socket are stand-ins.
 # ruff: noqa: F811  (pytest fixtures imported from other tests)
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -258,6 +258,31 @@ async def test_either_person_can_take_a_break_and_both_bring_it_back(call):
     await ask(vc.READY, "Ana Silva")
     assert call.talk.status == TalkStatus.IN_PROGRESS
     assert call.shown()["kind"] == "done_ready"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("request_", [vc.BREAK, vc.QUIET])
+async def test_long_pauses_stay_quiet_after_a_spoken_break(call, monkeypatch, request_):
+    """Speaking into a pause waits until both people have asked it back."""
+    now = datetime.utcnow()
+    engine = InterventionEngine(TALK, now, 60, {"silence_detection": True})
+    engine.bot_has_greeted = engine.someone_has_spoken = True
+    monkeypatch.setitem(talk_store.TALK_INTERVENTION_ENGINES, TALK, engine)
+    heard = now - timedelta(minutes=5)
+    assert engine.pause_tick(1.0, False, False, heard)
+
+    if request_ == vc.BREAK:
+        await fire("escalation")
+    await ask(request_, "Ben Cole")
+    assert call.talk.status == TalkStatus.PAUSED
+    assert not engine.pause_tick(1.0, False, False, heard)
+    await ask(vc.READY, "Ben Cole")
+    assert not engine.pause_tick(1.0, False, False, heard)
+
+    await ask(vc.READY, "Ana Silva")
+    # Back again, and the break itself doesn't count as a pause.
+    assert not engine.is_paused
+    assert not engine.pause_tick(1.0, False, False, heard)
 
 
 @pytest.mark.asyncio

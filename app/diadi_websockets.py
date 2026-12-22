@@ -16,7 +16,7 @@ from datetime import datetime
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.diadi_models import TalkStatus
-from core import stage
+from core import pause_prompt, stage
 from core.talk_store import (
     TALK_EVENTS,
     broadcast_talk_event,
@@ -30,6 +30,7 @@ from core.talk_store import (
     record_speech_activity,
     record_tension,
     record_on_goal,
+    record_pause_prompt,
     register_event_connection,
     unregister_event_connection,
 )
@@ -151,6 +152,18 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
             await stage.handle_command(
                 talk_id, command, speaker if isinstance(speaker, str) else None
             )
+        return True
+
+    if event_type == "pause_prompt":
+        # Whether the bot spoke into a long pause and the kind of line it used,
+        # never the words.
+        move, source = event_data.get("move"), event_data.get("source")
+        await record_pause_prompt(
+            talk_id,
+            event_data.get("spoken") is True,
+            move if move in pause_prompt.MOVES else "unknown",
+            source if source in ("model", "rule", "fallback") else "unknown",
+        )
         return True
 
     if event_type == "bot_speaking":

@@ -18,11 +18,14 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    LLMFullResponseEndFrame,
+    LLMFullResponseStartFrame,
+    LLMTextFrame,
     OutputTransportMessageFrame,
     SystemFrame,
     TextFrame,
@@ -59,10 +62,16 @@ class FacilitationState:
 class ControlMessageProcessor(FrameProcessor):
     """Consumes control messages from the server and updates the state."""
 
-    def __init__(self, state: FacilitationState, speaker: "FacilitationGate | None" = None):
+    def __init__(
+        self,
+        state: FacilitationState,
+        speaker: "FacilitationGate | None" = None,
+        on_pause_request: Callable[[Dict[str, Any]], None] = lambda data: None,
+    ):
         super().__init__()
         self._state = state
         self._speaker = speaker
+        self._on_pause_request = on_pause_request
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -105,6 +114,9 @@ class ControlMessageProcessor(FrameProcessor):
                     wait=bool(data.get("wait")),
                     while_paused=bool(data.get("while_paused")),
                 )
+        elif action == "speak_into_pause":
+            # The bot finds the words itself (scripts/diadi_pause.py).
+            self._on_pause_request(data)
         elif action == "update_settings":
             settings = data.get("settings") or {}
             if isinstance(settings, dict):
@@ -244,25 +256,50 @@ class FacilitationGate(FrameProcessor):
     # long a line is held before it is dropped as out of date.
     QUIET_SECS = 0.4
     HOLD_SECS = 45.0
+    # How long someone talks over a line spoken into a pause before it stops.
+    # Long enough that a cough doesn't cut it off.
+    YIELD_AFTER_SECS = 0.4
 
-    def __init__(self, state: FacilitationState, emitter: "EventEmitter | None" = None):
+    def __init__(
+        self,
+        state: FacilitationState,
+        emitter: "EventEmitter | None" = None,
+        on_said: Callable[[str], None] = lambda text: None,
+    ):
         super().__init__()
         self._state = state
         self._emitter = emitter
+        self._on_said = on_said
         self._someone_speaking = False
+        self._bot_speaking = False
         self._quiet_since = time.monotonic()
         self._held: Optional[asyncio.Task] = None
+        # Counts every start of speech, by anyone, so a line written for a
+        # pause can tell whether that pause is still going.
+        self._speech_starts = 0
+        self._in_pause_line = False
+        self._yielding: Optional[asyncio.Task] = None
+        self._reply: List[str] = []
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
         # The voice detector's frames travel both ways; either counts.
         if isinstance(frame, VADUserStartedSpeakingFrame):
+            if not self._someone_speaking:
+                self._speech_starts += 1
             self._someone_speaking = True
+            self._yield_soon()
         elif isinstance(frame, VADUserStoppedSpeakingFrame):
             self._someone_speaking = False
             self._quiet_since = time.monotonic()
         elif isinstance(frame, (BotStartedSpeakingFrame, BotStoppedSpeakingFrame)):
+            started = isinstance(frame, BotStartedSpeakingFrame)
+            if started and not self._bot_speaking:
+                self._speech_starts += 1
+            self._bot_speaking = started
+            if not started:
+                self._in_pause_line = False
             # Seen once per direction; the server only needs to know which.
             if direction == FrameDirection.UPSTREAM and self._emitter is not None:
                 await self._emitter.emit(
@@ -277,7 +314,21 @@ class FacilitationGate(FrameProcessor):
             and isinstance(frame, (TextFrame, TTSSpeakFrame))
         ):
             return
+        if direction == FrameDirection.DOWNSTREAM:
+            self._note_own_words(frame)
         await self.push_frame(frame, direction)
+
+    def _note_own_words(self, frame) -> None:
+        """Pass on what the facilitator says, so a pause line can follow it."""
+        if isinstance(frame, TTSSpeakFrame):
+            self._on_said(frame.text)
+        elif isinstance(frame, LLMFullResponseStartFrame):
+            self._reply = []
+        elif isinstance(frame, LLMTextFrame):
+            self._reply.append(frame.text)
+        elif isinstance(frame, LLMFullResponseEndFrame) and self._reply:
+            self._on_said("".join(self._reply))
+            self._reply = []
 
     def is_quiet(self) -> bool:
         """Nobody is speaking and hasn't been for a moment."""
@@ -298,8 +349,11 @@ class FacilitationGate(FrameProcessor):
         if self._state.paused and not while_paused:
             logger.info("[DIADI] Not speaking an intervention: facilitation is paused")
             return
+        # A line the server sends counts as speech: a pause line being written
+        # at the same moment gives way to it.
+        self._speech_starts += 1
         if not wait or self.is_quiet():
-            await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
+            await self._speak(text)
             return
         if self._held is not None and not self._held.done():
             self._held.cancel()
@@ -313,11 +367,54 @@ class FacilitationGate(FrameProcessor):
                 return
             await asyncio.sleep(0.1)
         if while_paused or not self._state.paused:
-            await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
+            await self._speak(text)
+
+    async def _speak(self, text: str) -> None:
+        self._in_pause_line = False
+        self._on_said(text)
+        await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
+
+    def speech_marker(self) -> int:
+        """Changes whenever anyone, the facilitator included, starts speaking."""
+        return self._speech_starts
+
+    async def say_into_pause(self, text: str, since: int) -> bool:
+        """Speak a line written for a pause; False if the pause is over.
+
+        ``since`` is the ``speech_marker`` from when the line was asked for.
+        Unlike ``say`` it is never held for later: once someone has spoken, a
+        line about the silence is out of date. It also stops if someone talks
+        over it.
+        """
+        if (
+            self._state.paused
+            or self._someone_speaking
+            or self._bot_speaking
+            or since != self._speech_starts
+        ):
+            logger.info("[DIADI] Not speaking into the pause: it is over")
+            return False
+        await self._speak(text)
+        self._in_pause_line = True
+        if self._someone_speaking:
+            self._yield_soon()
+        return True
+
+    def _yield_soon(self) -> None:
+        if self._in_pause_line and (self._yielding is None or self._yielding.done()):
+            self._yielding = asyncio.create_task(self._yield_to_speaker())
+
+    async def _yield_to_speaker(self) -> None:
+        await asyncio.sleep(self.YIELD_AFTER_SECS)
+        if self._in_pause_line and self._someone_speaking:
+            self._in_pause_line = False
+            logger.info("[DIADI] Someone started talking: stopping the pause line")
+            await self.broadcast_interruption()
 
     async def cleanup(self):
-        if self._held is not None and not self._held.done():
-            self._held.cancel()
+        for task in (self._held, self._yielding):
+            if task is not None and not task.done():
+                task.cancel()
         await super().cleanup()
 
 
@@ -335,18 +432,32 @@ def build_diadi_processors(
     With the talk's goal and a way to ask its LLM (scripts/diadi_goal.py), the
     bot also reports whether the talk is on its goal, for the drift nudge.
     ``referee_ask`` asks the same LLM about each line for the referee
-    (scripts/diadi_conduct.py); without it only plain name-calling is caught.
+    (scripts/diadi_conduct.py), and for something to say into a long pause
+    (scripts/diadi_pause.py); without it only plain name-calling is caught and
+    a pause gets a general line.
     ``speaker_of`` gives the meeting's name for whoever just spoke, if known.
     ``names`` are what the facilitator answers to, for requests said to it
     (scripts/diadi_commands.py).
     """
     from scripts.diadi_commands import CommandProcessor
     from scripts.diadi_conduct import ConductProcessor
+    from scripts.diadi_pause import PauseProcessor
 
     emitter = EventEmitter(output_transport, talk_id)
     state = FacilitationState()
-    gate = FacilitationGate(state, emitter)
-    before_stt = [ControlMessageProcessor(state, speaker=gate), SpeechActivityProcessor(emitter)]
+    gate = FacilitationGate(state, emitter, on_said=lambda text: pause.writer.said(text))
+    pause = PauseProcessor(
+        emitter,
+        gate,
+        referee_ask,
+        goal=goal,
+        speaker_of=speaker_of or (lambda: None),
+        is_paused=lambda: state.paused,
+    )
+    before_stt = [
+        ControlMessageProcessor(state, speaker=gate, on_pause_request=pause.request),
+        SpeechActivityProcessor(emitter),
+    ]
 
     def remember_need(need: str) -> None:
         state.need = need
@@ -361,6 +472,7 @@ def build_diadi_processors(
             is_paused=lambda: state.paused,
             remember_need=remember_need,
         ),
+        pause,
     ]
     if goal.strip() and ask is not None:
         from scripts.diadi_goal import GoalDriftProcessor

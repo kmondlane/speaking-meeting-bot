@@ -26,14 +26,14 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     name: "Lead from the start",
     icon: Megaphone,
     description: "Opens the call and keeps it fair.",
-    note: "It sets the ground rules, asks each of you in turn what you want from the call, keeps turns fair and steps in when needed.",
+    note: "It sets the ground rules, asks each of you in turn what you want from the call, keeps turns fair, helps after a long pause and steps in when needed.",
   },
   {
     id: "background",
     name: "Stay in the background",
     icon: Moon,
     description: "Quiet unless it's needed.",
-    note: "It greets you, then speaks only when things get hostile, tense or one-sided.",
+    note: "It greets you, then speaks only when things get hostile, tense or one-sided, or now and then after a long pause.",
   },
 ];
 
