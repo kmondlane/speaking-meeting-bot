@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/card";
 import { PersonPicture } from "@/components/partners/person-picture";
 import { cn } from "@/lib/utils";
-import { Copy, Check, Loader2, ExternalLink } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 // =============================================================================
 // Types
@@ -43,10 +43,6 @@ export interface WaitingRoomProps {
   partnerStatus: PartnerStatus;
   /** Readiness checklist items */
   readinessItems: ReadinessItem[];
-  /** Invite link for copying */
-  inviteLink: string;
-  /** Meeting URL for external platforms (Zoom/Meet/Teams) */
-  meetingUrl?: string;
   /** Session goal for context */
   goal?: string;
   /** Called when user clicks "Start Talk" (only when all ready) */
@@ -172,30 +168,15 @@ export function WaitingRoom({
   partnerId,
   partnerStatus,
   readinessItems,
-  inviteLink,
-  meetingUrl,
   goal,
   onStartSession,
   isStarting = false,
   className,
 }: WaitingRoomProps) {
-  const [copied, setCopied] = React.useState(false);
-
   // Derived states
   const allReady = readinessItems.every((item) => item.status === "ready");
   const partnerReady = partnerStatus === "ready" || partnerStatus === "joined";
   const canStart = allReady && partnerReady;
-
-  // Copy invite link handler
-  const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Failed to copy invite link:", err);
-    }
-  };
 
   return (
     <div className={cn("w-full max-w-2xl mx-auto", className)}>
@@ -243,41 +224,6 @@ export function WaitingRoom({
           Preparing a neutral space for alignment.
         </p>
 
-        {/* Copy Invite Link */}
-        {!partnerReady && (
-          <Button
-            variant="outline"
-            onClick={handleCopyLink}
-            className="gap-2"
-            aria-label={copied ? "Link copied" : "Copy invite link"}
-          >
-            {copied ? (
-              <>
-                <Check className="h-4 w-4" />
-                Copied
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4" />
-                Copy Invite Link
-              </>
-            )}
-          </Button>
-        )}
-
-        {/* Meeting Link (external platforms) */}
-        {meetingUrl && (
-          <a
-            href={meetingUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-sm text-secondary hover:underline inline-flex min-h-11 items-center gap-1"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Open Meeting
-          </a>
-        )}
-
         {/* Start Button */}
         {canStart && onStartSession && (
           <Button
@@ -311,7 +257,7 @@ export function WaitingRoom({
                 ? canStart
                   ? "Both participants are ready. You can start the facilitated call."
                   : "You can start the call once everything below is done."
-                : `${partnerName} hasn't accepted the invite yet. You can send them the invite link again.`}
+                : `${partnerName} hasn't accepted the invite yet. Send them the invite link.`}
             </CardDescription>
           </CardHeader>
 
@@ -387,45 +333,8 @@ export function WaitingRoom({
             )}
 
             {/* Actions Row */}
-            <div className="flex items-center justify-between gap-4 pt-4 border-t border-border">
-              {/* Copy Invite Link, while the partner hasn't accepted */}
-              {!partnerReady && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleCopyLink}
-                className="gap-2"
-                aria-label={copied ? "Link copied" : "Copy invite link"}
-              >
-                {copied ? (
-                  <>
-                    <Check className="h-4 w-4" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-4 w-4" />
-                    Copy Invite Link
-                  </>
-                )}
-              </Button>
-              )}
-
-              {/* Meeting Link (external platforms) */}
-              {meetingUrl && (
-                <a
-                  href={meetingUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-secondary hover:underline inline-flex min-h-11 items-center gap-1"
-                >
-                  <ExternalLink className="h-4 w-4" />
-                  Open Meeting
-                </a>
-              )}
-
-              {/* Start Talk Button */}
-              {onStartSession && (
+            {onStartSession && (
+              <div className="flex items-center justify-between gap-4 pt-4 border-t border-border">
                 <Button
                   variant="secondary"
                   onClick={onStartSession}
@@ -441,8 +350,8 @@ export function WaitingRoom({
                     "Start Call"
                   )}
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>

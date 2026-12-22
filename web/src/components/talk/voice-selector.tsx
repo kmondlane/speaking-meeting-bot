@@ -107,7 +107,7 @@ function useVoicePreview() {
     [playing, stop]
   );
 
-  // Leaving the step stops it.
+  // Closing the voices, or leaving the page, stops it.
   useEffect(
     () => () => {
       const current = audio.current;
@@ -238,38 +238,23 @@ export function VoiceSelector({ persona, value, onChange }: VoiceSelectorProps) 
   );
 }
 
-/** The chosen voice on Review: tap it to change it, or play it. */
-export function VoiceSummary({
+/** Plays the voice a call will have, beside its name. */
+export function VoicePreview({
   persona,
   value,
-  onEdit,
 }: {
   persona: FacilitatorPersona;
   value?: FacilitatorVoice;
-  onEdit: () => void;
 }) {
   const { playing, failed, toggle } = useVoicePreview();
   const voice = currentVoice(persona, value);
   return (
-    <div>
-      <div className="flex items-center gap-2 rounded-xl bg-muted pr-3">
-        <button
-          type="button"
-          onClick={onEdit}
-          aria-label={`Edit the voice: ${voice.name}`}
-          className="min-w-0 flex-1 rounded-xl px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <span className="block text-sm font-medium text-foreground">
-            {voice.value ? `Voice: ${voice.name}` : voice.name}
-          </span>
-          <span className="block text-xs text-muted-foreground">{voice.description}</span>
-        </button>
-        <PreviewButton
-          name={voice.name}
-          isPlaying={playing === voice.clip}
-          onClick={() => toggle(voice.clip)}
-        />
-      </div>
+    <div className="flex items-center gap-2">
+      <PreviewButton
+        name={voice.name}
+        isPlaying={playing === voice.clip}
+        onClick={() => toggle(voice.clip)}
+      />
       <PreviewError show={failed !== null} />
     </div>
   );

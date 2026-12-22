@@ -1,7 +1,7 @@
 # The facilitator's voice
 
-Whoever sets up a call chooses the voice on the wizard's Facilitator step, and
-sees it again on Review. Six are offered: Jacqueline, Saira, Ailsa, Ronan,
+Whoever sets up a call can change the voice there, under "Voice", and play the
+one it has without opening it. Six are offered: Jacqueline, Saira, Ailsa, Ronan,
 Marvin and Alfie. Until someone chooses, each facilitator keeps its own:
 
 | Facilitator | Its own voice |
@@ -12,7 +12,7 @@ Marvin and Alfie. Until someone chooses, each facilitator keeps its own:
 
 A chosen voice stays when you change the facilitator.
 
-![The step on a computer](images/voice-choice/facilitator-step-desktop.png)
+![The voices, opened while setting up a call](images/one-screen-call/after-desktop-voices.png)
 
 ## How it works
 
@@ -24,8 +24,6 @@ A chosen voice stays when you change the facilitator.
   it, the bot speaks with the server's default or a fallback voice, as before.
 - The bot has one voice for the whole call: the greeting, prompts, call-outs
   and answers.
-- The short "Schedule call" form has no voice choice, so those calls use the
-  facilitator's own.
 
 ## The clips
 
@@ -37,8 +35,7 @@ voice, the line or the model.
 ## Adding a voice
 
 Add it to `CHOICES`, `FacilitatorVoice` (`app/diadi_models.py` and
-`web/src/types/talk.ts`), the wizard's schema (`wizard-provider.tsx`) and
-`VOICE_OPTIONS` (`voice-selector.tsx`), then record its clip. Don't rename or
+`web/src/types/talk.ts`) and `VOICE_OPTIONS` (`voice-selector.tsx`), then record its clip. Don't rename or
 remove one: saved calls hold the name. Describe it by accent, whether it is a
 woman's or a man's voice, and pitch, which can be checked; not by how it will
 make anyone feel.

@@ -10,7 +10,7 @@ crisis service, and no line it speaks says otherwise.
 
 ## The setting
 
-Chosen for each call, on the Facilitator step of the new-call wizard
+Chosen for each call, under "How active it is" when setting it up
 (`FacilitatorConfig.activity`):
 
 | | Lead from the start (default) | Stay in the background |

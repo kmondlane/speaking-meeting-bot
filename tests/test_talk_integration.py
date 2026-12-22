@@ -131,6 +131,34 @@ class TestTalkCRUD:
         assert "Meeting URL is required" in response.json()["detail"]
 
     @pytest.mark.asyncio
+    async def test_a_name_and_a_meeting_are_enough(self, client):
+        """What the setup screen sends untouched, and the links it leads to."""
+        meeting = "https://meet.google.com/abc-defg-hij"
+        made = await client.post(
+            "/talks",
+            json={
+                "partner_name": "Test Partner",
+                "goal": "Talk things through together",
+                "relationship_context": "",
+                "facilitator": {"persona": "neutral_mediator", "activity": "lead"},
+                "duration_minutes": 30,
+                "platform": "meet",
+                "meeting_url": meeting,
+            },
+            headers=HEADERS,
+        )
+        assert made.status_code == 201, made.text
+        token = made.json()["invite_token"]
+
+        # Call prep builds the invite link from this token: it is the call's own.
+        prep = (await client.get(f"/talks/{made.json()['id']}")).json()
+        assert (prep["invite_token"], prep["meeting_url"]) == (token, meeting)
+        client.cookies.clear()
+        invited = await client.get(f"/talks/invite/{token}")
+        assert invited.status_code == 200, invited.text
+        assert invited.json()["meeting_url"] == meeting
+
+    @pytest.mark.asyncio
     async def test_create_talk_rejects_invalid_meet_url(self, client):
         """Test Meet URL validation on talk creation."""
         request_data = {

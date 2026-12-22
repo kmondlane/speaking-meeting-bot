@@ -15,6 +15,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, startTalk, getTalkSummary } from '@/lib/api/talks';
 import { TalkPrep } from '@/components/prep/talk-prep';
+import { CallLinks } from '@/components/talk/call-links';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
 import { RecordingAgreement } from '@/components/talk/recording-agreement';
 import { Button } from '@/components/ui/button';
@@ -118,16 +119,6 @@ function getPartnerInfo(participants: Talk['participants'], partnerName?: string
 }
 
 /**
- * Get invite link from talk
- */
-function getInviteLink(inviteToken: string): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}/invite/${inviteToken}`;
-  }
-  return `/invite/${inviteToken}`;
-}
-
-/**
  * Create default readiness items based on talk state
  */
 function createReadinessItems(
@@ -221,7 +212,6 @@ function PreTalkView({
   startError: string | null;
 }) {
   const partner = getPartnerInfo(talk.participants, talk.partnerName);
-  const inviteLink = getInviteLink(talk.inviteToken);
 
   // Determine partner status for waiting room
   const partnerStatus: 'waiting' | 'joining' | 'ready' | 'joined' =
@@ -243,10 +233,20 @@ function PreTalkView({
     youAgreed,
     agreed(false)
   );
+  // First while the invite is what's left to send; below Start once it's accepted.
+  const links = (
+    <CallLinks
+      partnerName={partner.name}
+      partnerAccepted={partner.hasConsented}
+      inviteToken={yourRole === 'creator' ? talk.inviteToken : undefined}
+      meetingUrl={talk.meetingUrl}
+      platform={talk.platform}
+    />
+  );
 
   return (
     <div className="page page-wide">
-      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Setup</h1>
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call prep</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
           ? 'Your partner has accepted'
@@ -262,19 +262,19 @@ function PreTalkView({
       {/* On a laptop: starting the call stays in view beside getting ready for it. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
         <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
+        {!partner.hasConsented && links}
         {!youAgreed && <RecordingAgreement talkId={talk.id} agreed={false} onAgreed={onAgreed} />}
         <WaitingRoom
           partnerName={partner.name}
           partnerId={talk.partnerId}
           partnerStatus={partnerStatus}
           readinessItems={readinessItems}
-          inviteLink={inviteLink}
-          meetingUrl={talk.meetingUrl}
           goal={talk.goal}
           onStartSession={canStart ? onStartTalk : undefined}
           isStarting={isStarting}
           className="min-w-0 max-w-none"
         />
+        {partner.hasConsented && links}
         {youAgreed && <RecordingAgreement talkId={talk.id} agreed onAgreed={onAgreed} />}
         </div>
 

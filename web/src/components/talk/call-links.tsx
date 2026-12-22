@@ -1,0 +1,135 @@
+"use client";
+
+import * as React from "react";
+import { Check, Copy, ExternalLink } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { inviteLink, PLATFORM_NAMES } from "@/lib/call-links";
+import type { Platform } from "@/types/talk";
+
+const ACTION = "w-full whitespace-nowrap px-4 normal-case tracking-normal";
+
+function LinkField({
+  label,
+  hint,
+  url,
+  children,
+}: {
+  label: string;
+  hint: string;
+  url: string;
+  children?: React.ReactNode;
+}) {
+  const id = React.useId();
+  const [state, setState] = React.useState<"idle" | "copied" | "failed">("idle");
+  const field = React.useRef<HTMLInputElement>(null);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setState("copied");
+      setTimeout(() => setState("idle"), 2000);
+    } catch {
+      // The browser won't let us: leave it selected, ready to copy by hand.
+      field.current?.select();
+      setState("failed");
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label htmlFor={id} className="font-serif text-lg font-semibold">
+          {label}
+        </label>
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      </div>
+      <input
+        ref={field}
+        id={id}
+        readOnly
+        value={url}
+        aria-describedby={`${id}-hint`}
+        onFocus={(event) => event.target.select()}
+        className="h-12 w-full text-ellipsis rounded-full bg-muted px-5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant={children ? "outline" : "default"}
+          onClick={copy}
+          aria-label={`Copy the ${label.toLowerCase()}`}
+          className={ACTION}
+        >
+          {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          {state === "copied" ? "Copied" : "Copy"}
+        </Button>
+        {children}
+      </div>
+      <p role="status" className={state === "failed" ? "text-sm text-destructive" : "sr-only"}>
+        {state === "failed"
+          ? "Your browser didn't allow copying. The link is selected, so copy it from there."
+          : state === "copied"
+            ? `${label} copied`
+            : ""}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The call's two links, named by what each is for: the invite is for the other
+ * person to say yes, the meeting is where you both talk.
+ */
+export function CallLinks({
+  partnerName,
+  partnerAccepted,
+  inviteToken,
+  meetingUrl,
+  platform,
+}: {
+  partnerName: string;
+  partnerAccepted: boolean;
+  /** Left out for the invited person, who has nobody to invite. */
+  inviteToken?: string;
+  meetingUrl?: string;
+  platform: Platform;
+}) {
+  const meeting = meetingUrl && /^https?:\/\//i.test(meetingUrl) ? meetingUrl : undefined;
+  if (!inviteToken && !meeting) return null;
+  return (
+    <section
+      aria-label="Links for this call"
+      className="space-y-6 rounded-[2rem] bg-card p-6 shadow-card"
+    >
+      {inviteToken && (
+        <LinkField
+          label="Invite link"
+          hint={
+            partnerAccepted
+              ? `${partnerName} has accepted. This link is their way back to the call.`
+              : `Send this to ${partnerName}. They open it to accept the call and agree to the recording.`
+          }
+          url={inviteLink(inviteToken)}
+        />
+      )}
+      {meeting && (
+        <LinkField
+          label="Meeting link"
+          hint={`Where you both talk, on ${PLATFORM_NAMES[platform]}. ${
+            inviteToken ? `${partnerName} finds it on their invite too.` : "Diadi joins you there."
+          }`}
+          url={meeting}
+        >
+          <Button asChild variant="outline" className={ACTION}>
+            <a href={meeting} target="_blank" rel="noopener noreferrer">
+              <ExternalLink aria-hidden="true" />
+              Open meeting
+            </a>
+          </Button>
+        </LinkField>
+      )}
+    </section>
+  );
+}
