@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PERSONA_OPTIONS } from "../persona-selector";
+import { ACTIVITY_OPTIONS } from "../activity-selector";
 import type { FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
 
 type ReviewSwitchKey = "anonymousMode" | "sentimentAnalysis" | "tensionAlerts" | "dialogueEquity";
@@ -233,6 +234,8 @@ export function StepReview() {
   };
 
   const persona = PERSONA_OPTIONS.find((p) => p.id === formData.facilitator.persona);
+  const activity =
+    ACTIVITY_OPTIONS.find((o) => o.id === formData.facilitator.activity) ?? ACTIVITY_OPTIONS[0]!;
   const behaviors = BEHAVIORS.filter((b) => formData.facilitator[b.key]);
   const partner = formData.partnerName || "your partner";
 
@@ -324,6 +327,15 @@ export function StepReview() {
               {persona?.description && (
                 <p className="text-sm text-muted-foreground">{persona.description}</p>
               )}
+              <button
+                type="button"
+                onClick={handleEditFacilitator}
+                aria-label={`Edit how active the facilitator is: ${activity.name}`}
+                className="block w-full rounded-xl bg-muted px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <span className="block text-sm font-medium text-foreground">{activity.name}</span>
+                <span className="block text-xs text-muted-foreground">{activity.note}</span>
+              </button>
               <div className="flex flex-wrap gap-2">
                 {behaviors.length > 0 ? (
                   behaviors.map((b) => (

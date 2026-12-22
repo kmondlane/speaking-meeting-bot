@@ -67,6 +67,10 @@ TALK_SPEAKER_MAPS: Dict[str, Dict[str, str]] = {}
 # meeting shows, and which of the two people it is (None: can't tell).
 TALK_MEETING_NAMES: Dict[str, Dict[str, Optional[str]]] = {}
 TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
+# Whether the facilitator's own voice is playing in the meeting right now.
+TALK_BOT_SPEAKING: Dict[str, bool] = {}
+# Seconds between the facilitator's closing words and the talk ending.
+END_AFTER_CLOSING_SECS = 20.0
 TALK_IS_SPEAKING: Dict[str, bool] = {}
 # Latest tension level the bot sent for each talk, and when (see core/tension.py).
 TALK_TENSION: Dict[str, Tuple[float, datetime]] = {}
@@ -358,6 +362,13 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     if last_spoke_at:
                         silence_duration = datetime.utcnow() - last_spoke_at
 
+                opening = engine.opening_tick(
+                    1.0, is_anyone_speaking(talk_id), is_bot_speaking(talk_id)
+                )
+                if opening and talk:
+                    await broadcast_talk_event(talk_id, "intervention", opening.to_dict())
+                    await speak_intervention(talk, opening)
+
                 intervention = engine.evaluate(
                     balance_status=balance_status,
                     balance_result=balance_result,
@@ -395,13 +406,82 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
     """
     if intervention.modality != InterventionModality.VOICE:
         return
-    if not talk.facilitator.interrupt_authority:
+    # Refereeing and the opening round don't hang on "interrupt authority":
+    # they wait for the speaker to finish, so nobody is cut off.
+    always = intervention.type in (
+        InterventionType.CONDUCT,
+        InterventionType.SAFETY,
+        InterventionType.OPENING,
+    )
+    if not always and not talk.facilitator.interrupt_authority:
         return
     from app.services.talk_service import talk_service
 
     await talk_service._notify_pipecat(
-        talk.client_id, {"action": "speak", "text": intervention.message}
+        talk.client_id,
+        {
+            "action": "speak",
+            "text": intervention.metadata.get("spoken") or intervention.message,
+            # Hold the line until nobody is mid-sentence.
+            "wait": True,
+        },
     )
+
+
+async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None) -> None:
+    """A hostile remark or a safety concern the bot heard: answer it now.
+
+    Only the kind and the speaker's name in the meeting arrive, never the
+    words. The call-out is spoken at once instead of waiting for the timer,
+    and the last step ends the talk after the facilitator's closing words.
+    """
+    engine = TALK_INTERVENTION_ENGINES.get(talk_id)
+    talk = get_talk(talk_id)
+    if not engine or not talk:
+        return
+    speaker_id = TALK_MEETING_NAMES.get(talk_id, {}).get(speaker or "")
+    if speaker and speaker_id is None and len(talk.participants) == 2:
+        # Placed only if the name shares a word with one person's; else nameless.
+        speaker_id = match_meeting_names(talk.participants, [speaker]).get(speaker)
+    intervention = engine.on_conduct(kind, speaker_id)
+    if not intervention:
+        return
+    logger.info(
+        f"Talk {talk_id}: {intervention.type.value} "
+        f"({kind}, step {intervention.metadata.get('step', '-')})"
+    )
+    await broadcast_talk_event(talk_id, "intervention", intervention.to_dict())
+    await speak_intervention(talk, intervention)
+    if intervention.metadata.get("end_call") and talk_id not in TALK_END_TASKS:
+        TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_after_closing(talk_id))
+
+
+async def end_talk_after_closing(talk_id: str) -> None:
+    """End a talk the facilitator has just closed, once it has said so."""
+    import os
+
+    from app.services.talk_service import talk_service
+
+    try:
+        await asyncio.sleep(END_AFTER_CLOSING_SECS)
+        await talk_service.end_talk(talk_id, os.getenv("MEETING_BAAS_API_KEY", ""))
+        logger.info(f"Talk {talk_id} ended: the facilitator closed it")
+    except Exception as e:
+        logger.error(f"Talk {talk_id}: failed to end after closing: {e}")
+    finally:
+        TALK_END_TASKS.pop(talk_id, None)
+
+
+def record_bot_speaking(talk_id: str, is_speaking: bool) -> None:
+    """Whether the facilitator's voice is playing, as the bot reports it."""
+    TALK_BOT_SPEAKING[talk_id] = is_speaking
+    engine = TALK_INTERVENTION_ENGINES.get(talk_id)
+    if engine and is_speaking:
+        engine.bot_has_greeted = True
+
+
+def is_bot_speaking(talk_id: str) -> bool:
+    return TALK_BOT_SPEAKING.get(talk_id, False)
 
 
 async def end_talk_when_time_is_up(talk_id: str) -> None:
@@ -499,6 +579,16 @@ def display_names(talk: Talk) -> Dict[str, str]:
     return {p.id: p.name for p in talk.participants}
 
 
+def opening_order(talk: Talk) -> List[str]:
+    """Who the facilitator asks first when it opens the talk: the person who
+    was invited, then the one who set the goal. Empty in Anonymous Mode, where
+    it asks who would like to start."""
+    if talk.facilitator.anonymous_mode or len(talk.participants) != 2:
+        return []
+    people = sorted(talk.participants, key=lambda p: p.role != "invitee")
+    return [p.name.split()[0] if p.name.strip() else "" for p in people]
+
+
 def tone_label(level: float) -> str:
     """Plain words for a tension level from core.tension."""
     if level >= 0.7:
@@ -519,9 +609,11 @@ def start_intervention_engine(talk: Talk) -> None:
             "silence_detection": talk.facilitator.silence_detection,
             "tension_alerts": talk.facilitator.tension_alerts,
             "dialogue_equity": talk.facilitator.dialogue_equity,
+            "activity": talk.facilitator.activity,
         },
     )
     engine.set_participant_names(display_names(talk))
+    engine.set_opening_order(opening_order(talk))
     TALK_INTERVENTION_ENGINES[talk.id] = engine
 
 
@@ -554,6 +646,7 @@ def stop_balance_tracker(talk_id: str) -> None:
     TALK_LAST_SPEECH_AT.pop(talk_id, None)
     TALK_IS_SPEAKING.pop(talk_id, None)
     TALK_TENSION.pop(talk_id, None)
+    TALK_BOT_SPEAKING.pop(talk_id, None)
     TALK_ON_GOAL.pop(talk_id, None)
 
 

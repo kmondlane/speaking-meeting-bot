@@ -791,6 +791,16 @@ async def save_call_summary(params: FunctionCallParams):
     await params.result_callback(f"Great, I've saved the summary of our call. Thank you so much for your time today, {prospect_name}!")
 
 
+def _only_speaker(meeting_url: str, bot_name: str) -> str | None:
+    """The one person the meeting shows speaking, or None when it isn't clear."""
+    names = [
+        name
+        for name in read_recent_speakers(meeting_url)
+        if name.strip().lower() != (bot_name or "").strip().lower()
+    ]
+    return names[0] if len(names) == 1 else None
+
+
 class SpeakerLabeler(FrameProcessor):
     """Prefix final transcriptions with the speaker's display name.
 
@@ -1582,6 +1592,9 @@ async def main(
             talk_id,
             goal=diadi_goal,
             ask=build_goal_asker(persona_data) if diadi_goal else None,
+            # The referee asks about each finished line (scripts/diadi_conduct.py).
+            referee_ask=build_goal_asker(persona_data, max_tokens=120),
+            speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
         )
         if talk_id
         else ([], [], [])

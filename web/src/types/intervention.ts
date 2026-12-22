@@ -13,7 +13,13 @@ export type InterventionType =
   | 'goal_drift'
   | 'time_warning'
   | 'escalation'
-  | 'icebreaker';
+  | 'icebreaker'
+  /** Ground rules and each person's aim, when the facilitator leads. */
+  | 'opening'
+  /** A hostile remark, called out; metadata.step says how far it has gone. */
+  | 'conduct'
+  /** Violence, abuse or self-harm was mentioned: the mediating has stopped. */
+  | 'safety';
 
 export type InterventionModality = 'visual' | 'voice';
 
@@ -30,6 +36,8 @@ export interface Intervention {
   message: string;
   targetParticipant?: string;
   createdAt: string;
+  /** Extra detail from the server, e.g. the step of a conduct call-out. */
+  metadata?: Record<string, unknown>;
 }
 
 // =============================================================================
@@ -100,6 +108,8 @@ export interface InterventionQueueState {
 export function getInterventionPriority(type: InterventionType): InterventionPriority {
   switch (type) {
     case 'escalation':
+    case 'conduct':
+    case 'safety':
       return 'critical';
     case 'balance':
     case 'time_warning':
@@ -108,13 +118,18 @@ export function getInterventionPriority(type: InterventionType): InterventionPri
     case 'goal_drift':
       return 'medium';
     case 'icebreaker':
+    case 'opening':
       return 'low';
   }
 }
 
-export function shouldAutoDismiss(modality: InterventionModality): boolean {
-  // Visual interventions auto-dismiss, voice interventions don't
-  return modality === 'visual';
+export function shouldAutoDismiss(
+  modality: InterventionModality,
+  type?: InterventionType
+): boolean {
+  // Visual interventions auto-dismiss, voice interventions don't, except the
+  // opening round: it is spoken, and its card is only a caption.
+  return modality === 'visual' || type === 'opening';
 }
 
 export function getAutoDismissDelay(type: InterventionType): number {
@@ -129,7 +144,11 @@ export function getAutoDismissDelay(type: InterventionType): number {
       return 8000; // 8 seconds
     case 'icebreaker':
       return 15000; // 15 seconds
+    case 'opening':
+      return 8000;
     case 'escalation':
+    case 'conduct':
+    case 'safety':
       return 0; // Never auto-dismiss
   }
 }
@@ -142,6 +161,9 @@ export function getInterventionLabel(type: InterventionType): string {
     time_warning: 'Time Check',
     escalation: 'Tension Alert',
     icebreaker: 'Icebreaker',
+    opening: 'Opening',
+    conduct: 'Ground Rules',
+    safety: 'Safety First',
   };
   return labels[type];
 }
@@ -155,6 +177,9 @@ export function getInterventionIcon(type: InterventionType): string {
     time_warning: 'clock',
     escalation: 'alert-triangle',
     icebreaker: 'message-circle',
+    opening: 'message-circle',
+    conduct: 'alert-triangle',
+    safety: 'alert-triangle',
   };
   return icons[type];
 }

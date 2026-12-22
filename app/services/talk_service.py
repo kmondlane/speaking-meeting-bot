@@ -14,14 +14,17 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from app.diadi_models import (
+    FacilitatorActivity,
     FacilitatorConfig,
     Participant,
     Platform,
     Talk,
     TalkStatus,
 )
+from core import referee
 from core.talk_store import (
     close_event_connections,
+    opening_order,
     create_talk as store_create_talk,
     get_talk as store_get_talk,
     get_talk_async as store_get_talk_async,
@@ -62,6 +65,21 @@ MAX_MEETING_URL_LENGTH = 2000
 # is left out: people say those about the facilitator, not to it.
 FACILITATOR_WAKE_PHRASES = ["Diadi", "Dyadi", "hey facilitator"]
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
+
+
+def opening_message(greeting: str, activity: Any, order: List[str]) -> str:
+    """What the facilitator says when it joins.
+
+    In the background it greets and says how to call on it, since it then
+    stays quiet. Leading, it also sets the ground rules and asks the first
+    person what they want from the call; the second question and the
+    hand-over follow from the intervention engine's opening round.
+    """
+    greeting = greeting.rstrip()
+    if getattr(activity, "value", activity) == FacilitatorActivity.BACKGROUND.value:
+        return f"{greeting} {HOW_TO_CALL_ON_IT}"
+    lines = referee.opening_lines(*(order + ["", ""])[:2])
+    return f"{greeting} {lines['rules']} {HOW_TO_CALL_ON_IT} {lines['first']}"
 
 
 class TalkService:
@@ -386,8 +404,9 @@ class TalkService:
             f"Hello, I'm {persona_data.get('name', 'AI Facilitator')}. "
             f"I'm here to help facilitate your conversation about: {talk.goal}"
         )
-        # It stays quiet until called on, so it has to say how to do that.
-        entry_message = f"{entry_message.rstrip()} {HOW_TO_CALL_ON_IT}"
+        entry_message = opening_message(
+            entry_message, talk.facilitator.activity, opening_order(talk)
+        )
 
         # Shared text files (chat exports, notes both people added) are
         # background for the facilitator. Private preparation never is.

@@ -136,12 +136,14 @@ class GoalDriftProcessor(FrameProcessor):
         await super().cleanup()
 
 
-def build_goal_asker(persona: Optional[dict]) -> Optional[Ask]:
+def build_goal_asker(persona: Optional[dict], max_tokens: int = 16) -> Optional[Ask]:
     """A one-question client for the talk's own LLM provider, or None.
 
     Uses the same provider, model and key as the facilitator's voice, so a
     talk needs no extra account. Returns None when the key is missing or the
-    SDK isn't installed; the goal check is then simply off.
+    SDK isn't installed; the goal check is then simply off. ``max_tokens`` is
+    the room for the answer: one word here, a line of JSON for the referee
+    (scripts/diadi_conduct.py).
     """
     from utils.llm_config import (
         ANTHROPIC_THINKING_ON_MODES,
@@ -172,7 +174,7 @@ def build_goal_asker(persona: Optional[dict]) -> Optional[Ask]:
         async def ask_anthropic(prompt: str) -> str:
             kwargs: dict = dict(
                 model=model,
-                max_tokens=1024 if thinking_on else 16,
+                max_tokens=1024 if thinking_on else max_tokens,
                 messages=[{"role": "user", "content": prompt}],
             )
             if mode != "omit":
@@ -198,7 +200,7 @@ def build_goal_asker(persona: Optional[dict]) -> Optional[Ask]:
             return None
         base_url = (os.getenv("ZAI_BASE_URL") or "").strip() or DEFAULT_ZAI_BASE_URL
         client = openai.AsyncOpenAI(api_key=key, base_url=base_url)
-        limit = {"max_tokens": 16}
+        limit = {"max_tokens": max_tokens}
     else:
         key = (os.getenv("OPENAI_API_KEY") or "").strip()
         if not key:
