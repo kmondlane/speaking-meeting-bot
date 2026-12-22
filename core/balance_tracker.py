@@ -287,14 +287,17 @@ class BalanceTracker:
             return balance.participant_a_id
         return balance.participant_b_id
 
-    def reset_intervention_timers(self) -> None:
+    def reset_intervention_timers(self, spoken: bool = True) -> None:
         """Reset intervention timers after an intervention is delivered.
 
         Call this after a balance intervention is triggered to prevent
-        immediate re-triggering.
+        immediate re-triggering. A prompt that was only shown on screen
+        leaves the severe timer running: it comes first, at 3 minutes, and
+        resetting both would mean the spoken one at 5 is never reached.
         """
         self.imbalance_start = None
-        self.severe_imbalance_start = None
+        if spoken:
+            self.severe_imbalance_start = None
 
     def get_talk_duration_seconds(self) -> float:
         """Get total talk duration in seconds.

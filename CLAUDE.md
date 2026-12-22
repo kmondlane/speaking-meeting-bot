@@ -276,7 +276,8 @@ The intervention engine (`core/intervention_engine.py`) follows a minimal interv
 - The bot speaks only when called on ("Diadi", its display name, or "hey facilitator") or when this policy triggers a voice intervention. It never answers every turn or fills silences (`respond_mode="mentioned"`, set in `TalkService.start_talk`)
 - No interventions in first 3 minutes
 - No more than 1 intervention every 2 minutes
-- Visual-first delivery, voice only for severe cases
+- Visual-first delivery, voice only for severe cases. A balance nudge shown on screen at 3 minutes doesn't restart the 5-minute count to the spoken one
+- Balance comes from the meeting's own speaker list (names, `record_meeting_speakers` in `core/talk_store.py`); Deepgram's speaker labels only until that list has placed both people
 - Priority order: Escalation > Severe Balance > Time Warning > Silence > Mild Balance > Goal Drift
 
 ## Persona System
