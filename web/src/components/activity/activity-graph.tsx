@@ -9,6 +9,7 @@ import { getActivity, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
+import { BOX, useBreeze, type Hold } from "./breeze";
 import { countsOf, filesOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
 /** A busier day's leaf is bigger. */
@@ -20,47 +21,94 @@ const PAPER = "#E1E9DA";
 /**
  * A shape for each status, in the wreath's own paper (partners/wreath.ts). As
  * there, the shape says it as much as the colour: some people can't tell the
- * red from the green. Drawn in a 30 by 20 box.
+ * red from the green. Drawn in a 30 by 20 box, each from its stalk to its tip.
  */
-const LEAVES: Record<Exclude<DayTone, "flourishing">, { d: string; rib: string }> = {
+type Point = readonly [x: number, y: number];
+const LEAVES: Record<
+  Exclude<DayTone, "flourishing">,
+  { d: string; rib: string; stalk: Point; tip: Point }
+> = {
   // One broad open leaf.
   steady: {
     d: "M3 17.5C2 7 12 1 28 2.5C27 14 16 21 3 17.5Z",
     rib: "M3.8 17Q14 12.5 23 5.6Q15 14 3.8 17Z",
+    stalk: [3, 17.5],
+    tip: [28, 2.5],
   },
   // A leaf that hangs.
   needs_care: {
     d: "M4 2C15 0 24 6 26 19C13 19.5 4 13 4 2Z",
     rib: "M4.6 2.8Q14 8 22 15.6Q12 10.6 4.6 2.8Z",
+    stalk: [4, 2],
+    tip: [26, 19],
   },
   // A thin one, curled in.
   strained: {
     d: "M3 17C5 6 17 0.5 25 5.5C29 8.5 26 13 22.5 11.5C24.5 9 21.5 7.5 18 8C12 9 7.5 12.5 3 17Z",
     rib: "M5.4 13.6Q11 6.8 19 5.4Q12 8.2 5.4 13.6Z",
+    stalk: [3, 17],
+    tip: [26, 6],
   },
 };
 
+/** Closed, when Diadi can't say. */
+const BUD = { stalk: [5, 15], tip: [25, 5] } as const;
+
 /** A flourishing day is the wreath's own flower. */
-const FLOWER = flower(15, 10.6, 10.8, -90);
+const FLOWER = flower(15, 10, 10.4, -90);
+
+/**
+ * How a day's leaf lies: a few degrees off the others, as leaves do, but never
+ * enough to look like another status. It goes by the date, so it stays put.
+ */
+function lieOf({ date, tone }: Pick<Day, "date" | "tone">): number {
+  const n = Math.imul(date.getFullYear() * 372 + date.getMonth() * 31 + date.getDate(), 2654435761);
+  const share = ((n ^ (n >>> 15)) >>> 0) / 4294967296 - 0.5;
+  return Math.round(share * (tone === "flourishing" ? 40 : 13));
+}
+
+/** Where a day's leaf is held, for the breeze to turn it on; null with no leaf. */
+function holdOf(day: Day): Hold | null {
+  if (day.level === 0) return null;
+  if (day.tone === "flourishing") return { x: 0, y: 0, heading: null };
+  const { stalk, tip } = day.tone ? LEAVES[day.tone] : BUD;
+  const lie = (lieOf(day) * Math.PI) / 180;
+  const size = SIZES[day.level];
+  const [x, y] = [(stalk[0] - 15) * size, (stalk[1] - 10) * size];
+  return {
+    x: x * Math.cos(lie) - y * Math.sin(lie),
+    y: x * Math.sin(lie) + y * Math.cos(lie),
+    heading: Math.atan2(tip[1] - stalk[1], tip[0] - stalk[0]) + lie,
+  };
+}
 
 /** A day as cut paper: its leaf or flower, a closed bud when Diadi can't say, a dot. */
 const Mark = React.memo(function Mark({
   level,
   tone,
   call = false,
+  lie = 0,
 }: {
   level: Day["level"];
   tone: DayTone | null;
   call?: boolean;
+  lie?: number;
 }) {
   const size = SIZES[level];
   const leaf = tone && tone !== "flourishing" ? LEAVES[tone] : null;
+  // The berry grows at the stalk, or at the edge of a flower's petals: its
+  // middle is the same gold.
+  const [berryX, berryY] = tone === "flourishing" ? [23.6, 17] : (leaf ?? BUD).stalk;
   return (
-    <svg viewBox="0 0 30 20" aria-hidden="true" className="block h-full w-full overflow-visible">
+    <svg
+      viewBox={`${15 - BOX.width / 2} ${10 - BOX.height / 2} ${BOX.width} ${BOX.height}`}
+      aria-hidden="true"
+      className="block h-full w-full overflow-visible"
+    >
       {level === 0 ? (
         <circle cx="15" cy="10" r="1.6" fill="#A9BBA3" />
       ) : (
-        <g transform={`translate(${15 - 15 * size} ${10 - 10 * size}) scale(${size})`}>
+        <g transform={`translate(15 10) rotate(${lie}) scale(${size}) translate(-15 -10)`}>
           {tone === "flourishing" ? (
             FLOWER.map((shape, i) => <path key={i} {...shape} />)
           ) : leaf ? (
@@ -77,18 +125,25 @@ const Mark = React.memo(function Mark({
               strokeWidth="1.4"
             />
           )}
+          {call && (
+            // As big on a small leaf as on a big one.
+            <circle
+              cx={berryX}
+              cy={berryY}
+              r={2.7 / size}
+              fill={GOLD}
+              stroke={PAPER}
+              strokeWidth={1 / size}
+            />
+          )}
         </g>
-      )}
-      {call && (
-        // Clear of a flower's petals, whose middle is the same gold.
-        <circle cx={tone === "flourishing" ? 27 : 24} cy="16.6" r="3.2" fill={GOLD} stroke={PAPER} strokeWidth="1.1" />
       )}
     </svg>
   );
 });
 
-/** How tall a day is: the weeks stretch across the screen, the days don't. */
-const ROW = "clamp(2.125rem, 3.6vw, 3.5rem)";
+/** A cursor that stays this long on a day is reading it, not passing through. */
+const SETTLE_MS = 140;
 
 const MOVES: Record<string, number> = {
   ArrowUp: -1,
@@ -115,13 +170,20 @@ function longDate(date: Date): string {
   });
 }
 
-/** Every day is a button, but only one is a tab stop; arrows move from it. */
+/**
+ * Every day is a button, but only one is a tab stop; arrows move from it. The
+ * leaf inside moves in the breeze (breeze.ts); the button never does, so what
+ * you point at stays under the pointer.
+ */
 const Days = React.memo(function Days({
   days,
+  near,
   onShow,
   onHide,
 }: {
   days: Day[];
+  /** The status being read about: its days stay, the others step back. */
+  near: DayTone | "too_early" | undefined;
   onShow: (index: number, cell: HTMLElement) => void;
   onHide: () => void;
 }) {
@@ -133,22 +195,47 @@ const Days = React.memo(function Days({
     const cell = cellOf(target);
     if (cell) onShow(Number(cell.dataset.day), cell);
   };
+  const grid = React.useRef<HTMLDivElement>(null);
+  const skipped = days[0]?.date.getDay() ?? 0;
+  const weeks = weeksOf(days);
+  const holds = React.useMemo(() => days.map(holdOf), [days]);
+  const { puff } = useBreeze(grid, holds, skipped, weeks);
+  // A day says what it was once the cursor settles on it, so sweeping through
+  // the leaves isn't a flicker of cards.
+  const settling = React.useRef<number>();
+  const unsettle = () => {
+    window.clearTimeout(settling.current);
+    settling.current = undefined;
+  };
+  React.useEffect(() => () => window.clearTimeout(settling.current), []);
   return (
     <div
+      ref={grid}
       role="group"
       aria-label="Days. Arrow keys move between them."
-      className="grid grid-flow-col"
-      style={{
-        gridTemplateColumns: `repeat(${weeksOf(days)}, minmax(0, 1fr))`,
-        gridTemplateRows: `repeat(7, ${ROW})`,
-      }}
+      data-near={near}
+      className="leaf-days grid grid-flow-col"
+      style={{ gridTemplateColumns: `repeat(${weeks}, minmax(0, 1fr))` }}
       onPointerOver={(event) => {
-        if (event.pointerType === "mouse") show(event.target);
+        if (event.pointerType !== "mouse") return;
+        // Already on to the next: what the last one said is out of date.
+        if (settling.current !== undefined) onHide();
+        unsettle();
+        const { target } = event;
+        settling.current = window.setTimeout(() => {
+          settling.current = undefined;
+          show(target);
+        }, SETTLE_MS);
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") onHide();
+        if (event.pointerType !== "mouse") return;
+        unsettle();
+        onHide();
       }}
+      // A finger drawn through the leaves isn't reading a day.
+      onTouchMove={onHide}
       onClick={(event) => {
+        unsettle();
         const cell = cellOf(event.target);
         if (!cell) return;
         setStop(Number(cell.dataset.day));
@@ -159,6 +246,7 @@ const Days = React.memo(function Days({
       }}
       onBlur={onHide}
       onKeyDown={(event) => {
+        unsettle();
         if (event.key === "Escape") return onHide();
         const by = MOVES[event.key];
         if (by === undefined) return;
@@ -166,6 +254,7 @@ const Days = React.memo(function Days({
         const next = current + by;
         if (next < 0 || next >= days.length) return;
         setStop(next);
+        puff(skipped + next, Math.sign(by) * Number(by % 7 === 0), Math.sign(by) * Number(by % 7 !== 0));
         event.currentTarget.querySelector<HTMLElement>(`[data-day="${next}"]`)?.focus();
       }}
     >
@@ -179,10 +268,12 @@ const Days = React.memo(function Days({
           data-tone={day.tone ?? undefined}
           aria-label={said(day)}
           // The first day sits on its own weekday; the rest follow it.
-          style={index === 0 ? { gridRowStart: day.date.getDay() + 1 } : undefined}
-          className="min-w-0 rounded-lg px-px py-[3px] hover:bg-white/70 focus-visible:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          style={index === 0 ? { gridRowStart: skipped + 1 } : undefined}
+          className="min-w-0 rounded-lg px-px py-[2px] hover:bg-white/70 focus-visible:bg-white/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <Mark level={day.level} tone={day.tone} call={day.calls > 0} />
+          <span className="pointer-events-none block h-full w-full">
+            <Mark level={day.level} tone={day.tone} call={day.calls > 0} lie={lieOf(day)} />
+          </span>
         </button>
       ))}
     </div>
@@ -209,12 +300,12 @@ function DayTip({ day }: { day: Day }) {
       {files && <span className="block text-xs text-[#4A5148]">With {files}</span>}
       {day.level > 0 && (
         <span className="mt-2.5 block border-t border-[#CBD7C3] pt-2.5 text-[11px] leading-tight text-[#4A5148]">
-          <span className="grid grid-cols-4 gap-1">
+          <span className="flex justify-between gap-1">
             {TONES.map(({ tone, name: label }) => (
               <span
                 key={tone}
                 className={cn(
-                  "flex flex-col items-center gap-1 rounded-lg px-0.5 py-1 text-center",
+                  "flex flex-col items-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5",
                   tone === day.tone && "bg-white font-semibold text-foreground",
                 )}
               >
@@ -232,6 +323,8 @@ function DayTip({ day }: { day: Day }) {
   );
 }
 
+const BAND = "border-y border-[#CBD7C3] bg-[#E1E9DA]";
+
 /**
  * Home's graph: the past 90 days a day at a time, laid out like GitHub's
  * contribution graph, right across the screen, and cut from the same paper as
@@ -241,7 +334,9 @@ function DayTip({ day }: { day: Day }) {
  * what Diadi kept (core/activity.py), so with no history there is no graph.
  *
  * At rest it is only leaves and flowers. The months and weekdays show while you're on it,
- * and the key is part of what a day says.
+ * and the key is part of what a day says. A cursor or a finger drawn through it
+ * stirs the leaves (breeze.ts), and the day it settles on brings forward the
+ * others that stood the same.
  */
 export function ActivityGraph() {
   const { data, error, isLoading, refetch, dataUpdatedAt } = useQuery({
@@ -265,9 +360,9 @@ export function ActivityGraph() {
   } | null>(null);
   const show = React.useCallback((index: number, cell: HTMLElement) => {
     const box = cell.getBoundingClientRect();
-    // Kept clear of the window's edges: the tip is 17rem wide, and goes under
+    // Kept clear of the window's edges: the tip is 18.5rem wide, and goes under
     // the day where there's no room above it.
-    const left = Math.min(Math.max(box.left + box.width / 2, 144), window.innerWidth - 144);
+    const left = Math.min(Math.max(box.left + box.width / 2, 156), window.innerWidth - 156);
     const below = box.top < 250;
     setTip({ index, top: below ? box.bottom + 6 : box.top - 6, left, below });
   }, []);
@@ -288,7 +383,15 @@ export function ActivityGraph() {
   }, [drawn]);
 
   if (isLoading) {
-    return <div className="h-96 animate-pulse bg-muted" aria-busy="true" />;
+    return (
+      <div className={cn(BAND, "py-7 lg:py-8")} aria-busy="true">
+        <div className="px-3 md:px-10">
+          <div className="leaf-field">
+            <div className="leaf-days grid" />
+          </div>
+        </div>
+      </div>
+    );
   }
   if (error && !data) {
     return (
@@ -301,13 +404,14 @@ export function ActivityGraph() {
   const day = tip ? days[tip.index] : undefined;
   const axis = cn(
     "text-[11px] leading-none text-[#4A5148] transition-opacity duration-150 motion-reduce:transition-none",
-    shown ? "opacity-100" : "opacity-0",
+    // Going from one day to the next, they stay.
+    shown ? "opacity-100" : "opacity-0 delay-200",
   );
   return (
     <section
       aria-labelledby="activity-title"
       data-testid="activity-graph"
-      className="border-y border-[#CBD7C3] bg-[#E1E9DA] py-5 lg:py-6"
+      className={cn(BAND, drawn ? "py-7 lg:py-8" : "py-5 lg:py-6")}
     >
       <h2
         id="activity-title"
@@ -335,9 +439,19 @@ export function ActivityGraph() {
         </div>
       )}
       {drawn && (
-        <div ref={scroller} className="overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:px-10">
-          <div className="relative min-w-[336px]">
-            <div aria-hidden="true" data-testid="activity-axis" className={cn("relative h-5", axis)}>
+        // The months sit in the space above the leaves, which is as deep as the
+        // space below them, so with the months gone the leaves are in the middle.
+        <div
+          ref={scroller}
+          data-breeze=""
+          className="-my-7 overflow-x-auto overscroll-x-contain px-3 py-7 [scrollbar-width:none] min-[360px]:[touch-action:pan-y_pinch-zoom] md:px-10 lg:-my-8 lg:py-8"
+        >
+          <div className="leaf-field relative min-w-[336px]">
+            <div
+              aria-hidden="true"
+              data-testid="activity-axis"
+              className={cn("absolute inset-x-0 -top-5 h-5", axis)}
+            >
               {months.map(({ week, name }) => (
                 <span
                   key={week}
@@ -350,15 +464,20 @@ export function ActivityGraph() {
             </div>
             <div
               aria-hidden="true"
-              className={cn("absolute -left-8 bottom-0 top-5 hidden grid-rows-7 md:grid", axis)}
+              className={cn("absolute inset-y-0 -left-10 hidden w-10 grid-rows-7 md:grid", axis)}
             >
               {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name) => (
-                <span key={name} className="flex items-center">
+                <span key={name} className="flex items-center justify-center">
                   {name}
                 </span>
               ))}
             </div>
-            <Days days={days} onShow={show} onHide={hide} />
+            <Days
+              days={days}
+              near={day && day.level > 0 ? day.tone ?? "too_early" : undefined}
+              onShow={show}
+              onHide={hide}
+            />
           </div>
         </div>
       )}
@@ -371,7 +490,7 @@ export function ActivityGraph() {
           style={{ top: tip.top, left: tip.left }}
           className={cn(
             "pointer-events-none fixed z-50 -translate-x-1/2 rounded-2xl border border-[#CBD7C3] bg-[#F8F6F2] px-4 py-3 text-foreground shadow-elevated",
-            day.level > 0 ? "w-[17rem]" : "w-max",
+            day.level > 0 ? "w-[18.5rem]" : "w-max",
             !tip.below && "-translate-y-full",
           )}
         >

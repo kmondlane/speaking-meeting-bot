@@ -149,7 +149,10 @@ FastAPI Server (app/main.py:7014)
 │       the reader's time zone. Counts only what is kept; at-risk people are left
 │       out. A leaf's colour is the average status of the people you were in
 │       touch with that day, by core/health.py:as_of (the same rules, from what
-│       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette
+│       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette.
+│       The leaves bend as the cursor or a finger goes through them (breeze.ts):
+│       one rule for every leaf, whatever its status, and it stops by itself.
+│       See it with made-up days: node e2e/sample_home.mjs [many|few|one|none]
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
