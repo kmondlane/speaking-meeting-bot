@@ -25,11 +25,11 @@ export interface Shape {
 export interface Part {
   /** Where it's held: a leaf's stalk on the twig, or a flower's middle. */
   at: [x: number, y: number];
+  /** From there to its tip, in degrees. Null for a flower, seen from the front. */
+  heading: number | null;
   shapes: Shape[];
   /** Its outlines in one path, for the paper's shadow. */
   shadow: string;
-  /** For a flower, the heading of its first petal, in degrees. */
-  turn?: number;
 }
 
 export interface Sprig {
@@ -194,13 +194,10 @@ function bud(
   ];
 }
 
-/**
- * An open flower, seen from the front: five petals, then the creases of each,
- * then the gold centre.
- */
+/** An open flower, seen from the front: five petals around a gold centre. */
 export function flower(x: number, y: number, radius: number, turn: number): Shape[] {
   const out: Shape[] = [];
-  const creased: Shape[] = [];
+  let creases = "";
   for (let i = 0; i < 5; i++) {
     const heading = turn + i * 72;
     const [bx, by] = step(x, y, heading, radius * 0.12);
@@ -214,7 +211,6 @@ export function flower(x: number, y: number, radius: number, turn: number): Shap
       stroke: PAPER,
       strokeWidth: radius * 0.045,
     });
-    let creases = "";
     for (const off of [-13, 0, 13]) {
       const [cx, cy] = step(x, y, heading + off, radius * 0.3);
       creases += around(
@@ -222,9 +218,8 @@ export function flower(x: number, y: number, radius: number, turn: number): Shap
         (t) => radius * 0.03 * (1 - 0.8 * t),
       );
     }
-    creased.push({ d: creases, fill: PAPER });
   }
-  out.push(...creased);
+  out.push({ d: creases, fill: PAPER });
   const disc = (r: number) => around(spine(x - r, y, 0, 0, r * 2), (t) => r * 2 * Math.sqrt(t * (1 - t)));
   out.push({ d: disc(radius * 0.25), fill: "#E0A93B", stroke: PAPER, strokeWidth: radius * 0.045 });
   out.push({ d: disc(radius * 0.1), fill: "#8A5A12" });
@@ -241,15 +236,23 @@ const SPACING: Record<HealthStatus, number> = {
   not_shown: 29,
 };
 
-function part(at: [number, number], shapes: Shape[]): Part {
-  return {
-    at,
-    shapes,
-    shadow: shapes
-      .filter((s) => s.fill !== PAPER && s.fill !== "none")
-      .map((s) => s.d)
-      .join(""),
-  };
+function part([x, y]: [number, number], shapes: Shape[], flat = false): Part {
+  const shadow = shapes
+    .filter((s) => s.fill !== PAPER && s.fill !== "none")
+    .map((s) => s.d)
+    .join("");
+  // The tip is whatever is furthest from where it's held.
+  const numbers = (shadow.match(/-?[\d.]+/g) ?? []).map(Number);
+  let far = 0;
+  let heading = 0;
+  for (let i = 0; i + 1 < numbers.length; i += 2) {
+    const dx = numbers[i]! - x;
+    const dy = numbers[i + 1]! - y;
+    if (Math.hypot(dx, dy) <= far) continue;
+    far = Math.hypot(dx, dy);
+    heading = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+  }
+  return { at: [x, y], heading: flat ? null : heading, shapes, shadow };
 }
 
 function grow(
@@ -289,8 +292,7 @@ function grow(
     const scale = size * (1 + wobble(1) * 0.13);
     if (blooming) {
       const [fx, fy] = step(x, y, along - 78 + wobble(2) * 10, 11 * scale);
-      const turn = wobble(4) * 36;
-      blooms.push({ ...part([fx, fy], flower(fx, fy, 15 * scale, turn)), turn });
+      blooms.push(part([fx, fy], flower(fx, fy, 15 * scale, wobble(4) * 36), true));
     } else if (status === "steady" || status === "flourishing") {
       const [ix, iy, inward] = at(place + pace * 0.42);
       out.push(

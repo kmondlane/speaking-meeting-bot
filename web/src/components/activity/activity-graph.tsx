@@ -7,10 +7,9 @@ import { ArrowRight } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
 import { getActivity, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { useBreeze } from "@/components/leaves/breeze";
-import { Bloom } from "@/components/leaves/paper";
 import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
+import { BOX, useBreeze, type Hold } from "./breeze";
 import { countsOf, filesOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
 /** A busier day's leaf is bigger. */
@@ -22,42 +21,41 @@ const PAPER = "#E1E9DA";
 /**
  * A shape for each status, in the wreath's own paper (partners/wreath.ts). As
  * there, the shape says it as much as the colour: some people can't tell the
- * red from the green. Drawn in a 30 by 20 box.
+ * red from the green. Drawn in a 30 by 20 box, each from its stalk to its tip.
  */
 type Point = readonly [x: number, y: number];
 const LEAVES: Record<
   Exclude<DayTone, "flourishing">,
-  /** `stalk` is where the breeze holds it. */
-  { d: string; rib: string; stalk: Point }
+  { d: string; rib: string; stalk: Point; tip: Point }
 > = {
   // One broad open leaf.
   steady: {
     d: "M3 17.5C2 7 12 1 28 2.5C27 14 16 21 3 17.5Z",
     rib: "M3.8 17Q14 12.5 23 5.6Q15 14 3.8 17Z",
     stalk: [3, 17.5],
+    tip: [28, 2.5],
   },
   // A leaf that hangs.
   needs_care: {
     d: "M4 2C15 0 24 6 26 19C13 19.5 4 13 4 2Z",
     rib: "M4.6 2.8Q14 8 22 15.6Q12 10.6 4.6 2.8Z",
     stalk: [4, 2],
+    tip: [26, 19],
   },
   // A thin one, curled in.
   strained: {
     d: "M3 17C5 6 17 0.5 25 5.5C29 8.5 26 13 22.5 11.5C24.5 9 21.5 7.5 18 8C12 9 7.5 12.5 3 17Z",
     rib: "M5.4 13.6Q11 6.8 19 5.4Q12 8.2 5.4 13.6Z",
     stalk: [3, 17],
+    tip: [26, 6],
   },
 };
 
 /** Closed, when Diadi can't say. */
-const BUD = { d: "M5 15C7 7 15 4 25 5C23 13 15 17 5 15Z", stalk: [5, 15] } as const;
+const BUD = { stalk: [5, 15], tip: [25, 5] } as const;
 
 /** A flourishing day is the wreath's own flower. */
 const FLOWER = flower(15, 10, 10.4, -90);
-
-/** The part of the drawing each day's box shows. */
-const BOX = { width: 27, height: 18 } as const;
 
 /**
  * How a day's leaf lies: a few degrees off the others, as leaves do, but never
@@ -67,6 +65,21 @@ function lieOf({ date, tone }: Pick<Day, "date" | "tone">): number {
   const n = Math.imul(date.getFullYear() * 372 + date.getMonth() * 31 + date.getDate(), 2654435761);
   const share = ((n ^ (n >>> 15)) >>> 0) / 4294967296 - 0.5;
   return Math.round(share * (tone === "flourishing" ? 40 : 13));
+}
+
+/** Where a day's leaf is held, for the breeze to turn it on; null with no leaf. */
+function holdOf(day: Day): Hold | null {
+  if (day.level === 0) return null;
+  if (day.tone === "flourishing") return { x: 0, y: 0, heading: null };
+  const { stalk, tip } = day.tone ? LEAVES[day.tone] : BUD;
+  const lie = (lieOf(day) * Math.PI) / 180;
+  const size = SIZES[day.level];
+  const [x, y] = [(stalk[0] - 15) * size, (stalk[1] - 10) * size];
+  return {
+    x: x * Math.cos(lie) - y * Math.sin(lie),
+    y: x * Math.sin(lie) + y * Math.cos(lie),
+    heading: Math.atan2(tip[1] - stalk[1], tip[0] - stalk[0]) + lie,
+  };
 }
 
 /** A day as cut paper: its leaf or flower, a closed bud when Diadi can't say, a dot. */
@@ -86,17 +99,6 @@ const Mark = React.memo(function Mark({
   // The berry grows at the stalk, or at the edge of a flower's petals: its
   // middle is the same gold.
   const [berryX, berryY] = tone === "flourishing" ? [23.6, 17] : (leaf ?? BUD).stalk;
-  // As big on a small leaf as on a big one.
-  const berry = call && (
-    <circle
-      cx={berryX}
-      cy={berryY}
-      r={2.7 / size}
-      fill={GOLD}
-      stroke={PAPER}
-      strokeWidth={1 / size}
-    />
-  );
   return (
     <svg
       viewBox={`${15 - BOX.width / 2} ${10 - BOX.height / 2} ${BOX.width} ${BOX.height}`}
@@ -106,34 +108,33 @@ const Mark = React.memo(function Mark({
       {level === 0 ? (
         <circle cx="15" cy="10" r="1.6" fill="#A9BBA3" />
       ) : (
-        <g data-sprig="" transform={`translate(15 10) rotate(${lie}) scale(${size}) translate(-15 -10)`}>
+        <g transform={`translate(15 10) rotate(${lie}) scale(${size}) translate(-15 -10)`}>
           {tone === "flourishing" ? (
-            <Bloom at={[15, 10]} turn={-90} shapes={FLOWER}>
-              {berry}
-            </Bloom>
-          ) : (
+            FLOWER.map((shape, i) => <path key={i} {...shape} />)
+          ) : leaf ? (
             <>
-              {leaf && (
-                <path
-                  data-shade=""
-                  d={leaf.d}
-                  transform="translate(0.5 1)"
-                  fill="#1C2A22"
-                  opacity="0.16"
-                />
-              )}
-              <g data-leaf={(leaf ?? BUD).stalk.join(" ")}>
-                {leaf ? (
-                  <>
-                    <path d={leaf.d} fill={INK[tone!]} />
-                    <path d={leaf.rib} fill={PAPER} />
-                  </>
-                ) : (
-                  <path d={BUD.d} fill="#F8F6F2" stroke={INK.too_early} strokeWidth="1.4" />
-                )}
-              </g>
-              {berry}
+              <path d={leaf.d} transform="translate(0.5 1)" fill="#1C2A22" opacity="0.16" />
+              <path d={leaf.d} fill={INK[tone!]} />
+              <path d={leaf.rib} fill={PAPER} />
             </>
+          ) : (
+            <path
+              d="M5 15C7 7 15 4 25 5C23 13 15 17 5 15Z"
+              fill="#F8F6F2"
+              stroke={INK.too_early}
+              strokeWidth="1.4"
+            />
+          )}
+          {call && (
+            // As big on a small leaf as on a big one.
+            <circle
+              cx={berryX}
+              cy={berryY}
+              r={2.7 / size}
+              fill={GOLD}
+              stroke={PAPER}
+              strokeWidth={1 / size}
+            />
           )}
         </g>
       )}
@@ -171,7 +172,7 @@ function longDate(date: Date): string {
 
 /**
  * Every day is a button, but only one is a tab stop; arrows move from it. The
- * leaf inside moves in the breeze (leaves/breeze.ts); the button never does, so what
+ * leaf inside moves in the breeze (breeze.ts); the button never does, so what
  * you point at stays under the pointer.
  */
 const Days = React.memo(function Days({
@@ -197,7 +198,8 @@ const Days = React.memo(function Days({
   const grid = React.useRef<HTMLDivElement>(null);
   const skipped = days[0]?.date.getDay() ?? 0;
   const weeks = weeksOf(days);
-  const breeze = useBreeze(grid, [days]);
+  const holds = React.useMemo(() => days.map(holdOf), [days]);
+  const { puff } = useBreeze(grid, holds, skipped, weeks);
   // A day says what it was once the cursor settles on it, so sweeping through
   // the leaves isn't a flicker of cards.
   const settling = React.useRef<number>();
@@ -252,11 +254,8 @@ const Days = React.memo(function Days({
         const next = current + by;
         if (next < 0 || next >= days.length) return;
         setStop(next);
-        const cell = event.currentTarget.querySelector<HTMLElement>(`[data-day="${next}"]`);
-        if (!cell) return;
-        cell.focus();
-        const sideways = by % 7 === 0;
-        breeze.puff(cell, sideways ? Math.sign(by) : 0, sideways ? 0 : Math.sign(by));
+        puff(skipped + next, Math.sign(by) * Number(by % 7 === 0), Math.sign(by) * Number(by % 7 !== 0));
+        event.currentTarget.querySelector<HTMLElement>(`[data-day="${next}"]`)?.focus();
       }}
     >
       {days.map((day, index) => (
@@ -336,7 +335,7 @@ const BAND = "border-y border-[#CBD7C3] bg-[#E1E9DA]";
  *
  * At rest it is only leaves and flowers. The months and weekdays show while you're on it,
  * and the key is part of what a day says. A cursor or a finger drawn through it
- * moves the leaves (leaves/breeze.ts), and the day it settles on brings forward the
+ * stirs the leaves (breeze.ts), and the day it settles on brings forward the
  * others that stood the same.
  */
 export function ActivityGraph() {

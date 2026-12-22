@@ -7,9 +7,7 @@
  *   node e2e/sample_home.mjs one      a single day
  *   node e2e/sample_home.mjs none     somebody added, nothing kept yet
  *
- * Then open http://localhost:3210. A bar at the foot of the page, which only
- * this sample has, goes between Home and People and between ways for the
- * leaves to move (web/src/components/leaves/breeze.ts).
+ * Then open http://localhost:3210. Home and People are in the menu.
  *
  * --built serves the last `npm run build` made with NEXT_PUBLIC_API_URL=/api,
  * to measure speed.
@@ -135,50 +133,6 @@ const ANSWERS = {
   "/auth/me": { signed_in: true, name: "Sample Person", email: null, sign_in_available: true },
 };
 
-/** The bar at the foot of the page. It runs in the browser, on the sample only. */
-function bar() {
-  const WAYS = [
-    ["through", "Through the leaves", "They part around you, bend over, and close behind."],
-    ["wind", "Wind", "A wide, soft gust follows where you went."],
-    ["pond", "Pond", "Ripples travel out from you across everything."],
-  ];
-  const kept = () => localStorage.getItem("sample-leaves") ?? "through";
-  const root = document.createElement("div");
-  root.id = "sample-bar";
-  root.innerHTML = `<style>
-    #sample-bar{position:fixed;z-index:90;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;
-      align-items:center;padding:6px;border-radius:999px;background:#2B2D2F;color:#fff;
-      font:600 13px/1 system-ui,sans-serif;box-shadow:0 8px 24px rgb(0 0 0/.25);white-space:nowrap}
-    #sample-bar a,#sample-bar button{all:unset;cursor:pointer;padding:10px 13px;border-radius:999px}
-    #sample-bar :is(a,button):hover{background:#ffffff1f}
-    #sample-bar :is(a,button):focus-visible{outline:2px solid #fff}
-    #sample-bar [aria-current],#sample-bar [aria-pressed=true]{background:#fff;color:#2B2D2F}
-    #sample-bar i{width:1px;height:20px;margin:0 4px;background:#ffffff40}
-    @media(max-width:767px){#sample-bar{bottom:96px;flex-wrap:wrap;justify-content:center;border-radius:22px;
-      width:max-content;max-width:calc(100vw - 24px);font-size:12px}#sample-bar i{display:none}
-      #sample-bar :is(a,button){padding:9px 10px}}
-  </style>`;
-  for (const [path, name] of [["/hub", "Home"], ["/partners", "People"]]) {
-    const link = Object.assign(document.createElement("a"), { href: path, textContent: name });
-    if (location.pathname === path) link.setAttribute("aria-current", "page");
-    root.append(link);
-  }
-  root.append(document.createElement("i"));
-  const buttons = WAYS.map(([way, name, title]) => {
-    const button = Object.assign(document.createElement("button"), { textContent: name, title });
-    button.onclick = () => choose(way);
-    root.append(button);
-    return button;
-  });
-  function choose(way) {
-    localStorage.setItem("sample-leaves", way);
-    document.documentElement.dataset.leaves = way;
-    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(WAYS[i][0] === way)));
-  }
-  choose(kept());
-  document.documentElement.append(root);
-}
-
 /**
  * Both pages are made before anyone sees one: a browser that asks while the
  * first is still being made can be left waiting for half a script.
@@ -214,21 +168,12 @@ const server = createServer((request, response) => {
     return response.end(JSON.stringify(answer ?? { detail: "Not in the sample" }));
   }
   if (!ready) return starting(response);
-  const headers = { ...request.headers, "accept-encoding": "identity" };
   const asked = forward(
-    { port: WEB_PORT, host: "localhost", method: request.method, path: request.url, headers },
+    { port: WEB_PORT, host: "localhost", method: request.method, path: request.url, headers: request.headers },
     (answer) => {
-      const page = answer.headers["content-type"]?.startsWith("text/html");
-      if (page) delete answer.headers["content-length"];
       response.writeHead(answer.statusCode, answer.headers);
       answer.on("error", () => response.destroy());
-      answer.pipe(response, { end: !page });
-      // After React has the page, so the bar is no part of it.
-      if (page) {
-        answer.on("end", () =>
-          response.end(`<script>addEventListener("load",()=>setTimeout(${bar},300))</script>`),
-        );
-      }
+      answer.pipe(response);
     },
   );
   asked.on("error", () => (response.headersSent ? response.destroy() : starting(response)));

@@ -5,9 +5,8 @@ import { ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { RELATIONSHIP_TAGS } from "./relationship";
-import { useBreeze } from "@/components/leaves/breeze";
-import { Bloom, Paths } from "@/components/leaves/paper";
-import { spot, statusMark, wreath } from "./wreath";
+import { useRingBreeze } from "./ring-breeze";
+import { spot, statusMark, wreath, type Shape } from "./wreath";
 
 const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
 export const STATUS_WORDS: Record<HealthStatus, string> = {
@@ -176,6 +175,23 @@ function Name({ children }: { children: string }) {
   );
 }
 
+function Paths({ shapes }: { shapes: Shape[] }) {
+  return (
+    <>
+      {shapes.map((shape, i) => (
+        <path
+          key={i}
+          d={shape.d}
+          fill={shape.fill}
+          stroke={shape.stroke}
+          strokeWidth={shape.strokeWidth}
+          strokeLinejoin="round"
+        />
+      ))}
+    </>
+  );
+}
+
 /**
  * One circle: a stretch of wreath per person, on a round of lighter paper.
  * `children` sits in the middle. People the filter leaves out fade, and the
@@ -210,7 +226,7 @@ const Wreath = React.memo(function Wreath({
       <svg
         viewBox="0 0 200 200"
         aria-hidden="true"
-        data-ring="100 100 72"
+        data-ring=""
         className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
       >
         {people.length > 0 ? (
@@ -233,15 +249,11 @@ const Wreath = React.memo(function Wreath({
               ))}
             </g>
             <Paths shapes={[sprig.twig]} />
-            {sprig.parts.map((part, j) =>
-              part.turn === undefined ? (
-                <g key={j} data-leaf={part.at.join(" ")}>
-                  <Paths shapes={part.shapes} />
-                </g>
-              ) : (
-                <Bloom key={j} at={part.at} turn={part.turn} shapes={part.shapes} />
-              ),
-            )}
+            {sprig.parts.map(({ at, heading, shapes }, j) => (
+              <g key={j} data-leaf={[...at, ...(heading === null ? [] : [heading])].join(" ")}>
+                <Paths shapes={shapes} />
+              </g>
+            ))}
           </g>
         ))}
       </svg>
@@ -298,10 +310,10 @@ export function PeopleHealth({
   const inScope = open ? open.people : partners;
   const early = partners.every((p) => p.health.status === "too_early");
 
-  // The leaves part as the cursor or a finger goes through a circle. The
-  // buttons they're in stay put, so a click lands where it was aimed.
+  // The leaves bend as the cursor or a finger goes through a circle, as on
+  // Home. The buttons they're in stay put, so a click lands where it was aimed.
   const section = React.useRef<HTMLElement>(null);
-  const breeze = useBreeze(section, [circles, circle, status]);
+  const breeze = useRingBreeze(section, [circles, circle, status]);
 
   // On a phone the circle you tapped gives way to the open one, so focus
   // follows: to the way back, and then to the circle you came from.
