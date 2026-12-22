@@ -44,8 +44,13 @@ export interface Participant {
 /** How active the facilitator is: it leads, or it stays in the background. */
 export type FacilitatorActivity = "lead" | "background";
 
+/** Voices to choose from (config/cartesia_voices.py CHOICES). */
+export type FacilitatorVoice = "jacqueline" | "saira" | "ailsa" | "ronan" | "marvin" | "alfie";
+
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** Chosen for each call; the persona's own voice when unset. */
+  voice?: FacilitatorVoice;
   /** Chosen for each call; "lead" when unset. */
   activity?: FacilitatorActivity;
   interruptAuthority: boolean;

@@ -23,6 +23,7 @@ import { getPreferences } from "@/lib/api/profile";
 import { useQuery } from "@tanstack/react-query";
 import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
 import type { CreateTalkRequest } from "@/lib/api/types";
+import type { FacilitatorVoice } from "@/types/talk";
 import { Card } from "@/components/ui/card";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 
@@ -131,6 +132,7 @@ interface TalkFormData {
   facilitator: {
     persona: "neutral_mediator" | "deep_empath" | "decision_catalyst";
     activity?: "lead" | "background";
+    voice?: FacilitatorVoice;
     interruptAuthority: boolean;
     directInquiry: boolean;
     silenceDetection: boolean;
@@ -382,6 +384,7 @@ export default function NewTalkPage() {
         facilitator: {
           persona: formData.facilitator.persona,
           activity: formData.facilitator.activity ?? "lead",
+          voice: formData.facilitator.voice,
           interrupt_authority: formData.facilitator.interruptAuthority,
           direct_inquiry: formData.facilitator.directInquiry,
           silence_detection: formData.facilitator.silenceDetection,
