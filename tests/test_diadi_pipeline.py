@@ -350,5 +350,6 @@ class BuildProcessorsTest(unittest.TestCase):
         gate = before_tts[0]
         self.assertIsInstance(gate, FacilitationGate)
         self.assertIs(control._state, gate._state)
-        # Talk time, tension, the referee and speaking into a pause.
-        self.assertEqual(len(after_stt), 4)
+        # Talk time, tension, the referee, spoken requests and speaking into a
+        # pause.
+        self.assertEqual(len(after_stt), 5)

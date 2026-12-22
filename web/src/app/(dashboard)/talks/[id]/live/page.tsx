@@ -451,8 +451,8 @@ function TalkControls({
               Pause the facilitator?
             </h2>
             <p id="pause-ai-text" className="mt-2 text-sm text-[#16211a]/75">
-              It stops listening and won&apos;t speak or show notes. It comes back only when you and{' '}
-              {partnerName} both agree.
+              It won&apos;t speak or show notes, and listens only for its name. It comes back when you
+              and {partnerName} both agree, here or by saying &ldquo;Diadi, I&apos;m ready&rdquo;.
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3">
               <button
@@ -588,7 +588,7 @@ export default function LiveTalkPage() {
   } = useTalkStore();
 
   // Intervention Store
-  const { push: pushIntervention } = useInterventionStore();
+  const { push: pushIntervention, close: closeIntervention } = useInterventionStore();
 
   // ---------------------------------------------------------------------
   // Fetch Talk Data
@@ -720,6 +720,12 @@ export default function LiveTalkPage() {
     [pushIntervention]
   );
 
+  // Answered by voice ("Diadi, got it"): close the same card here.
+  const handleInterventionClosed = useCallback(
+    (data: { interventionId: string }) => closeIntervention(data.interventionId),
+    [closeIntervention]
+  );
+
   const handleConnect = useCallback(() => {
     setConnected(true);
     setConnectionError(null);
@@ -745,6 +751,7 @@ export default function LiveTalkPage() {
       onGoalDrift: handleGoalDrift,
       onTalkState: handleTalkState,
       onIntervention: handleIntervention,
+      onInterventionClosed: handleInterventionClosed,
       onEscalation: handleIntervention,
       onConnect: handleConnect,
       onDisconnect: handleDisconnect,
@@ -757,6 +764,7 @@ export default function LiveTalkPage() {
       handleGoalDrift,
       handleTalkState,
       handleIntervention,
+      handleInterventionClosed,
       handleConnect,
       handleDisconnect,
     ]
@@ -765,7 +773,12 @@ export default function LiveTalkPage() {
   // ---------------------------------------------------------------------
   // WebSocket Connection
   // ---------------------------------------------------------------------
-  const { connectionState, reconnectCount, connect: reconnectEvents } = useTalkEvents(
+  const {
+    connectionState,
+    reconnectCount,
+    connect: reconnectEvents,
+    acknowledgeIntervention,
+  } = useTalkEvents(
     talk?.status === 'in_progress' || talk?.status === 'paused' ? talkId : null,
     { handlers, autoConnect: true }
   );
@@ -889,7 +902,8 @@ export default function LiveTalkPage() {
       </div>
 
       {/* Nudges from the facilitator, shown to whoever has this page open */}
-      <InterventionOverlay talkId={talkId} />
+      {/* Closing one here also takes it off the facilitator's video. */}
+      <InterventionOverlay talkId={talkId} onDismiss={acknowledgeIntervention} />
 
       {/* Footer Controls */}
       <TalkControls

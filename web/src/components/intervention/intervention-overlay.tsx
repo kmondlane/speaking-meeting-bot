@@ -33,7 +33,7 @@ export interface InterventionOverlayProps {
   talkId?: string;
   /** Callback when intervention is acknowledged */
   onAcknowledge?: (interventionId: string) => void;
-  /** Callback when intervention is dismissed (auto or manual) */
+  /** Callback when someone closes an intervention (not when it times out) */
   onDismiss?: (interventionId: string, acknowledged: boolean) => void;
   /** Optional className for container styling */
   className?: string;
@@ -444,6 +444,10 @@ export function InterventionOverlay({
     }
   }, [current, dismiss, onDismiss]);
 
+  // Nobody answered it in time on this page. It may still be up on the
+  // facilitator's video, so nothing is reported.
+  const handleExpire = useCallback(() => dismiss(), [dismiss]);
+
   // Focus trapping and escape key handling for accessibility
   // Only allow escape to dismiss non-critical interventions
   const canDismissWithEscape = current?.priority !== 'critical';
@@ -461,7 +465,7 @@ export function InterventionOverlay({
     }
 
     // Set new timer if applicable
-    const timer = getAutoDismissTimeout(current, handleDismiss);
+    const timer = getAutoDismissTimeout(current, handleExpire);
     if (timer) {
       autoDismissTimerRef.current = timer;
     }
@@ -472,7 +476,7 @@ export function InterventionOverlay({
         clearTimeout(autoDismissTimerRef.current);
       }
     };
-  }, [current, handleDismiss]);
+  }, [current, handleExpire]);
 
   // Don't render if no current intervention or overlay hidden
   if (!current || !isOverlayVisible) {

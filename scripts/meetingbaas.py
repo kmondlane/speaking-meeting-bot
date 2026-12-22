@@ -1596,6 +1596,7 @@ async def main(
             # and a long pause asks for a line to say (scripts/diadi_pause.py).
             referee_ask=build_goal_asker(persona_data, max_tokens=160),
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
+            names=wake_phrases,
         )
         if talk_id
         else ([], [], [])

@@ -109,7 +109,11 @@ class ControlMessageProcessor(FrameProcessor):
             if text and self._speaker is not None:
                 # A reframe arrives with a slot for the phrase only the bot has.
                 text = referee.fill_need(text, self._state.need)
-                await self._speaker.say(text, wait=bool(data.get("wait")))
+                await self._speaker.say(
+                    text,
+                    wait=bool(data.get("wait")),
+                    while_paused=bool(data.get("while_paused")),
+                )
         elif action == "speak_into_pause":
             # The bot finds the words itself (scripts/diadi_pause.py).
             self._on_pause_request(data)
@@ -333,15 +337,16 @@ class FacilitationGate(FrameProcessor):
             and time.monotonic() - self._quiet_since >= self.QUIET_SECS
         )
 
-    async def say(self, text: str, wait: bool = False) -> None:
+    async def say(self, text: str, wait: bool = False, while_paused: bool = False) -> None:
         """Speak a line from the server (an intervention), unless paused.
 
         The line enters the pipeline here, after the LLM, so it is spoken as
         written and goes to TTS like the bot's own words. With ``wait`` it is
         held until nobody is mid-sentence, so the facilitator never cuts in;
-        a newer held line replaces an older one.
+        a newer held line replaces an older one. ``while_paused`` is for an
+        answer to something asked of it, which is spoken during a pause too.
         """
-        if self._state.paused:
+        if self._state.paused and not while_paused:
             logger.info("[DIADI] Not speaking an intervention: facilitation is paused")
             return
         # A line the server sends counts as speech: a pause line being written
@@ -352,16 +357,16 @@ class FacilitationGate(FrameProcessor):
             return
         if self._held is not None and not self._held.done():
             self._held.cancel()
-        self._held = asyncio.create_task(self._say_when_quiet(text))
+        self._held = asyncio.create_task(self._say_when_quiet(text, while_paused))
 
-    async def _say_when_quiet(self, text: str) -> None:
+    async def _say_when_quiet(self, text: str, while_paused: bool = False) -> None:
         started = time.monotonic()
         while not self.is_quiet():
             if time.monotonic() - started > self.HOLD_SECS:
                 logger.info("[DIADI] Dropped a held line: nobody paused in time")
                 return
             await asyncio.sleep(0.1)
-        if not self._state.paused:
+        if while_paused or not self._state.paused:
             await self._speak(text)
 
     async def _speak(self, text: str) -> None:
@@ -420,6 +425,7 @@ def build_diadi_processors(
     ask=None,
     referee_ask=None,
     speaker_of=None,
+    names=(),
 ):
     """Processors for a Diadi bot: (before STT, after STT, before TTS).
 
@@ -430,7 +436,10 @@ def build_diadi_processors(
     (scripts/diadi_pause.py); without it only plain name-calling is caught and
     a pause gets a general line.
     ``speaker_of`` gives the meeting's name for whoever just spoke, if known.
+    ``names`` are what the facilitator answers to, for requests said to it
+    (scripts/diadi_commands.py).
     """
+    from scripts.diadi_commands import CommandProcessor
     from scripts.diadi_conduct import ConductProcessor
     from scripts.diadi_pause import PauseProcessor
 
@@ -471,5 +480,14 @@ def build_diadi_processors(
         after_stt.append(
             GoalDriftProcessor(emitter, goal, ask, is_paused=lambda: state.paused)
         )
+    # Last, so a line that is also hostile has already been judged.
+    after_stt.append(
+        CommandProcessor(
+            emitter,
+            names,
+            active=lambda: state.settings.get("commands"),
+            speaker_of=speaker_of or (lambda: None),
+        )
+    )
     before_tts = [gate]
     return before_stt, after_stt, before_tts
