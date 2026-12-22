@@ -51,6 +51,9 @@ export const stepFacilitatorSchema = z.object({
       "decision_catalyst",
     ] as const),
     activity: z.enum(["lead", "background"] as const).optional(),
+    voice: z
+      .enum(["jacqueline", "saira", "ailsa", "ronan", "marvin", "alfie"] as const)
+      .optional(),
     interruptAuthority: z.boolean(),
     directInquiry: z.boolean(),
     silenceDetection: z.boolean(),

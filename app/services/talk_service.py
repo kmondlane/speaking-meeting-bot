@@ -432,6 +432,7 @@ class TalkService:
 
         from app.models import BotRequest
         from app.routes import _live_client_id, launch_bot
+        from config.cartesia_voices import CHOICES
         from config.persona_utils import persona_manager
 
         # Facilitator persona, with the same fallbacks the fork used.
@@ -490,6 +491,10 @@ class TalkService:
             # The goal is what both people agreed to talk about; the bot uses
             # it to tell whether the talk has drifted (scripts/diadi_goal.py).
             persona_extras={"diadi_talk_id": talk_id, "diadi_goal": talk.goal or ""},
+            # The voice chosen for this call; none keeps the persona's own.
+            voice_id=CHOICES[talk.facilitator.voice.value]
+            if talk.facilitator.voice
+            else None,
         )
         if isinstance(result, JSONResponse):
             try:

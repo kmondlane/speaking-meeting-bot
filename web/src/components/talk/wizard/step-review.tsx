@@ -20,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { PERSONA_OPTIONS } from "../persona-selector";
 import { ACTIVITY_OPTIONS } from "../activity-selector";
+import { VoiceSummary } from "../voice-selector";
 import type { FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
 
 type ReviewSwitchKey = "anonymousMode" | "sentimentAnalysis" | "tensionAlerts" | "dialogueEquity";
@@ -336,6 +337,11 @@ export function StepReview() {
                 <span className="block text-sm font-medium text-foreground">{activity.name}</span>
                 <span className="block text-xs text-muted-foreground">{activity.note}</span>
               </button>
+              <VoiceSummary
+                persona={formData.facilitator.persona}
+                value={formData.facilitator.voice}
+                onEdit={handleEditFacilitator}
+              />
               <div className="flex flex-wrap gap-2">
                 {behaviors.length > 0 ? (
                   behaviors.map((b) => (

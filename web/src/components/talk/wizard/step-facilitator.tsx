@@ -4,12 +4,14 @@ import { useWizardFormData, useWizardNavigation } from "./wizard-provider";
 import { PersonaSelector } from "@/components/talk/persona-selector";
 import { ParameterToggles } from "@/components/talk/parameter-toggles";
 import { ActivitySelector } from "@/components/talk/activity-selector";
+import { VoiceSelector } from "@/components/talk/voice-selector";
 import { Button } from "@/components/ui/button";
 import { ArrowRight, ArrowLeft } from "lucide-react";
 import type {
   FacilitatorActivity,
   FacilitatorConfig,
   FacilitatorPersona,
+  FacilitatorVoice,
 } from "@/types/talk";
 
 /**
@@ -18,6 +20,7 @@ import type {
  * Third step of the talk creation wizard where users configure:
  * - AI facilitator persona (Neutral Mediator, Deep Empath, Decision Catalyst)
  * - How active it is in this call (lead from the start, or stay in the background)
+ * - The voice it speaks with in this call, with a clip of each to play
  * - Agent parameters (Interrupt Authority, Direct Inquiry, Silence Detection)
  *
  * Reference: requirements.md Section 6.4 Step 2
@@ -40,8 +43,15 @@ export function StepFacilitator() {
     });
   };
 
+  const handleVoiceChange = (voice: FacilitatorVoice | undefined) => {
+    setFieldValue("facilitator", {
+      ...formData.facilitator,
+      voice,
+    });
+  };
+
   const handleParameterChange = (
-    key: keyof Omit<FacilitatorConfig, "persona" | "activity">,
+    key: keyof Omit<FacilitatorConfig, "persona" | "activity" | "voice">,
     value: boolean
   ) => {
     setFieldValue("facilitator", {
@@ -113,6 +123,15 @@ export function StepFacilitator() {
             facilitator settings panel.
           </p>
         </div>
+      </div>
+
+      {/* The voice, below the persona because each persona has its own */}
+      <div className="mt-8">
+        <VoiceSelector
+          persona={formData.facilitator.persona}
+          value={formData.facilitator.voice}
+          onChange={handleVoiceChange}
+        />
       </div>
 
       {/* Navigation buttons */}

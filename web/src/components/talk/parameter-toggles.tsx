@@ -38,7 +38,7 @@ const PARAMETER_OPTIONS: ParameterOption[] = [
 
 export interface ParameterTogglesProps {
   values: Pick<FacilitatorConfig, "interruptAuthority" | "directInquiry" | "silenceDetection">;
-  onChange: (key: keyof Omit<FacilitatorConfig, "persona" | "activity">, value: boolean) => void;
+  onChange: (key: keyof Omit<FacilitatorConfig, "persona" | "activity" | "voice">, value: boolean) => void;
   disabled?: boolean;
 }
 
