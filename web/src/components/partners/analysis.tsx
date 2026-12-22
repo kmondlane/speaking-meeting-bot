@@ -13,7 +13,7 @@ import type { ChatAnalysis, CitedMessage, PartnerDetail } from "@/lib/api/types"
  * chat in ever sees it. Every point opens onto the messages it comes from.
  */
 
-/** Read by the talk wizard: a goal to start with, kept off the URL. */
+/** Read by the call setup screen: a goal to start with, kept off the URL. */
 export const GOAL_DRAFT_KEY = (partnerId: string) => `diadi-goal-draft:${partnerId}`;
 
 export function usePartnerAnalysis(partner: Pick<PartnerDetail, "id" | "source">) {
@@ -37,7 +37,7 @@ export function useStartTalkWithGoal(partnerId: string) {
       if (goal) window.sessionStorage.setItem(GOAL_DRAFT_KEY(partnerId), goal);
       else window.sessionStorage.removeItem(GOAL_DRAFT_KEY(partnerId));
     } catch {
-      // Private browsing without storage: the wizard just starts without it.
+      // Private browsing without storage: the call just starts without it.
     }
     router.push(`/talks/new?partner=${encodeURIComponent(partnerId)}`);
   };

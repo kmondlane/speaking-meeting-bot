@@ -17,8 +17,6 @@ export type {
   TalkBalanceMetrics,
   KeyAgreement,
   TalkSummary,
-  TalkWizardFormData,
-  WizardStep,
   TalkStatusGroup,
 } from './talk';
 

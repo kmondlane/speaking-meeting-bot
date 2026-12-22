@@ -155,7 +155,7 @@ function HubHeader() {
           Coming up
         </h1>
         <Link
-          href="/events/new"
+          href="/talks/new?when=later"
           aria-label="Schedule a call"
           className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >

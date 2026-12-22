@@ -95,14 +95,18 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import patch
 
         from app.services.talk_service import talk_service
+        from core.intervention_engine import InterventionType
         from core.talk_store import speak_intervention
 
         talk = SimpleNamespace(
+            id="talk-1",
             client_id="client-1",
             facilitator=SimpleNamespace(interrupt_authority=interrupt_authority),
         )
         intervention = SimpleNamespace(
-            modality=modality, message="Bob, your turn.", type=kind, metadata={}
+            modality=modality, message="Bob, your turn.",
+            type=kind or InterventionType.BALANCE,
+            metadata={},
         )
         with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
             await speak_intervention(talk, intervention)
@@ -346,5 +350,6 @@ class BuildProcessorsTest(unittest.TestCase):
         gate = before_tts[0]
         self.assertIsInstance(gate, FacilitationGate)
         self.assertIs(control._state, gate._state)
-        # Talk time, tension and the referee.
-        self.assertEqual(len(after_stt), 3)
+        # Talk time, tension, the referee, spoken requests and speaking into a
+        # pause.
+        self.assertEqual(len(after_stt), 5)

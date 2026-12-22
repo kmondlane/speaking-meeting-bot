@@ -92,7 +92,18 @@ class FacilitatorActivity(str, Enum):
     """How active the facilitator is in a call."""
 
     LEAD = "lead"  # opens with ground rules, asks each person, keeps turns fair
-    BACKGROUND = "background"  # speaks only when hostile, tense or one-sided
+    BACKGROUND = "background"  # speaks little: hostile, tense, one-sided or a long pause
+
+
+class FacilitatorVoice(str, Enum):
+    """Voices to choose from (config/cartesia_voices.py CHOICES)."""
+
+    JACQUELINE = "jacqueline"
+    ALFIE = "alfie"
+    MARVIN = "marvin"
+    RONAN = "ronan"
+    AILSA = "ailsa"
+    SAIRA = "saira"
 
 
 class FacilitatorConfig(BaseModel):
@@ -107,8 +118,13 @@ class FacilitatorConfig(BaseModel):
         description=(
             "How active the facilitator is: 'lead' opens with the ground rules, "
             "asks each person what they want from the call and keeps turns fair; "
-            "'background' speaks only when things get hostile, tense or one-sided"
+            "'background' speaks only when things get hostile, tense or one-sided, "
+            "or now and then after a long pause"
         ),
+    )
+    voice: Optional[FacilitatorVoice] = Field(
+        default=None,
+        description="The voice it speaks with; none means the persona's own",
     )
     interrupt_authority: bool = Field(
         default=True,
@@ -120,7 +136,10 @@ class FacilitatorConfig(BaseModel):
     )
     silence_detection: bool = Field(
         default=False,
-        description="Nudges the room after about 15 seconds of silence",
+        description=(
+            "A note on screen after about 15 seconds of silence, and sometimes "
+            "a spoken line after 30"
+        ),
     )
     anonymous_mode: bool = Field(
         default=False,

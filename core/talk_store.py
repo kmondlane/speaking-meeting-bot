@@ -15,6 +15,7 @@ from fastapi import WebSocket
 from loguru import logger
 
 from app.diadi_models import Talk, TalkSummary
+from core import pause_prompt
 from core.balance_tracker import BalanceTracker
 from core.intervention_engine import (
     Intervention,
@@ -69,6 +70,7 @@ TALK_MEETING_NAMES: Dict[str, Dict[str, Optional[str]]] = {}
 TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
 # Whether the facilitator's own voice is playing in the meeting right now.
 TALK_BOT_SPEAKING: Dict[str, bool] = {}
+TALK_BOT_LAST_SPOKE_AT: Dict[str, datetime] = {}
 # Seconds between the facilitator's closing words and the talk ending.
 END_AFTER_CLOSING_SECS = 20.0
 TALK_IS_SPEAKING: Dict[str, bool] = {}
@@ -388,6 +390,14 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                             spoken=intervention.modality == InterventionModality.VOICE
                         )
 
+                if talk and engine.pause_tick(
+                    1.0,
+                    is_anyone_speaking(talk_id),
+                    is_bot_speaking(talk_id),
+                    get_last_heard_at(talk_id),
+                ):
+                    await ask_for_pause_line(talk)
+
             if remaining <= 0:
                 # Time's up: end the talk so the bot leaves the meeting. Ending
                 # stops this timer, so it runs as its own task.
@@ -415,6 +425,9 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
     )
     if not always and not talk.facilitator.interrupt_authority:
         return
+    # The kind only: with the bot's own "[SPEECH-INJECT]" lines this says what
+    # each thing it said in a call was.
+    logger.info(f"Talk {talk.id}: speaking a prompt ({intervention.type.value})")
     from app.services.talk_service import talk_service
 
     await talk_service._notify_pipecat(
@@ -426,6 +439,72 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
             "wait": True,
         },
     )
+
+
+def pause_people(talk: Talk) -> List[Dict[str, Any]]:
+    """The two people as the bot needs them for a pause line: what to call each
+    (Person A and B in Anonymous Mode) and the names the meeting may show."""
+    if len(talk.participants) != 2:
+        return []
+    shown = TALK_MEETING_NAMES.get(talk.id, {})
+    names = display_names(talk)
+    people = []
+    for person in talk.participants:
+        say = names[person.id].strip()
+        if not talk.facilitator.anonymous_mode:
+            say = say.split()[0] if say else ""
+        known = [name for name, pid in shown.items() if pid == person.id]
+        people.append({"say": say, "names": [person.name, *known]})
+    return people
+
+
+async def ask_for_pause_line(talk: Talk) -> None:
+    """Have the bot say something into a long pause.
+
+    Only the bot has what was said, so it is asked for a line rather than
+    given one (scripts/diadi_pause.py), and reports back with a
+    ``pause_prompt`` event.
+    """
+    from app.services.talk_service import talk_service
+
+    tracker = TALK_BALANCE_TRACKERS.get(talk.id)
+    quiet_id = tracker.get_quiet_speaker() if tracker else None
+    ids = [p.id for p in talk.participants]
+    people = pause_people(talk)
+    # The person who set the call up wrote the goal, so "my" in it is theirs.
+    author = next((p.id for p in talk.participants if p.role == "creator"), None)
+
+    def label(person_id: Optional[str]) -> str:
+        return "AB"[ids.index(person_id)] if people and person_id in ids else ""
+
+    logger.info(f"Talk {talk.id}: a long pause, asking the bot for a line")
+    await talk_service._notify_pipecat(
+        talk.client_id,
+        {
+            "action": "speak_into_pause",
+            "people": people,
+            "quieter": label(quiet_id),
+            "goal_by": label(author),
+        },
+    )
+
+
+async def record_pause_prompt(talk_id: str, spoken: bool, move: str, source: str) -> None:
+    """What the bot did about a long pause: whether it spoke and the kind of
+    line, never the words."""
+    logger.info(
+        f"Talk {talk_id}: long pause, "
+        f"{'spoke' if spoken else 'stayed quiet'} ({move}, {source})"
+    )
+    engine = TALK_INTERVENTION_ENGINES.get(talk_id)
+    if not engine:
+        return
+    if not spoken:
+        if move != pause_prompt.QUIET:
+            engine.pause_prompt_missed()
+        return
+    intervention = engine.note_pause_prompt(move)
+    await broadcast_talk_event(talk_id, "intervention", intervention.to_dict())
 
 
 async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None) -> None:
@@ -456,14 +535,18 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
         TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_after_closing(talk_id))
 
 
-async def end_talk_after_closing(talk_id: str) -> None:
+async def end_talk_after_closing(
+    talk_id: str, after_secs: Optional[float] = None
+) -> None:
     """End a talk the facilitator has just closed, once it has said so."""
     import os
 
     from app.services.talk_service import talk_service
 
     try:
-        await asyncio.sleep(END_AFTER_CLOSING_SECS)
+        await asyncio.sleep(
+            END_AFTER_CLOSING_SECS if after_secs is None else after_secs
+        )
         await talk_service.end_talk(talk_id, os.getenv("MEETING_BAAS_API_KEY", ""))
         logger.info(f"Talk {talk_id} ended: the facilitator closed it")
     except Exception as e:
@@ -475,6 +558,7 @@ async def end_talk_after_closing(talk_id: str) -> None:
 def record_bot_speaking(talk_id: str, is_speaking: bool) -> None:
     """Whether the facilitator's voice is playing, as the bot reports it."""
     TALK_BOT_SPEAKING[talk_id] = is_speaking
+    TALK_BOT_LAST_SPOKE_AT[talk_id] = datetime.utcnow()
     engine = TALK_INTERVENTION_ENGINES.get(talk_id)
     if engine and is_speaking:
         engine.bot_has_greeted = True
@@ -647,6 +731,7 @@ def stop_balance_tracker(talk_id: str) -> None:
     TALK_IS_SPEAKING.pop(talk_id, None)
     TALK_TENSION.pop(talk_id, None)
     TALK_BOT_SPEAKING.pop(talk_id, None)
+    TALK_BOT_LAST_SPOKE_AT.pop(talk_id, None)
     TALK_ON_GOAL.pop(talk_id, None)
 
 
@@ -658,6 +743,12 @@ def get_balance_tracker(talk_id: str) -> Optional[BalanceTracker]:
 def get_last_speech_at(talk_id: str) -> Optional[datetime]:
     """Return the last time a participant spoke in the talk."""
     return TALK_LAST_SPEECH_AT.get(talk_id)
+
+
+def get_last_heard_at(talk_id: str) -> Optional[datetime]:
+    """When anyone was last heard, the facilitator included."""
+    times = [TALK_LAST_SPEECH_AT.get(talk_id), TALK_BOT_LAST_SPOKE_AT.get(talk_id)]
+    return max((at for at in times if at), default=None)
 
 
 def _resolve_speaker_id(talk_id: str, speaker_label: str) -> Optional[str]:
@@ -765,10 +856,13 @@ def record_meeting_speakers(talk_id: str, speaking: Dict[str, bool]) -> None:
 
 
 def record_speech_activity(talk_id: str, is_speaking: bool) -> None:
-    """Track generic speech activity for silence detection."""
+    """Track generic speech activity for silence detection.
+
+    Stopping counts too: silence runs from the end of what someone said, not
+    from when they started.
+    """
     TALK_IS_SPEAKING[talk_id] = is_speaking
-    if is_speaking:
-        TALK_LAST_SPEECH_AT[talk_id] = datetime.utcnow()
+    TALK_LAST_SPEECH_AT[talk_id] = datetime.utcnow()
 
 
 def record_tension(talk_id: str, level: float) -> None:
@@ -948,6 +1042,13 @@ async def broadcast_talk_event(
         except Exception:
             # Connection closed, will be cleaned up on disconnect
             pass
+    # The facilitator's video tile follows the same events (core/stage.py).
+    from core import stage
+
+    try:
+        await stage.on_talk_event(talk_id, event_type, data)
+    except Exception as e:
+        logger.warning(f"Talk {talk_id}: the video tile didn't update: {e}")
 
 
 async def close_event_connections(talk_id: str) -> None:

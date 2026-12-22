@@ -1,6 +1,3 @@
-// Wizard exports
-export * from "./wizard";
-
 // Talk components
 export { PersonaSelector, PERSONA_OPTIONS, type PersonaSelectorProps, type PersonaOption } from "./persona-selector";
 export { ParameterToggles, PARAMETER_OPTIONS, type ParameterTogglesProps, type ParameterOption } from "./parameter-toggles";

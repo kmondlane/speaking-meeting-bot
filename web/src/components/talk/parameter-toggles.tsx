@@ -31,14 +31,14 @@ const PARAMETER_OPTIONS: ParameterOption[] = [
   {
     id: "silenceDetection",
     label: "Silence Detection",
-    description: "Nudges the room if silence exceeds 20 seconds",
+    description: "A note on screen after 15 seconds of silence, and sometimes a few words from Diadi after 30",
     defaultValue: true,
   },
 ];
 
 export interface ParameterTogglesProps {
   values: Pick<FacilitatorConfig, "interruptAuthority" | "directInquiry" | "silenceDetection">;
-  onChange: (key: keyof Omit<FacilitatorConfig, "persona" | "activity">, value: boolean) => void;
+  onChange: (key: keyof Omit<FacilitatorConfig, "persona" | "activity" | "voice">, value: boolean) => void;
   disabled?: boolean;
 }
 
