@@ -54,6 +54,7 @@ from utils.llm_key_check import llm_key_rejected
 from utils.provider_usage_report import schedule_provider_usage_report
 from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
+from config.cartesia_voices import voice_id_or_none, working_voice_id
 from config.persona_utils import persona_manager
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS
 from core.lifecycle import ShutdownReason, shutdown_bot, track_bot_process
@@ -307,6 +308,14 @@ async def launch_bot(
             )
             logger.info(f"Using fallback persona '{persona_name_for_logging}'.")
 
+    # A persona file may hold a placeholder ("TBD ...") instead of a real
+    # picture address or voice ID; that counts as not set.
+    if not str(resolved_persona_data.get("image") or "").startswith("http"):
+        resolved_persona_data["image"] = None
+    resolved_persona_data["cartesia_voice_id"] = voice_id_or_none(
+        resolved_persona_data.get("cartesia_voice_id")
+    )
+
     # Populate image if not present
     if not resolved_persona_data.get("image"):
         image_prompt_desc = resolved_persona_data.get(
@@ -363,6 +372,13 @@ async def launch_bot(
             )
         else:
             logger.info("No server OpenAI key: using the default voice")
+
+    # A voice Cartesia has retired would leave the bot silent in the meeting.
+    resolved_persona_data["cartesia_voice_id"] = await working_voice_id(
+        resolved_persona_data["cartesia_voice_id"],
+        (request.credentials.reveal() if request.credentials else {}).get("tts_api_key")
+        or os.getenv("CARTESIA_API_KEY"),
+    )
 
     logger.info("Final resolved persona data for Pipecat process:")
     logger.info(f"  Name: {resolved_persona_data.get('name')}")

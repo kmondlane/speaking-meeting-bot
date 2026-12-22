@@ -9,6 +9,7 @@ from app.main import create_app
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES
 
 NO_KEYS = {
+    "CARTESIA_API_KEY": "",
     "LLM_PROVIDER": "anthropic",
     "OPENAI_API_KEY": "",
     "ANTHROPIC_API_KEY": "",
