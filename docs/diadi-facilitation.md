@@ -2,8 +2,9 @@
 
 What the facilitator says in a live call, when, and why. The code is in
 `core/referee.py` (wording and the model's question), `core/intervention_engine.py`
-(when), `scripts/diadi_conduct.py` (the bot's check of each line) and
-`core/talk_store.py` (delivery).
+(when), `scripts/diadi_conduct.py` (the bot's check of each line),
+`core/pause_prompt.py` and `scripts/diadi_pause.py` (what it says into a long
+pause) and `core/talk_store.py` (delivery).
 
 Diadi is a facilitator. It is not a therapist, a mediator with a licence or a
 crisis service, and no line it speaks says otherwise.
@@ -20,9 +21,11 @@ Chosen for each call, on the Facilitator step of the new-call wizard
 | One-sided talk | Spoken at 65/35 for 3 minutes | On screen at 65/35 for 3 minutes, spoken at 70/30 for 5 |
 | 5 minutes left, drifting from the goal | Spoken | On screen |
 | Hostile remark, safety concern, sustained tension | Spoken | Spoken |
+| A pause longer than 30 seconds | Spoken, at most every 2 minutes; after 2 that nobody answers it waits until someone talks | Spoken, at most every 5 minutes and not in the first 3; after 1 that nobody answers it waits |
 
 In both, it never answers every turn: it speaks when called by name ("Diadi"),
-or when one of the rules below says so.
+or when one of the rules below says so. It speaks into some long pauses, never
+all of them.
 
 ## Rules that hold in both settings
 
@@ -59,6 +62,7 @@ or when one of the rules below says so.
 | Back to the goal | Off the agreed goal for 2 minutes | Lead: spoken. Background: shown | The agenda both people set is theirs to keep or change (self-determination) [3] |
 | Time check | 5, 2 and 1 minutes left | 5: spoken when it leads. Others shown | Process ground rules [1] |
 | A quiet moment | 15 seconds of silence, if switched on | Shown | None claimed; a plain prompt |
+| Speaking into a pause | More than 30 seconds in which nobody, Diadi included, has spoken, if Silence Detection is on | Spoken, with a general line shown | Saying back what was heard and checking it, as in reframing [2]; asking the quieter person is about equal turns [3]. The 30 seconds is a product choice, not from a source |
 
 Emotionally focused work shapes the wording more than any single line: EFT
 treats the pattern between two people as the problem, not either person [10].
@@ -97,9 +101,56 @@ server sends.
 If the model can't be asked, only plain name-calling ("you're such an idiot")
 is caught, by a narrow pattern that skips reported speech.
 
+## Speaking into a long pause
+
+After 30 seconds with nobody talking (`InterventionEngine.PAUSE_BEFORE_SPEAKING`,
+the one place that sets it), Diadi may say one short thing: say back what it
+heard, ask an open question, or ask the quieter person for their view.
+
+**When.** The server decides (`InterventionEngine.pause_tick`), counting from
+the end of the last thing anyone said, Diadi included. It stays quiet:
+
+- before the greeting is over and before either person has spoken;
+- while the talk is paused, after a safety concern, and once it is ending the
+  call;
+- after it has suggested a break, until the two have talked for 30 seconds
+  again;
+- when it spoke into a pause too recently, or nobody answered (the table at
+  the top); two seconds of talk count as an answer;
+- when Silence Detection is off in the call's setup. The wizard switches it on;
+  a call made through the API without it has it off.
+
+"Interrupt Authority" doesn't affect it, because nobody is speaking.
+
+**What.** The bot decides, because only the bot has the words. It asks the
+talk's language model with the call's goal and up to 20 lines from the last
+4 minutes, including Diadi's own, the speakers shown as A and B. The bot puts
+the names in afterwards, or "Person A" and "Person B" in Anonymous Mode. Names
+people say aloud are part of their words, so the model does see those. When
+the meeting didn't say who spoke, nobody is named.
+
+The model can also choose to stay quiet, for example when they have said
+goodbye. If the last line asks for time ("give me a second", "let me think"),
+the bot stays quiet without asking the model. A line that repeats an earlier
+one, is too long or gets a name wrong in form is refused and asked for once
+more; after that, or if the model can't be asked, one of two general lines is
+used, each once per call.
+
+**Giving way.** If anyone starts talking before the line is ready it is
+dropped. If someone talks over it for 0.4 seconds it stops; a cough doesn't
+stop it.
+
+The server learns only whether it spoke, the kind of line and whether the model
+wrote it. The words are not logged by this code or sent to the server.
+
+**Leaving an empty call.** Diadi still leaves after about 5 minutes without
+speech, but its own voice counts as speech. A line into a pause starts those
+5 minutes again, so an abandoned call lasts a few minutes longer: up to two
+lines when it leads, one in the background.
+
 ## Testing
 
-Unit tests, no model: `pytest tests/test_referee.py`.
+Unit tests, no model: `pytest tests/test_referee.py tests/test_pause_prompt.py`.
 
 Scripted two-person calls with the real model. All eleven scenarios are about
 80 model calls, roughly 4 US cents on gpt-5.4-mini at $0.75 and $4.50 per
@@ -113,6 +164,31 @@ python scripts/diadi_referee_eval.py sarcasm --input-price 0.75 --output-price 4
 It reports missed call-outs, false alarms and the time from the end of the
 remark to the facilitator's line being ready. That time is the model's answer;
 the voice's own start-up comes on top and is not measured there.
+
+The same for long pauses, 23 scripted calls in both settings:
+
+```bash
+OPENAI_API_KEY=... python scripts/diadi_pause_eval.py --show --runs 3
+```
+
+It checks when Diadi spoke, and each line for length, names, "he" or "she" and
+words it shouldn't use. Read the lines too; a check can't tell a good question
+from a poor one. Results on 22 December 2026 with gpt-5.4-mini, three runs of
+each call, 126 model calls:
+
+- It spoke the right number of times in every call but one, and stayed quiet
+  in every break, safety, goodbye and "give me a second" call. A line was ready
+  in 0.8 seconds (median), 3.1 at most, before the voice's own start-up.
+- It doesn't take a hint. After "I'm trying to work out where to start" it
+  spoke every time, usually to ask where they would like to start.
+- It sometimes gives a thing to the wrong person: "Ana's brother" for Ben's
+  brother in two of six runs of one call.
+- The other two flags were a general line used once, and "her" said of
+  somebody's mother, which is fine.
+
+The calls whose names start with `unseen_` were not used to adjust the wording.
+Keep it that way: if you change the wording because of one, rename it and write
+a new one.
 
 In a real call (staging, never production while testing):
 
@@ -131,6 +207,9 @@ In a real call (staging, never production while testing):
    still happens in the first minute.
 6. Say "Diadi, we're ready" after a break: it answers, as it does whenever it
    is called by name.
+7. Talk about something for a minute, then both stop. After about 30 seconds it
+   should say one short thing about what you said. Start talking over it: it
+   should stop. Say "give me a second" and go quiet: it should wait.
 
 ## Sources
 

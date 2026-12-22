@@ -1592,8 +1592,9 @@ async def main(
             talk_id,
             goal=diadi_goal,
             ask=build_goal_asker(persona_data) if diadi_goal else None,
-            # The referee asks about each finished line (scripts/diadi_conduct.py).
-            referee_ask=build_goal_asker(persona_data, max_tokens=120),
+            # The referee asks about each finished line (scripts/diadi_conduct.py),
+            # and a long pause asks for a line to say (scripts/diadi_pause.py).
+            referee_ask=build_goal_asker(persona_data, max_tokens=160),
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
         )
         if talk_id

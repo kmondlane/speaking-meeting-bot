@@ -31,7 +31,7 @@ const PARAMETER_OPTIONS: ParameterOption[] = [
   {
     id: "silenceDetection",
     label: "Silence Detection",
-    description: "Nudges the room if silence exceeds 20 seconds",
+    description: "A note on screen after 15 seconds of silence, and sometimes a few words from Diadi after 30",
     defaultValue: true,
   },
 ];
