@@ -4,7 +4,8 @@ MeetingBaas, which puts Diadi in the meeting, records every call and has it
 transcribed. The two people agree to that in Diadi before the call can start
 (Participant.recording_agreed_at). Anyone else who opens the meeting link never
 sees Diadi's pages, so Diadi says it in the meeting: in its greeting, which is
-also posted in the meeting chat, and again when somebody new shows up. That
+also posted in the meeting chat (in a shorter form), and again when somebody new
+shows up. That
 tells them; it can't get their agreement first (docs/diadi-recording.md).
 """
 

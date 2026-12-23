@@ -783,7 +783,7 @@ async def make_talk(
         await expect(lead).to_have_attribute("aria-checked", "true")
         if sound:
             await open_setting(page, "What's kept")
-            await page.get_by_role("button", name="Sound and transcript").click()
+            await page.get_by_role("button", name="Sound and transcript", exact=True).click()
         await open_setting(page, "Voice")
         await choose_a_voice(page, "Ailsa")
         # Closed, the row still says and plays the voice.

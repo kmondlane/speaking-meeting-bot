@@ -163,9 +163,12 @@ records video (`speaker_view`) unless told otherwise.
   knows.
 - **The bot's name** in the meeting says whether it records or transcribes.
 - **Someone who comes straight from the meeting link** hears it in Diadi's
-  greeting, which matches the choice, and MeetingBaas posts the greeting in the
-  meeting chat. When a new name shows up in the meeting later, Diadi says it
-  again and posts it again (`core/recording_notice.py`).
+  greeting, which matches the choice, and MeetingBaas posts it in the meeting
+  chat: the greeting, the notice and how to call on Diadi, without the ground
+  rules and the first question, to stay within the 500 characters its spec
+  allows. When a new name shows up in the meeting later, Diadi says the notice
+  again and posts it again (`core/recording_notice.py`). A call set up before
+  there was a choice posts all that is said, as before.
 
 ## What this doesn't cover
 

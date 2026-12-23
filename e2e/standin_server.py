@@ -36,13 +36,13 @@ Run with the project's environment, for example:
 import base64
 import hashlib
 import hmac
-import itertools
 import json
 import os
 import sys
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 from types import SimpleNamespace
@@ -647,7 +647,9 @@ def main() -> None:
         patch("app.routes.llm_key_rejected", new=AsyncMock(return_value=False)),
         patch(
             "app.routes.create_meeting_bot",
-            side_effect=(f"standin-bot-{n}" for n in itertools.count(1)),
+            # Unlike any made before a restart, as MeetingBaas's ids are: the
+            # database outlives this process.
+            side_effect=lambda **_: f"standin-bot-{uuid.uuid4().hex[:8]}",
         ),
         patch("app.routes.start_pipecat_process", return_value=MagicMock(pid=0)),
         patch("core.process.terminate_process_gracefully", return_value=True),

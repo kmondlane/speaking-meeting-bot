@@ -115,6 +115,19 @@ def opening_message(greeting: str, activity: Any, order: List[str]) -> str:
     return f"{greeting} {lines['rules']} {HOW_TO_CALL_ON_IT} {lines['first']}"
 
 
+# The longest entry_message MeetingBaas's spec allows (openapi-v2.json).
+CHAT_MESSAGE_LIMIT = 500
+
+
+def joining_chat_message(greeting: str, notice: str) -> str:
+    """What is posted in the meeting chat: what is said, without the ground
+    rules and the first question, so that it fits."""
+    message = f"{greeting.rstrip()} {notice} {HOW_TO_CALL_ON_IT}"
+    if len(message) > CHAT_MESSAGE_LIMIT:
+        message = f"{notice} {HOW_TO_CALL_ON_IT}"
+    return message
+
+
 class TalkService:
     """Manages talk lifecycle and state transitions."""
 
@@ -532,6 +545,13 @@ class TalkService:
         )
         # Someone who came straight from the meeting link hasn't been told it is
         # recorded. This is said aloud, and MeetingBaas posts it in the chat.
+        # A call with a recording choice posts a shorter version; an earlier one
+        # posts what it says, as it always did.
+        chat_message = (
+            joining_chat_message(entry_message, recording_choice.notice(choice))
+            if choice
+            else None
+        )
         entry_message = opening_message(
             f"{entry_message.rstrip()} "
             f"{recording_choice.notice(choice) if choice else RECORDING_NOTICE}",
@@ -577,6 +597,7 @@ class TalkService:
             if talk.facilitator.voice
             else None,
             recording_mode=recording_choice.recording_mode(choice) if choice else None,
+            chat_message=chat_message,
         )
         if isinstance(result, JSONResponse):
             try:

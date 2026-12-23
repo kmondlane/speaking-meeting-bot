@@ -185,9 +185,12 @@ async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
         await _agree(alice, talk)
         await _start(alice, talk)
     sent = create_bot.call_args.kwargs
-    # MeetingBaas posts entry_message in the chat; the bot says the same text.
-    greeting = sent["entry_message"]
+    greeting = _said()
     assert recording_choice.notice(RecordingChoice()) in greeting
+    # MeetingBaas posts entry_message in the chat: the same, kept short.
+    assert recording_choice.notice(RecordingChoice()) in sent["entry_message"]
+    assert "just say Diadi." in sent["entry_message"]
+    assert "ground rules" not in sent["entry_message"]
     assert sent["bot_name"] == "Diadi (transcribing)"
     assert sent["recording_mode"] == "audio_only"
     assert "just say Diadi." in greeting
@@ -198,6 +201,44 @@ async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
         assert greeting.index("recorded") < greeting.index("ground rules")
     # What people are told has to stay true.
     assert sent["transcription_enabled"] is True
+
+
+def _said() -> str:
+    """What the bot will say when it joins."""
+    from core.connection import MEETING_DETAILS
+
+    return list(MEETING_DETAILS.values())[-1][5]["entry_message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep", ["transcript", "sound", "picture"])
+@pytest.mark.parametrize("activity", ["lead", "background"])
+@pytest.mark.parametrize(
+    "persona", ["neutral_mediator", "deep_empath", "decision_catalyst"]
+)
+async def test_the_chat_message_is_one_meetingbaas_takes(
+    app, create_bot, persona, activity, keep
+):
+    choice = RecordingChoice(keep=keep)
+    async with _browser(app) as alice, _browser(app) as bob:
+        made = await alice.post(
+            "/talks",
+            json={
+                **TALK,
+                "facilitator": {"persona": persona, "activity": activity},
+                "recording": {"keep": keep, "days": 30},
+            },
+        )
+        talk = made.json()
+        chosen = recording_choice.key(choice)
+        await _accept(bob, talk, recording_agreed=True, agreed_to=chosen)
+        await _agree(alice, talk, agreed_to=chosen)
+        assert (await _start(alice, talk)).status_code == 200
+    message = create_bot.call_args.kwargs["entry_message"]
+    assert len(message) <= 500
+    assert recording_choice.notice(choice) in message
+    # The persona's own greeting fits too.
+    assert not message.startswith(recording_choice.notice(choice))
 
 
 @pytest.mark.asyncio
@@ -215,6 +256,7 @@ async def test_a_call_set_up_before_the_choice_is_as_it_was(app, create_bot):
         assert (await _start(alice, talk)).status_code == 200
     sent = create_bot.call_args.kwargs
     assert notice.RECORDING_NOTICE in sent["entry_message"]
+    assert sent["entry_message"] == _said()
     assert sent["bot_name"] == "Neutral Mediator"
     assert sent["recording_mode"] is None
 
