@@ -98,7 +98,7 @@ export function KeyAgreementsList({
       <div className={cn('text-center py-8', className)}>
         <Handshake className="mx-auto h-12 w-12 text-muted-foreground/50" />
         <p className="mt-2 text-sm text-muted-foreground">
-          No agreements were identified in this session.
+          No agreements written down for this call.
         </p>
       </div>
     );

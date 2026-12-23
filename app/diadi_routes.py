@@ -5,6 +5,7 @@ conflict with Diadi. Mounted in app/main.py.
 """
 
 import os
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -22,6 +23,7 @@ from app.diadi_models import (
     DeleteTalkResponse,
     EndTalkResponse,
     FollowUp,
+    FollowUpAddRequest,
     FollowUpListResponse,
     FollowUpMessage,
     FollowUpPostRequest,
@@ -1659,8 +1661,8 @@ async def set_partner_memory(
 async def _seed_follow_ups(talk: Talk) -> Talk:
     """Create follow-ups from the summary's agreements and action items, once.
 
-    Waits for a real summary: the stand-in written when the AI summary fails
-    has generic action items that nobody agreed to."""
+    Only a summary made from what was said counts: one that states facts only
+    has nothing anyone agreed to (older stored ones hold generic items)."""
     from core.talk_store import get_summary_async, update_talk
 
     if talk.follow_ups_seeded or talk.status != TalkStatus.ENDED:
@@ -1681,8 +1683,9 @@ async def _seed_follow_ups(talk: Talk) -> Talk:
         for i, text in enumerate(summary.action_items)
         if text and text.strip()
     ]
-    # The pair's WhatsApp chat thread may already be here; keep it.
-    talk.follow_ups = items + [f for f in talk.follow_ups if f.kind == "whatsapp"]
+    # Keep what is already here: the WhatsApp chat thread and anything either
+    # person wrote down.
+    talk.follow_ups = items + talk.follow_ups
     talk.follow_ups_seeded = True
     update_talk(talk.id, talk)
     return talk
@@ -1724,6 +1727,48 @@ def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
         email_notices=bool(talk.notify_emails.get(role)),
         email_available=email_configured(),
     )
+
+
+MAX_ADDED_FOLLOW_UPS = 20
+
+
+@router.post(
+    "/talks/{talk_id}/follow-ups",
+    tags=["talks"],
+    response_model=FollowUp,
+    responses={
+        400: {"description": "Nothing to add, or the list is full"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+        409: {"description": "The talk hasn't ended"},
+    },
+)
+async def add_follow_up(
+    talk_id: str, body: FollowUpAddRequest, client_request: Request
+):
+    """Either person writes down something they agreed, once the talk has
+    ended. It says who wrote it, and both see it."""
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    if talk.status != TalkStatus.ENDED:
+        raise HTTPException(status_code=409, detail="This call hasn't ended yet")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Write what you agreed")
+    _limit(client_request, "follow_ups_added", 60, "Too many additions. Try again later.")
+    talk = await _seed_follow_ups(talk)
+    if sum(1 for f in talk.follow_ups if f.added_by) >= MAX_ADDED_FOLLOW_UPS:
+        raise HTTPException(status_code=400, detail="This call's list is full")
+    item = FollowUp(
+        id=f"h{uuid.uuid4().hex[:8]}", kind="agreement", title=title, added_by=role
+    )
+    talk.follow_ups.append(item)
+    update_talk(talk.id, talk)
+    return item
 
 
 @router.post(

@@ -118,7 +118,7 @@ On every start the backend logs one warning per missing setting
   holds both. A call can't start until both people agree to that, and Diadi
   says it in the meeting for anyone else; see
   [diadi-recording.md](diadi-recording.md), with what isn't covered. Diadi's
-  own server keeps no transcript: only the talk's details, its AI summary and
+  own server keeps no transcript: only the talk's details, its summary and
   the follow-ups, until the talk is deleted. Deleting it deletes the recording
   and transcript at MeetingBaas too; deleting an account doesn't. The AI providers receive the audio
   to do their work.
@@ -156,7 +156,7 @@ web app's security headers and that the backend hides its bot API and docs.
 
 Stand-ins in that job: MeetingBaas (creating and removing the meeting bot),
 the bot process itself (speech-to-text, voice and the talking model; the test
-plays the bot over the real websocket), the OpenAI summary, and Resend (the
+plays the bot over the real websocket), and Resend (the
 app sends real Resend requests to a local inbox). The backup folder is a
 local mount, not a Cloud Storage bucket. Everything else is the real code.
 
@@ -229,7 +229,8 @@ minutes of each.
    - pause from A's screen silences it; resume from B's invite page brings
      it back;
    - End on A's screen makes the facilitator leave the Meet.
-5. Both read the summary and agreements, add a follow-up note, and check in.
+5. Read the summary, write down an agreement, add a follow-up note, and check
+   in.
 6. Delete the talk, then check the invite link says it's no longer valid.
 
 If the facilitator never asks to join, the backend logs show the MeetingBaas

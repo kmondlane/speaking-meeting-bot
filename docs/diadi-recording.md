@@ -8,7 +8,7 @@ is told, and agrees, before a call.
 | What | Where | How long |
 |---|---|---|
 | Video, sound, transcript (and the transcriber's raw output) | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them; see below |
-| The call's details and AI summary | Diadi's server | Until the call is deleted in Diadi |
+| The call's details and summary | Diadi's server | Until the call is deleted in Diadi |
 | The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings. Diadi opts every call out of Deepgram's Model Improvement Program (`mip_opt_out` in `scripts/meetingbaas.py`) |
 
 Checked on 2026-12-22 by reading the bots in our MeetingBaas account: a call
