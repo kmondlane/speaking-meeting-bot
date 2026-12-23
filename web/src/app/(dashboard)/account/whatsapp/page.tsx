@@ -50,7 +50,7 @@ export default function ManageSyncPage() {
       <header className="flex items-center justify-between pb-6">
         <Link
           href="/account#whatsapp"
-          aria-label="Back to your account"
+          aria-label="Back to Settings"
           className="flex h-11 w-11 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />

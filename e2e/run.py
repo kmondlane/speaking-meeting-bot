@@ -1587,19 +1587,22 @@ async def profile(alice: Page, walk: Walk) -> None:
 
     async def counts_what_happened():
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("link", name="Your profile").click()
-        await alice.wait_for_url("**/you", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_test_id("count-Calls held")).to_have_text("1", timeout=WAIT)
         await expect(alice.get_by_test_id("count-People")).to_have_text("1")
-        await expect(alice.get_by_role("region", name="Coming up")).to_contain_text(NEXT_GOAL)
-        await expect(alice.get_by_role("region", name="Recent calls")).to_contain_text("with Bob")
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "profile")
+        # Her calls are a link away.
+        await alice.get_by_role("link", name="All your calls").click()
+        await alice.wait_for_url("**/talks", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Your calls")).to_be_visible(timeout=WAIT)
 
     async def keeps_the_facilitator_role():
-        await alice.get_by_role("link", name="Settings").click()
-        await alice.wait_for_url("**/settings", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Settings")).to_be_visible(timeout=WAIT)
+        # The old addresses lead to Settings.
+        for old in ("you", "settings"):
+            await alice.goto(f"{WEB}/{old}")
+            await alice.wait_for_url("**/account", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=WAIT)
         await alice.get_by_role("radio", name=re.compile("Empathetic")).click()
         await expect(alice.get_by_text("Saved", exact=True)).to_be_visible(timeout=WAIT)
         await alice.reload()
@@ -1611,7 +1614,7 @@ async def profile(alice: Page, walk: Walk) -> None:
         )
         await _midshot(alice, walk, "settings")
 
-    await walk.step("Alice's profile counts what happened between her and Bob", counts_what_happened)
+    await walk.step("Settings counts what happened between Alice and Bob", counts_what_happened)
     await walk.step("Alice picks the facilitator role her new talks start with", keeps_the_facilitator_role)
 
 
@@ -1873,7 +1876,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.goto(f"{WEB}/hub")
             await alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp")).click()
             await alice.wait_for_url(re.compile(r".*/account#whatsapp$"), timeout=WAIT)
-            await expect(alice.get_by_role("heading", name="Integrations")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="WhatsApp", exact=True)).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_role("heading", name="Link WhatsApp")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("What linking means")).to_be_visible()
             # Integrations come before the delete card, which stays last.

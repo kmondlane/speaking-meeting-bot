@@ -14,7 +14,7 @@ import {
 import type { WhatsAppLink } from "@/lib/api/types";
 
 /**
- * The account page's Integrations card for WhatsApp (docs/diadi-first-run.md,
+ * The Settings page's WhatsApp section (docs/diadi-first-run.md,
  * step 2). This Diadi's owner links a phone here: the connect card
  * (Stitch partner_profile_david_6), the code to scan (no design: same style),
  * then the linked state (partner_profile_david_12). Anyone else sees only the
@@ -41,7 +41,7 @@ export function WhatsAppIntegration({ signedIn = false }: { signedIn?: boolean }
         id="integrations-heading"
         className="text-xs font-bold uppercase tracking-widest text-muted-foreground"
       >
-        Integrations
+        WhatsApp
       </h2>
       <OwnerCard link={data} />
     </section>
