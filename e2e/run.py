@@ -2736,6 +2736,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await keep.get_by_label("Your note about Dana").fill("Loves lemon cake")
         await keep.get_by_role("button", name="Save note").click()
         await expect(notes).to_contain_text("Loves lemon cake", timeout=WAIT)
+        # Alice says the insight doesn't look right: it goes, and Undo brings it back.
+        insight = alice.get_by_role("region", name="Insight")
+        await insight.get_by_role("button", name="This doesn't look right", exact=True).click()
+        await expect(insight).to_have_count(0, timeout=WAIT)
+        taken = alice.get_by_role("status").filter(has_text="Taken away:")
+        await taken.get_by_role("button", name="Undo", exact=True).click()
+        await expect(insight).to_have_count(1, timeout=WAIT)
         # What helps in getting on with Dana, from the chat, with its source.
         tips = keep.get_by_role("list", name="Goes down well")
         await expect(tips).to_contain_text("Giving Dana a time as well as a day")

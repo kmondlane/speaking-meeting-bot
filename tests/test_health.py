@@ -489,3 +489,12 @@ def test_looking_only_at_the_latest_messages_changes_no_status(monkeypatch):
     monkeypatch.setattr(health, "_enough", lambda times: times)
     assert quick == [[health.as_of(e, at) for at in on] for e, on in zip(cases, days)]
     assert len({status for found in quick for status in found}) > 1
+
+
+def test_a_reason_is_named_by_the_messages_it_cites():
+    found = health.assess(_good(current=False, tense=[_tense(3)]), NOW)
+    tense = next(r for r in found.reasons if r.signal == "tone")
+    assert (tense.evidence, tense.id[0]) == ("tense", "c")
+    rhythm_ = next(r for r in found.reasons if r.signal == "rhythm")
+    assert (rhythm_.evidence, rhythm_.id[0]) == (None, "n")
+

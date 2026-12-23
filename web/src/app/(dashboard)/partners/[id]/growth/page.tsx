@@ -125,7 +125,7 @@ function Path({ partner }: { partner: PartnerDetail }) {
 
       <AnalysisState partner={partner} analysis={analysis} />
 
-      {empty && (!analysis.early || analysis.safety) && (
+      {empty && ((!analysis.early && !analysis.uncovered) || analysis.safety) && (
         <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           Diadi didn&apos;t find anything to suggest from your messages with {partner.name} yet.
         </p>

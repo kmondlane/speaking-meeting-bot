@@ -167,6 +167,46 @@ doesn't contain, and two statuses differed between the reads. Decided
 - The status goes to Kris only until a second run on real chats shows the
   reads agree. Nobody else gets it before then.
 
+## "This doesn't look right"
+
+On the person's page (and under "Why" beside the message being written):
+
+- **A reason that cites messages** (tone, plans) stops counting. The status is
+  worked out again without those moments, and the page says so, with Undo. It
+  is kept per message cited: a later read resting on the same messages stays
+  uncounted, one that finds newer messages counts again.
+- **The status word, or a reason that cites nothing** (rhythm, who writes,
+  something waiting, calls) is only noted. It changes nothing, and the page
+  says that.
+- **The insight** goes from everywhere it shows (the person's page, People,
+  Coming up) and stays gone when a later read rests on the same messages or
+  words it the same way. Undo is offered until you leave the page.
+- **Never where someone may be at risk.** There is no status or insight to
+  mark, the server refuses, and nothing marked earlier changes that.
+
+Only the person who marks it ever sees that they did. The marks are deleted
+with the chat. Nobody at Diadi has a screen for them.
+
+## A chat in a language Diadi can't check
+
+The filters cover seven languages: English, and the commonest words in
+Spanish, Portuguese, French, German, Italian and Dutch. When most of a chat is
+in another, Diadi gives no status and says why, and holds back the insight,
+summary, next steps, goal, moments and the guess at who they are to each
+other, as for a chat below the bar. The
+at-risk handling is as for any chat.
+
+- **Another script** (Cyrillic, Arabic, Chinese and so on): checked in code
+  whenever the chat is shown, over the latest 400 messages, those with words.
+- **Another language in the Latin alphabet:** only the AI's own yes or no from
+  its read. No answer counts as covered. Chats already read are not read again
+  for this, so they count as covered until they next change.
+
+Not checked in practice: no paid run was made, so whether the AI marks such
+chats correctly, or marks a covered one by mistake, is not known. Mixed chats
+near half and half may fall either way. Sign-offs, labels and suggested goals
+are still checked in English only.
+
 ## Who sees what
 
 - **You:** the status above, for each person you added.

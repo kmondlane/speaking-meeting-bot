@@ -468,6 +468,9 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     assert mine["basis"] == "calls" and mine["private"] is True
     assert shared["private"] is False and shared["reason"] is None
     for same in ("status", "label", "trend", "reasons"):
+        if same == "reasons":
+            # Only your own page names each reason, for "This doesn't look right".
+            mine[same] = [{**r, "id": ""} for r in mine[same]]
         assert shared[same] == mine[same], same
     assert client.get("/talks/invite/not-the-token/health").status_code == 404
     assert client.get("/partners/unknown").status_code == 404

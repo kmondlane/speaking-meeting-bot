@@ -52,6 +52,7 @@ from core.relationship_health import STATUS_LABELS, HealthResult, HealthStatus
 
 # Fewer messages or fewer days in touch than this is barely any chat.
 MIN_MESSAGES = 12
+UNCOVERED = "Most of this chat is in a language Diadi can't check yet, so it gives no status."
 MIN_DAYS = 3
 # "Lately": this long before the last contact, and at least this many messages.
 RECENT_DAYS = 90
@@ -242,6 +243,9 @@ class Evidence:
     # shown or weighed, but then nobody can say that nothing is open.
     left_out: bool = False
     safety: bool = False
+    # Most of the chat is in a language the filters don't cover
+    # (chat_analysis.uncovered).
+    uncovered: bool = False
     # What the finished calls show, when there are enough of them.
     calls: Optional[HealthResult] = None
 
@@ -253,10 +257,27 @@ class Reason:
     message: str
     cites: list[str] = field(default_factory=list)
 
+    @property
+    def evidence(self) -> Optional[str]:
+        """Which of the read's lists this rests on, when it cites messages."""
+        if not self.cites:
+            return None
+        if self.signal == "plans":
+            return "plans"
+        return "warm" if self.tone == "positive" else "tense"
+
+    @property
+    def id(self) -> str:
+        """Names this reason when its owner says it doesn't look right: by the
+        messages it cites, or by its words when it cites none."""
+        said = "\n".join(sorted(self.cites)) if self.cites else self.message
+        mark = hashlib.sha256(f"{self.signal}\n{self.tone}\n{said}".encode()).hexdigest()
+        return ("c" if self.cites else "n") + mark[:23]
+
 
 @dataclass
 class Standing:
-    # None when Diadi gives no status: someone may be at risk.
+    # None when Diadi gives no status because someone may be at risk.
     status: Optional[HealthStatus]
     reason: str
     reasons: list[Reason]
@@ -264,10 +285,15 @@ class Standing:
     basis: str = "none"  # chat | calls | chat_and_calls | none
     # Each of the five things in a word, for showing how it was worked out.
     signs: dict[str, str] = field(default_factory=dict)
+    # No status because of the chat's language. It keeps the too-early status,
+    # so that only safety ever has none.
+    uncovered: bool = False
 
     @property
     def label(self) -> str:
-        return STATUS_LABELS[self.status] if self.status else "No status"
+        if self.status is None or self.uncovered:
+            return "No status"
+        return STATUS_LABELS[self.status]
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +416,9 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     if e.safety:
         why = "Diadi gives no status here: something in this chat suggests someone may not be safe."
         return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
+    if e.uncovered:
+        reasons = [Reason("chat", "info", UNCOVERED)]
+        return Standing(HealthStatus.TOO_EARLY, UNCOVERED, reasons, uncovered=True)
     if not e.times:
         return _calls_only(
             e, "No chat brought in and fewer than two finished calls, so nothing to go on yet."
@@ -838,6 +867,7 @@ async def gather(
     reactions = await chat_reactions.times_for(partner_id, [m["message_id"] for m in times])
     evidence.reactions = [(_when(r["at"]), r["from_me"]) for r in reactions]
     evidence.current = is_current(row, imported, now)
+    evidence.uncovered = bool(times) and await chat_analysis.uncovered(partner_id)
     found = await chat_analysis.standing_for(partner_id, times)
     at = {m["message_id"]: _when(m["sent_at"]) for m in times}
     mine = {m["message_id"]: m["from_me"] for m in times}

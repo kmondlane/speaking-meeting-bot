@@ -28,6 +28,7 @@ from app.diadi_models import (
     FollowUpMessage,
     FollowUpPostRequest,
     HealthReasonModel,
+    HealthSetAside,
     NotifyRequest,
     NotifyResponse,
     PartnerCreateRequest,
@@ -1116,32 +1117,63 @@ def _health_model(result) -> RelationshipHealth:
     )
 
 
+async def _evidence(row: dict, imported: Optional[dict], seen: dict):
+    """What a person's status rests on (health.gather), with what _partner
+    kept of the calls in `seen`."""
+    from datetime import datetime
+
+    from core import health
+
+    held = [datetime.fromisoformat(at) for at in seen.get("held", [])]
+    return await health.gather(row, imported, seen.get("calls"), held)
+
+
+async def page_standing(row: dict, imported: Optional[dict], client_request: Request):
+    """How things stand with someone you added, from the same evidence as
+    their page, calls included: what a mark on a reason is held to."""
+    from core import health
+
+    seen: dict = {}
+    found = (await _people(*_me(client_request))).get(row["id"])
+    if found:
+        talks, roles = found
+        await _partner(row["id"], talks, with_talks=False, roles=roles, seen=seen)
+    evidence, _ = await _evidence(row, imported, seen)
+    return health.assess(evidence)
+
+
 async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, quotes: bool):
     """The person as the one who added them sees them: how things stand by
     Diadi's one health model (core/health.py), from their messages first and
     from the calls when there are any. Theirs alone. `seen` is what _partner
     kept of the calls; the messages behind a reason go only to one person's
     page, never to a list."""
-    from datetime import datetime
+    from core import chat_analysis, health
 
-    from core import health
-
-    held = [datetime.fromisoformat(at) for at in seen.get("held", [])]
-    evidence, cited = await health.gather(row, imported, seen.get("calls"), held)
+    evidence, cited = await _evidence(row, imported, seen)
     found = health.assess(evidence)
+    # What the person said doesn't look right: on their page only, and never
+    # where Diadi gives no status.
+    uncounted, noted = {}, set()
+    if quotes and found.status:
+        uncounted, noted = await chat_analysis.status_marks(row["id"])
     reasons = [
         HealthReasonModel(
             signal=r.signal,
             tone=r.tone,
             message=r.message,
             cites=[c for c in r.cites if c in cited] if quotes else [],
+            id=r.id,
+            counts=bool(r.cites),
+            noted=r.id in noted,
         )
         for r in found.reasons
     ]
     shown = {c for r in reasons for c in r.cites}
     # Diadi's guess at the bond waits for the same bar as the rest of the read.
-    if partner.relationship_suggested and not health.enough_to_say(
-        when for when, _ in evidence.times
+    if partner.relationship_suggested and (
+        evidence.uncovered
+        or not health.enough_to_say(when for when, _ in evidence.times)
     ):
         partner = partner.model_copy(
             update=dict(
@@ -1162,8 +1194,16 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
                     private=True,
                     signs=found.signs,
                     drifting=found.drifting,
+                    set_aside=[
+                        HealthSetAside(id=key, message=said) for key, said in uncounted.items()
+                    ],
+                    status_noted=bool(found.status) and f"status-{found.status.value}" in noted,
                     # With no status there is nothing for a trend to be of.
-                    **({} if found.status else {"trend": "not_enough_data"}),
+                    **(
+                        {}
+                        if found.status and not found.uncovered
+                        else {"trend": "not_enough_data"}
+                    ),
                     quotes={c: q for c, q in cited.items() if c in shown},
                 )
             )

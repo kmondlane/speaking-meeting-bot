@@ -5,8 +5,17 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, Lightbulb, Lock, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { getPartnerAnalysis, parseError, readPartnerChatAgain } from "@/lib/api";
+import { refreshStatuses } from "@/hooks/use-people-changes";
+import {
+  getPartnerAnalysis,
+  hideKeepInMind,
+  parseError,
+  readPartnerChatAgain,
+  unhideKeepInMind,
+} from "@/lib/api";
 import type { ChatAnalysis, CitedMessage, PartnerDetail } from "@/lib/api/types";
+import type { Away } from "./keep-parts";
+import { NOT_RIGHT_BUTTON } from "./not-right";
 
 /**
  * What Diadi makes of your chat with someone: only the person who brought the
@@ -143,6 +152,15 @@ export function AnalysisState({ partner, analysis }: { partner: PartnerDetail; a
       </div>
     );
   }
+  if (analysis.uncovered && !analysis.safety) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="uncovered">
+        Most of your chat with {partner.name} is in a language Diadi can&apos;t check yet, so it
+        gives no status, insight or next steps. It can check English, Spanish, Portuguese,
+        French, German, Italian and Dutch.
+      </p>
+    );
+  }
   if (analysis.early && !analysis.safety) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="too-early">
@@ -163,11 +181,21 @@ export function AnalysisInsightCard({
   partner,
   analysis,
   children,
+  onNotRight,
 }: {
   partner: PartnerDetail;
   analysis: ChatAnalysis;
   children?: React.ReactNode;
+  onNotRight: (away: Away) => void;
 }) {
+  const queryClient = useQueryClient();
+  const hide = useMutation({
+    mutationFn: (away: Away) => hideKeepInMind(partner.id, away.id),
+    onSuccess: (_, away) => {
+      onNotRight(away);
+      return refreshStatuses(queryClient);
+    },
+  });
   const insight = analysis.insight;
   if (!insight?.text) return null;
   return (
@@ -181,10 +209,58 @@ export function AnalysisInsightCard({
       </p>
       <p className="mt-3 font-serif text-xl font-semibold leading-snug">{insight.text}</p>
       <Sources point={insight} analysis={analysis} name={partner.name} className="mt-2" />
+      {insight.id && !analysis.safety && (
+        <div>
+          <button
+            type="button"
+            disabled={hide.isPending}
+            onClick={() => hide.mutate({ id: insight.id!, words: insight.text! })}
+            className={NOT_RIGHT_BUTTON}
+          >
+            This doesn&apos;t look right
+          </button>
+          {hide.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {parseError(hide.error).message}
+            </p>
+          )}
+        </div>
+      )}
       {children && <div className="mt-5">{children}</div>}
       <div className="mt-4">
         <OnlyYou name={partner.name} analysis={analysis} />
       </div>
     </section>
+  );
+}
+
+/** Says which insight was just taken away, and takes it back. */
+export function UndoInsight({
+  partnerId,
+  gone,
+  onDone,
+}: {
+  partnerId: string;
+  gone: Away;
+  onDone: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const undo = useMutation({
+    mutationFn: () => unhideKeepInMind(partnerId, gone.id),
+    onSuccess: async () => {
+      await refreshStatuses(queryClient);
+      onDone();
+    },
+  });
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-x-4 rounded-2xl bg-muted/70 px-4 text-sm">
+      <p className="min-w-0 flex-1 basis-48 py-2.5 [overflow-wrap:anywhere]">
+        Taken away: {gone.words}
+      </p>
+      <button type="button" disabled={undo.isPending} onClick={() => undo.mutate()} className={NOT_RIGHT_BUTTON}>
+        Undo
+      </button>
+      {undo.error && <p className="basis-full pb-2.5 text-destructive">{parseError(undo.error).message}</p>}
+    </div>
   );
 }

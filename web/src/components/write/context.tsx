@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Lock, PenLine, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { HealthBadge, HealthReasons } from "@/components/partners";
+import { HealthBadge, HealthReasons, canDispute } from "@/components/partners";
 import { Sources } from "@/components/partners/analysis";
 import { KindTag, firstNameOf } from "@/components/write/suggestions";
 import { ReplyQuote, replyTarget, type ReplyTarget } from "@/components/write/reply";
@@ -222,7 +222,7 @@ export function WriteContextPanel({
       <Section title="How things stand" testId="write-status">
         <HealthBadge health={health} />
         {health.reason && !atRisk && <p className="mt-2 text-sm leading-relaxed">{health.reason}</p>}
-        {!atRisk && health.reasons.length > 0 && (
+        {!atRisk && (health.reasons.length > 0 || Boolean(health.set_aside?.length)) && (
           <>
             <button
               type="button"
@@ -233,7 +233,15 @@ export function WriteContextPanel({
               Why
               <ChevronDown className={cn("h-4 w-4 transition-transform", why && "rotate-180")} aria-hidden="true" />
             </button>
-            {why && <HealthReasons reasons={health.reasons} quotes={health.quotes} name={first} />}
+            {why && (
+              <HealthReasons
+                reasons={health.reasons}
+                quotes={health.quotes}
+                name={first}
+                partnerId={canDispute(health) ? partner.id : undefined}
+                setAside={health.set_aside}
+              />
+            )}
           </>
         )}
       </Section>

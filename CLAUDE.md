@@ -158,6 +158,10 @@ FastAPI Server (app/main.py:7014)
 │       one rule for every leaf, whatever its status, and it stops by itself.
 │       People's wreaths move the same way (partners/ring-breeze.ts, same numbers).
 │       See both with made-up people: node e2e/sample_home.mjs [many|few|one|none]
+├── "This doesn't look right" (app/notes_routes.py, core/chat_analysis.py)
+│   └── a reason citing messages stops counting; the status word and other
+│       reasons are only noted; a marked insight goes everywhere. Never where
+│       someone may be at risk, and no mark may touch that handling
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
