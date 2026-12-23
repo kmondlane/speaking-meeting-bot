@@ -40,8 +40,12 @@ from core.diadi_env import deployment
 NOTHING_LIMIT = timedelta(hours=24)
 FAILING_LIMIT = timedelta(days=7)
 # Nothing is tried while the server is asleep, so the time alone isn't enough
-# to give up on what may be the only copy.
+# to give up on what may be the only copy. Counted from NOTHING_LIMIT on: looks
+# during the call and soon after couldn't have found it.
 ENOUGH_TRIES = 5
+# Between those, when MeetingBaas answers that there is nothing: people read
+# "after about a day" (core/recording_choice.py).
+NOTHING_WAIT = timedelta(minutes=10)
 # The database is copied to lasting storage every minute or so (core/db_backup.py):
 # the only other copy of a transcript isn't deleted before that has happened.
 SETTLE = timedelta(minutes=5)
@@ -217,7 +221,7 @@ async def _copy(bot_id: str) -> str:
     db = get_db()
     # No row any more (the call was deleted meanwhile) means nothing is stored.
     await db.execute(
-        "UPDATE call_recordings SET transcript = ?, copied_at = ? "
+        "UPDATE call_recordings SET transcript = ?, copied_at = ?, tries = 0 "
         "WHERE bot_id = ? AND talk_id IS NOT NULL",
         (
             chat_store._fernet().encrypt(json.dumps(lines).encode()),
@@ -265,7 +269,9 @@ async def _advance(row: Any) -> None:
             await _ask_to_delete(bot_id)
         return await _next(bot_id, expires)
     age = now - datetime.fromisoformat(row["created_at"])
-    tries = row["tries"] + 1
+    # Without the key nothing can be asked for, so that isn't a try.
+    counts = age >= NOTHING_LIMIT and bool(os.getenv("MEETING_BAAS_API_KEY"))
+    tries = row["tries"] + counts
     await get_db().execute(
         "UPDATE call_recordings SET tries = ? WHERE bot_id = ?", (tries, bot_id)
     )
@@ -283,6 +289,8 @@ async def _advance(row: Any) -> None:
             settled = (_now() + SETTLE).isoformat()
             return await _next(bot_id, settled if transcript_only else expires)
         if may_wait(NOTHING_LIMIT if outcome == NOTHING else FAILING_LIMIT):
+            if outcome == NOTHING and age >= NOTHING_LIMIT:
+                later = min(later, (now + NOTHING_WAIT).isoformat())
             return await _next(bot_id, later)
     elif (
         transcript_only
