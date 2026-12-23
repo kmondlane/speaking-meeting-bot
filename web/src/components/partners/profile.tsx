@@ -238,7 +238,7 @@ export function ArtifactList({ files, emptyText }: { files: Artifact[]; emptyTex
   );
 }
 
-/** The partner page's Artifacts section: files from your talks with them. */
+/** The partner page's Files section: files from your talks with them. */
 export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail }) {
   const { data } = useQuery({
     queryKey: ["artifacts", partner.id],
@@ -250,7 +250,7 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
     <section aria-labelledby="artifacts-heading" className="space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 id="artifacts-heading" className="font-serif text-2xl font-bold">
-          Artifacts
+          Files
         </h2>
         <Link href="/artifacts" className="-my-3 inline-flex min-h-11 items-center px-1 text-sm font-bold text-foreground underline underline-offset-4">
           Everyone&apos;s

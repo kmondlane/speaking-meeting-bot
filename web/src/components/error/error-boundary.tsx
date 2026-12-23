@@ -305,7 +305,7 @@ export function PageErrorFallback({
           onClick={() => (window.location.href = '/hub')}
         >
           <HomeIcon className="w-4 h-4 mr-2" />
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     </div>
@@ -427,7 +427,7 @@ export function TalkErrorFallback({
           onClick={() => (window.location.href = '/hub')}
         >
           <HomeIcon className="w-4 h-4 mr-2" />
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     </div>

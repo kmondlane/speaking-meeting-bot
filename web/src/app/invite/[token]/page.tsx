@@ -12,6 +12,7 @@ import {
   resumeTalk,
 } from "@/lib/api/talks";
 import { parseError } from "@/lib/api";
+import { givenName } from "@/lib/names";
 import { ConsentForm } from "@/components/talk/consent-form";
 import { RecordingAgreement } from "@/components/talk/recording-agreement";
 import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
@@ -79,7 +80,7 @@ export default function InvitePage() {
   const getCreatorName = (): string => {
     if (!talk?.participants) return "Someone";
     const creator = talk.participants.find((p) => p.role === "creator");
-    return creator?.name || "Someone";
+    return givenName(creator?.name) ?? "Someone";
   };
 
   // Handle accept
@@ -156,17 +157,17 @@ export default function InvitePage() {
         <div className="page page-narrow space-y-4">
           <header className="pb-2">
             <h1 className="font-serif text-3xl font-semibold">
-              Your call with {creator?.name || "your partner"}
+              Your call with {givenName(creator?.name) ?? "them"}
             </h1>
             {talk.goal && <p className="mt-1 text-muted-foreground">{talk.goal}</p>}
           </header>
           <AfterTalk
             talkId={talk.id}
-            partnerName={creator?.name || "Your partner"}
+            partnerName={givenName(creator?.name) ?? "the other person"}
             rememberedBy={talk.remembered_by ?? []}
             inviteToken={token}
           />
-          <SharedHealth inviteToken={token} />
+          <SharedHealth inviteToken={token} creatorName={getCreatorName()} />
           <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>
@@ -236,7 +237,7 @@ export default function InvitePage() {
             <p className="text-sm text-muted-foreground">
               {talk.status === "in_progress" || talk.status === "paused"
                 ? "Your call is under way. Join with the meeting link."
-                : "Come back to this link after the call for the summary and what you agreed."}
+                : "Come back to this link after the call for what you agreed."}
             </p>
             {(talk.status === "in_progress" || talk.status === "paused") && (
               <PartnerControls
@@ -278,8 +279,8 @@ export default function InvitePage() {
             Invitation Declined
           </h1>
           <p className="text-muted-foreground">
-            You&apos;ve declined this invitation. The person who invited you
-            will not be notified.
+            You&apos;ve declined this invitation. We don&apos;t send them a message or ask
+            you why. The call shows as archived to them.
           </p>
           <Button asChild variant="outline">
             <Link href="/">Go to Home</Link>
@@ -295,15 +296,12 @@ export default function InvitePage() {
       {/* Mobile Layout */}
       <div className="md:hidden flex flex-col min-h-screen">
         {/* Header */}
-        <header className="flex flex-col items-center pt-12 pb-8 px-6 text-center">
-          <div className="w-12 h-12 rounded-full bg-secondary/10 flex items-center justify-center mb-4">
-            <Mail className="h-6 w-6 text-secondary" />
-          </div>
+        <header className="flex flex-col items-center pt-8 pb-4 px-6 text-center">
           <h1 className="font-serif text-3xl font-semibold mb-2">
             You&apos;re Invited.
           </h1>
           <p className="text-muted-foreground">
-            {getCreatorName()} has invited you to a facilitated call on Diadi.
+            {getCreatorName()} has invited you to a call on Diadi.
           </p>
         </header>
 
@@ -315,15 +313,14 @@ export default function InvitePage() {
             scheduledAt={talk.scheduled_at}
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
+            activity={talk.facilitator?.activity}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
           />
           {/* Who is asking, for someone who has never heard of Diadi. */}
           <p className="mt-8 max-w-lg text-center text-sm leading-relaxed text-muted-foreground">
-            Diadi helps people look after the relationships that matter to them. A facilitated
-            call gives the two of you a neutral third party: an AI that mostly listens, steps in
-            rarely, and shows you both the same thing.
+            Diadi helps people look after the relationships that matter to them.
           </p>
         </main>
       </div>
@@ -340,13 +337,11 @@ export default function InvitePage() {
               You&apos;re Invited.
             </h1>
             <p className="text-lg text-muted-foreground mb-8">
-              {getCreatorName()} has invited you to a facilitated call on Diadi.
+              {getCreatorName()} has invited you to a call on Diadi.
             </p>
             <p className="text-sm text-muted-foreground">
               Diadi helps people look after the relationships that matter to
-              them. A facilitated call gives the two of you a neutral third
-              party: an AI that mostly listens, steps in rarely, and shows you
-              both the same thing.
+              them.
             </p>
           </div>
         </div>
@@ -359,6 +354,7 @@ export default function InvitePage() {
             scheduledAt={talk.scheduled_at}
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
+            activity={talk.facilitator?.activity}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
@@ -369,8 +365,8 @@ export default function InvitePage() {
   );
 }
 
-/** How the two of you are doing, as the person who invited you sees it too. */
-function SharedHealth({ inviteToken }: { inviteToken: string }) {
+/** How the two of you are doing, from the calls you both let Diadi remember. */
+function SharedHealth({ inviteToken, creatorName }: { inviteToken: string; creatorName: string }) {
   const { data } = useQuery({
     queryKey: ["partners", "invite", inviteToken],
     queryFn: () => getHealthByInviteToken(inviteToken),
@@ -384,7 +380,8 @@ function SharedHealth({ inviteToken }: { inviteToken: string }) {
       </div>
       <HealthReasons reasons={data.reasons} />
       <p className="text-xs text-muted-foreground">
-        You both see this same status. Neither of you sees the other&apos;s answers.
+        This comes from calls you both let Diadi remember. {creatorName} may see more on their
+        side. Neither of you sees the other&apos;s answers.
       </p>
     </div>
   );

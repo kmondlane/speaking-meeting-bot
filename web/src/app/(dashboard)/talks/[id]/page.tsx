@@ -113,7 +113,7 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
 function getPartnerInfo(participants: Talk['participants'], partnerName?: string) {
   const invitee = participants.find((p) => p.role === 'invitee');
   return {
-    name: invitee?.name || partnerName || 'Partner',
+    name: invitee?.name || partnerName || 'the other person',
     hasConsented: invitee?.consented || false,
   };
 }
@@ -122,6 +122,7 @@ function getPartnerInfo(participants: Talk['participants'], partnerName?: string
  * Create default readiness items based on talk state
  */
 function createReadinessItems(
+  partnerName: string,
   partnerHasConsented: boolean,
   platform: string,
   meetingUrl: string | undefined,
@@ -133,7 +134,7 @@ function createReadinessItems(
   const items: ReadinessItem[] = [
     {
       id: 'partner',
-      label: 'Partner',
+      label: partnerName,
       status: partnerHasConsented ? 'ready' : 'pending',
       detail: partnerHasConsented ? 'Accepted the invite' : "Hasn't accepted yet",
     },
@@ -145,7 +146,7 @@ function createReadinessItems(
         ? "You haven't agreed yet"
         : otherAgreed
           ? 'You both agreed'
-          : "Your partner hasn't agreed yet",
+          : `${partnerName} hasn't agreed yet`,
     },
   ];
   if (platform !== 'diadi') {
@@ -227,6 +228,7 @@ function PreTalkView({
     talk.participants.some((p) => (p.role === yourRole) === yours && p.recordingAgreed);
   const youAgreed = agreed(true);
   const readinessItems = createReadinessItems(
+    partner.name,
     partner.hasConsented,
     talk.platform,
     talk.meetingUrl,
@@ -249,8 +251,8 @@ function PreTalkView({
       <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call prep</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
-          ? 'Your partner has accepted'
-          : 'Waiting for your partner to join'}
+          ? `${partner.name} has accepted`
+          : `Waiting for ${partner.name} to join`}
       </p>
 
       {startError && (
@@ -387,7 +389,7 @@ function PostTalkView({
           className="w-full"
           onClick={() => router.push('/hub')}
         >
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     );
@@ -428,7 +430,7 @@ function PostTalkView({
           className="w-full"
           onClick={() => router.push('/hub')}
         >
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     );
@@ -468,14 +470,14 @@ function PostTalkView({
           </div>
         </div>
 
-        {/* Return to Hub button */}
+        {/* Back to Home button */}
         <div className="mx-auto max-w-sm pt-4">
           <Button
             variant="outline"
             className="w-full"
             onClick={() => router.push('/hub')}
           >
-            Return to Hub
+            Back to Home
           </Button>
         </div>
       </div>
@@ -499,7 +501,7 @@ function ArchivedTalkView() {
         This call has been archived and is no longer accessible.
       </p>
       <Button onClick={() => router.push('/hub')} variant="outline">
-        Return to Hub
+        Back to Home
       </Button>
     </div>
   );

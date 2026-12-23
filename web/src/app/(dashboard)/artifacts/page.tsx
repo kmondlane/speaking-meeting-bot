@@ -29,7 +29,7 @@ export default function ArtifactsPage() {
         </Link>
         <span className="h-11 w-11" aria-hidden="true" />
       </header>
-      <h1 className="font-serif text-4xl font-bold">Artifacts</h1>
+      <h1 className="font-serif text-4xl font-bold">Files</h1>
       <p className="mt-2 text-base text-muted-foreground">
         Files from your calls. Shared ones are visible to both of you; private ones only to you.
       </p>

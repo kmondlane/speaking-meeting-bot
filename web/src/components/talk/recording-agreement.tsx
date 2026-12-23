@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * and holds it (docs/diadi-recording.md), and how long it keeps it depends on
  * our plan there, so no number of days is given here.
  */
-export function RecordingFacts({ className }: { className?: string }) {
+export function RecordingFacts({ className, short }: { className?: string; short?: boolean }) {
   return (
     <div className={cn("space-y-2 text-sm text-muted-foreground", className)} data-testid="recording-facts">
       <p className="flex items-center gap-2 font-medium text-foreground">
@@ -22,14 +22,23 @@ export function RecordingFacts({ className }: { className?: string }) {
       </p>
       <p>
         MeetingBaas, the service that brings Diadi into your meeting, records the picture and sound and
-        has what is said transcribed. It holds the recording and transcript; Diadi&apos;s own server doesn&apos;t. The
-        people who run Diadi can open them.
+        has what is said transcribed. It holds the recording and transcript
+        {short
+          ? ", and the people who run Diadi can open them. AI services also process what is said, so Diadi can listen and speak."
+          : "; Diadi\u2019s own server doesn\u2019t. The people who run Diadi can open them."}
       </p>
-      <p>
-        If the person who set up this call deletes it in Diadi, Diadi has MeetingBaas delete them too.
-        Otherwise MeetingBaas deletes them on its own schedule.
-      </p>
+      {!short && <RecordingDeletion />}
     </div>
+  );
+}
+
+/** When the recording goes. */
+export function RecordingDeletion() {
+  return (
+    <p>
+      If the person who set up this call deletes it in Diadi, Diadi has MeetingBaas delete them too.
+      Otherwise MeetingBaas deletes them on its own schedule.
+    </p>
   );
 }
 

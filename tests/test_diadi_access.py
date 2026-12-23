@@ -142,7 +142,7 @@ def test_names_as_each_person_knows_the_other():
 
 def test_creator_name_without_a_creator_falls_back():
     talk = _talk(participants=[])
-    assert access.creator_name(talk) == "Your partner"
+    assert access.creator_name(talk) == access.UNNAMED
 
 
 def test_open_path_for_each_side():

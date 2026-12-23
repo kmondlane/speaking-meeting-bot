@@ -202,7 +202,8 @@ async def test_both_opting_in_makes_one_group_with_exactly_their_numbers(app, fa
     group_id = next(iter(fake.groups))
     [welcome] = fake.sent(group_id)
     assert "Hi Alice and Bob, this is Diadi" in welcome
-    assert "never uses these messages to score" in welcome
+    assert "Messages in this shared chat aren't used for your status." in welcome
+    assert "score or profile" not in welcome
     # Nobody gets a direct message when both were added.
     assert fake.sent() == [welcome]
     assert mine["state"] == "chat_created"

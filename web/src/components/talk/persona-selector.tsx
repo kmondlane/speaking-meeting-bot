@@ -18,7 +18,7 @@ interface PersonaOption {
 const PERSONA_OPTIONS: PersonaOption[] = [
   {
     id: "neutral_mediator",
-    name: "Neutral Mediator",
+    name: "Neutral",
     subtitle: "BALANCED DIALOGUE",
     description:
       "Calm, impartial facilitator focused on fair representation of both perspectives.",

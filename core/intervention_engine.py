@@ -977,10 +977,10 @@ class InterventionEngine:
             balance_result: Balance data with participant info.
 
         Returns:
-            Participant name or "your partner" fallback.
+            Participant name or "the other person" fallback.
         """
         if not balance_result:
-            return "your partner"
+            return "the other person"
 
         quiet_id = balance_result.get("quiet_speaker")
         if quiet_id and quiet_id in self.participant_names:
@@ -994,11 +994,11 @@ class InterventionEngine:
         b_pct = participant_b.get("percentage", 50)
 
         if a_pct < b_pct:
-            return participant_a.get("name", "your partner")
+            return participant_a.get("name", "the other person")
         elif b_pct < a_pct:
-            return participant_b.get("name", "your partner")
+            return participant_b.get("name", "the other person")
 
-        return "your partner"
+        return "the other person"
 
     def get_stats(self) -> Dict[str, Any]:
         """Get intervention statistics for the talk.

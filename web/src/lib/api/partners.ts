@@ -105,7 +105,7 @@ export async function fetchPartnerPhoto(partnerId: string): Promise<Blob> {
   return response.blob();
 }
 
-/** The same status the creator sees, for the invited partner (symmetric visibility). */
+/** The status from calls you both let Diadi remember, for the invited partner. */
 export function getHealthByInviteToken(inviteToken: string): Promise<RelationshipHealth> {
   return apiRequest<RelationshipHealth>(`/talks/invite/${encodeURIComponent(inviteToken)}/health`);
 }

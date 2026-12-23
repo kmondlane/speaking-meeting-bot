@@ -187,7 +187,7 @@ export function canStartTalk(status: TalkStatus): boolean {
 export function getStatusLabel(status: TalkStatus): string {
   const labels: Record<TalkStatus, string> = {
     draft: 'Draft',
-    pending_consent: 'Awaiting Partner',
+    pending_consent: 'Waiting for them',
     ready: 'Ready to Start',
     in_progress: 'In Progress',
     paused: 'Paused',

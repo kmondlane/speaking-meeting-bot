@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getTalk, listGoals } from "@/lib/api";
 import { getPartner, listTalkRequests } from "@/lib/api/partners";
+import { givenName } from "@/lib/names";
 import { GOAL_DRAFT_KEY } from "@/components/partners/analysis";
 
 /** What the call starts with, when it was started from somewhere. */
@@ -50,7 +51,7 @@ async function fromRequest(talkId: string, requestId: string): Promise<CallStart
     from: { talkId, requestId },
     start: {
       // The name they already know you by, unless none was given.
-      creatorName: creator?.name === "Your partner" ? undefined : creator?.name,
+      creatorName: givenName(creator?.name),
       partnerId: talk.partner_id || undefined,
       partnerName: talk.partner_name,
       relationshipContext: talk.relationship_context,
