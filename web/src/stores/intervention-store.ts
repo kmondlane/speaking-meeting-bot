@@ -141,10 +141,10 @@ export const useInterventionStore = create<InterventionStore>()(
             state.current?.id === meta.id;
           if (exists) return state;
 
-          // A safety note doesn't wait behind another card.
-          if (meta.type === 'safety' && state.current) {
+          // A safety note shows at once, and nothing from before it comes back.
+          if (meta.type === 'safety') {
             return {
-              queue: [state.current, ...state.queue].slice(0, MAX_QUEUE_SIZE),
+              queue: [],
               current: meta,
               isOverlayVisible: true,
               totalInterventions: state.totalInterventions + 1,
