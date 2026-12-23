@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
-import { getActivity, parseError } from "@/lib/api";
+import { getActivity, getWhatsAppLink, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
@@ -339,6 +339,11 @@ const BAND = "border-y border-[#CBD7C3] bg-[#E1E9DA]";
  * others that stood the same.
  */
 export function ActivityGraph() {
+  const { data: link } = useQuery({
+    queryKey: ["whatsapp-link"],
+    queryFn: getWhatsAppLink,
+    retry: false,
+  });
   const { data, error, isLoading, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["activity"],
     queryFn: getActivity,
@@ -430,7 +435,8 @@ export function ActivityGraph() {
             in and the calls you have.
           </p>
           <Link
-            href="/account#whatsapp"
+            // Linking is the owner's; anyone else adds a chat on a person's page.
+            href={link?.can_link ? "/account#whatsapp" : "/partners"}
             className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded text-sm font-semibold text-[#2C5640] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             Bring in a chat

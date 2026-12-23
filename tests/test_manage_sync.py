@@ -30,6 +30,7 @@ def test_the_owner_sees_their_people_and_the_number_ending(client, phone):
     ana = _bring_in_ana(client)
     seen = client.get("/whatsapp/manage").json()
     assert seen["enabled"] and seen["linked"] and seen["can_sync"]
+    assert seen["can_link"] and seen["live"]
     assert seen["phone_ending"] == "0009"
     assert seen["words"] == [] and seen["max_words"] == 30
     (person,) = seen["people"]
@@ -53,7 +54,27 @@ def test_someone_else_sees_only_their_own_and_no_number(client, phone):
     )
     seen = other.get("/whatsapp/manage").json()
     assert seen["can_sync"] is False and seen["phone_ending"] is None
+    # The linked phone is the owner's: nothing about it reaches anyone else.
+    assert not (seen["can_link"] or seen["linked"] or seen["live"])
     assert [p["name"] for p in seen["people"]] == ["Dana"]
+
+
+def test_nothing_is_live_with_only_exports(client, phone):
+    _sign_in(client, OWNER)
+    dana = client.post("/partners", json={"name": "Dana"}).json()["id"]
+    client.post(
+        f"/partners/{dana}/history/export",
+        json={
+            "name": "c.txt",
+            "data_base64": _b64(
+                "01/03/2026, 09:00 - Dana: hi\n01/03/2026, 09:01 - Sam: hey\n"
+            ),
+            "me": "Sam",
+        },
+    )
+    seen = client.get("/whatsapp/manage").json()
+    assert seen["linked"] and not seen["live"]
+    assert [p["from_phone"] for p in seen["people"]] == [False]
 
 
 def test_words_left_out_delete_kept_messages_and_skip_new_ones(client, phone):

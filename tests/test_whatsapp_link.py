@@ -27,6 +27,7 @@ def test_off_when_there_is_no_gateway(client, monkeypatch):
     assert client.get("/whatsapp/link").json() == {
         "state": "off",
         "can_link": False,
+        "can_export": True,
         "phone_ending": None,
         "name": None,
     }
@@ -52,7 +53,13 @@ def test_the_owner_links_a_phone_with_the_code(client, fake, monkeypatch):
 
     fake.status = "linked"  # the phone scanned it
     linked = client.get("/whatsapp/link").json()
-    assert linked == {"state": "linked", "can_link": True, "phone_ending": "0009", "name": "Kris"}
+    assert linked == {
+        "state": "linked",
+        "can_link": True,
+        "can_export": True,
+        "phone_ending": "0009",
+        "name": "Kris",
+    }
     # Starting again while linked changes nothing.
     client.post("/whatsapp/link/start")
     assert len(fake.ops("start_session")) == 1
@@ -73,7 +80,13 @@ def test_only_the_owner_sees_the_code(client, fake, monkeypatch):
     assert client.get("/whatsapp/link/qr").status_code == 403
     fake.status = "linked"
     seen = client.get("/whatsapp/link").json()
-    assert seen == {"state": "linked", "can_link": False, "phone_ending": None, "name": None}
+    assert seen == {
+        "state": "linked",
+        "can_link": False,
+        "can_export": True,
+        "phone_ending": None,
+        "name": None,
+    }
     assert fake.ops("start_session") == []
 
 

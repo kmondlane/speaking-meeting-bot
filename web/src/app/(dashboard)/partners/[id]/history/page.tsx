@@ -8,6 +8,7 @@ import { ArrowLeft, FileText, Loader2, MessageCircle, RefreshCw, ShieldCheck } f
 import { getChatHistory, getChatShared, getPartner, parseError, syncChatHistory } from "@/lib/api";
 import type { ChatHistory, ChatShared, SharedCounts } from "@/lib/api/types";
 import { filesOf, MEDIA, plural } from "@/components/activity/days";
+import { exportAge } from "@/components/partners/export-age";
 
 /**
  * One person's chat history, after the Stitch "Sync history with David"
@@ -117,7 +118,9 @@ export default function PartnerHistoryPage() {
                 <FileText className="h-6 w-6" aria-hidden="true" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-lg font-bold">Add a chat export</span>
+                <span className="block text-lg font-bold">
+                  {!data.from_phone && data.exported_at ? "Add a newer export" : "Add a chat export"}
+                </span>
                 <span className="block text-sm text-muted-foreground">
                   {data.from_phone
                     ? "For messages from before your phone was linked."
@@ -303,6 +306,9 @@ function SharedLine({ who, counts }: { who: string; counts: SharedCounts }) {
 function syncLine(history: ChatHistory): string {
   if (history.status === "queued" || history.status === "reading") return "Syncing now…";
   if (history.status === "failed") return "The last sync couldn't read this chat.";
+  if (!history.from_phone && history.exported_at) {
+    return exportAge(history.exported_at, history.newest_at);
+  }
   if (!history.synced_at) return history.from_phone ? "Not synced yet" : "No messages yet";
   return `Last synced ${sinceWords(history.synced_at)}`;
 }

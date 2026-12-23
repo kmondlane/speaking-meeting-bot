@@ -213,7 +213,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     db = database.get_db()
     marks = ",".join("?" for _ in partner_ids)
     cursor = await db.execute(
-        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at, detailed "
+        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at, detailed, exported_at "
         f"FROM chat_imports WHERE partner_id IN ({marks})",
         partner_ids,
     )
@@ -227,6 +227,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
         "started_at",
         "finished_at",
         "detailed",
+        "exported_at",
     )
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
@@ -408,6 +409,11 @@ async def summarise(partner_id: str, **extra: Any) -> dict[str, Any]:
     )
     await _set_import(partner_id, **fields)
     return fields
+
+
+async def mark_exported(partner_id: str) -> None:
+    """Note that an export was just added."""
+    await _set_import(partner_id, exported_at=_now())
 
 
 async def start_import(partner_id: str, chat_id: str) -> None:

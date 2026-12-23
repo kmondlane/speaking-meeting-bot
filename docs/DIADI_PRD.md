@@ -327,7 +327,7 @@ sizes of screen.
 **Places:**
 - Home: what is coming up, across everyone, soonest first: planned calls,
   birthdays and plans, people it has been quiet with for longer than is usual
-  for the two of you, open threads and new insights. Above it, a graph of the
+  for the two of you, open threads and new insights. Under it, a graph of the
   days you were in touch in the past 90 days. Only you see it. (Coming up was a
   place of its own until 2026-12-21; /coming-up leads to Home)
 - People: everyone you have in Diadi, how things stand at a glance (the
@@ -415,7 +415,10 @@ one: the status of the pair, and anything both people see.
   and flowers, with no totals in words. The months, weekdays and the key show on
   hover, tap or arrow keys, with the day's counts and average
 - Someone who may be at risk is left out of the graph, their calls too
-- List what is coming up, soonest first (5.2)
+- List what is coming up, soonest first (5.2), above the graph. Only messages
+  to answer and calls asked for are "waiting for you"; new insights have their
+  own section
+- Offer Write and Call from the "+" beside the title
 - Past calls are one link away ("All your calls"), not a section of their own
 
 **Requirements (People):**

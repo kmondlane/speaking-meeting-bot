@@ -359,6 +359,16 @@ async def init_db() -> None:
             await _db.execute(
                 "ALTER TABLE chat_imports ADD COLUMN detailed INTEGER NOT NULL DEFAULT 0"
             )
+        # When an export was last added. finished_at moves for other things
+        # too, such as leaving a word out; for a chat that only ever came from
+        # an export it is the best there is to start from.
+        cursor = await _db.execute("PRAGMA table_info(chat_imports)")
+        if "exported_at" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE chat_imports ADD COLUMN exported_at TEXT")
+            await _db.execute(
+                "UPDATE chat_imports SET exported_at = finished_at WHERE partner_id IN "
+                "(SELECT id FROM partners WHERE whatsapp_chat_id IS NULL)"
+            )
         await _keep_people_from_talks(_db)
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
         await _db.execute(
