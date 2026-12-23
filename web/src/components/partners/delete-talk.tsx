@@ -41,7 +41,7 @@ export function DeleteTalk({ talkId, partnerName }: { talkId: string; partnerNam
       <p>
         This deletes the call&apos;s summary, follow-ups, notes and check-ins for you and {partnerName}, and
         their invite link stops working. If the call was recorded, it also deletes the recording and
-        transcript MeetingBaas holds. You can&apos;t undo it. If MeetingBaas can&apos;t delete them right
+        transcript MeetingBaas holds, and any copy of the transcript Diadi keeps. You can&apos;t undo it. If MeetingBaas can&apos;t delete them right
         away, Diadi keeps asking, and Home and Settings say so until they&apos;re gone.
       </p>
       <div className="flex gap-2">

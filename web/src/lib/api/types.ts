@@ -39,6 +39,29 @@ export interface FacilitatorConfig {
   dialogue_equity?: boolean;
 }
 
+/** What a call keeps, chosen when it's set up. */
+export interface RecordingChoice {
+  keep: "transcript" | "sound" | "picture";
+  /** How long; null is until the creator deletes it. */
+  days: 7 | 30 | 90 | null;
+}
+
+/** What both people read before agreeing, as the server words it. */
+export interface RecordingTerms {
+  /** Sent back with the agreement: the choice and wording they read. */
+  key: string;
+  title: string;
+  facts: string[];
+  /** Copied with the meeting link. */
+  link_line: string;
+}
+
+export interface TalkTranscript {
+  status: "not_offered" | "waiting" | "kept" | "deleted" | "none";
+  lines: { speaker: string; text: string }[];
+  delete_on: string | null;
+}
+
 export interface Talk {
   id: string;
   title?: string;
@@ -66,6 +89,9 @@ export interface Talk {
   paused_by?: ParticipantRole | null;
   /** While paused: who has asked to bring it back. It returns when both have. */
   resume_requested_by?: ParticipantRole[];
+  /** None on calls set up before there was a choice. */
+  recording?: RecordingChoice | null;
+  recording_terms?: RecordingTerms | null;
 }
 
 export interface ParticipantBalance {
@@ -114,6 +140,8 @@ export interface CreateTalkRequest {
   from_request_id?: string;
   /** A goal you kept (GET /goals, stage saved) this talk is for. */
   from_goal_id?: string;
+  /** What the call keeps; the server's default when left out. */
+  recording?: RecordingChoice;
 }
 
 export interface CreateTalkResponse {
@@ -131,6 +159,8 @@ export interface ConsentRequest {
   consented: boolean;
   /** Needed to accept: they agree the call is recorded and transcribed. */
   recording_agreed?: boolean;
+  /** The key of the recording terms they read. */
+  agreed_to?: string;
 }
 
 export interface ConsentResponse {
@@ -402,6 +432,8 @@ export interface FollowUpListResponse {
   talk_id: string;
   /** False when no summary's agreements have been read in. */
   ready: boolean;
+  /** Diadi keeps a transcript of this call. */
+  words_kept?: boolean;
   follow_ups: FollowUp[];
   /** Who is reading: the creator, or the partner on their invite link. */
   role: ParticipantRole;

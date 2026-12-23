@@ -181,6 +181,7 @@ def create_meeting_bot(
     transcription_enabled: bool = True,
     transcription_provider: str = "gladia",
     camera_page_url: Optional[str] = None,
+    recording_mode: Optional[str] = None,
 ):
     """
     Direct API call to MeetingBaas to create a bot
@@ -200,6 +201,8 @@ def create_meeting_bot(
         transcription_provider: MeetingBaas speech-to-text provider for that transcript
         camera_page_url: Web page to use as the bot's camera and voice, in place
             of bot_image and the audio we would stream in
+        recording_mode: What MeetingBaas records ("speaker_view" or
+            "audio_only"); speaker_view when not given
 
     Returns:
         str: The bot ID if successful, None otherwise
@@ -258,6 +261,8 @@ def create_meeting_bot(
         transcription_config=transcription_config,
         allow_multiple_bots=True,
     )
+    if recording_mode:
+        request.recording_mode = RecordingMode(recording_mode)
 
     # Convert request to dict for the API call with custom handler for non-serializable types
     try:
@@ -275,6 +280,7 @@ def create_meeting_bot(
             "streaming_config": streaming_config.model_dump(exclude_none=True),
             "transcription_enabled": transcription_enabled,
             "allow_multiple_bots": True,
+            "recording_mode": request.recording_mode.value,
         }
         if transcription_enabled:
             config["transcription_config"] = {"provider": transcription_provider}
@@ -391,6 +397,55 @@ def delete_recording(bot_id: str, api_key: str) -> Optional[int]:
     if not confirmed:
         logger.warning(f"MeetingBaas didn't delete a recording: {response.status_code}")
     return response.status_code
+
+
+# A two-hour call's transcript with word timings is a few megabytes.
+MAX_TRANSCRIPT_BYTES = 20 * 1024 * 1024
+
+
+def get_bot(bot_id: str, api_key: str) -> tuple[Optional[int], Optional[Dict[str, Any]]]:
+    """A bot's status and signed artifact addresses: (status code, data).
+    Never raises, and never logs the answer: it holds signed addresses."""
+    try:
+        response = requests.get(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{quote(bot_id, safe='')}",
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 20),
+        )
+        if response.status_code != 200:
+            return response.status_code, None
+        data = response.json().get("data")
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.warning(f"No clear answer about a bot: {type(e).__name__}")
+        return None, None
+    return 200, data if isinstance(data, dict) else None
+
+
+def fetch_transcript(url: str) -> Optional[Any]:
+    """The JSON at a signed address MeetingBaas gave: https only, no
+    redirects, no larger than MAX_TRANSCRIPT_BYTES. None if it couldn't be
+    had. The address is a secret and is never logged."""
+    if not str(url).lower().startswith("https://"):
+        logger.warning("A transcript address wasn't https")
+        return None
+    try:
+        with requests.get(
+            url, stream=True, timeout=(5, 30), allow_redirects=False
+        ) as response:
+            if response.status_code != 200:
+                logger.warning(f"Could not fetch a transcript: {response.status_code}")
+                return None
+            body = bytearray()
+            for chunk in response.iter_content(64 * 1024):
+                body += chunk
+                if len(body) > MAX_TRANSCRIPT_BYTES:
+                    logger.warning("A transcript is too large to keep")
+                    return None
+        return json.loads(bytes(body))
+    except (requests.RequestException, ValueError) as e:
+        # The exception's text can carry the address.
+        logger.warning(f"Could not fetch a transcript: {type(e).__name__}")
+        return None
 
 
 def leave_meeting_bot(bot_id: str, api_key: str) -> bool:

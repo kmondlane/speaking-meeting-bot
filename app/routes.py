@@ -130,6 +130,7 @@ async def launch_bot(
     allow_forward: bool = True,
     persona_extras: Dict[str, Any] | None = None,
     voice_id: str | None = None,
+    recording_mode: str | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
 
@@ -681,6 +682,7 @@ async def launch_bot(
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
             camera_page_url=camera_page_url,
+            recording_mode=recording_mode,
         )
 
     try:
@@ -1177,6 +1179,13 @@ async def meetingbaas_webhook(request: Request):
                 schedule_talk_end_after_call_ended(
                     str(diadi_talk_id), event_type or status_code
                 )
+                try:
+                    from core import kept_transcripts
+
+                    await kept_transcripts.wake(bot_id)
+                except Exception as e:
+                    # The loop gets to it without the webhook.
+                    logger.debug(f"Transcript job not woken: {type(e).__name__}")
             await shutdown_bot(
                 internal_client_id,
                 reason=ShutdownReason.with_detail(

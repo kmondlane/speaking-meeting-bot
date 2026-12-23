@@ -14,6 +14,8 @@ import requests
 from httpx import ASGITransport, AsyncClient
 
 import core.recording_notice as notice
+from app.diadi_models import RecordingChoice
+from core import recording_choice
 from scripts.meetingbaas_api import send_chat_message
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,7 +74,12 @@ def _browser(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
+CHOSEN = recording_choice.key(RecordingChoice())
+
+
 async def _accept(browser, talk, **answer):
+    if answer.get("recording_agreed"):
+        answer.setdefault("agreed_to", CHOSEN)
     return await browser.post(
         f"/talks/{talk['id']}/consent",
         json={
@@ -86,7 +93,8 @@ async def _accept(browser, talk, **answer):
 
 async def _agree(browser, talk, **body):
     return await browser.post(
-        f"/talks/{talk['id']}/recording-agreement", json={"agreed": True, **body}
+        f"/talks/{talk['id']}/recording-agreement",
+        json={"agreed": True, "agreed_to": CHOSEN, **body},
     )
 
 
@@ -179,7 +187,9 @@ async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
     sent = create_bot.call_args.kwargs
     # MeetingBaas posts entry_message in the chat; the bot says the same text.
     greeting = sent["entry_message"]
-    assert notice.RECORDING_NOTICE in greeting
+    assert recording_choice.notice(RecordingChoice()) in greeting
+    assert sent["bot_name"] == "Diadi (transcribing)"
+    assert sent["recording_mode"] == "audio_only"
     assert "just say Diadi." in greeting
     assert greeting.endswith(ending)
     # Leading, it opens with the ground rules too, after the recording.
@@ -190,9 +200,28 @@ async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
     assert sent["transcription_enabled"] is True
 
 
+@pytest.mark.asyncio
+async def test_a_call_set_up_before_the_choice_is_as_it_was(app, create_bot):
+    from core.talk_store import TALK_STORE
+
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = (await alice.post("/talks", json=TALK)).json()
+        TALK_STORE[talk["id"]].recording = None
+        shown = (await alice.get(f"/talks/{talk['id']}")).json()
+        assert shown["recording"] is None and shown["recording_terms"] is None
+        # No choice to read, so nothing about one is sent back.
+        assert (await _accept(bob, talk, recording_agreed=True, agreed_to=None)).status_code == 200
+        assert (await _agree(alice, talk, agreed_to=None)).status_code == 200
+        assert (await _start(alice, talk)).status_code == 200
+    sent = create_bot.call_args.kwargs
+    assert notice.RECORDING_NOTICE in sent["entry_message"]
+    assert sent["bot_name"] == "Neutral Mediator"
+    assert sent["recording_mode"] is None
+
+
 @pytest.fixture
 def meeting(monkeypatch):
-    talk = SimpleNamespace(id="t-rec", bot_id="bot-1")
+    talk = SimpleNamespace(id="t-rec", bot_id="bot-1", recording=None)
     said, posted = AsyncMock(), MagicMock(return_value=True)
     monkeypatch.setattr(notice, "WAIT_FOR_OTHERS_SECONDS", 0)
     monkeypatch.setattr("core.talk_store.get_talk_by_client_id", lambda c: talk if c == "c" else None)

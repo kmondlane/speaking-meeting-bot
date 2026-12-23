@@ -18,6 +18,7 @@ import { TalkPrep } from '@/components/prep/talk-prep';
 import { CallLinks } from '@/components/talk/call-links';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
 import { RecordingAgreement } from '@/components/talk/recording-agreement';
+import { RecordingChoiceCard } from '@/components/talk/recording-choice';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -197,8 +198,12 @@ function PreTalkView({
   isStarting,
   startError,
   onAgreed,
+  recording,
+  terms,
 }: {
   talk: Talk;
+  recording?: ApiTalk['recording'];
+  terms?: ApiTalk['recording_terms'];
   onStartTalk: () => void;
   onAgreed: () => void;
   isStarting: boolean;
@@ -235,6 +240,7 @@ function PreTalkView({
       inviteToken={yourRole === 'creator' ? talk.inviteToken : undefined}
       meetingUrl={talk.meetingUrl}
       platform={talk.platform}
+      linkLine={terms?.link_line}
     />
   );
 
@@ -257,7 +263,17 @@ function PreTalkView({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
         <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
         {!partner.hasConsented && links}
-        {!youAgreed && <RecordingAgreement talkId={talk.id} agreed={false} onAgreed={onAgreed} />}
+        {recording && yourRole === 'creator' && (
+          <RecordingChoiceCard
+            talkId={talk.id}
+            value={recording}
+            partnerName={partner.name}
+            onChanged={onAgreed}
+          />
+        )}
+        {!youAgreed && (
+          <RecordingAgreement talkId={talk.id} agreed={false} onAgreed={onAgreed} terms={terms} />
+        )}
         <WaitingRoom
           partnerName={partner.name}
           partnerId={talk.partnerId}
@@ -269,7 +285,9 @@ function PreTalkView({
           className="min-w-0 max-w-none"
         />
         {partner.hasConsented && links}
-        {youAgreed && <RecordingAgreement talkId={talk.id} agreed onAgreed={onAgreed} />}
+        {youAgreed && (
+          <RecordingAgreement talkId={talk.id} agreed onAgreed={onAgreed} terms={terms} />
+        )}
         </div>
 
         <div className="min-w-0 space-y-6">
@@ -657,9 +675,9 @@ export default function TalkDetailPage() {
 
   // Render based on talk status
   const statusViews: Record<TalkStatus, JSX.Element> = {
-    draft: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
-    pending_consent: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
-    ready: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    draft: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    pending_consent: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    ready: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
     in_progress: <TalkDetailSkeleton />, // Will redirect via useEffect
     paused: <TalkDetailSkeleton />, // Will redirect via useEffect
     ended: (

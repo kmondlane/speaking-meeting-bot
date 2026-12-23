@@ -91,6 +91,7 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     """Say it aloud and post it in the chat. Aloud is skipped while Diadi is
     paused (scripts/diadi_pipeline.py); the chat message still goes."""
     from app.services.talk_service import talk_service
+    from core import recording_choice
     from core.talk_store import get_talk
     from scripts.meetingbaas_api import send_chat_message
 
@@ -98,16 +99,21 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     talk = get_talk(talk_id)
     if not talk:
         return
+    text = (
+        f"For anyone who just joined: {recording_choice.notice(talk.recording)}"
+        if talk.recording
+        else JOINED_LATER_NOTICE
+    )
     try:
         await talk_service._notify_pipecat(
-            client_id, {"action": "speak", "text": JOINED_LATER_NOTICE}
+            client_id, {"action": "speak", "text": text}
         )
     except Exception as e:
         logger.warning(f"Talk {talk_id}: could not say the recording notice: {e}")
     posted = bool(talk.bot_id) and await asyncio.to_thread(
         send_chat_message,
         talk.bot_id,
-        JOINED_LATER_NOTICE,
+        text,
         os.getenv("MEETING_BAAS_API_KEY", ""),
     )
     logger.info(f"Talk {talk_id}: recording notice for someone new (chat: {posted})")

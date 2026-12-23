@@ -6,6 +6,7 @@ import { DeleteTalk } from "./delete-talk";
 import { FollowUps } from "./follow-ups";
 import { RememberToggle } from "./remember-toggle";
 import { TalkRequests } from "./talk-requests";
+import { Transcript } from "./transcript";
 import { WhatsAppChat } from "./whatsapp-chat";
 
 interface AfterTalkProps {
@@ -27,6 +28,7 @@ export function AfterTalk({ talkId, partnerName, rememberedBy, inviteToken }: Af
     <>
       <FollowUps talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
       <TalkRequests talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
+      <Transcript talkId={talkId} inviteToken={inviteToken} />
       <WhatsAppChat talkId={talkId} inviteToken={inviteToken} />
       <CheckInPrompt talkId={talkId} partnerName={partnerName} inviteToken={inviteToken} />
       <RememberToggle

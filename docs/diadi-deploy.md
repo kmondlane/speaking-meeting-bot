@@ -63,7 +63,8 @@ Secrets in Secret Manager:
 | `RESEND_API_KEY` | for sign-in | Nobody can sign in, and note emails are off. The rest of Diadi works without accounts. |
 | `WEBHOOK_SECRET` | recommended | A new one is made on every start, so MeetingBaas calls for bots launched before a restart are refused. |
 | `WAHA_API_KEY` | for WhatsApp | WhatsApp sync can't call WAHA. See [diadi-whatsapp.md](diadi-whatsapp.md). |
-| `DIADI_CHAT_KEY` | for bringing people in from WhatsApp | Nothing is brought in: the picker says this Diadi has no key to keep messages with. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages are kept. |
+| `DIADI_CHAT_KEY` | for bringing people in from WhatsApp, and for choosing what a call keeps | Nothing is brought in: the picker says this Diadi has no key to keep messages with. No choice of what is kept is offered, and calls are recorded as before. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages or transcripts are kept. |
+| `DIADI_DEPLOYMENT` | no | Cloud Run's service name (`K_SERVICE`) says which deployment made a call's recording, and only that one deletes it by itself ([diadi-recording.md](diadi-recording.md)). Set it only if a service is renamed. |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
@@ -111,14 +112,14 @@ On every start the backend logs one warning per missing setting
   WhatsApp chat, never logged or shown to the other person, and deleted on
   opt-out and with the talk. The linked WhatsApp number runs on an
   unofficial client and can be banned; see [diadi-whatsapp.md](diadi-whatsapp.md).
-- MeetingBaas records every call (video and sound), has it transcribed and
-  holds both. A call can't start until both people agree to that, and Diadi
-  says it in the meeting for anyone else; see
-  [diadi-recording.md](diadi-recording.md), with what isn't covered. Diadi's
-  own server keeps no transcript: only the talk's details, its summary and
-  the follow-ups, until the talk is deleted. Deleting it deletes the recording
-  and transcript at MeetingBaas too; deleting an account doesn't. The AI providers receive the audio
-  to do their work.
+- MeetingBaas records and transcribes every call: the sound, or the picture
+  too, as chosen when it is set up. A call can't start until both people agree
+  to that, and Diadi says it in the meeting for anyone else. Diadi keeps an
+  encrypted copy of the transcript for the chosen time, and asks MeetingBaas to
+  delete what it holds (straight after copying for "Transcript only", else when
+  the days are up or the call is deleted). See
+  [diadi-recording.md](diadi-recording.md), with what isn't covered or
+  confirmed. The AI providers receive the audio to do their work.
 - Logs never hold what people say or a talk's goal. The bot logs spoken
   words only when an operator sets `SPEAKING_LOG_HEARD=1`, and never for a
   Diadi talk; entry messages are logged by length only.
@@ -177,9 +178,11 @@ Before the first deploy:
 5. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
    OpenAI, Deepgram and Cartesia.
 6. Check how long MeetingBaas keeps recordings and transcripts on our plan, and
-   each AI provider's data retention settings. Diadi tells people that
-   MeetingBaas deletes them on its own schedule, unless the call is deleted in
-   Diadi first, which deletes them too.
+   each AI provider's data retention settings. People choose 7, 30 or 90 days
+   or until they delete it, and are told MeetingBaas may delete sooner. Then
+   make one real "Transcript only" call, with video cards on if they will be,
+   and check that Diadi is heard, the transcript appears on the call's page and
+   MeetingBaas shows the files deleted.
 
 Deploy: merge a pull request from `staging` into `production`.
 The workflow builds and deploys both services.

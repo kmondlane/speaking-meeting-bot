@@ -67,6 +67,28 @@ class InterventionModality(str, Enum):
 # =============================================================================
 
 
+class RecordingChoice(BaseModel):
+    """What is recorded and kept for a call (core/recording_choice.py)."""
+
+    keep: Literal["transcript", "sound", "picture"] = Field(
+        default="transcript",
+        description="'transcript' alone, or the transcript with the sound, or with "
+        "the picture and sound",
+    )
+    days: Optional[Literal[7, 30, 90]] = Field(
+        default=30, description="Days it is kept; null means until you delete it"
+    )
+
+
+class RecordingTerms(BaseModel):
+    """A call's recording choice in words, for what people read and agree to."""
+
+    key: str = Field(..., description="Sent back with an agreement")
+    title: str
+    facts: List[str]
+    link_line: str
+
+
 class Participant(BaseModel):
     """A participant in a Diadi talk."""
 
@@ -85,6 +107,11 @@ class Participant(BaseModel):
             "When they agreed that the call is recorded and transcribed (ISO8601). "
             "A call can't start until both have"
         ),
+    )
+    recording_agreed_to: Optional[str] = Field(
+        None,
+        description="The recording choice and wording version they agreed to; "
+        "none on calls set up without a choice",
     )
 
 
@@ -287,6 +314,14 @@ class Talk(BaseModel):
         description="When it first started. None until then, and on older talks",
     )
     invite_token: str = Field(..., description="Token for partner invitation link")
+    recording: Optional[RecordingChoice] = Field(
+        None,
+        description="What is recorded and kept; none on calls set up before there "
+        "was a choice",
+    )
+    recording_terms: Optional[RecordingTerms] = Field(
+        None, description="Filled in when the call is read; never stored"
+    )
     bot_id: Optional[str] = Field(
         None, description="MeetingBaas bot ID when talk is active"
     )
@@ -470,6 +505,9 @@ class CreateTalkRequest(BaseModel):
         default=False,
         description="Skip partner consent for testing (creates talk in ready status)",
     )
+    recording: RecordingChoice = Field(
+        default_factory=RecordingChoice, description="What is recorded and kept"
+    )
     from_talk_id: Optional[str] = Field(
         None,
         max_length=64,
@@ -526,6 +564,11 @@ class ConsentRequest(BaseModel):
             "transcribed. Needed to accept"
         ),
     )
+    agreed_to: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The key of the recording terms they read (recording_terms.key)",
+    )
 
 
 class RecordingAgreementRequest(BaseModel):
@@ -535,6 +578,32 @@ class RecordingAgreementRequest(BaseModel):
     invite_token: Optional[str] = Field(
         None, description="For the invited partner: their invite token"
     )
+    agreed_to: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The key of the recording terms you read (recording_terms.key)",
+    )
+
+
+class TranscriptLine(BaseModel):
+    speaker: str = Field(..., description="The name the meeting showed, if any")
+    text: str
+
+
+class TranscriptResponse(BaseModel):
+    """The transcript Diadi kept of a call, for its two people."""
+
+    status: Literal["not_offered", "waiting", "kept", "deleted", "none"] = Field(
+        ..., description="'not_offered' on calls set up without a recording choice"
+    )
+    lines: List[TranscriptLine] = Field(default_factory=list)
+    delete_on: Optional[str] = Field(
+        None, description="When it is deleted; null means when the call is"
+    )
+
+
+class RecordingOptionsResponse(BaseModel):
+    offered: bool = Field(..., description="Whether a recording choice can be made")
 
 
 class RecordingAgreementResponse(BaseModel):
@@ -918,6 +987,7 @@ class TalkRequestListResponse(BaseModel):
 
 class FollowUpListResponse(BaseModel):
     talk_id: str
+    words_kept: bool = Field(False, description="Diadi keeps this call's transcript")
     ready: bool = Field(
         ..., description="False until the summary's agreements have been read in"
     )

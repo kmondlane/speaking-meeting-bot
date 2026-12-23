@@ -11,8 +11,9 @@ asks again, ever less often, and tells the person who deleted the call.
 
 A row holds the bot's id, who asked and when: nothing about the call.
 
-Only deleting a call does this. Deleting an account doesn't: the app says so
-(docs/diadi-recording.md).
+Deleting a call does this, and so does a call's recording choice once the
+transcript is copied or its days are up (core/kept_transcripts.py). Deleting
+an account doesn't by itself: the app says so (docs/diadi-recording.md).
 """
 
 from __future__ import annotations
@@ -52,9 +53,14 @@ async def ask(bot_id: str, session_id: Optional[str], account_id: Optional[str])
     it is deleted."""
     now = _now()
     db = get_db()
+    # Diadi may have asked already, for a call's recording choice: whoever
+    # now deletes the call is the one to tell.
     await db.execute(
-        "INSERT OR IGNORE INTO recording_deletions "
-        "(bot_id, session_id, account_id, asked_at, next_try_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO recording_deletions "
+        "(bot_id, session_id, account_id, asked_at, next_try_at) VALUES (?, ?, ?, ?, ?) "
+        "ON CONFLICT(bot_id) DO UPDATE SET "
+        "session_id = COALESCE(excluded.session_id, session_id), "
+        "account_id = COALESCE(excluded.account_id, account_id)",
         # The caller tries at once; the loop leaves it alone until then.
         (bot_id, session_id, account_id, now.isoformat(), (now + FIRST_RETRY).isoformat()),
     )

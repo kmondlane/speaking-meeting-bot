@@ -12,11 +12,14 @@ function LinkField({
   label,
   hint,
   url,
+  also,
   children,
 }: {
   label: string;
   hint: string;
   url: string;
+  /** A line copied after the link. */
+  also?: string;
   children?: React.ReactNode;
 }) {
   const id = React.useId();
@@ -25,7 +28,7 @@ function LinkField({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(also ? `${url}\n${also}` : url);
       setState("copied");
       setTimeout(() => setState("idle"), 2000);
     } catch {
@@ -69,7 +72,9 @@ function LinkField({
       </div>
       <p role="status" className={state === "failed" ? "text-sm text-destructive" : "sr-only"}>
         {state === "failed"
-          ? "Your browser didn't allow copying. The link is selected, so copy it from there."
+          ? `Your browser didn't allow copying. The link is selected, so copy it from there.${
+              also ? ` Send this with it: ${also}` : ""
+            }`
           : state === "copied"
             ? `${label} copied`
             : ""}
@@ -88,6 +93,7 @@ export function CallLinks({
   inviteToken,
   meetingUrl,
   platform,
+  linkLine,
 }: {
   partnerName: string;
   partnerAccepted: boolean;
@@ -95,6 +101,8 @@ export function CallLinks({
   inviteToken?: string;
   meetingUrl?: string;
   platform: Platform;
+  /** What whoever gets the meeting link should know; copied with it. */
+  linkLine?: string;
 }) {
   const meeting = meetingUrl && /^https?:\/\//i.test(meetingUrl) ? meetingUrl : undefined;
   if (!inviteToken && !meeting) return null;
@@ -119,8 +127,13 @@ export function CallLinks({
           label="Meeting link"
           hint={`Where you both talk, on ${PLATFORM_NAMES[platform]}. ${
             inviteToken ? `${partnerName} finds it on their invite too.` : "Diadi joins you there."
+          }${
+            linkLine
+              ? " Copying it adds a line about Diadi. Let Diadi in only when everyone there knows."
+              : ""
           }`}
           url={meeting}
+          also={linkLine}
         >
           <Button asChild variant="outline" className={ACTION}>
             <a href={meeting} target="_blank" rel="noopener noreferrer">

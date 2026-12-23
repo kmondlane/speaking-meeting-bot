@@ -5,7 +5,8 @@ accounts and sign-in links, the talk store and its SQLite database, the
 backup and restore, the websockets, balance tracking and the intervention
 engine. Only the calls that leave the server are replaced:
 
-- MeetingBaas: creating the meeting bot and asking it to leave.
+- MeetingBaas: creating the meeting bot, asking it to leave, what it says of
+  the bot afterwards, the transcript file, and deleting a recording.
 - The Pipecat bot process (speech-to-text, the voice, the model that
   talks). The browser test plays the bot over the real /pipecat websocket.
 - OpenAI, for reading an imported chat (core/chat_analysis.py): an answer that
@@ -612,6 +613,22 @@ def main() -> None:
 
     refused: set[str] = set()
 
+    def get_bot(bot_id: str, _api_key: str):
+        """A finished call with a made-up transcript."""
+        return 200, {
+            "status": "completed",
+            "transcription": f"https://standin.invalid/{bot_id}.json",
+        }
+
+    transcript = {
+        "result": {
+            "utterances": [
+                {"speaker": "Alice", "text": "Could we pick the date today?"},
+                {"speaker": "Bob", "text": "Yes, let's settle the second weekend."},
+            ]
+        }
+    }
+
     def delete_recording(bot_id: str, _api_key: str) -> int:
         """Refuses once for each bot: still being transcribed, as right after
         a real call."""
@@ -637,6 +654,8 @@ def main() -> None:
         patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True),
         patch("scripts.meetingbaas_api.send_chat_message", return_value=True),
         patch("scripts.meetingbaas_api.delete_recording", side_effect=delete_recording),
+        patch("scripts.meetingbaas_api.get_bot", side_effect=get_bot),
+        patch("scripts.meetingbaas_api.fetch_transcript", return_value=transcript),
     ]
     inbox_port = os.environ.get("STANDIN_EMAIL_PORT")
     if inbox_port:
@@ -662,6 +681,13 @@ def main() -> None:
     if os.environ.get("STANDIN_REREAD_SECONDS"):
         chat_analysis.REREAD_SECONDS = float(os.environ["STANDIN_REREAD_SECONDS"])
 
+    # Time shortcut: the transcript is copied seconds after the bot is sent,
+    # not a minute, and deleted at MeetingBaas seconds later, not five minutes.
+    from core import kept_transcripts
+
+    kept_transcripts.SHORTEST_WAIT = kept_transcripts.SETTLE = timedelta(seconds=2)
+    kept_transcripts.CHECK_SECONDS = 1.0
+
     from core import talk_coach
 
     talk_coach.client = SimpleNamespace(chat=SimpleNamespace(completions=_Coach()))
@@ -677,7 +703,11 @@ def main() -> None:
         from core.talk_store import get_talk_async
 
         talk = await get_talk_async(talk_id)
-        return {"client_id": talk.client_id if talk else None}
+        return {
+            "client_id": talk.client_id if talk else None,
+            # Whether MeetingBaas has been asked to delete its recording.
+            "deletion_asked": bool(talk) and talk.bot_id in refused,
+        }
 
     port = int(os.environ.get("PORT", "7014"))
     host = os.environ.get("STANDIN_HOST", "127.0.0.1")

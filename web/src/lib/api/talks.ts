@@ -11,12 +11,14 @@ import type {
   EndTalkResponse,
   ListTalksParams,
   PauseResumeResponse,
+  RecordingChoice,
   RecordingDeletions,
   StartTalkRequest,
   StartTalkResponse,
   Talk,
   TalkListResponse,
   TalkSummary,
+  TalkTranscript,
 } from "./types";
 
 const talkPath = (talkId: string, suffix = "") => `/talks/${encodeURIComponent(talkId)}${suffix}`;
@@ -44,10 +46,30 @@ export function recordConsent(talkId: string, data: ConsentRequest): Promise<Con
 }
 
 /** You agree the call is recorded and transcribed. The partner passes their invite token. */
-export function agreeToRecording(talkId: string, inviteToken?: string): Promise<void> {
+export function agreeToRecording(
+  talkId: string,
+  inviteToken?: string,
+  agreedTo?: string,
+): Promise<void> {
   return apiRequest<void>(talkPath(talkId, "/recording-agreement"), {
     method: "POST",
-    body: { agreed: true, invite_token: inviteToken },
+    body: { agreed: true, invite_token: inviteToken, agreed_to: agreedTo },
+  });
+}
+
+/** The creator changes what a call keeps, before it starts. */
+export function changeRecording(talkId: string, choice: RecordingChoice): Promise<Talk> {
+  return apiRequest<Talk>(talkPath(talkId, "/recording"), { method: "PUT", body: choice });
+}
+
+/** Whether this Diadi offers a choice of what a call keeps. */
+export function getRecordingOptions(): Promise<{ offered: boolean }> {
+  return apiRequest<{ offered: boolean }>("/me/recording-options");
+}
+
+export function getTranscript(talkId: string, inviteToken?: string): Promise<TalkTranscript> {
+  return apiRequest<TalkTranscript>(talkPath(talkId, "/transcript"), {
+    query: { invite_token: inviteToken },
   });
 }
 
