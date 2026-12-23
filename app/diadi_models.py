@@ -721,11 +721,12 @@ class EndTalkResponse(BaseModel):
 class DeleteTalkResponse(BaseModel):
     """What became of a deleted call's recording at MeetingBaas."""
 
-    recording: Literal["deleted", "waiting", "not_found"] = Field(
+    recording: Literal["deleted", "waiting", "not_found", "not_asked"] = Field(
         ...,
         description="'deleted' once MeetingBaas confirms; 'waiting' when it hasn't "
         "yet and Diadi keeps asking; 'not_found' when it has no such recording, "
-        "which Diadi doesn't take as confirmed",
+        "which Diadi doesn't take as confirmed; 'not_asked' when this copy of "
+        "Diadi has no record of making it, so it didn't ask",
     )
 
 
