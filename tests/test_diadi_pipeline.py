@@ -68,6 +68,11 @@ class RunningPipelineTest(unittest.TestCase):
             ["before", "Bob, we haven't heard from you yet.", "after"],
         )
 
+    def test_a_diadi_pipeline_asks_before_it_ends_on_silence(self):
+        from tests.diadi_bot_side import bot_idle_timeouts_before_it_ends
+
+        self.assertEqual(bot_idle_timeouts_before_it_ends(), [0.3, 0.3, 0.3])
+
 
 class TimeUpTest(unittest.IsolatedAsyncioTestCase):
     async def test_timer_ends_the_talk_when_time_runs_out(self):
@@ -90,7 +95,9 @@ class TimeUpTest(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
-    async def _spoken(self, modality, interrupt_authority=True, kind=None):
+    async def _spoken(
+        self, modality, interrupt_authority=True, kind=None, metadata=None
+    ):
         from types import SimpleNamespace
         from unittest.mock import patch
 
@@ -106,7 +113,7 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
         intervention = SimpleNamespace(
             modality=modality, message="Bob, your turn.",
             type=kind or InterventionType.BALANCE,
-            metadata={},
+            metadata=metadata or {},
         )
         with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
             await speak_intervention(talk, intervention)
@@ -119,6 +126,15 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
         notify.assert_awaited_once_with(
             "client-1", {"action": "speak", "text": "Bob, your turn.", "wait": True}
         )
+
+    async def test_the_bot_is_told_when_the_line_asks_for_a_break(self):
+        from core import referee
+        from core.intervention_engine import InterventionModality
+
+        notify = await self._spoken(
+            InterventionModality.VOICE, metadata={"step": referee.BREAK}
+        )
+        self.assertTrue(notify.await_args.args[1]["break"])
 
     async def test_visual_interventions_stay_on_screen(self):
         from core.intervention_engine import InterventionModality

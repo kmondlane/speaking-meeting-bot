@@ -233,6 +233,14 @@ class InterventionEngine:
     # Speaking into a pause (pause_tick). This is how long nobody, the
     # facilitator included, has to have spoken before it says something.
     PAUSE_BEFORE_SPEAKING = timedelta(seconds=30)
+    # Longer after something hard: a line the referee flagged, or a long turn.
+    PAUSE_AFTER_HARD = timedelta(seconds=60)
+    # A quiet that starts this soon after a flagged line follows from it.
+    FLAGGED_RECENTLY = timedelta(seconds=60)
+    # Seconds one person talks on to make a long turn, and the longest breath
+    # that doesn't end it.
+    LONG_TURN_SECS = 45.0
+    TURN_BREATH_SECS = 3.0
     # It fills some pauses, not all of them: this long between two...
     PAUSE_PROMPT_GAP = {LEAD: timedelta(minutes=2), BACKGROUND: timedelta(minutes=5)}
     # ...and after this many that nobody answered it stays quiet until
@@ -241,7 +249,7 @@ class InterventionEngine:
     # Seconds of talk that count as an answer, and that show a break the
     # facilitator suggested is over (or was never taken).
     PAUSE_ANSWER_SECS = 2.0
-    BREAK_OVER_SECS = 30.0
+    BREAK_OVER_SECS = referee.BREAK_OVER_SECS
 
     # Time warning thresholds
     TIME_WARNING_5_MIN = timedelta(minutes=5)
@@ -298,6 +306,10 @@ class InterventionEngine:
         self.talk_since_pause_prompt = 0.0
         self.on_break = False
         self.talk_since_break = 0.0
+        # The run of talk now or last heard, and whose it is.
+        self.turn_secs = 0.0
+        self.turn_quiet = 0.0
+        self.turn_of: Optional[str] = None
         self.resumed_at: Optional[datetime] = None
 
         # The opening round, when it leads: None until the greeting is over.
@@ -844,6 +856,7 @@ class InterventionEngine:
         someone_speaking: bool,
         bot_speaking: bool,
         last_heard_at: Optional[datetime],
+        speaker: Optional[str] = None,
     ) -> bool:
         """Whether to say something into a long pause now, asked every second.
 
@@ -859,6 +872,13 @@ class InterventionEngine:
         if not self.silence_detection:
             return False
         if someone_speaking:
+            if self.turn_quiet > self.TURN_BREATH_SECS or (
+                speaker and self.turn_of and speaker != self.turn_of
+            ):
+                self.turn_secs = 0.0
+            self.turn_secs += seconds
+            self.turn_quiet = 0.0
+            self.turn_of = speaker or self.turn_of
             self.someone_has_spoken = True
             self.talk_since_pause_prompt += seconds
             if self.talk_since_pause_prompt >= self.PAUSE_ANSWER_SECS:
@@ -867,6 +887,7 @@ class InterventionEngine:
                 self.talk_since_break += seconds
                 self.on_break = self.talk_since_break < self.BREAK_OVER_SECS
             return False
+        self.turn_quiet += seconds
         if bot_speaking or not self.bot_has_greeted or not self.someone_has_spoken:
             return False
         if self.on_break or self.emotional_disclosure or self.repair_in_progress:
@@ -878,7 +899,16 @@ class InterventionEngine:
         heard = [
             at for at in (last_heard_at, self.resumed_at, self.last_voice_prompt) if at
         ]
-        if not heard or now - max(heard) <= self.PAUSE_BEFORE_SPEAKING:
+        if not heard:
+            return False
+        quiet_since = max(heard)
+        wait = self.PAUSE_BEFORE_SPEAKING
+        if self.turn_secs >= self.LONG_TURN_SECS or (
+            self.last_conduct_at
+            and quiet_since - self.last_conduct_at <= self.FLAGGED_RECENTLY
+        ):
+            wait = self.PAUSE_AFTER_HARD
+        if now - quiet_since <= wait:
             return False
         activity = LEAD if self.leads else BACKGROUND
         if self.pauses_unanswered >= self.PAUSE_MAX_UNANSWERED[activity]:

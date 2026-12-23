@@ -130,6 +130,7 @@ async def launch_bot(
     allow_forward: bool = True,
     persona_extras: Dict[str, Any] | None = None,
     voice_id: str | None = None,
+    silence_timeout: int | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
 
@@ -138,7 +139,8 @@ async def launch_bot(
     bot must run here rather than on the meeting's owner pod. persona_extras
     are merged into the persona dict the Pipecat child receives. voice_id is
     the Cartesia voice chosen for this call, in place of the persona's own; it
-    goes through the same check and fallback.
+    goes through the same check and fallback. silence_timeout is how long
+    Diadi's bot stays in a silent call; POST /bots leaves MeetingBaas's default.
     """
     # Validate required parameters
     if not request.meeting_url:
@@ -681,6 +683,7 @@ async def launch_bot(
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
             camera_page_url=camera_page_url,
+            silence_timeout=silence_timeout,
         )
 
     try:

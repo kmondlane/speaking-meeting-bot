@@ -133,6 +133,32 @@ def bot_pipeline_words_through_pause() -> list:
     return json.loads(_run(_RUN_PIPELINE, ""))
 
 
+_RUN_IDLE = """
+import asyncio, json
+from scripts import meetingbaas as m
+
+m.IDLE_TIMEOUT_SECS = 0.3
+asked = []
+
+class Idle:
+    def should_end(self, idle_secs):
+        asked.append(idle_secs)
+        return len(asked) == 3
+
+async def run():
+    worker, runner = await m.build_pipeline_runner(m.Pipeline([]), Idle())
+    await asyncio.wait_for(runner.run(), timeout=15)
+    print(json.dumps(asked))
+
+asyncio.run(run())
+"""
+
+
+def bot_idle_timeouts_before_it_ends() -> list:
+    """The idle timeouts a running Diadi pipeline asks about before it ends."""
+    return json.loads(_run(_RUN_IDLE, ""))
+
+
 _RUN_TURNS = """
 import asyncio, json, sys
 from types import SimpleNamespace
