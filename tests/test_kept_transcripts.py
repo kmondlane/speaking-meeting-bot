@@ -328,6 +328,21 @@ async def test_nothing_to_copy_is_settled_about_a_day_after(meetingbaas):
 
 
 @pytest.mark.asyncio
+async def test_failures_dont_count_as_nothing_to_copy(meetingbaas):
+    """After an outage the first answer may be "still transcribing"."""
+    await _keep()
+    meetingbaas.get.return_value = (503, None)
+    for _ in range(kept_transcripts.ENOUGH_TRIES + 1):
+        await _due(created_at=_ago(days=2))
+    meetingbaas.get.return_value = (200, {"status": "transcribing"})
+    for _ in range(kept_transcripts.ENOUGH_TRIES - 1):
+        await _due()
+        meetingbaas.delete.assert_not_called()
+    await _due()
+    meetingbaas.delete.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_without_meetingbaas_key_nothing_counts_as_a_try(
     meetingbaas, monkeypatch
 ):
