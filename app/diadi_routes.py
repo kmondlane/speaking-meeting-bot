@@ -8,7 +8,7 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     CheckIn,
@@ -88,7 +88,12 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     stored_partners as _stored,
     talk_record as _talk_record,
 )
-from app.services.talk_service import talk_service
+from app.services.talk_service import (
+    ALREADY_STARTING,
+    deleting,
+    is_starting,
+    talk_service,
+)
 from core import call_summary, kept_transcripts, recording_choice, stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
@@ -1610,6 +1615,14 @@ async def get_partner(partner_id: str, client_request: Request):
     raise HTTPException(status_code=404, detail="Partner not found")
 
 
+async def _not_while_starting(talk_id: str):
+    """A delete waits for a start to finish, and no start begins during it."""
+    if is_starting(talk_id):
+        raise HTTPException(status_code=409, detail=ALREADY_STARTING)
+    with deleting(talk_id):
+        yield
+
+
 @router.delete(
     "/talks/{talk_id}",
     tags=["talks"],
@@ -1620,6 +1633,7 @@ async def get_partner(partner_id: str, client_request: Request):
         404: {"description": "Talk not found"},
         409: {"description": "End the talk first"},
     },
+    dependencies=[Depends(_not_while_starting)],
 )
 async def delete_talk(talk_id: str, client_request: Request):
     """Delete a talk and everything Diadi kept from it: summary, follow-ups,

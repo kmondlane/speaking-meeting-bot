@@ -32,6 +32,7 @@ from app.diadi_models import (
     VerifyRequest,
 )
 from app.diadi_routes import _app_url, _me, _role_of
+from app.services.talk_service import ALREADY_STARTING, deleting, is_starting
 from core.diadi_env import client_ip, is_development
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
@@ -368,28 +369,12 @@ async def recordings_of_my_calls(client_request: Request):
     return AccountRecordingsResponse(not_asked=not_asked)
 
 
-@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_my_account(client_request: Request, response: Response):
-    """Delete the account and what's yours in Diadi: every talk you started
-    (with its summary, notes and check-ins, and MeetingBaas is asked to delete
-    its recording and transcript; see kept_transcripts.recordings_of) and, on
-    talks you were invited to, your private preparation, check-ins, email address, WhatsApp number
-    and 'Remember our talks'.
-    Your partner keeps their side of those talks and the notes you both
-    wrote. It can't be undone."""
+async def _forget_calls(talks: list, mine: set, account_id: str) -> None:
+    """Deleting an account: forget the calls it started (mine) and take what is
+    theirs off the calls they were invited to."""
     from core import kept_transcripts, recording_deletion
-    from core.database import delete_account, delete_private_prep
     from core.talk_store import forget_talk, update_talk
 
-    session_id, account_id = _me(client_request)
-    if not account_id:
-        raise HTTPException(status_code=401, detail="Sign in first")
-
-    talks, started, sessions = await _calls_of(account_id, session_id)
-    if any(t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) for t in started):
-        raise HTTPException(status_code=409, detail="End your call in progress first")
-
-    mine = {t.id for t in started}
     for talk in talks:
         if talk.id in mine:
             ask, _left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)
@@ -410,6 +395,32 @@ async def delete_my_account(client_request: Request, response: Response):
             from app.services import whatsapp_service
 
             await whatsapp_service.safely(whatsapp_service.opt_out(talk, "invitee"))
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_account(client_request: Request, response: Response):
+    """Delete the account and what's yours in Diadi: every talk you started
+    (with its summary, notes and check-ins, and MeetingBaas is asked to delete
+    its recording and transcript; see kept_transcripts.recordings_of) and, on
+    talks you were invited to, your private preparation, check-ins, email address, WhatsApp number
+    and 'Remember our talks'.
+    Your partner keeps their side of those talks and the notes you both
+    wrote. It can't be undone."""
+    from core.database import delete_account, delete_private_prep
+
+    session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+
+    talks, started, sessions = await _calls_of(account_id, session_id)
+    if any(t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) for t in started):
+        raise HTTPException(status_code=409, detail="End your call in progress first")
+    mine = {t.id for t in started}
+    if any(is_starting(talk_id) for talk_id in mine):
+        raise HTTPException(status_code=409, detail=ALREADY_STARTING)
+
+    with deleting(*mine):
+        await _forget_calls(talks, mine, account_id)
     await delete_private_prep(f"account:{account_id}")
     from core.database import delete_partners_of
 

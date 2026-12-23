@@ -7,10 +7,11 @@ import asyncio
 import hmac
 import json
 from collections import Counter
+from contextlib import contextmanager
 import secrets
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
@@ -86,6 +87,29 @@ ALREADY_STARTING = "This call is already starting. Give it a moment"
 # Calls being started: no second start, and their recording choice can no
 # longer change.
 _STARTING: set = set()
+BEING_DELETED = "This call is being deleted"
+# How many requests are deleting each call: none of those may start, or a bot
+# would join a call that is gone.
+_DELETING: Dict[str, int] = {}
+
+
+def is_starting(talk_id: str) -> bool:
+    return talk_id in _STARTING
+
+
+@contextmanager
+def deleting(*talk_ids: str) -> Iterator[None]:
+    """Keep these calls from starting while they are deleted. Check
+    is_starting first, with no await in between."""
+    for talk_id in talk_ids:
+        _DELETING[talk_id] = _DELETING.get(talk_id, 0) + 1
+    try:
+        yield
+    finally:
+        for talk_id in talk_ids:
+            _DELETING[talk_id] -= 1
+            if not _DELETING[talk_id]:
+                del _DELETING[talk_id]
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 
 
@@ -511,6 +535,8 @@ class TalkService:
         # read, with no await between the check and the add.
         if talk_id in _STARTING:
             raise ValueError(ALREADY_STARTING)
+        if talk_id in _DELETING:
+            raise ValueError(BEING_DELETED)
         _STARTING.add(talk_id)
         try:
             talk = await store_get_talk_async(talk_id)

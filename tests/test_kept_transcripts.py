@@ -159,6 +159,12 @@ async def _start(browser, talk):
 # --- one bot for each call ---
 
 
+async def _sign_in(browser):
+    asked = await browser.post("/auth/sign-in", json={"email": "alice@example.com"})
+    token = asked.json()["dev_link"].split("token=")[1].split("&")[0]
+    assert (await browser.post("/auth/verify", json={"token": token})).status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_two_starts_at_once_send_one_bot(app, create_bot):
     async with _browser(app) as alice, _browser(app) as bob:
@@ -181,6 +187,32 @@ async def test_a_failed_start_can_be_tried_again(app, create_bot, failure):
         assert (await _start(alice, talk)).status_code == 500
         again = await _start(alice, talk)
     assert again.status_code == 200, again.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", ["/talks/{}", "/auth/me"])
+async def test_nothing_is_deleted_while_a_call_starts(app, create_bot, url):
+    async with _browser(app) as alice, _browser(app) as bob:
+        if url == "/auth/me":
+            await _sign_in(alice)
+        talk = await _set_up(alice)
+        await _agree_both(alice, bob, talk)
+        url = url.format(talk["id"])
+        with talk_service.deleting(talk["id"]):
+            refused = await _start(alice, talk)
+        assert refused.json()["detail"] == talk_service.BEING_DELETED
+        create_bot.assert_not_called()
+
+        talk_service._STARTING.add(talk["id"])
+        try:
+            refused = await alice.delete(url)
+        finally:
+            talk_service._STARTING.discard(talk["id"])
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == talk_service.ALREADY_STARTING
+        assert (await alice.get(f"/talks/{talk['id']}")).status_code == 200
+        assert (await alice.delete(url)).status_code in (200, 204)
+    assert not talk_service._DELETING
 
 
 # --- what is never touched ---
