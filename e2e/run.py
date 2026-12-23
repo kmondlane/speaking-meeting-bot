@@ -106,6 +106,9 @@ class Server:
     def _env(self, data: str) -> dict:
         env = dict(
             DIADI_ENV=MODE,
+            # The same name after every restart, so the walk's own calls are
+            # still its own to delete (core/recording_deletion.py).
+            DIADI_DEPLOYMENT="e2e",
             DIADI_DB_PATH=f"{data}/diadi.db",
             DIADI_DB_BACKUP_PATH=f"{self.backup_dir}/diadi.db",
             DIADI_DB_BACKUP_INTERVAL="5",

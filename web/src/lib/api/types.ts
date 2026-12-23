@@ -195,7 +195,7 @@ export interface PauseResumeResponse {
 
 /** What became of a deleted call's recording at MeetingBaas. */
 export interface DeleteTalkResponse {
-  recording: "deleted" | "waiting" | "not_found";
+  recording: "deleted" | "waiting" | "not_found" | "not_asked";
 }
 
 /** Recordings of calls you deleted that MeetingBaas hasn't confirmed deleting. */
