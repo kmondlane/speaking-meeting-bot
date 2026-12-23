@@ -261,8 +261,11 @@ function CallsTogether({ partner, latestTalk }: { partner: PartnerDetail; latest
   const [all, setAll] = React.useState(false);
   const shown = all ? talks : talks.slice(0, TALKS_SHOWN);
   const open = talks.reduce((sum, t) => sum + t.open_follow_ups, 0);
+  // Only calls that took place count; the list below also has planned and
+  // declined ones.
+  const held = partner.talk_count;
   const summary = [
-    `${talks.length} ${talks.length === 1 ? "call" : "calls"}`,
+    held > 0 ? `${held} ${held === 1 ? "call" : "calls"}` : "None held yet",
     open > 0 ? `${open} to follow up` : null,
     unread > 0 ? `${unread} new ${unread === 1 ? "note" : "notes"}` : null,
   ]

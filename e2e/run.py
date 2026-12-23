@@ -867,6 +867,11 @@ async def make_talk(
         try:
             await tab.goto(state["invite_link"])
             await expect(shown(tab.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
+            # A call that is only set up isn't counted on Bob's page.
+            await tab.goto(f"{WEB}/partners")
+            await open_person(tab, "Bob")
+            calls = tab.get_by_role("region", name="Calls together", exact=True)
+            await expect(calls.locator("summary").first).to_contain_text("None held yet", timeout=WAIT)
         finally:
             await tab.close()
 
@@ -2433,6 +2438,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         walk.pages.pop("alice-home", None)
         await home.close()
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
+        await unfold(alice, "WhatsApp history")
         await chat.get_by_role("link", name=re.compile("Chat history")).click()
         await alice.wait_for_url("**/history", timeout=WAIT)
         whatsapp = alice.get_by_role("region", name="WhatsApp")
