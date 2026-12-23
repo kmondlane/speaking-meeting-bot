@@ -74,6 +74,36 @@ class WhenTest(unittest.TestCase):
         call.run(10, talking=True)
         self.assertEqual(call.run(60), [46])
 
+    def test_it_waits_longer_after_a_flagged_line(self):
+        call = self.call()
+        call.run(10, talking=True)
+        call.engine.on_conduct("insult", "a")
+        call.run(5, bot=True)
+        self.assertEqual(call.run(70), [61])
+        # Once they have talked on well past it, the usual wait is back.
+        call.run(90, talking=True)
+        call.run(2)
+        call.run(10, talking=True)
+        call.run(30)
+        call.engine.last_pause_prompt = None
+        call.run(5, talking=True)
+        self.assertEqual(call.run(40), [31])
+
+    def test_it_waits_longer_after_a_long_turn(self):
+        call = self.call()
+        for _ in range(5):
+            call.run(10, talking=True)
+            call.run(2)
+        self.assertEqual(call.run(70), [59])
+
+    def test_two_people_taking_turns_is_not_a_long_turn(self):
+        call = self.call()
+        for second in range(60):
+            call.now += timedelta(seconds=1)
+            call.engine.pause_tick(1.0, True, False, call.now, "ab"[second // 20 % 2])
+            call.heard_at = call.now
+        self.assertEqual(call.run(40), [31])
+
     def test_its_own_voice_counts_as_someone_talking(self):
         call = self.call()
         call.run(10, talking=True)
@@ -210,6 +240,10 @@ class WhatTest(unittest.TestCase):
             "Can we have a moment?",
             "Just a minute, I'll find it.",
             "Hang on.",
+            "I'm trying to work out where to start.",
+            "I am just trying to figure out how to say this.",
+            "I don’t know how to put it.",
+            "I'm trying to find the words.",
         ):
             self.assertTrue(pause_prompt.asked_for_time(line), line)
         for line in (
@@ -217,6 +251,9 @@ class WhatTest(unittest.TestCase):
             "It was a good second date.",
             "You never have time for me.",
             "I think we should go in June.",
+            "I'm trying to work out the rota.",
+            "You don't know how to say sorry.",
+            "I don't know where to start with the garden, honestly we could begin anywhere.",
         ):
             self.assertFalse(pause_prompt.asked_for_time(line), line)
 

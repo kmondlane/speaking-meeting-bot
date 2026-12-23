@@ -495,6 +495,7 @@ class TalkService:
             voice_id=CHOICES[talk.facilitator.voice.value]
             if talk.facilitator.voice
             else None,
+            silence_timeout=referee.BREAK_WAIT_SECS,
         )
         if isinstance(result, JSONResponse):
             try:

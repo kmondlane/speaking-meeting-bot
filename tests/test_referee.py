@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from core import referee
+from core import referee, stage
 from core.intervention_engine import (
     InterventionEngine,
     InterventionModality,
     InterventionType,
 )
+from core.speaker_match import VoiceNames
 
 
 def engine(activity="lead", started_secs_ago=5, **config):
@@ -358,8 +359,17 @@ class CheckerTest(unittest.IsolatedAsyncioTestCase):
 
         emitter = SimpleNamespace(emit=AsyncMock())
         needs = []
+        voices = SimpleNamespace(
+            shown=lambda name: None,
+            learn=lambda words, name: None,
+            agreed=lambda words, name: name,
+        )
         processor = ConductProcessor(
-            emitter, ask, speaker_of=lambda: "Ana Lopez", remember_need=needs.append
+            emitter,
+            ask,
+            speaker_of=lambda: "Ana Lopez",
+            remember_need=needs.append,
+            voices=voices,
         )
         processor.push_frame = AsyncMock()
         frame = TranscriptionFrame("you're an idiot, Ben", "user", "now")
@@ -374,6 +384,135 @@ class CheckerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(needs, ["want to be heard"])
         processor.push_frame.assert_awaited_once()
         await processor.cleanup()
+
+
+def line(voice, seconds=4.0, words=6):
+    """A finished line's words: (voice label, start, end)."""
+    each = seconds / words
+    return [(voice, i * each, (i + 1) * each) for i in range(words)]
+
+
+class VoiceNamesTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.voices = VoiceNames(clock=lambda: self.now)
+
+    def show(self, name, seconds):
+        for _ in range(int(seconds * 4)):
+            self.now += 0.25
+            self.voices.shown(name)
+
+    def said(self, voice, name, seconds=4.0, then=None):
+        """A line, the meeting showing ``name`` through it, then ``then``."""
+        self.show(None, 4)
+        self.show(name, seconds)
+        arrives = name
+        if then:
+            self.show(then, 0.5)
+            arrives = then
+        words = line(voice, seconds)
+        self.voices.learn(words, arrives)
+        return self.voices.agreed(words, arrives)
+
+    def learnt(self):
+        for _ in range(3):
+            self.said("0", "Ana")
+            self.said("1", "Ben")
+
+    def test_no_name_until_both_voices_are_known(self):
+        for _ in range(3):
+            self.assertIsNone(self.said("0", "Ana"))
+        self.assertIsNone(self.said("1", "Ben"))
+        self.assertIsNone(self.said("1", "Ben"))
+        self.assertEqual(self.said("1", "Ben"), "Ben")
+        self.assertEqual(self.said("0", "Ana"), "Ana")
+
+    def test_the_answerer_already_speaking_is_not_named(self):
+        self.learnt()
+        self.assertIsNone(self.said("0", "Ana", then="Ben"))
+        self.assertIsNone(self.voices.agreed(line("1", 1.0), "Ana"))
+
+    def test_back_and_forth_never_learns_the_names_swapped(self):
+        for _ in range(10):
+            self.said("0", "Ana", then="Ben")
+            self.said("1", "Ben", then="Ana")
+        self.assertIsNone(self.voices.agreed(line("0"), "Ben"))
+        self.assertIsNone(self.voices.agreed(line("1"), "Ana"))
+
+    def test_both_voices_showing_one_name_name_nobody(self):
+        for _ in range(4):
+            self.said("0", "Ana")
+            self.said("1", "Ana")
+        self.assertIsNone(self.voices.agreed(line("0"), "Ana"))
+
+    def test_a_short_line_teaches_nothing(self):
+        for _ in range(4):
+            self.said("0", "Ana", seconds=2.0)
+            self.said("1", "Ben", seconds=2.0)
+        self.assertIsNone(self.voices.agreed(line("0"), "Ana"))
+
+    def test_no_labels_or_a_split_line_has_no_name(self):
+        self.learnt()
+        self.assertIsNone(self.voices.agreed([], "Ana"))
+        self.assertIsNone(self.voices.agreed(line(None), "Ana"))
+        split = line("0", words=3) + line("1", words=2)
+        self.assertIsNone(self.voices.agreed(split, "Ana"))
+        self.assertIsNone(self.voices.agreed(line("0"), None))
+
+
+class BreakTest(unittest.TestCase):
+    def test_only_a_break_outlasts_the_idle_timeout(self):
+        from scripts.diadi_pipeline import BreakIdle, FacilitationState
+
+        now = [0.0]
+        state = FacilitationState()
+        idle = BreakIdle(state, clock=lambda: now[0])
+
+        def quiet():
+            now[0] += 300.0
+            return idle.should_end(300.0)
+
+        # Nobody there: it ends as before.
+        self.assertTrue(quiet())
+        state.paused = True
+        self.assertEqual([quiet() for _ in range(5)], [False] * 4 + [True])
+        # Someone spoke in between: the wait starts again.
+        now[0] += 1000.0
+        self.assertFalse(quiet())
+
+    def test_resuming_by_button_starts_the_silence_again(self):
+        from scripts.diadi_pipeline import BreakIdle, FacilitationState
+
+        now = [0.0]
+        state = FacilitationState(paused=True)
+        idle = BreakIdle(state, clock=lambda: now[0])
+
+        def quiet_at(secs):
+            now[0] = secs
+            return idle.should_end(300.0)
+
+        self.assertEqual([quiet_at(t) for t in (300.0, 600.0, 900.0)], [False] * 3)
+        state.resume(1190.0)
+        self.assertFalse(quiet_at(1200.0))
+        self.assertTrue(quiet_at(1500.0))
+
+    def test_talking_on_ends_a_break_nobody_took(self):
+        from scripts.diadi_pipeline import FacilitationState
+
+        state = FacilitationState(break_asked=True)
+        state.talked(20)
+        self.assertTrue(state.on_break)
+        state.talked(15)
+        self.assertFalse(state.on_break)
+
+    def test_the_break_lines_say_how_long(self):
+        self.assertEqual(
+            (referee.BREAK_WAIT_SECS, referee.BREAK_WAIT_WORDS),
+            (1500, "twenty-five minutes"),
+        )
+        self.assertIn("twenty-five minutes", referee.line_for(referee.BREAK, "insult"))
+        for kind in ("break_step", "break"):
+            self.assertIn("twenty-five minutes", stage.CARDS[kind].body)
 
 
 class GateTest(unittest.IsolatedAsyncioTestCase):
