@@ -50,7 +50,10 @@ An urgent fix takes the same route.
 Set by the deploy (no action needed): `DIADI_ENV=production`,
 `BOT_API_ENABLED=false`, `DIADI_COOKIE_SAMESITE=lax`,
 `DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
-`DIADI_APP_URL` (the web app's address unless you set your own).
+`DIADI_APP_URL` (the web app's address unless you set your own),
+`DIADI_DELETE_OLD_RECORDINGS=on` (production only: calls with no record of who
+made their recording are production's own, so deleting one deletes its
+recording; see [diadi-recording.md](diadi-recording.md)).
 
 Secrets in Secret Manager:
 

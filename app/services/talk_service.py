@@ -21,7 +21,7 @@ from app.diadi_models import (
     Talk,
     TalkStatus,
 )
-from core import referee
+from core import recording_deletion, referee
 from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
     close_event_connections,
@@ -505,6 +505,8 @@ class TalkService:
             raise RuntimeError(message)
 
         meetingbaas_bot_id = result.bot_id
+        # Only the deployment that made a bot may delete its recording.
+        await recording_deletion.note_made(meetingbaas_bot_id)
         client_id = _live_client_id(meetingbaas_bot_id)
         logger.info(
             f"Talk {talk_id}: MeetingBaas bot {meetingbaas_bot_id}, client {client_id}"

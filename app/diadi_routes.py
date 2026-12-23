@@ -1463,7 +1463,8 @@ async def delete_talk(talk_id: str, client_request: Request):
 
     The recording and transcript at MeetingBaas are deleted too. When
     MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
-    keeps asking (core/recording_deletion.py)."""
+    keeps asking (core/recording_deletion.py). A recording another deployment
+    made isn't asked for: the answer is 'not_asked'."""
     from core import recording_deletion
     from core.talk_store import forget_talk, get_talk_async
 

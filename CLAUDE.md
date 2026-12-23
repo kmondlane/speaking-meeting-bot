@@ -277,7 +277,7 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 1. Create talk with partner info, goal, and facilitator persona
 2. System generates invite link with token
 3. Partner accepts/declines via consent endpoint
-4. Both parties consent → status changes to "ready". MeetingBaas records and transcribes every call, so both must also agree to that (`recording_agreed_at`) or `/start` is refused; never write that calls aren't recorded (`docs/diadi-recording.md`). Deleting a call also deletes its recording there, retried until confirmed (`core/recording_deletion.py`); deleting an account doesn't
+4. Both parties consent → status changes to "ready". MeetingBaas records and transcribes every call, so both must also agree to that (`recording_agreed_at`) or `/start` is refused; never write that calls aren't recorded (`docs/diadi-recording.md`). Deleting a call also deletes its recording there, retried until confirmed (`core/recording_deletion.py`); deleting an account doesn't. Only the deployment that made a bot (`core/diadi_env.py:deployment()`) asks for its recording to be deleted, because a copied database runs elsewhere on the same MeetingBaas key; `DIADI_DELETE_OLD_RECORDINGS=on`, for bots with no maker written down, is set in the production deploy files only
 5. Talk starts → bot joins meeting, timer/balance tracker/intervention engine start
 6. Pause/Resume available during talk (kill switch)
 7. End talk → captures metrics → cleanup (bot leave, WS close, process kill) → generates summary
@@ -339,6 +339,8 @@ Required:
 Optional:
 - `BASE_URL` - WebSocket base URL for MeetingBaas bot callbacks (set to Cloudflare tunnel URL for local dev, production domain for deploy). **Bot will join but not speak if this is stale.**
 - `DIADI_DB_PATH` - SQLite database path (default: `diadi.db`)
+- `DIADI_DEPLOYMENT` - Names this copy of Diadi (default: Cloud Run's `K_SERVICE`, else the host name). Recordings are deleted only by the copy that made them; see `docs/diadi-recording.md`.
+- `DIADI_DELETE_OLD_RECORDINGS` - `on` also deletes recordings with no maker written down. Production only; never set it on a copy of production's data.
 - `DIADI_ENV` - Environment mode (default: `development`). Controls cookie security and log format: `development` = colored text logs, `production` = JSON structured logs for Cloud Run.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
