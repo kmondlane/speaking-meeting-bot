@@ -374,6 +374,15 @@ def _calls_only(e: Evidence, why: str) -> Standing:
     return Standing(HealthStatus.TOO_EARLY, lead, reasons + [Reason("chat", "info", why)])
 
 
+def enough_to_say(times: Iterable[datetime]) -> bool:
+    """Whether there is enough chat to say anything about the two from it: the
+    one bar, for the status and for what the read found
+    (core/chat_analysis.py). `times` is when each message was, counted once."""
+    times = list(times)
+    days = {when.date() for when in times}
+    return len(times) >= MIN_MESSAGES and len(days) >= MIN_DAYS
+
+
 def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     """The status, its one-line reason and the signs behind it."""
     now = now or datetime.now(timezone.utc)
@@ -385,8 +394,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
         return _calls_only(
             e, "No chat brought in and fewer than two finished calls, so nothing to go on yet."
         )
-    days_in_touch = {when.date() for when, _ in e.times}
-    if len(e.times) < MIN_MESSAGES or len(days_in_touch) < MIN_DAYS:
+    if not enough_to_say(when for when, _ in e.times):
         count = len(e.times)
         said = "1 message" if count == 1 else f"{count} messages"
         return _calls_only(e, f"Only {said} so far, which is too little to say.")

@@ -163,6 +163,12 @@ FastAPI Server (app/main.py:7014)
 │   └── always under the lead card, with "Add goal": kept goals (private until
 │       brought into a call), goals in a planned call, Diadi's suggestion.
 │       e2e/run.py checks it; don't make it conditional on having a goal
+├── One bar for "enough" (core/health.py:enough_to_say, 12 messages on 3 days)
+│   └── below it no status from the chat, and the read's insight, focus,
+│       summary, next steps, goal, moments and relationship guess are held back
+│       on the way out (core/chat_analysis.py:_held_back). The chat is still
+│       read: only that notices someone at risk. message_times counts each
+│       message once
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough

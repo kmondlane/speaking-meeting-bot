@@ -178,7 +178,10 @@ function readLine(person: WhatsAppImportItem): string | null {
     case "reading":
       return "Diadi is reading the chat…";
     case "ready":
-      return "Read. What Diadi noticed is on their page.";
+      // Under 12 messages there's nothing Diadi says it noticed.
+      return person.messages < 12
+        ? "Read. It's early to say much yet."
+        : "Read. What Diadi noticed is on their page.";
     case "failed":
       return "Diadi couldn't read the chat just now. It tries again when you open their page.";
     case "too_few":

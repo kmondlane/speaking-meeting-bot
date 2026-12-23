@@ -148,8 +148,7 @@ class _ChatRead:
                 "context": "Family. We plan Sundays with the kids together.",
                 "cites": first,
             },
-            # Messages to send next. The read drops them for a chat of fewer
-            # than six messages, as the walk's chats are.
+            # A message to send next, only once there is that question to answer.
             "suggestions": [
                 {
                     "kind": "reply",
@@ -158,7 +157,13 @@ class _ChatRead:
                     "goal": None,
                     "cites": last,
                 }
-            ],
+            ]
+            if re.search(
+                rf"^{''.join(last)} .*still on for 11",
+                kwargs["messages"][1]["content"],
+                re.MULTILINE,
+            )
+            else [],
             "heated": False,
             "safety": False,
         }
@@ -338,10 +343,34 @@ MORE_NAMES = [
     "Gus", "Hana", "Ivo", "Jude", "Kemi", "Lior", "Mina", "Noor", "Otis", "Priya",
     "Quinn", "Rosa", "Sam", "Tomas", "Uma",
 ]
+
+
+def _a_days_chat(chat: str, start: int) -> list[dict]:
+    """Nine everyday messages on one day, a minute apart, so a chat has enough
+    for Diadi to say something about the two (core/health.py:enough_to_say).
+    Kept to one day: more days in touch would give the pair a rhythm."""
+    said = [
+        "How was your week?",
+        "Busy but good. Yours?",
+        "Same here. The garden is finally done.",
+        "Oh nice, you've been at that for ages.",
+        "Ages! Come and see it soon.",
+        "I'd love to.",
+        "Bring your wellies.",
+        "Ha, I will.",
+        "Speak soon.",
+    ]
+    return [
+        {"id": f"{chat}{n}", "timestamp": start + n * 60, "fromMe": n % 2 == 1, "body": body}
+        for n, body in enumerate(said)
+    ]
+
+
 STANDIN_MESSAGES = {
     "15550100021@c.us": [
         {"id": "d1", "timestamp": 1741860000, "fromMe": False, "body": "Are we still on for Sunday?"},
         {"id": "d2", "timestamp": 1741863600, "fromMe": True, "body": "Yes! I'll bring the kids."},
+        *_a_days_chat("dw", 1765800000),
         {"id": "d3", "timestamp": 1765900000, "fromMe": False, "body": "", "hasMedia": True,
          # GOWS gives no type: the kind is in WhatsApp's own record.
          "_data": {"Message": {"imageMessage": {"mimetype": "image/jpeg"}}}},
@@ -350,6 +379,7 @@ STANDIN_MESSAGES = {
         {"id": "e1", "timestamp": 1765800000, "fromMe": True, "body": "Can we talk about the rota?"},
     ],
     "15550100023@c.us": [
+        *_a_days_chat("fw", 1765500000),
         {"id": "f1", "timestamp": 1765600000, "fromMe": False, "body": "Can you bring the kids on Sunday?"},
         {"id": "f2", "timestamp": 1765650000, "fromMe": True, "body": "Yes, see you at Mum's."},
         {"id": "f3", "timestamp": 1765700000, "fromMe": False, "body": "Lovely. Lunch is at one."},

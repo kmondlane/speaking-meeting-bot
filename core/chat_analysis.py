@@ -57,7 +57,7 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_media, chat_store, database, keep_rules, personal
+from core import chat_media, chat_store, database, health, keep_rules, personal
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -900,7 +900,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             analysed_at=_now(),
         )
         guess = result.get("relationship")
-        if guess:
+        if guess and not _too_early(messages):
             # Fills in the relationship only where the person wrote nothing.
             await database.suggest_partner_relationship(
                 partner_id, guess["context"], [guess["tag"]] if guess["tag"] else [], _now()
@@ -1040,10 +1040,29 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     return "waiting"
 
 
+def _too_early(messages: list[dict[str, Any]]) -> bool:
+    """Whether the chat is below the bar a status needs too
+    (core/health.py:enough_to_say). It is still read, since only the read
+    notices that someone may be at risk."""
+    return not health.enough_to_say(_when(m["sent_at"]) for m in messages)
+
+
+def _held_back(result: dict[str, Any]) -> dict[str, Any]:
+    """A read without what it says about the two, for a chat below the bar:
+    neither shown nor used. It stays kept, and comes back once there is
+    enough. Whether someone may be at risk is never held back."""
+    return {
+        **result,
+        **dict.fromkeys(("insight", "focus", "summary", "proposed_goal")),
+        "next_steps": [],
+        "moments": [],
+    }
+
+
 async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
-    """The kept read, without any point whose messages are gone. Never asks
-    the model and never opens the messages. None when the read is switched
-    off or there isn't one."""
+    """The kept read, without any point whose messages are gone, and held back
+    while the chat is below the bar. Never asks the model. None when the read
+    is switched off or there isn't one."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     result = (await _stored(partner_id) or {}).get("result")
@@ -1052,7 +1071,10 @@ async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
     cursor = await database.get_db().execute(
         "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
     )
-    return _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    kept = _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    if _too_early(await health.message_times(partner_id)):
+        return _held_back(kept)
+    return kept
 
 
 async def glance(
@@ -1096,6 +1118,8 @@ async def glance(
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
     out["safety"] = bool(kept.get("safety"))
+    if _too_early(await health.message_times(partner_id)):
+        kept = _held_back(kept)
     opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
     insight = _insight_to_show(kept, opened)
     if insight:
@@ -1128,7 +1152,8 @@ async def read(
     messages = await chat_store.messages_for(partner_id)
     if len(messages) < MIN_MESSAGES:
         await forget(partner_id)
-        return {"status": "too_few", "messages": len(messages)}
+        # "early" only where there is a chat to speak of.
+        return {"status": "too_few", "messages": len(messages), "early": bool(messages)}
     current = fingerprint(_window(messages), name, context)
     stored = await _stored(partner_id)
     changed = stored is None or stored["fingerprint"] != current
@@ -1152,10 +1177,14 @@ async def read(
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
     shown.update(await _shown_keep(partner_id, shown, by_id))
+    early = _too_early(messages)
+    if early:
+        shown = _held_back(shown)
     return {
         "status": "ready",
         "updating": running(partner_id),
         "current": not changed,
+        "early": early,
         "analysed_at": stored["analysed_at"],
         "result": shown,
         "quotes": _quotes(shown, by_id),
@@ -1321,6 +1350,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     out["heated"], out["safety"] = kept["heated"], kept["safety"]
     if out["safety"]:
         return out
+    if _too_early(await health.message_times(partner_id)):
+        kept = _held_back(kept)
     cited = {c for point in kept["dates"] for c in point["cites"]}
     cited.update((kept["insight"] or {}).get("cites") or [])
     opened = await open_messages(partner_id, cited)

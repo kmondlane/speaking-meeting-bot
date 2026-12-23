@@ -60,12 +60,11 @@ function Path({ partner }: { partner: PartnerDetail }) {
     return (
       <div className="space-y-3 rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
         <AnalysisState partner={partner} analysis={analysis} />
-        {(analysis.status === "too_few" || analysis.status === "off" || analysis.status === "no_model") && (
-          <p>
-            {analysis.status === "too_few"
-              ? `There aren't enough messages with ${partner.name} yet to suggest anything.`
-              : "Diadi doesn't read chats on this server."}
-          </p>
+        {(analysis.status === "off" || analysis.status === "no_model") && (
+          <p>Diadi doesn&apos;t read chats on this server.</p>
+        )}
+        {analysis.status === "too_few" && !analysis.early && (
+          <p>There are no messages with {partner.name} to read yet.</p>
         )}
       </div>
     );
@@ -124,12 +123,14 @@ function Path({ partner }: { partner: PartnerDetail }) {
 
       {analysis.proposed_goal && <ProposedGoal goal={analysis.proposed_goal} analysis={analysis} partner={partner} />}
 
-      {empty && (
+      <AnalysisState partner={partner} analysis={analysis} />
+
+      {empty && (!analysis.early || analysis.safety) && (
         <p className="rounded-[2rem] border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
           Diadi didn&apos;t find anything to suggest from your messages with {partner.name} yet.
         </p>
       )}
-      <OnlyYou name={partner.name} analysis={analysis} />
+      {!empty && <OnlyYou name={partner.name} analysis={analysis} />}
     </>
   );
 }

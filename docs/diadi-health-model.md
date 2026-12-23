@@ -76,6 +76,16 @@ per chat (`core/chat_analysis.py`). That one answer feeds the status, the
 insights on the person's page (#71), Keep in mind, the dates and Coming up
 (#72). The wreaths (#73) draw the status.
 
+**One bar.** A chat with fewer than 12 messages or 3 days in touch gets no
+status from it, and what the read says about the two isn't shown or used
+either: the insight, focus, summary, next steps, proposed goal, moments and the
+guess at who they are to each other. The person's page says once that it is too
+early to say more. The chat is still read, since only the read notices that
+someone may be at risk, and that is handled the same below the bar. Keep in
+mind, dates and suggested messages are not held to it: each shows the message
+it rests on, and drafts already need six. The read stays kept and shows once
+there is enough.
+
 The status itself is worked out in code each time it is shown, from the kept
 read and from who wrote when. A silence or a waiting message shows up
 without asking the AI again.
