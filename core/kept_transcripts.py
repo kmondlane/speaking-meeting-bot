@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import platform
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -35,6 +34,7 @@ from loguru import logger
 
 from core import chat_store, recording_deletion
 from core.database import get_db
+from core.diadi_env import deployment
 
 NOTHING_LIMIT = timedelta(hours=24)
 FAILING_LIMIT = timedelta(days=7)
@@ -52,16 +52,6 @@ _loop_task: Optional[asyncio.Task] = None
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def deployment() -> str:
-    """Which running Diadi this is. Cloud Run sets K_SERVICE, which differs
-    between production and staging and stays the same across deploys."""
-    return (
-        os.getenv("DIADI_DEPLOYMENT")
-        or os.getenv("K_SERVICE")
-        or f"local:{platform.node()}"
-    )
 
 
 def available() -> bool:
