@@ -33,7 +33,7 @@ the facilitator under either name.
 | Diadi's copy of the transcript (speaker names and words), encrypted with `DIADI_CHAT_KEY` | Diadi's database, so also its backup copy | Until the chosen days are up, or the call or the creator's account is deleted |
 | Calls set up before the choice: video, sound, transcript | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them |
 | The call's details, summary and follow-ups; what each agreed to | Diadi's database | Until the call is deleted in Diadi |
-| The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings |
+| The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings. Diadi opts every call out of Deepgram's Model Improvement Program (`mip_opt_out` in `scripts/meetingbaas.py`) |
 
 Days are counted from when Diadi was sent to the call.
 
