@@ -27,6 +27,7 @@ from pipecat.frames.frames import TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from core import referee
+from core.speaker_match import VoiceNames, Word
 from meetingbaas_pipecat.utils.logger import logger
 
 Ask = Callable[[str], Awaitable[str]]
@@ -96,6 +97,22 @@ class ConductChecker:
         self._lines.clear()
 
 
+def words_of(frame: TranscriptionFrame) -> List[Word]:
+    """A line's words with the voice label and times, if the STT gives them."""
+    try:
+        words = frame.result.channel.alternatives[0].words or []
+    except Exception:
+        return []
+    found = []
+    for word in words:
+        voice = getattr(word, "speaker", None)
+        start = getattr(word, "start", None)
+        end = getattr(word, "end", None)
+        voice = None if voice is None else str(voice)
+        found.append((voice, float(start or 0.0), float(end or 0.0)))
+    return found
+
+
 def _voice_of(frame: TranscriptionFrame) -> Optional[str]:
     """The diarized voice that said most of a line, if the STT labels voices."""
     try:
@@ -113,6 +130,9 @@ def _voice_of(frame: TranscriptionFrame) -> Optional[str]:
 class ConductProcessor(FrameProcessor):
     """Sends the kind of each hostile or unsafe line, never the line."""
 
+    # How often the meeting's speaker is noted, for learning whose voice is whose.
+    NOTE_SECS = 0.25
+
     def __init__(
         self,
         emitter,
@@ -120,6 +140,7 @@ class ConductProcessor(FrameProcessor):
         speaker_of: Callable[[], Optional[str]] = lambda: None,
         is_paused: Callable[[], bool] = lambda: False,
         remember_need: Callable[[str], None] = lambda need: None,
+        voices: Optional[VoiceNames] = None,
     ):
         super().__init__()
         self._emitter = emitter
@@ -131,12 +152,19 @@ class ConductProcessor(FrameProcessor):
             asyncio.Queue()
         )
         self._task: Optional[asyncio.Task] = None
+        self._voices = voices or VoiceNames()
+        self._noting: Optional[asyncio.Task] = None
+
+    async def _note(self) -> None:
+        while True:
+            self._voices.shown(self._speaker_of())
+            await asyncio.sleep(self.NOTE_SECS)
 
     async def _run(self) -> None:
         # One line at a time, in order, so each is judged with the lines before it.
         while True:
             text, voice, speaker = await self._queue.get()
-            verdict = await self._checker.check(text, voice or speaker)
+            verdict = await self._checker.check(text, voice)
             if verdict.kind == referee.NONE or self._is_paused():
                 continue
             if verdict.need:
@@ -149,6 +177,9 @@ class ConductProcessor(FrameProcessor):
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
+        if self._noting is None:
+            self._noting = asyncio.create_task(self._note())
+
         if direction == FrameDirection.DOWNSTREAM and isinstance(
             frame, TranscriptionFrame
         ):
@@ -157,13 +188,24 @@ class ConductProcessor(FrameProcessor):
                 if self._task is None or self._task.done():
                     self._task = asyncio.create_task(self._run())
                 # The transcriber's voice label keeps A and B apart for the
-                # model; the meeting's name for the speaker goes to the server.
-                self._queue.put_nowait((text, _voice_of(frame), self._speaker_of()))
+                # model. The meeting's name goes to the server only when the
+                # voice is known to be theirs (core/speaker_match.py).
+                words = words_of(frame)
+                shown = self._speaker_of()
+                self._voices.learn(words, shown)
+                self._queue.put_nowait(
+                    (
+                        text,
+                        _voice_of(frame) or shown,
+                        self._voices.agreed(words, shown),
+                    )
+                )
 
         await self.push_frame(frame, direction)
 
     async def cleanup(self):
-        if self._task is not None and not self._task.done():
-            self._task.cancel()
+        for task in (self._task, self._noting):
+            if task is not None and not task.done():
+                task.cancel()
         self._checker.clear()
         await super().cleanup()

@@ -181,6 +181,7 @@ def create_meeting_bot(
     transcription_enabled: bool = True,
     transcription_provider: str = "gladia",
     camera_page_url: Optional[str] = None,
+    silence_timeout: Optional[int] = None,
 ):
     """
     Direct API call to MeetingBaas to create a bot
@@ -200,6 +201,8 @@ def create_meeting_bot(
         transcription_provider: MeetingBaas speech-to-text provider for that transcript
         camera_page_url: Web page to use as the bot's camera and voice, in place
             of bot_image and the audio we would stream in
+        silence_timeout: Seconds of silence before the bot leaves (300 to 1800,
+            Meet and Teams only); left out, MeetingBaas's default of 600 applies
 
     Returns:
         str: The bot ID if successful, None otherwise
@@ -257,6 +260,9 @@ def create_meeting_bot(
         transcription_enabled=transcription_enabled,
         transcription_config=transcription_config,
         allow_multiple_bots=True,
+        timeout_config=(
+            TimeoutConfig(silence_timeout=silence_timeout) if silence_timeout else None
+        ),
     )
 
     # Convert request to dict for the API call with custom handler for non-serializable types
@@ -284,6 +290,8 @@ def create_meeting_bot(
             config["bot_image"] = str(bot_image)
         if output_media:
             config["output_media"] = output_media
+        if silence_timeout:
+            config["timeout_config"] = {"silence_timeout": silence_timeout}
         if entry_message:
             config["entry_message"] = entry_message
         if extra:

@@ -182,6 +182,14 @@ _BEHAVIOUR = {
 # Said when the bot has no phrase of its own for the reframe.
 REFRAME_FALLBACK = "underneath that there's something you feel and something you need."
 
+# How long Diadi waits through a silent break before it leaves the call. It is
+# MeetingBaas's silence timeout for a Diadi call (its limit is 30 minutes) and
+# the bot's own idle timeout during a break. Longer than the 20-minute break.
+BREAK_WAIT_SECS = 25 * 60
+BREAK_WAIT_WORDS = "twenty-five minutes"
+# Seconds of talk that show a suggested break is over, or was never taken.
+BREAK_OVER_SECS = 30.0
+
 SAFETY_LINE = (
     "I'm going to stop facilitating here. What was just said is about someone's "
     "safety, and that matters more than this conversation. If anyone is in "
@@ -230,7 +238,8 @@ def line_for(step: str, kind: str, name: str = "", other: str = "") -> str:
     if step == BREAK:
         return (
             "This has turned hurtful more than once, so I'm asking for a break. "
-            "Step away for a few minutes, breathe, and try not to rehearse the "
+            "Say 'Diadi, take a break' to stop the call's timer, and I'll wait "
+            f"up to {BREAK_WAIT_WORDS}. Breathe, and try not to rehearse the "
             "argument. If either of you is too worked up to come back today, it's "
             "fine to stop here. When you're both ready, say 'Diadi, we're ready'."
         )

@@ -150,6 +150,8 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     assert create_bot.called and start_process.called
     persona_data = start_process.call_args.kwargs["persona_data"]
     assert persona_data["diadi_talk_id"] == talk_id
+    # It stays through a 20-minute break (core/referee.py BREAK_WAIT_SECS).
+    assert create_bot.call_args.kwargs["silence_timeout"] == 1500
 
     # It speaks only when called on or when the policy triggers: no answer to
     # every turn, no filling silences, and it says how to call on it.

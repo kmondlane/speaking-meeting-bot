@@ -57,6 +57,44 @@ class FacilitationState:
     settings: Dict[str, Any] = field(default_factory=dict)
     # What the last hostile line seemed to need, for a reframe. Never sent on.
     need: str = ""
+    # It has asked for a break nobody has paused for; talk_on_break counts the
+    # talk since, which shows the break is over or was never taken.
+    break_asked: bool = False
+    talk_on_break: float = 0.0
+
+    @property
+    def on_break(self) -> bool:
+        return self.paused or self.break_asked
+
+    def talked(self, seconds: float) -> None:
+        if self.break_asked:
+            self.talk_on_break += seconds
+            self.break_asked = self.talk_on_break < referee.BREAK_OVER_SECS
+
+
+class BreakIdle:
+    """Whether the pipeline's idle timeout should end a Diadi bot.
+
+    Pipecat ends a pipeline after 5 minutes with nobody speaking, which is how
+    the bot leaves an empty call. During a break, or while paused, a silence is
+    expected, so it waits referee.BREAK_WAIT_SECS in all.
+    """
+
+    def __init__(self, state: FacilitationState, clock: Callable[[], float] = time.monotonic):
+        self._state = state
+        self._clock = clock
+        self._since = self._last = float("-inf")
+
+    def should_end(self, idle_secs: float) -> bool:
+        """Asked after each ``idle_secs`` of silence."""
+        if not self._state.on_break:
+            return True
+        now = self._clock()
+        # A longer gap since last asked means someone spoke in between.
+        if now - self._last > idle_secs * 1.5:
+            self._since = now - idle_secs
+        self._last = now
+        return now - self._since >= referee.BREAK_WAIT_SECS
 
 
 class ControlMessageProcessor(FrameProcessor):
@@ -103,8 +141,12 @@ class ControlMessageProcessor(FrameProcessor):
             logger.info("[DIADI] Facilitation paused by the server")
         elif action == "resume":
             self._state.paused = False
+            self._state.break_asked = False
             logger.info("[DIADI] Facilitation resumed by the server")
         elif action == "speak":
+            if data.get("break"):
+                self._state.break_asked = True
+                self._state.talk_on_break = 0.0
             text = str(data.get("text") or "").strip()
             if text and self._speaker is not None:
                 # A reframe arrives with a slot for the phrase only the bot has.
@@ -155,19 +197,24 @@ class SpeechActivityProcessor(FrameProcessor):
     dedupes.
     """
 
-    def __init__(self, emitter: EventEmitter):
+    def __init__(self, emitter: EventEmitter, state: Optional[FacilitationState] = None):
         super().__init__()
         self._emitter = emitter
+        self._state = state
         self._is_speaking = False
+        self._since = 0.0
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
         if isinstance(frame, VADUserStartedSpeakingFrame) and not self._is_speaking:
             self._is_speaking = True
+            self._since = time.monotonic()
             await self._emitter.emit("speech_activity", {"is_speaking": True})
         elif isinstance(frame, VADUserStoppedSpeakingFrame) and self._is_speaking:
             self._is_speaking = False
+            if self._state is not None:
+                self._state.talked(time.monotonic() - self._since)
             await self._emitter.emit("speech_activity", {"is_speaking": False})
 
         await self.push_frame(frame, direction)
@@ -426,6 +473,7 @@ def build_diadi_processors(
     referee_ask=None,
     speaker_of=None,
     names=(),
+    state: Optional[FacilitationState] = None,
 ):
     """Processors for a Diadi bot: (before STT, after STT, before TTS).
 
@@ -437,14 +485,16 @@ def build_diadi_processors(
     a pause gets a general line.
     ``speaker_of`` gives the meeting's name for whoever just spoke, if known.
     ``names`` are what the facilitator answers to, for requests said to it
-    (scripts/diadi_commands.py).
+    (scripts/diadi_commands.py). ``state`` lets the caller see a break.
     """
     from scripts.diadi_commands import CommandProcessor
     from scripts.diadi_conduct import ConductProcessor
     from scripts.diadi_pause import PauseProcessor
+    from core.speaker_match import VoiceNames
 
     emitter = EventEmitter(output_transport, talk_id)
-    state = FacilitationState()
+    state = state or FacilitationState()
+    voices = VoiceNames()
     gate = FacilitationGate(state, emitter, on_said=lambda text: pause.writer.said(text))
     pause = PauseProcessor(
         emitter,
@@ -453,10 +503,11 @@ def build_diadi_processors(
         goal=goal,
         speaker_of=speaker_of or (lambda: None),
         is_paused=lambda: state.paused,
+        voices=voices,
     )
     before_stt = [
         ControlMessageProcessor(state, speaker=gate, on_pause_request=pause.request),
-        SpeechActivityProcessor(emitter),
+        SpeechActivityProcessor(emitter, state),
     ]
 
     def remember_need(need: str) -> None:
@@ -471,6 +522,7 @@ def build_diadi_processors(
             speaker_of=speaker_of or (lambda: None),
             is_paused=lambda: state.paused,
             remember_need=remember_need,
+            voices=voices,
         ),
         pause,
     ]

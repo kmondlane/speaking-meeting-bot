@@ -15,7 +15,7 @@ from fastapi import WebSocket
 from loguru import logger
 
 from app.diadi_models import Talk, TalkSummary
-from core import pause_prompt
+from core import pause_prompt, referee
 from core.balance_tracker import BalanceTracker
 from core.intervention_engine import (
     Intervention,
@@ -390,11 +390,17 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                             spoken=intervention.modality == InterventionModality.VOICE
                         )
 
+                talking = [
+                    person
+                    for person, spoke in (tracker.speakers if tracker else {}).items()
+                    if spoke.is_speaking
+                ]
                 if talk and engine.pause_tick(
                     1.0,
                     is_anyone_speaking(talk_id),
                     is_bot_speaking(talk_id),
                     get_last_heard_at(talk_id),
+                    speaker=talking[0] if len(talking) == 1 else None,
                 ):
                     await ask_for_pause_line(talk)
 
@@ -430,15 +436,16 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
     logger.info(f"Talk {talk.id}: speaking a prompt ({intervention.type.value})")
     from app.services.talk_service import talk_service
 
-    await talk_service._notify_pipecat(
-        talk.client_id,
-        {
-            "action": "speak",
-            "text": intervention.metadata.get("spoken") or intervention.message,
-            # Hold the line until nobody is mid-sentence.
-            "wait": True,
-        },
-    )
+    message = {
+        "action": "speak",
+        "text": intervention.metadata.get("spoken") or intervention.message,
+        # Hold the line until nobody is mid-sentence.
+        "wait": True,
+    }
+    if intervention.metadata.get("step") == referee.BREAK:
+        # The bot waits longer through a silence it asked for.
+        message["break"] = True
+    await talk_service._notify_pipecat(talk.client_id, message)
 
 
 def pause_people(talk: Talk) -> List[Dict[str, Any]]:

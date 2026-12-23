@@ -115,14 +115,16 @@ CARDS: Dict[str, Card] = {
              tone=WARM, icon="rules", rank=_HIGH, secs=40, **_NOTED),
         Card("reframe", "Try it another way", "Say it again, starting with “I”.",
              tone=WARM, icon="again", rank=_HIGH, secs=40, **_NOTED),
-        Card("break_step", "Time for a break", "Step away for a few minutes.",
+        Card("break_step", "Time for a break",
+             f"Step away. I can wait {referee.BREAK_WAIT_WORDS}.",
              ("Diadi, take a break", "Diadi, we're ready"), (vc.READY, vc.GOT_IT),
              tone=WARM, icon="pause", rank=_HIGH, secs=None),
         Card("ending", "Ending the call", "Take care, both of you.",
              tone=WARM, icon="leave", rank=_TOP, secs=None),
         Card("safety", "Safety first", "In danger? Call your local emergency number. In the US, call or text 988.",
              tone=WARM, icon="shield", rank=_TOP, secs=None, **_NOTED),
-        Card("break", "On a break", "Carry on once you've both said it.",
+        Card("break", "On a break",
+             f"I'll wait {referee.BREAK_WAIT_WORDS}. Carry on once you've both said it.",
              icon="pause", rank=_STATE, secs=None, **_READY),
         Card("quiet", "Facilitator paused", "It comes back when you both ask.",
              icon="pause", rank=_STATE, secs=None, **_READY),
@@ -563,8 +565,8 @@ async def _pause(talk: Any, person: Any, tile: _Tile, on_break: bool) -> None:
         return
     await _say(
         talk,
-        "Okay, let's take a break. When you're ready to go on, each of you say "
-        "my name and 'I'm ready'."
+        f"Okay, let's take a break. I'll wait up to {referee.BREAK_WAIT_WORDS}. "
+        "When you're ready to go on, each of you say my name and 'I'm ready'."
         if on_break
         else "Okay, I'll stay quiet. If you both want me back, each of you say "
         "my name and 'I'm ready'.",
