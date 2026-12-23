@@ -193,8 +193,10 @@ same MeetingBaas key, so (`kept_transcripts.recordings_of`):
 | Already being asked for | Stays asked for |
 
 The Account page says this before the person confirms, with how many of their
-calls it won't ask for (`GET /auth/me/recordings`). Deleting such a call first
-does ask.
+calls it won't ask for (`GET /auth/me/recordings`), and that MeetingBaas keeps
+those until it deletes them on its own schedule. It doesn't suggest deleting
+them one by one: deleting a single call asks MeetingBaas on any deployment,
+staging included.
 
 `transcription_enabled` defaults to true in `app/models.py`, and MeetingBaas
 records video (`speaker_view`) unless told otherwise.

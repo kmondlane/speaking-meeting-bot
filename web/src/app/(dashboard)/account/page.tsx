@@ -233,9 +233,9 @@ function DeleteAccount() {
             Diadi also asks MeetingBaas, which holds them, to delete the recordings and transcripts of
             calls you started, for the other person too, and keeps asking until MeetingBaas confirms.
             {notAsked > 0 &&
-              ` It won’t ask for ${notAsked === 1 ? "1 of your calls" : `${notAsked} of your calls`}. To have ${
+              ` It won’t ask for ${notAsked} of your calls: MeetingBaas keeps ${
                 notAsked === 1 ? "that one" : "those"
-              } deleted too, delete each call you started before your account.`}
+              } until it deletes them on its own schedule.`}
           </p>
         )}
         {recordings.isError && (
