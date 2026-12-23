@@ -191,7 +191,8 @@ and the goal proposal. It is shown only to the person who imported the chat.
 - **The welcome check.** `/hub` asks `/partners`; an empty list and no
   talks shows the welcome instead of the empty dashboard. Its main card is
   WhatsApp only for an account that may link it; for anyone else it is
-  "Add someone".
+  "Add someone". Adding someone by hand offers their chat export straight
+  away, and an exported chat shows when it was added and how far it goes.
 
 ## Build order
 

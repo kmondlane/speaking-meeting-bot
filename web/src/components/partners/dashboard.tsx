@@ -7,6 +7,7 @@ import { ArrowRight, CalendarClock, Compass, Loader2, MessageCircle, RefreshCw }
 import { cn } from "@/lib/utils";
 import { ApiError, parseError, syncChatHistory } from "@/lib/api";
 import type { ChatAnalysis, PartnerDetail, PartnerTalk } from "@/lib/api/types";
+import { exportAge } from "@/components/partners/export-age";
 import { OnlyYou, usePartnerAnalysis } from "./analysis";
 import { lastContact, since, usePartnerHistory } from "./profile";
 
@@ -363,8 +364,18 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
               Live ·
             </span>
           )}
-          {syncLine(history.status, history.synced_at)}
+          {!history.from_phone && history.exported_at
+            ? exportAge(history.exported_at, history.newest_at)
+            : syncLine(history.status, history.synced_at)}
         </p>
+        {!history.from_phone && history.exported_at && (
+          <Link
+            href={`/partners/${partner.id}/history/export`}
+            className="inline-flex min-h-11 items-center text-sm font-bold text-foreground underline underline-offset-4"
+          >
+            Add a newer export
+          </Link>
+        )}
         {history.can_sync && (
           <button
             type="button"

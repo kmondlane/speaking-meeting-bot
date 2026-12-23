@@ -1763,8 +1763,41 @@ async def not_the_owner(browser, size: dict, walk: Walk) -> None:
         await expect(main.get_by_role("link", name=re.compile("^Add someone"))).to_be_visible(timeout=WAIT)
         await expect(main.get_by_role("link", name=re.compile("WhatsApp"))).to_have_count(0)
 
+    async def adds_someone_with_their_export():
+        await page.get_by_role("main").get_by_role("link", name=re.compile("^Add someone")).click()
+        await page.get_by_label("Their name").fill("Hana")
+        await page.get_by_role("button", name="Next").click()
+        await page.get_by_role("button", name="Add Hana and their chat export").click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_text("We suggest you tell Hana yourself")).to_be_visible(timeout=WAIT)
+        export = (
+            "13/03/2025, 09:41 - Hana: Are we still on for Sunday?\n"
+            "14/03/2025, 10:02 - Gail: Yes, see you then.\n"
+        )
+        await page.get_by_label("Your WhatsApp chat export").set_input_files(
+            {"name": "WhatsApp Chat with Hana.txt", "mimeType": "text/plain", "buffer": export.encode()}
+        )
+        await expect(page.get_by_role("status")).to_contain_text("2 messages added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Hana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        dated = re.compile(r"Export added .+\. Messages up to .*2025")
+        whatsapp = page.get_by_role("region", name="WhatsApp", exact=True)
+        await expect(whatsapp).to_contain_text(dated, timeout=WAIT)
+        await expect(page.get_by_role("link", name=re.compile("Add a newer export"))).to_be_visible()
+        await page.goto(page.url.removesuffix("/history"))
+        panel = page.get_by_role("region", name="WhatsApp history")
+        await expect(panel).to_contain_text(dated, timeout=WAIT)
+        await expect(panel.get_by_role("link", name="Add a newer export")).to_be_visible()
+        # The chat is kept, so there's a way to delete it.
+        await page.goto(f"{WEB}/account")
+        await page.get_by_role("link", name="Manage sync").click()
+        await expect(
+            page.get_by_role("list", name="Chats Diadi keeps").get_by_role("listitem")
+        ).to_contain_text("from an export", timeout=WAIT)
+
     try:
         await walk.step("Someone who can't link WhatsApp is led to add a person", welcome_leads_with_add_someone)
+        await walk.step("They add someone by hand with a chat export, and see how old it is", adds_someone_with_their_export)
     finally:
         walk.pages.pop("guest", None)
         await context.close()
@@ -1798,7 +1831,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_label("Your bond with Carol").fill("My sister. We keep putting off the talk about Mum's care.")
         await alice.get_by_role("button", name="Family").click()
         await expect(alice.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
-        await alice.get_by_role("button", name="Add Carol").click()
+        await alice.get_by_role("button", name="Add Carol", exact=True).click()
         await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
         carol["id"] = alice.url.rsplit("/", 1)[-1]
         await expect(alice.get_by_role("heading", name="Carol", exact=True)).to_be_visible(timeout=WAIT)

@@ -66,7 +66,10 @@ export function Welcome() {
               icon={<UserPlus className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />}
               title="Add someone"
             >
-              Start with one person who matters to you. Only you see what you write about them.
+              Start with one person who matters to you.{" "}
+              {link?.can_export
+                ? "You can add your WhatsApp chat with them as an export. What Diadi learns from it is shown only to you."
+                : "Only you see what you write about them."}
             </LeadCard>
           )}
 
