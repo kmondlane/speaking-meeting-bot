@@ -81,9 +81,8 @@ MeetingBaas to delete anything on its own. Another one only drops its own copy
 when the days are up. Renaming a Cloud Run service would orphan its rows: set
 `DIADI_DEPLOYMENT` to the old name first.
 
-**By hand it still can.** Deleting a call on staging that was copied from
-production asks MeetingBaas to delete production's recording, as it did before
-this choice existed.
+The same goes for deleting a call by hand (see
+[above](#deleting-a-call-deletes-its-recording)).
 
 ### Not confirmed until a real call
 
@@ -120,9 +119,20 @@ to delete the video, sound and transcript for good, with the transcription
 service's copy (`DELETE /v2/bots/{bot_id}/delete-data?delete_from_provider=true`,
 `core/recording_deletion.py`). The partner can't delete the call.
 
+- **Only the deployment that made a recording asks for it to be deleted.** A
+  copy of the database can run elsewhere with the same MeetingBaas key, as
+  staging does. When a call starts, Diadi writes down which deployment made its
+  bot (`DIADI_DEPLOYMENT`, else Cloud Run's service name, else the host name).
+  Elsewhere, deleting the call still deletes it in Diadi, nothing is asked or
+  kept waiting, and the person is told. A recording with no maker written down
+  (a call from before this, or a failed write) is asked for only with
+  `DIADI_DELETE_OLD_RECORDINGS=on`, which only the production deploy sets.
+  Renaming a deployment leaves its earlier recordings unasked; set
+  `DIADI_DEPLOYMENT` to the old name to keep them.
 - MeetingBaas refuses while the call is still being transcribed (409), and can
   be out of reach. The call is deleted in Diadi anyway. Diadi keeps the bot's
-  id, who asked (session and account id) and when, and nothing about the call,
+  id, who asked (session and account id), when and which deployment may ask,
+  and nothing about the call,
   and asks again: after 2 minutes, then less often, up to every 6 hours, until
   MeetingBaas confirms. Then the row goes.
 - Until then Home and Settings tell the person who deleted it that the

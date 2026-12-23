@@ -27,8 +27,12 @@ hand, and never force-push.
   production doesn't have yet. See [diadi-video-cards.md](diadi-video-cards.md).
 - Both services scale to zero, so the first visit after a quiet spell is slow.
 - Staging never copies or deletes by itself anything for a call production
-  made. Deleting such a call by hand on staging does delete production's
-  recording ([diadi-recording.md](diadi-recording.md)).
+  made.
+- Deleting a call copied from production deletes it here only: staging never
+  asks MeetingBaas to delete a recording it didn't make
+  ([diadi-recording.md](diadi-recording.md#deleting-a-call-deletes-its-recording)).
+  It does for calls started on staging. Never set
+  `DIADI_DELETE_OLD_RECORDINGS` here.
 - Two talks at most at once. Talks, AI reads and sign-in emails are real and
   use the same MeetingBaas, OpenAI, Deepgram, Cartesia and Resend accounts.
 

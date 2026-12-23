@@ -278,7 +278,15 @@ async def init_db() -> None:
                 asked_at TEXT NOT NULL,
                 next_try_at TEXT NOT NULL,
                 tries INTEGER NOT NULL DEFAULT 0,
-                outcome TEXT NOT NULL DEFAULT 'waiting'
+                outcome TEXT NOT NULL DEFAULT 'waiting',
+                made_by TEXT
+            );
+
+            -- Which deployment made each call's bot: only that one may ask for
+            -- its recording to be deleted (core/recording_deletion.py).
+            CREATE TABLE IF NOT EXISTS bots_made (
+                bot_id TEXT PRIMARY KEY,
+                made_by TEXT NOT NULL
             );
 
             -- A call's recording choice at work (core/kept_transcripts.py):
@@ -322,6 +330,10 @@ async def init_db() -> None:
         if "requested_by_session" not in columns:
             await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
         await _give_private_prep_an_author(_db)
+        # Recordings waiting since before the deployment was written down.
+        cursor = await _db.execute("PRAGMA table_info(recording_deletions)")
+        if "made_by" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE recording_deletions ADD COLUMN made_by TEXT")
         # Who filled in a partner's relationship: 'you', or 'diadi' when it
         # is Diadi's guess from the chat, waiting for the person to check it.
         cursor = await _db.execute("PRAGMA table_info(partners)")
