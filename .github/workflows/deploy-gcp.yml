@@ -77,6 +77,9 @@ jobs:
           # Google front ends sit in front of each request.
           ENV_VARS="DIADI_ENV=production,BOT_API_ENABLED=false,DIADI_COOKIE_SAMESITE=lax,DIADI_TRUSTED_PROXY_HOPS=2"
           ENV_VARS="$ENV_VARS,DIADI_MAX_ACTIVE_TALKS=${DIADI_MAX_ACTIVE_TALKS:-10}"
+          # Production only: calls from before Diadi wrote down who made each
+          # recording are production's own (docs/diadi-recording.md).
+          ENV_VARS="$ENV_VARS,DIADI_DELETE_OLD_RECORDINGS=on"
           if [ -n "$DIADI_BACKUP_BUCKET" ]; then
             ENV_VARS="$ENV_VARS,DIADI_DB_BACKUP_PATH=/mnt/diadi/diadi.db"
           else
