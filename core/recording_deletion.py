@@ -105,6 +105,21 @@ async def _maker(bot_id: str) -> Optional[str]:
     return None
 
 
+async def made_elsewhere(bot_id: str) -> bool:
+    """Whether it is written down that another deployment made this bot, which
+    then isn't this one's to take out of its meeting.
+
+    False when nothing says who made it, or that can't be read: a call started
+    here before this was written down, or whose note failed, looks the same as
+    one from a copied database, and a bot left in a real meeting is worse."""
+    try:
+        maker = await _maker(bot_id)
+    except Exception as e:
+        logger.error(f"Could not read who made bot {bot_id}: {type(e).__name__}")
+        return False
+    return maker is not None and maker != deployment()
+
+
 async def may_ask_for(bot_id: str) -> bool:
     """Whether this deployment may ask for this bot's recording to go."""
     return _may_ask(await _maker(bot_id))
