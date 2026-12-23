@@ -34,6 +34,11 @@ async def diadi_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DIADI_DEPLOYMENT", "production-here")
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
     await database.init_db()
+    # Calls other test files left running have timers on loops now closed.
+    from core import talk_store
+
+    talk_store.TALK_STORE.clear()
+    talk_store.TALK_TIMER_TASKS.clear()
     yield
     from core.connection import MEETING_DETAILS
     from core.process import PIPECAT_PROCESSES
