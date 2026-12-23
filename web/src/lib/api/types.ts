@@ -248,6 +248,11 @@ export interface HealthReason {
   message: string;
   /** Ids of the messages it rests on, in the health's `quotes`. */
   cites?: string[];
+  id?: string;
+  /** It cites messages, so saying it looks wrong stops it counting. */
+  counts?: boolean;
+  /** You said it doesn't look right; only noted. */
+  noted?: boolean;
 }
 
 export interface HealthQuote {
@@ -271,6 +276,9 @@ export interface RelationshipHealth {
   drifting?: { since: string; last_at: string; usual_days: number } | null;
   /** The messages reasons cite. On one person's page only. */
   quotes?: Record<string, HealthQuote>;
+  /** Reasons you said don't look right, which no longer count. */
+  set_aside?: { id: string; message: string }[];
+  status_noted?: boolean;
 }
 
 export interface PartnerTalk {
@@ -847,6 +855,8 @@ export interface CitedMessage {
 export type StepWay = "message" | "call";
 
 export interface AnalysisPoint {
+  /** On the insight: to say it doesn't look right. */
+  id?: string | null;
   title?: string | null;
   text?: string | null;
   why?: string | null;

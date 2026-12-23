@@ -253,6 +253,23 @@ class Reason:
     message: str
     cites: list[str] = field(default_factory=list)
 
+    @property
+    def evidence(self) -> Optional[str]:
+        """Which of the read's lists this rests on, when it cites messages."""
+        if not self.cites:
+            return None
+        if self.signal == "plans":
+            return "plans"
+        return "warm" if self.tone == "positive" else "tense"
+
+    @property
+    def id(self) -> str:
+        """Names this reason when its owner says it doesn't look right: by the
+        messages it cites, or by its words when it cites none."""
+        said = "\n".join(sorted(self.cites)) if self.cites else self.message
+        mark = hashlib.sha256(f"{self.signal}\n{self.tone}\n{said}".encode()).hexdigest()
+        return ("c" if self.cites else "n") + mark[:23]
+
 
 @dataclass
 class Standing:

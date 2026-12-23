@@ -14,12 +14,20 @@ import {
   PartnerAvatar,
   RememberToggle,
   WhatsAppChat,
+  canDispute,
 } from "@/components/partners";
+import { NoteNotRight } from "@/components/partners/not-right";
 import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
 import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
-import { AnalysisInsightCard, AnalysisState, usePartnerAnalysis } from "@/components/partners/analysis";
+import {
+  AnalysisInsightCard,
+  AnalysisState,
+  UndoInsight,
+  usePartnerAnalysis,
+} from "@/components/partners/analysis";
+import type { Away } from "@/components/partners/keep-parts";
 import { WriteOrCall } from "@/components/partners/write-or-call";
 import { NextWith, SuggestionsState } from "@/components/write/suggestions";
 import {
@@ -122,7 +130,7 @@ export default function PartnerPage() {
               <Relationship partner={data} />
             </header>
 
-            <Lead partner={data} />
+            <Lead key={data.id} partner={data} />
 
             {/* Always here, right under the lead card, on a phone and a
                 laptop alike: the goals with this person and "Add goal". */}
@@ -199,10 +207,20 @@ export default function PartnerPage() {
                     {data.health.reason}
                   </p>
                 )}
+                {canDispute(data.health) && (
+                  <NoteNotRight
+                    partnerId={data.id}
+                    itemId={`status-${data.health.status}`}
+                    noted={Boolean(data.health.status_noted)}
+                    about={`the status, ${data.health.label}`}
+                  />
+                )}
                 <HealthReasons
                   reasons={data.health.reasons}
                   quotes={data.health.quotes}
                   name={data.name}
+                  partnerId={canDispute(data.health) ? data.id : undefined}
+                  setAside={data.health.set_aside}
                 />
                 {data.health.private && data.health.basis !== "calls" && (
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -238,6 +256,8 @@ function Lead({ partner }: { partner: PartnerDetail }) {
   const ready = analysis?.status === "ready" ? analysis : undefined;
   const suggests = ready !== undefined && ready.suggestions.length > 0;
   const point = ready?.proposed_goal ?? ready?.next_steps[0];
+  // The insight just marked as not looking right, so it can be brought back.
+  const [gone, setGone] = React.useState<Away | null>(null);
   const actions = suggests ? null : (
     <WriteOrCall
       partner={partner}
@@ -250,8 +270,9 @@ function Lead({ partner }: { partner: PartnerDetail }) {
     <>
       {ready && suggests && <NextWith partner={partner} analysis={ready} />}
       {ready && !suggests && <SuggestionsState partner={partner} analysis={ready} />}
+      {gone && <UndoInsight partnerId={partner.id} gone={gone} onDone={() => setGone(null)} />}
       {ready?.insight ? (
-        <AnalysisInsightCard partner={partner} analysis={ready}>
+        <AnalysisInsightCard partner={partner} analysis={ready} onNotRight={setGone}>
           {actions}
         </AnalysisInsightCard>
       ) : partner.talks.length === 0 ? (

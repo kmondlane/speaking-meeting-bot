@@ -167,6 +167,26 @@ doesn't contain, and two statuses differed between the reads. Decided
 - The status goes to Kris only until a second run on real chats shows the
   reads agree. Nobody else gets it before then.
 
+## "This doesn't look right"
+
+On the person's page (and under "Why" beside the message being written):
+
+- **A reason that cites messages** (tone, plans) stops counting. The status is
+  worked out again without those moments, and the page says so, with Undo. It
+  is kept per message cited: a later read resting on the same messages stays
+  uncounted, one that finds newer messages counts again.
+- **The status word, or a reason that cites nothing** (rhythm, who writes,
+  something waiting, calls) is only noted. It changes nothing, and the page
+  says that.
+- **The insight** goes from everywhere it shows (the person's page, People,
+  Coming up) and stays gone when a later read rests on the same messages or
+  words it the same way. Undo is offered until you leave the page.
+- **Never where someone may be at risk.** There is no status or insight to
+  mark, the server refuses, and nothing marked earlier changes that.
+
+Only the person who marks it ever sees that they did. The marks are deleted
+with the chat. Nobody at Diadi has a screen for them.
+
 ## Who sees what
 
 - **You:** the status above, for each person you added.

@@ -28,6 +28,7 @@ from app.diadi_models import (
     FollowUpMessage,
     FollowUpPostRequest,
     HealthReasonModel,
+    HealthSetAside,
     NotifyRequest,
     NotifyResponse,
     PartnerCreateRequest,
@@ -1124,17 +1125,25 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
     page, never to a list."""
     from datetime import datetime
 
-    from core import health
+    from core import chat_analysis, health
 
     held = [datetime.fromisoformat(at) for at in seen.get("held", [])]
     evidence, cited = await health.gather(row, imported, seen.get("calls"), held)
     found = health.assess(evidence)
+    # What the person said doesn't look right: on their page only, and never
+    # where Diadi gives no status.
+    uncounted, noted = {}, set()
+    if quotes and found.status:
+        uncounted, noted = await chat_analysis.status_marks(row["id"])
     reasons = [
         HealthReasonModel(
             signal=r.signal,
             tone=r.tone,
             message=r.message,
             cites=[c for c in r.cites if c in cited] if quotes else [],
+            id=r.id,
+            counts=bool(r.cites),
+            noted=r.id in noted,
         )
         for r in found.reasons
     ]
@@ -1162,6 +1171,10 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
                     private=True,
                     signs=found.signs,
                     drifting=found.drifting,
+                    set_aside=[
+                        HealthSetAside(id=key, message=said) for key, said in uncounted.items()
+                    ],
+                    status_noted=bool(found.status) and f"status-{found.status.value}" in noted,
                     # With no status there is nothing for a trend to be of.
                     **({} if found.status else {"trend": "not_enough_data"}),
                     quotes={c: q for c, q in cited.items() if c in shown},

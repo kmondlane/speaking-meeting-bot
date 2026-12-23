@@ -1121,7 +1121,7 @@ async def glance(
     if _too_early(await health.message_times(partner_id)):
         kept = _held_back(kept)
     opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
-    insight = _insight_to_show(kept, opened)
+    insight = _insight_to_show(kept, opened, await _hidden(partner_id))
     if insight:
         out["insight"] = insight["text"]
     if kept.get("next_steps") and not out["safety"]:
@@ -1218,17 +1218,23 @@ async def _shown_keep(
         if p["kind"] != "open"
         or (offered.isdisjoint(p["cites"]) and keep_rules.still_open(p, by_id, kept.get("read_until")))
     ]
-    return {**out, "insight": _insight_to_show(kept, by_id)}
+    return {**out, "insight": _insight_to_show(kept, by_id, hidden)}
 
 
-def _insight_to_show(kept: dict[str, Any], by_id: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """The insight, wherever it is shown, held to core/keep_rules.py. None
-    when someone may be at risk, or when a message it rests on can't be opened
-    and so can't be checked."""
+def _insight_to_show(
+    kept: dict[str, Any], by_id: dict[str, Any], hidden: set[str]
+) -> Optional[dict[str, Any]]:
+    """The insight, wherever it is shown, held to core/keep_rules.py, with its
+    id. None when someone may be at risk, when a message it rests on can't be
+    opened and so can't be checked, or when the owner said it doesn't look
+    right (`hidden`)."""
     insight = kept.get("insight")
     if not insight or kept.get("safety") or not all(c in by_id for c in insight["cites"]):
         return None
-    return insight if keep_rules.may_show(insight, by_id) else None
+    insight_id = _insight_id(insight)
+    if not hidden.isdisjoint(_keep_halves(insight_id)) or not keep_rules.may_show(insight, by_id):
+        return None
+    return {**insight, "id": insight_id}
 
 
 async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1249,10 +1255,13 @@ async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dic
 
 
 async def hide(partner_id: str, point_id: str) -> bool:
-    """Put away one thing to keep in mind, for good. False when the kept read
-    has no such thing: only what Diadi showed can be put away."""
+    """Put away one thing to keep in mind, or the insight, for good. False
+    when the kept read has no such thing: only what Diadi showed can be put
+    away."""
     result = (await _stored(partner_id) or {}).get("result") or {}
     known = {p["id"] for key in KEPT_KEYS for p in result.get(key) or []}
+    if result.get("insight"):
+        known.add(_insight_id(result["insight"]))
     if point_id not in known:
         return False
     db = database.get_db()
@@ -1275,6 +1284,79 @@ async def unhide(partner_id: str, point_id: str) -> bool:
     )
     await db.commit()
     return bool(cursor.rowcount)
+
+
+async def uncount(
+    partner_id: str, reason_id: str, group: str, cites: list[str], message: str
+) -> None:
+    """Stop a status reason counting: the owner says it doesn't look right.
+    Kept per message it cites, so a later read resting on the same messages
+    stays uncounted and one that finds newer ones counts again. `message` is
+    Diadi's own wording of the reason, never a message's."""
+    db = database.get_db()
+    await db.executemany(
+        "INSERT OR REPLACE INTO chat_suggestion_marks "
+        "(partner_id, suggestion_id, action, why, kind, at) VALUES (?, ?, 'uncounted', ?, ?, ?)",
+        [(partner_id, f"{reason_id}:{cite}", message, group, _now()) for cite in cites],
+    )
+    await db.commit()
+
+
+async def note_wrong(partner_id: str, item_id: str) -> None:
+    """Note that the status word, or a reason citing nothing, doesn't look
+    right. It changes no status."""
+    db = database.get_db()
+    await db.execute(
+        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "VALUES (?, ?, 'wrong', ?)",
+        (partner_id, f"wrong:{item_id}", _now()),
+    )
+    await db.commit()
+
+
+async def unmark_status(partner_id: str, item_id: str) -> bool:
+    """Undo either of the two above. False when there was nothing to undo."""
+    db = database.get_db()
+    cursor = await db.execute(
+        "DELETE FROM chat_suggestion_marks WHERE partner_id = ? AND "
+        "((action = 'uncounted' AND suggestion_id LIKE ?) OR "
+        "(action = 'wrong' AND suggestion_id = ?))",
+        (partner_id, f"{item_id}:%", f"wrong:{item_id}"),
+    )
+    await db.commit()
+    return bool(cursor.rowcount)
+
+
+async def status_marks(partner_id: str) -> tuple[dict[str, str], set[str]]:
+    """The reasons that no longer count, as {id: wording}, and the ids of
+    what was only noted."""
+    cursor = await database.get_db().execute(
+        "SELECT suggestion_id, action, why FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action IN ('uncounted', 'wrong') ORDER BY at, suggestion_id",
+        (partner_id,),
+    )
+    uncounted: dict[str, str] = {}
+    noted: set[str] = set()
+    for suggestion_id, action, why in await cursor.fetchall():
+        key, _, rest = suggestion_id.partition(":")
+        if action == "wrong":
+            noted.add(rest)
+        else:
+            uncounted[key] = why
+    return uncounted, noted
+
+
+async def _uncounted(partner_id: str) -> dict[str, set[str]]:
+    """The messages whose warm or tense moment, or plan, no longer counts."""
+    cursor = await database.get_db().execute(
+        "SELECT kind, suggestion_id FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action = 'uncounted'",
+        (partner_id,),
+    )
+    out: dict[str, set[str]] = {}
+    for group, suggestion_id in await cursor.fetchall():
+        out.setdefault(group, set()).add(suggestion_id.partition(":")[2])
+    return out
 
 
 async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict[str, Any]]:
@@ -1365,9 +1447,9 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
     )["suggestions"]
     out["reply_id"] = next((s["id"] for s in suggestions if s["kind"] == "reply"), None)
-    insight = _insight_to_show(kept, opened)
+    insight = _insight_to_show(kept, opened, await _hidden(partner_id))
     if insight and stored["analysed_at"]:
-        insight_id = _insight_id(insight)
+        insight_id = insight["id"]
         steps = kept["next_steps"]
         if (await _seen(partner_id)).isdisjoint(_keep_halves(insight_id)):
             out["insight"] = {
@@ -1396,8 +1478,9 @@ async def see_insight(partner_id: str, insight_id: str) -> bool:
     if not insight or _insight_id(insight) != insight_id:
         return False
     db = database.get_db()
+    # Never over a mark already there: seeing it mustn't bring back one put away.
     await db.executemany(
-        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "INSERT OR IGNORE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
         "VALUES (?, ?, 'seen', ?)",
         [(partner_id, half, _now()) for half in _keep_halves(insight_id)],
     )
@@ -1452,6 +1535,12 @@ async def standing_for(
     for key in ("warm", "tense", "plans"):
         out[key] = [p for p in found[key] if ok(p)]
     out["left_out"] |= len(out["tense"]) < len(found["tense"])
+    # What the owner said doesn't look right stops counting. After left_out,
+    # which is about what may not be shown. Safety returned above: no mark
+    # reaches it.
+    uncounted = await _uncounted(partner_id)
+    for key in ("warm", "tense", "plans"):
+        out[key] = [p for p in out[key] if not set(p["cites"]) <= uncounted.get(key, set())]
     hidden = await _hidden(partner_id)
     out["open"] = [
         p

@@ -753,6 +753,18 @@ class HealthReasonModel(BaseModel):
     cites: List[str] = Field(
         default_factory=list, description="Ids of the messages it rests on, in `quotes`"
     )
+    id: str = Field("", description="Names it for 'This doesn't look right'")
+    counts: bool = Field(
+        False, description="It cites messages, so saying it looks wrong stops it counting"
+    )
+    noted: bool = Field(False, description="You said it doesn't look right; only noted")
+
+
+class HealthSetAside(BaseModel):
+    """A reason you said doesn't look right, which no longer counts."""
+
+    id: str
+    message: str
 
 
 class HealthDrifting(BaseModel):
@@ -797,6 +809,10 @@ class RelationshipHealth(BaseModel):
     quotes: Dict[str, HealthQuote] = Field(
         default_factory=dict, description="The messages reasons cite; one person's page only"
     )
+    set_aside: List[HealthSetAside] = Field(
+        default_factory=list, description="Reasons that no longer count; one person's page only"
+    )
+    status_noted: bool = Field(False, description="You said the status doesn't look right")
     trend: str = Field(
         ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
     )
@@ -1665,6 +1681,7 @@ class ProposalDismiss(BaseModel):
 class AnalysisPoint(BaseModel):
     """One point, with the ids of the messages it comes from."""
 
+    id: Optional[str] = Field(None, description="On the insight: to say it doesn't look right")
     title: Optional[str] = None
     text: Optional[str] = None
     why: Optional[str] = None
