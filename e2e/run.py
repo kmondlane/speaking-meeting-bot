@@ -1167,7 +1167,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     await walk.step("Bob can pause from his invite page, and Alice agrees to resume", bob_pauses_from_invite)
 
 
-async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
+async def spoken_nudge(
+    alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot
+) -> None:
     async def run():
         since = len(bot.received)
         deadline = time.time() + 70
@@ -1192,9 +1194,21 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
         # The tension card (session_setup_identity_19) offers a breath or "We're okay".
         await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
         await _midshot(alice, walk, "tension-card")
-        await dialog.get_by_role("button", name="We're okay").click()
+        # The breath really pauses Diadi, for both of them.
+        since = len(bot.received)
+        await dialog.get_by_role("button", name="Let's take a breath").click()
+        assert await bot.wait_for(b"pause", since, 10), "the break button didn't pause Diadi"
+        assert await bot.wait_for(b"take a break", since, 10), "Diadi never said it was a break"
+        await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
+        # Both agree to come back, so the rest of the call runs as before.
+        since = len(bot.received)
+        await bob.get_by_role("button", name="Resume the facilitator").click()
+        await alice.get_by_role("button", name="Agree to Resume").click()
+        assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
+        await expect(alice.get_by_text("Diadi is listening")).to_be_visible(timeout=WAIT)
 
-    await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
+    await walk.step("Rising tension makes the bot speak a nudge; its break button pauses Diadi", run)
 
 
 # What Alice writes down after the call.
@@ -2856,7 +2870,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await first_run(alice, walk)
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
-        await spoken_nudge(alice, walk, state, bot)
+        await spoken_nudge(alice, bob, walk, state, bot)
         # Bob's open invite page would read Alice's coming note itself and clear
         # its new-note mark before he comes back to look; park it.
         await bob.goto("about:blank")

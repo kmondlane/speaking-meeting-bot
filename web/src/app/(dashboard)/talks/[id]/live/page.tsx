@@ -820,6 +820,16 @@ export default function LiveTalkPage() {
     }
   }, [talkId, facilitatorPaused, setPausing, setFacilitatorPaused, updateTalk]);
 
+  const handleTakeBreak = useCallback(async () => {
+    if (!talkId || facilitatorPaused) return;
+    try {
+      // The live connection brings the paused state back.
+      await pauseTalk(talkId, undefined, true);
+    } catch (err) {
+      console.error("Failed to take a break:", err);
+    }
+  }, [talkId, facilitatorPaused]);
+
   // ---------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------
@@ -906,7 +916,11 @@ export default function LiveTalkPage() {
 
       {/* Nudges from the facilitator, shown to whoever has this page open */}
       {/* Closing one here also takes it off the facilitator's video. */}
-      <InterventionOverlay talkId={talkId} onDismiss={acknowledgeIntervention} />
+      <InterventionOverlay
+        talkId={talkId}
+        onDismiss={acknowledgeIntervention}
+        onTakeBreak={handleTakeBreak}
+      />
 
       {/* Footer Controls */}
       <TalkControls

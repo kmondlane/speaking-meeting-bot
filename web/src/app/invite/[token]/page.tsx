@@ -245,7 +245,19 @@ export default function InvitePage() {
       <div className="min-h-screen bg-background">
         <div className="page page-narrow space-y-4">
           {/* In the page, so it never covers Pause or End. */}
-          {running && <InterventionOverlay inline onDismiss={acknowledgeIntervention} />}
+          {running && (
+            <InterventionOverlay
+              inline
+              onDismiss={acknowledgeIntervention}
+              onTakeBreak={() => {
+                if (talk.status !== "in_progress") return;
+                pauseTalk(talk.id, token, true).then(
+                  () => refetch(),
+                  (err) => console.error("Failed to take a break:", err),
+                );
+              }}
+            />
+          )}
           <div className="text-center space-y-4 pb-2">
             <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
               <CheckCircle2 className="h-6 w-6 text-status-active" />

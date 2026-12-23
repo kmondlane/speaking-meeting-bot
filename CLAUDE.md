@@ -194,7 +194,9 @@ FastAPI Server (app/main.py:7014)
 │       plays its voice; needs DIADI_VIDEO_CARDS=on, never Zoom. Both people see
 │       it: fixed wording only, no names, figures about either person, goal or words from the call.
 │       Requests by voice ("Diadi, take a break"): core/voice_commands.py matches
-│       on the bot, stage.handle_command acts. docs/diadi-video-cards.md
+│       on the bot, stage.handle_command acts. A card's breath or break button on
+│       either page pauses Diadi the same way (stage.take_break).
+│       docs/diadi-video-cards.md
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
 │   └── summary_service.py - Call summary

@@ -38,6 +38,8 @@ export interface InterventionOverlayProps {
   onDismiss?: (interventionId: string, acknowledged: boolean) => void;
   /** Optional className for container styling */
   className?: string;
+  /** The button that offers a breath or a break: pauses the facilitator */
+  onTakeBreak?: () => void;
   /** Show the card in the page instead of over it, so it covers no controls */
   inline?: boolean;
 }
@@ -407,6 +409,7 @@ export function InterventionOverlay({
   talkId: _talkId,
   onAcknowledge,
   onDismiss,
+  onTakeBreak,
   className,
   inline = false,
 }: InterventionOverlayProps) {
@@ -421,9 +424,14 @@ export function InterventionOverlay({
     if (current) {
       acknowledge();
       onAcknowledge?.(current.id);
-      onDismiss?.(current.id, true);
+      const offersBreak =
+        current.type === 'escalation' ||
+        (current.type === 'conduct' && current.metadata?.step === 'break');
+      // Pausing takes the card off the video itself, so nothing else is sent.
+      if (offersBreak && onTakeBreak) onTakeBreak();
+      else onDismiss?.(current.id, true);
     }
-  }, [current, acknowledge, onAcknowledge, onDismiss]);
+  }, [current, acknowledge, onAcknowledge, onDismiss, onTakeBreak]);
 
   // Handle dismiss (without acknowledgment)
   const handleDismiss = useCallback(() => {
