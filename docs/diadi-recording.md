@@ -103,7 +103,7 @@ needed), and survives restarts.
   because people were promised the sound isn't kept.
 - Both limits also need **5 tries** made once the call is a day old: a server
   that slept through the time hasn't tried, and MeetingBaas may hold the only
-  copy. With nothing to copy they are 10 minutes apart.
+  copy. "Nothing to copy" needs that answer 5 times, 10 minutes apart.
 - Deletion goes through `core/recording_deletion.py`, which asks until
   MeetingBaas confirms.
 - **Without `DIADI_CHAT_KEY`** no choice is offered: the row is hidden on the
