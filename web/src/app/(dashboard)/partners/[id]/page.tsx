@@ -20,7 +20,14 @@ import { NoteNotRight } from "@/components/partners/not-right";
 import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
-import { HealthRing, InsightCard, PartnerArtifactsSection } from "@/components/partners/profile";
+import {
+  HealthRing,
+  InsightCard,
+  lastContact,
+  PartnerArtifactsSection,
+  since,
+  usePartnerHistory,
+} from "@/components/partners/profile";
 import {
   AnalysisInsightCard,
   AnalysisState,
@@ -30,12 +37,8 @@ import {
 import type { Away } from "@/components/partners/keep-parts";
 import { WriteOrCall } from "@/components/partners/write-or-call";
 import { NextWith, SuggestionsState } from "@/components/write/suggestions";
-import {
-  AtAGlance,
-  ChatPanel,
-  ComingUpPanel,
-  GrowthPanel,
-} from "@/components/partners/dashboard";
+import { ChatPanel, ComingUpPanel } from "@/components/partners/dashboard";
+import { Fold } from "@/components/ui/fold";
 import { KeepInMind } from "@/components/partners/keep-in-mind";
 import { Journey } from "@/components/partners/journey";
 import { getPartner, parseError, removePartner, shouldRetryQuery } from "@/lib/api";
@@ -72,12 +75,11 @@ function talkFacts(talk: PartnerTalk): string {
 }
 
 /**
- * PartnerPage is a dashboard of how a pair is doing: the status and why on
- * the left; on the right, counts at a glance and a panel for each thing that
- * used to be its own page (growth path, chat history, the next talk's
- * preparation), each opening onto the full page for detail. Your goals with
- * them sit under the lead card, always, with "Add goal". The whole journey is
- * open across the bottom.
+ * PartnerPage answers "how are we, and what do I do next": who they are, the
+ * status and why, the one next thing, then your goals with them, always, with
+ * "Add goal". Everything else is folded to a heading and a short line, and
+ * opens by itself when something in it shouldn't wait. That is also the order
+ * on a phone; on a laptop the first two stand on the left.
  */
 export default function PartnerPage() {
   const params = useParams<{ id: string }>();
@@ -105,12 +107,8 @@ export default function PartnerPage() {
       )}
 
       {data && (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-10">
-          {/* On a laptop: who they are and how you two are doing on the left,
-              the dashboard on the right. On a phone the right column opens
-              up (display: contents) so the order is: who, lead card, the
-              dashboard at a glance, how you two are doing, then the rest. */}
-          <div className="order-1 min-w-0 space-y-6 lg:order-none lg:col-start-1 lg:row-start-1">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-10">
+          <div className="min-w-0 space-y-6">
             <header className="flex flex-col items-center gap-3 text-center">
               <HealthRing health={data.health}>
                 <PartnerAvatar
@@ -130,116 +128,102 @@ export default function PartnerPage() {
               <Relationship partner={data} />
             </header>
 
+            <Standing partner={data} />
+          </div>
+
+          <div className="min-w-0 space-y-6">
             <Lead key={data.id} partner={data} />
 
-            {/* Always here, right under the lead card, on a phone and a
-                laptop alike: the goals with this person and "Add goal". */}
+            {/* Always here, under the next thing: the goals with this person
+                and "Add goal". */}
             <PartnerGoals partner={data} />
-          </div>
 
-          <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:flex lg:min-w-0 lg:flex-col lg:gap-6">
-            <div className="order-2 min-w-0 space-y-6 lg:order-1">
-              <AtAGlance partner={data} />
+            <ComingUpPanel partner={data} />
+
+            <div className="space-y-3">
               <KeepInMind partner={data} />
-              {/* Two panels a row where there's room: a tablet, and a
-                  laptop wide enough for its right column to hold them. */}
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-1 min-[1400px]:grid-cols-2">
-                <ComingUpPanel partner={data} />
-                <GrowthPanel partner={data} />
-                <ChatPanel partner={data} />
-              </div>
-            </div>
-
-            <div className="order-4 min-w-0 space-y-6 empty:hidden lg:order-3">
-              {data.talks.length > 0 && <TalksTogether talks={data.talks} />}
-
+              <ChatPanel partner={data} />
+              {data.talks.length > 0 && <CallsTogether partner={data} latestTalk={latestTalk} />}
               <PartnerArtifactsSection partner={data} />
-
-              {data.talks.length > 0 && (
-                <RememberToggle
-                  key={String(data.you_remember)}
-                  partnerId={data.id}
-                  partnerName={data.name}
-                  rememberedBy={data.you_remember ? ["creator"] : []}
-                />
-              )}
-
-              {/* One WhatsApp chat per pair: the latest talk stands for it. */}
-              {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
-
-              {data.source !== "talk" && data.talks.length === 0 && <RemovePartner partner={data} />}
+              <Journey partner={data} />
             </div>
-          </div>
 
-          <div className="order-3 min-w-0 lg:order-none lg:col-start-1 lg:row-start-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
-                  How you two are doing
-                  <HealthBadge health={data.health} />
-                </CardTitle>
-                <CardDescription>
-                  {data.health.basis === "chat" || data.health.basis === "chat_and_calls" ? (
-                    <>
-                      From your messages with {data.name}: how warm they are, whether you both
-                      write, how often against your usual, plans you kept, and what&apos;s still
-                      open
-                      {data.health.basis === "chat_and_calls" ? ", and from calls that count towards your status." : "."}
-                    </>
-                  ) : data.remembered_talks > 0 ? (
-                    <>
-                      From your last {data.health.talks_considered}{" "}
-                      {data.health.talks_considered === 1 ? "call that counts" : "calls that count"}{" "}
-                      towards your status: how you each felt afterwards, how evenly you shared the talking, and whether you
-                      reached agreements.
-                    </>
-                  ) : (
-                    <>
-                      From the messages you bring in, and from calls you&apos;ve both agreed Diadi
-                      may remember.
-                    </>
-                  )}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {data.health.reason && data.health.reasons[0]?.message !== data.health.reason && (
-                  <p className="text-base leading-relaxed" data-testid="health-reason">
-                    {data.health.reason}
-                  </p>
-                )}
-                {canDispute(data.health) && (
-                  <NoteNotRight
-                    partnerId={data.id}
-                    itemId={`status-${data.health.status}`}
-                    noted={Boolean(data.health.status_noted)}
-                    about={`the status, ${data.health.label}`}
-                  />
-                )}
-                <HealthReasons
-                  reasons={data.health.reasons}
-                  quotes={data.health.quotes}
-                  name={data.name}
-                  partnerId={canDispute(data.health) ? data.id : undefined}
-                  setAside={data.health.set_aside}
-                />
-                {data.health.private && data.health.basis !== "calls" && (
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Only you see this. {data.name} never does.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+            {data.source !== "talk" && data.talks.length === 0 && <RemovePartner partner={data} />}
           </div>
-        </div>
-      )}
-
-      {data && (
-        <div className="border-t border-border pt-8">
-          <Journey partner={data} />
         </div>
       )}
     </div>
+  );
+}
+
+/** How the two of you are doing, and why, with when you were last in touch. */
+function Standing({ partner }: { partner: PartnerDetail }) {
+  const history = usePartnerHistory(partner).data;
+  const contact = lastContact(partner.last_talk_at, history?.latest_at);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
+          How you two are doing
+          <HealthBadge health={partner.health} />
+        </CardTitle>
+        <CardDescription>
+          {partner.health.basis === "chat" || partner.health.basis === "chat_and_calls" ? (
+            <>
+              From your messages with {partner.name}: how warm they are, whether you both
+              write, how often against your usual, plans you kept, and what&apos;s still
+              open
+              {partner.health.basis === "chat_and_calls" ? ", and from calls that count towards your status." : "."}
+            </>
+          ) : partner.remembered_talks > 0 ? (
+            <>
+              From your last {partner.health.talks_considered}{" "}
+              {partner.health.talks_considered === 1 ? "call that counts" : "calls that count"}{" "}
+              towards your status: how you each felt afterwards, how evenly you shared the talking, and whether you
+              reached agreements.
+            </>
+          ) : (
+            <>
+              From the messages you bring in, and from calls you&apos;ve both agreed Diadi
+              may remember.
+            </>
+          )}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {partner.health.reason && partner.health.reasons[0]?.message !== partner.health.reason && (
+          <p className="text-base leading-relaxed" data-testid="health-reason">
+            {partner.health.reason}
+          </p>
+        )}
+        {canDispute(partner.health) && (
+          <NoteNotRight
+            partnerId={partner.id}
+            itemId={`status-${partner.health.status}`}
+            noted={Boolean(partner.health.status_noted)}
+            about={`the status, ${partner.health.label}`}
+          />
+        )}
+        <HealthReasons
+          reasons={partner.health.reasons}
+          quotes={partner.health.quotes}
+          name={partner.name}
+          partnerId={canDispute(partner.health) ? partner.id : undefined}
+          setAside={partner.health.set_aside}
+        />
+        {contact && (
+          <p className="text-sm text-muted-foreground" data-testid="last-contact">
+            Last contact: {since(contact.at)} ({contact.by})
+          </p>
+        )}
+        {partner.health.private && partner.health.basis !== "calls" && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Only you see this. {partner.name} never does.
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -287,15 +271,36 @@ function Lead({ partner }: { partner: PartnerDetail }) {
 
 const TALKS_SHOWN = 3;
 
-/** The latest talks with their facts; the rest a tap away on the same page. */
-function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
+/** A planned or running call's goal is listed with the goals; here it goes by
+ * its title, so the same goal isn't on the page twice. */
+const NOT_OVER = new Set(["draft", "pending_consent", "ready", "in_progress", "paused", "ending"]);
+
+/** The calls you had or planned, with what belongs to them: whether they count,
+ * and the pair's WhatsApp chat. New notes from them open it. */
+function CallsTogether({ partner, latestTalk }: { partner: PartnerDetail; latestTalk?: PartnerTalk }) {
+  const { talks, unread_follow_ups: unread } = partner;
   const [all, setAll] = React.useState(false);
   const shown = all ? talks : talks.slice(0, TALKS_SHOWN);
+  const open = talks.reduce((sum, t) => sum + t.open_follow_ups, 0);
+  // Only calls that took place count; the list below also has planned and
+  // declined ones.
+  const held = partner.talk_count;
+  const summary = [
+    held > 0 ? `${held} ${held === 1 ? "call" : "calls"}` : "None held yet",
+    open > 0 ? `${open} to follow up` : null,
+    unread > 0 ? `${unread} new ${unread === 1 ? "note" : "notes"}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <section id="talks" aria-labelledby="talks-heading" className="scroll-mt-24 space-y-3">
-      <h2 id="talks-heading" className="font-serif text-xl font-semibold">
-        Calls together
-      </h2>
+    <Fold
+      id="talks"
+      headingId="talks-heading"
+      title="Calls together"
+      summary={summary}
+      attention={unread > 0}
+      bodyClassName="space-y-3"
+    >
       <ul className="space-y-2">
         {shown.map((talk) => (
           <li key={talk.id}>
@@ -304,7 +309,9 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
               className="block rounded-card border bg-card p-4 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <div className="flex items-baseline justify-between gap-3">
-                <span className="truncate font-medium">{talk.goal || talk.title}</span>
+                <span className="truncate font-medium">
+                  {NOT_OVER.has(talk.status) ? talk.title || "A call" : talk.goal || talk.title}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">{formatDate(talk.created_at)}</span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">{talkFacts(talk)}</p>
@@ -323,7 +330,15 @@ function TalksTogether({ talks }: { talks: PartnerTalk[] }) {
           {all ? "Show fewer" : `Show all ${talks.length} calls`}
         </Button>
       )}
-    </section>
+      <RememberToggle
+        key={String(partner.you_remember)}
+        partnerId={partner.id}
+        partnerName={partner.name}
+        rememberedBy={partner.you_remember ? ["creator"] : []}
+      />
+      {/* One WhatsApp chat per pair: the latest talk stands for it. */}
+      {latestTalk && <WhatsAppChat talkId={latestTalk.id} />}
+    </Fold>
   );
 }
 

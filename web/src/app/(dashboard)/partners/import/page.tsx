@@ -218,7 +218,21 @@ function ChatRow({
 }
 
 function NotReady({ message, status }: { message: string; status?: number }) {
-  const needsLink = status === 409 || status === 403;
+  // 403: this account can't link a phone, so there's nowhere to send it for that.
+  if (status === 403) {
+    return (
+      <div className="mt-10 rounded-[2rem] border border-border/60 bg-card p-6 text-center">
+        <p className="text-base">{message}</p>
+        <Link
+          href="/partners/new"
+          className="mt-4 inline-flex min-h-11 items-center rounded-full bg-primary px-6 font-bold text-primary-foreground"
+        >
+          Add someone
+        </Link>
+      </div>
+    );
+  }
+  const needsLink = status === 409;
   return (
     <div className="mt-10 rounded-[2rem] border border-border/60 bg-card p-6 text-center">
       <p className="text-base">{needsLink ? "Link your WhatsApp first." : message}</p>

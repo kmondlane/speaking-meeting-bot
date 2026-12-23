@@ -27,8 +27,9 @@ import {
 import type { ManagedPerson, ManageSync } from "@/lib/api/types";
 
 /**
- * Manage sync, after Stitch partner_profile_david_5: the linked phone, words
- * whose messages aren't kept, and everyone whose chat Diadi keeps, to sync
+ * Manage sync, after Stitch partner_profile_david_5: the linked phone (shown
+ * only to who may link it), words whose messages aren't kept, and everyone
+ * whose chat Diadi keeps, to sync
  * again or forget. Left out because nothing real stands behind them: "Write
  * access / AI suggests replies", automatic Financial/Medical categories,
  * sender exclusions (one-to-one chats only), and Shared/Private per contact
@@ -50,7 +51,7 @@ export default function ManageSyncPage() {
       <header className="flex items-center justify-between pb-6">
         <Link
           href="/account#whatsapp"
-          aria-label="Back to your account"
+          aria-label="Back to Settings"
           className="flex h-11 w-11 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
@@ -77,25 +78,34 @@ function Manage({ data }: { data: ManageSync }) {
   return (
     <>
       <section
-        aria-label="Linked phone"
+        aria-label={data.can_link ? "Linked phone" : "How chats are kept"}
         className="flex flex-col items-center rounded-[2rem] border border-border/60 bg-card p-6 text-center shadow-[0_8px_30px_rgba(0,0,0,0.06)]"
       >
-        <span className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-[#25D366] text-white">
-          <MessageCircle className="h-8 w-8" aria-hidden="true" />
-          {data.linked && (
-            <span className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full border-4 border-card bg-status-active text-white">
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+        {data.can_link && (
+          <>
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-[#25D366] text-white">
+              <MessageCircle className="h-8 w-8" aria-hidden="true" />
+              {data.linked && (
+                <span className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full border-4 border-card bg-status-active text-white">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              )}
             </span>
+            <p className="mt-4 font-serif text-2xl font-bold">
+              {data.phone_ending
+                ? `Number ending ${data.phone_ending}`
+                : data.linked
+                  ? "WhatsApp linked"
+                  : "WhatsApp not linked"}
+            </p>
+          </>
+        )}
+        <p
+          className={cn(
+            "flex items-center gap-1.5 text-sm text-muted-foreground",
+            data.can_link && "mt-2",
           )}
-        </span>
-        <p className="mt-4 font-serif text-2xl font-bold">
-          {data.phone_ending
-            ? `Number ending ${data.phone_ending}`
-            : data.linked
-              ? "WhatsApp linked"
-              : "WhatsApp not linked"}
-        </p>
-        <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+        >
           <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
           Kept encrypted on Diadi&apos;s server, for you alone
         </p>

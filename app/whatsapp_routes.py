@@ -230,19 +230,23 @@ async def _owner_gateway(client_request: Request) -> whatsapp_gateway.WhatsAppGa
 @router.get("/whatsapp/link", response_model=WhatsAppLink)
 async def get_whatsapp_link(client_request: Request):
     """Whether a phone is linked; to the owner, also which one."""
+    from core import chat_store
+
+    can_export = chat_store.import_enabled() and chat_store.ready()
     gateway = whatsapp_gateway.get_gateway()
     if gateway is None:
-        return WhatsAppLink(state="off", can_link=False)
+        return WhatsAppLink(state="off", can_link=False, can_export=can_export)
     may_link = await _may_link(client_request)
     try:
         link = await gateway.link_state()
     except whatsapp_gateway.WhatsAppError:
         link = whatsapp_gateway.LinkState("unreachable")
     if not may_link:
-        return WhatsAppLink(state=link.state, can_link=False)
+        return WhatsAppLink(state=link.state, can_link=False, can_export=can_export)
     return WhatsAppLink(
         state=link.state,
         can_link=True,
+        can_export=can_export,
         phone_ending=link.phone[-4:] if link.phone else None,
         name=link.name,
     )
@@ -583,6 +587,7 @@ async def _history(row: dict, client_request: Request) -> ChatHistory:
         oldest_at=record["oldest_at"] if record else None,
         newest_at=record["newest_at"] if record else None,
         synced_at=record["finished_at"] if record else None,
+        exported_at=record["exported_at"] if record else None,
     )
 
 
@@ -701,6 +706,7 @@ async def add_chat_export(partner_id: str, body: ChatExportUpload, client_reques
     )
     if not kept:
         raise HTTPException(status_code=404, detail="Partner not found")
+    await chat_store.mark_exported(partner_id)
     # Older messages change what there is to say: read the chat again now.
     await chat_store.read_now(partner_id)
     # New to Diadi: what the phone already brought in counts once.
@@ -728,13 +734,14 @@ async def manage_sync(client_request: Request):
     account_id = _signed_in(client_request)
     rows = {r["id"]: r for r in await database.partners_for(None, account_id)}
     imports = await chat_store.get_imports(list(rows))
-    can_sync = await _may_sync(client_request)
+    # The linked phone is the whole deployment's: nothing about it is said to
+    # an account that may not link it.
+    can_link = await _may_sync(client_request)
     linked, phone_ending = False, None
-    gateway = whatsapp_gateway.get_gateway()
-    if gateway is not None:
-        link = await gateway.link_state()
+    if can_link:
+        link = await whatsapp_gateway.get_gateway().link_state()
         linked = link.state == "linked"
-        if can_sync and link.phone:
+        if link.phone:
             phone_ending = link.phone[-4:]
     people = [
         ManagedPerson(
@@ -751,9 +758,10 @@ async def manage_sync(client_request: Request):
     people.sort(key=lambda p: p.name.lower())
     return ManageSync(
         enabled=chat_store.import_enabled() and chat_store.ready(),
+        can_link=can_link,
         linked=linked,
-        can_sync=can_sync and linked,
-        live=linked and live_sync.enabled(),
+        can_sync=linked,
+        live=linked and live_sync.enabled() and any(p.from_phone for p in people),
         phone_ending=phone_ending,
         people=people,
         words=await chat_store.words_left_out(account_id),
