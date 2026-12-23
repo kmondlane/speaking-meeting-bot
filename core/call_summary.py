@@ -35,6 +35,16 @@ LOOK_AGAIN = timedelta(seconds=30)
 
 # Words in a name that are ordinary words too.
 _NOT_NAMES = {"the", "other", "person", "your", "partner", "speaker", "someone"}
+# Names that are everyday words too: only taken out where written with a capital.
+_ORDINARY = frozenset(
+    "amber an angel april art august autumn baker banks best bill black bond brook "
+    "brown buck bud bush carol chance chase chip cliff cook dale dawn day dean do don "
+    "dot drew faith field fields frank gay glen good grace green guy harmony he heath "
+    "hill holly honey hope hunter iris ivy jack joy june justice king lance lane lee "
+    "little long love mark may max melody mercy miles mike nick norm olive page pat "
+    "patience pearl penny price ray red rich river rivers rob rose ruby rusty sandy "
+    "skip sky so stone sue summer sunny to van wade west white will wood young".split()
+)
 
 
 async def note_safety(talk_id: str) -> None:
@@ -84,13 +94,14 @@ def _without_names(
 ) -> tuple[list[dict[str, str]], str]:
     """The lines and the goal with Person A and Person B for the two people's
     names, as the meeting or the call has them."""
-    from core.talk_store import display_names, match_meeting_names
+    from core.talk_store import display_names, match_meeting_names, unaccented
 
     labels = display_names(talk)
     speakers = list(dict.fromkeys(line["speaker"] for line in lines))
 
     def words(name: str) -> set[str]:
-        return {w for w in re.findall(r"\w+", name.lower()) if len(w) > 1} - _NOT_NAMES
+        plain = unaccented(name).lower()
+        return {w for w in re.findall(r"\w+", plain) if len(w) > 1} - _NOT_NAMES
 
     theirs = set().union(*(words(p.name) for p in talk.participants))
     # With no name to go by, who is who would be a guess.
@@ -106,7 +117,7 @@ def _without_names(
     names += [(talk.partner_name, labels[p.id]) for p in talk.participants if p.role == "invitee"]
     names += [(p.name, labels[p.id]) for p in talk.participants]
     for name, label in names:
-        for part in [" ".join(name.lower().split()), *words(name)]:
+        for part in [" ".join(unaccented(name).lower().split()), *words(name)]:
             if words(part):
                 swap[part] = label
 
@@ -117,7 +128,18 @@ def _without_names(
     def clean(text: str) -> str:
         if not swap:
             return text
-        return pattern.sub(lambda m: swap[" ".join(m[0].lower().split())], text)
+        # Matched without accents, replaced in the text as it was: ``at`` says
+        # where each unaccented character came from.
+        chars = [(c, i) for i, char in enumerate(text) for c in unaccented(char)]
+        at = [i for _, i in chars] + [len(text)]
+        out, last = [], 0
+        for m in pattern.finditer("".join(c for c, _ in chars)):
+            part = " ".join(m[0].lower().split())
+            if part in _ORDINARY and not m[0][0].isupper():
+                continue
+            out += [text[last : at[m.start()]], swap[part]]
+            last = at[m.end()]
+        return "".join(out) + text[last:]
 
     return (
         [{"speaker": shown[line["speaker"]], "text": clean(line["text"])} for line in lines],
@@ -237,6 +259,7 @@ async def _advance(row: Any) -> None:
             "action_items": written.action_items,
             "fallback": False,
             "from_transcript": True,
+            "agreements_unsure": written.agreements_unsure,
         }
     )
     await persist_talk_summary(talk.id, summary.model_dump_json())

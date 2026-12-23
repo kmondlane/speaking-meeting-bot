@@ -439,7 +439,8 @@ export default function InvitePage() {
 /** The same summary the person who set up the call reads. */
 function SharedSummary({ talkId, inviteToken }: { talkId: string; inviteToken: string }) {
   const { data } = useCallSummary(talkId, true, inviteToken);
-  if (!data) return null;
+  // Older stored summaries weren't written from anything said: never show them here.
+  if (!data || !(data.fallback || data.from_transcript)) return null;
   return (
     <section aria-label="Call summary" className="rounded-card border p-4 space-y-2">
       <h2 className="font-serif text-lg font-semibold">Call summary</h2>

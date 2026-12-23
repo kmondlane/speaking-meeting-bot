@@ -2,6 +2,7 @@
 it, never after a safety concern, and nothing listed that wasn't said.
 MeetingBaas and the model are always stand-ins."""
 
+import asyncio
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -10,7 +11,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.services.summary_service import MAX_CHARS, _as_sent, summary_service
-from core import call_summary, database, recording_choice
+from app.diadi_access import talk_record
+from core import call_summary, database, goal_proposals, recording_choice
+from core.talk_store import get_summary_async
 from tests.test_kept_transcripts import (  # noqa: F401
     _agree_both,
     _browser,
@@ -202,6 +205,30 @@ async def test_either_person_takes_out_what_the_summary_got_wrong(
         assert [f["title"] for f in listed] == ["Bring the camera"]
         summary = await _summary(alice, talk)
         assert (summary["key_agreements"], summary["action_items"]) == ([], [])
+        # Not "ended without an agreement": the one they wrote down counts, and
+        # without it the emptied list says nothing either way.
+        stored = await _stored(talk)
+        assert (await talk_record(stored)).agreements == 1
+        stored.follow_ups = []
+        assert (await talk_record(stored)).agreements is None
+        assert goal_proposals.from_talk(stored, await get_summary_async(stored.id)) is None
+
+
+@pytest.mark.asyncio
+async def test_agreements_all_dropped_by_the_quote_check_are_unknown(
+    app, create_bot, model, ready  # noqa: F811
+):
+    model.return_value.choices[0].message.content = json.dumps(
+        ANSWER | {"agreements": [{"title": "Alice pays", "quote": "I will pay it all"}]}
+    )
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = await _under_way(alice, bob)
+        await _end(alice, talk)
+        await call_summary.try_due()
+        assert (await _summary(alice, talk))["key_agreements"] == []
+    stored = await _stored(talk)
+    assert (await talk_record(stored)).agreements is None
+    assert goal_proposals.from_talk(stored, await get_summary_async(stored.id)) is None
 
 
 @pytest.mark.asyncio
@@ -281,6 +308,57 @@ async def test_after_a_safety_concern_nothing_is_sent(
         assert "safe" not in summary["consensus_summary"]
     model.assert_not_awaited()
     ready.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_pause_during_the_check_still_keeps_a_safety_concern_private(
+    app, create_bot, model, ready  # noqa: F811
+):
+    from pipecat.frames.frames import TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    from core.talk_store import record_conduct
+    from scripts.diadi_conduct import ConductProcessor
+
+    paused, sent = [], asyncio.Event()
+
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = await _under_way(alice, bob)
+
+        async def ask(prompt):
+            # The other person presses Pause while the model is being asked.
+            answered = await alice.post(
+                f"/talks/{talk['id']}/pause",
+                headers={"x-meeting-baas-api-key": "test-api-key"},
+            )
+            paused.append(answered.status_code)
+            return '{"flag": "safety", "words": "scared to go home", "need": "x"}'
+
+        async def emit(kind, data):
+            await record_conduct(talk["id"], data["kind"])
+            sent.set()
+
+        needs = []
+        processor = ConductProcessor(
+            SimpleNamespace(emit=emit),
+            ask,
+            is_paused=lambda: bool(paused),
+            remember_need=needs.append,
+        )
+        processor.push_frame = AsyncMock()
+        with patch("core.talk_store.speak_intervention", new=AsyncMock()) as spoken:
+            await processor.process_frame(
+                TranscriptionFrame("I am scared to go home tonight", "user", "now"),
+                FrameDirection.DOWNSTREAM,
+            )
+            await asyncio.wait_for(sent.wait(), 5)
+        await processor.cleanup()
+        spoken.assert_not_awaited()
+        assert paused == [200] and needs == []
+        await _end(alice, talk)
+        await call_summary.try_due()
+        _facts_only(await _summary(alice, talk))
+    model.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -394,6 +472,48 @@ async def test_dont_use_our_names_takes_them_out_before_sending(
         assert name not in sent.replace("bobby", ""), sent
     assert "bobby" not in sent
     assert "person a: person b, could we pick" in sent
+
+
+def _people(partner, *speakers, goal="Plan the trip"):
+    """A "Don't use our names" call between Alice and ``partner``."""
+    return SimpleNamespace(
+        participants=[
+            SimpleNamespace(id="a", name="Alice", role="creator"),
+            SimpleNamespace(id="b", name=partner, role="invitee"),
+        ],
+        partner_name=partner,
+        goal=goal,
+        facilitator=SimpleNamespace(anonymous_mode=True),
+    )
+
+
+def _cleaned(partner, speaker, *texts):
+    lines = [{"speaker": "Alice", "text": text} for text in texts]
+    lines.append({"speaker": speaker, "text": "Yes."})
+    sent, _ = call_summary._without_names(_people(partner), lines)
+    return [line["text"] for line in sent[:-1]]
+
+
+def test_a_name_that_is_an_everyday_word_is_taken_out_only_with_a_capital():
+    assert _cleaned(
+        "Will Smith",
+        "Will Smith",
+        "I will book the room, Will.",
+        "Ask will smith, or Smith.",
+    ) == ["I will book the room, Person B.", "Ask Person B, or Person B."]
+    assert _cleaned("May", "May", "We may go in May, May said.") == [
+        "We may go in Person B, Person B said."
+    ]
+
+
+@pytest.mark.parametrize(
+    "stored,written",
+    [("José Perez", "Jose"), ("Jose Perez", "José"), ("José Perez", "Jose\u0301")],
+)
+def test_a_name_is_taken_out_with_or_without_its_accents(stored, written):
+    assert _cleaned(stored, written, f"Thanks {written}, see you at the café.") == [
+        "Thanks Person B, see you at the café."
+    ]
 
 
 @pytest.mark.asyncio

@@ -176,6 +176,7 @@ class SummaryService:
                 for a in _items(data.get("agreements"))
                 if _text(a.get("title"), 200) and _said(a.get("quote"), said)
             ]
+            dropped = len(agreements) < len(_items(data.get("agreements")))
             actions = [
                 _text(a.get("text"), 200)
                 for a in _items(data.get("actions"))
@@ -194,6 +195,7 @@ class SummaryService:
                 "action_items": actions[:MAX_ITEMS],
                 "fallback": False,
                 "from_transcript": True,
+                "agreements_unsure": dropped,
             }
         )
 

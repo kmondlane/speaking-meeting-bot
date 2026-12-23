@@ -54,12 +54,16 @@ the summary both people see, as long as both are told first.
   wording 1 for a call not yet started is asked again.
 - **Never after a safety concern** the referee heard: facts only, without saying
   why. The model is also asked, and if it says someone may not be safe, its
-  answer is thrown away.
+  answer is thrown away. A concern heard just before a pause is still noted.
+  Lines first spoken during a pause are never checked by the referee, so for
+  those only the model's own answer stands between them and a summary.
 - **Not sent** when fewer than 40 words were said by the two of them, or when
   the transcript hasn't arrived within an hour. Diadi's own lines are left out.
 - **"Don't use our names"**: the two people's names, as the call and the meeting
-  have them, become Person A and Person B before sending. A nickname neither has
-  is not caught, nor anyone else's name.
+  have them, become Person A and Person B before sending, with or without
+  accents. A name that is also an everyday word (Will, May) is taken out only
+  where it has a capital, so one transcribed in lower case stays. A nickname
+  neither has is not caught, nor anyone else's name.
 - **Only what was said is listed**: each agreement and action comes with a quote,
   and one whose quote isn't in the transcript is dropped (case and spacing
   aside; three words at least). The quotes aren't kept. The summary's own two or
@@ -67,7 +71,12 @@ the summary both people see, as long as both are told first.
   can be wrong.
 - Either person can remove an agreement or action it listed
   (`DELETE /talks/{id}/follow-ups/{item}`): it goes from the list and the recap
-  for both. The summary's sentences can't be edited.
+  for both. Its notes and done mark go too, and the page asks first. A list
+  emptied this way, or by the quote check, is not counted as a call that ended
+  without an agreement, and agreements either person wrote down are counted.
+  The summary's sentences can't be edited.
+- The invite page shows a stored summary only if it is facts only or written
+  from the transcript, so older ones written without one don't appear there.
 - Claimed before the model is asked, tried 3 times, then left as facts. Until
   then the recap says it is being written. The WhatsApp "summary is ready"
   message goes once, after that is settled.

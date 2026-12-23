@@ -165,9 +165,14 @@ class ConductProcessor(FrameProcessor):
         while True:
             text, voice, speaker = await self._queue.get()
             verdict = await self._checker.check(text, voice)
-            if verdict.kind == referee.NONE or self._is_paused():
+            if verdict.kind == referee.NONE:
                 continue
-            if verdict.need:
+            # While paused only a safety concern goes, for a line heard before
+            # the pause: the server says nothing, but marks the call so what
+            # was said is never sent on for a summary.
+            if self._is_paused() and verdict.kind != referee.SAFETY:
+                continue
+            if verdict.need and not self._is_paused():
                 self._remember_need(verdict.need)
             data = {"kind": verdict.kind}
             if speaker:

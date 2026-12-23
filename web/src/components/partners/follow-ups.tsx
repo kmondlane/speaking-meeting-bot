@@ -144,6 +144,7 @@ function FollowUpItem({
   const viewer: ParticipantRole = inviteToken ? "invitee" : "creator";
   const [note, setNote] = React.useState("");
   const [writing, setWriting] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
   const mutation = useMutation({
     mutationFn: (data: Omit<FollowUpPostRequest, "invite_token">) =>
       postFollowUp(talkId, item.id, { ...data, invite_token: inviteToken }),
@@ -237,11 +238,36 @@ function FollowUpItem({
         </Button>
         {/* What the summary listed can be wrong; either of you can take it out. */}
         {!item.added_by && (
-          <Button size="sm" variant="ghost" disabled={removal.isPending} onClick={() => removal.mutate()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={removal.isPending}
+            onClick={() =>
+              // Notes and a done mark go with it, for both, so ask first.
+              item.messages.length > 0 || item.status !== "open" ? setConfirming(true) : removal.mutate()
+            }
+          >
             Not right? Remove it
           </Button>
         )}
       </div>
+
+      {confirming && (
+        <div className="space-y-2 rounded-card border p-4 text-sm">
+          <p>
+            Removing this also removes its notes and done mark, for you and {partnerName}. You can&apos;t undo
+            it.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+              Remove for both
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
 
       {writing && (
         <form

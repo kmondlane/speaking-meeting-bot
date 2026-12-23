@@ -1909,8 +1909,9 @@ async def remove_summary_item(
     invite_token: Optional[str] = None,
 ):
     """Either person takes out an agreement or action item that the summary
-    got wrong. It goes from the list and from the summary, for both. What one
-    of them wrote down stays."""
+    got wrong. It goes from the list and from the summary, for both, along
+    with its notes and done mark. What either of them added as an item of
+    their own stays."""
     from core.talk_store import (
         get_summary_async,
         get_talk_async,
@@ -1943,7 +1944,9 @@ async def remove_summary_item(
                 if (a.get("title") or a.get("description") or "Agreement")[:200]
                 != item.title
             ]
-            summary = summary.model_copy(update={"key_agreements": kept})
+            summary = summary.model_copy(
+                update={"key_agreements": kept, "agreements_unsure": True}
+            )
         else:
             kept = [t for t in summary.action_items if t[:200] != item.title]
             summary = summary.model_copy(update={"action_items": kept})
