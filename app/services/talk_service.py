@@ -692,8 +692,6 @@ class TalkService:
         Raises:
             ValueError: If talk not found or not in a state that can be ended.
         """
-        import asyncio
-
         talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Call not found")
