@@ -256,7 +256,11 @@ async def test_a_copy_that_does_not_read_back_keeps_meetingbaas_copy(meetingbaas
     await _due()
     await _due(transcript=b"damaged")
     meetingbaas.delete.assert_not_called()
-    await _due(created_at=_ago(days=8))
+    # Two looks so far, and the time alone isn't enough to give up on it.
+    for _ in range(2):
+        await _due(created_at=_ago(days=8))
+        meetingbaas.delete.assert_not_called()
+    await _due()
     meetingbaas.delete.assert_called_once()
 
 
@@ -279,13 +283,35 @@ async def test_transcript_only_is_deleted_after_a_limit(meetingbaas, bot, data, 
     meetingbaas.get.return_value = (200, bot)
     meetingbaas.fetch.return_value = data
     await _keep()
-    await _due(created_at=(kept_transcripts._now() - limit / 2).isoformat())
+    for _ in range(kept_transcripts.ENOUGH_TRIES + 1):
+        await _due(created_at=(kept_transcripts._now() - limit / 2).isoformat())
     meetingbaas.delete.assert_not_called()
     assert (await kept_transcripts.transcript_for("t-1"))["status"] == "waiting"
 
     await _due(created_at=(kept_transcripts._now() - limit).isoformat())
     meetingbaas.delete.assert_called_once()
     assert (await kept_transcripts.transcript_for("t-1"))["status"] == "none"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [(503, None), (200, {"status": "completed"})])
+async def test_a_server_that_slept_past_the_limit_tries_again(meetingbaas, answer):
+    """Staging sleeps when nobody has it open: the first look, days later, must
+    not be the last."""
+    found = meetingbaas.get.return_value
+    meetingbaas.get.return_value = answer
+    await _keep()
+    for _ in range(kept_transcripts.ENOUGH_TRIES - 1):
+        await _due(created_at=_ago(days=9))
+        meetingbaas.delete.assert_not_called()
+        assert (await _row())["next_try_at"] > kept_transcripts._now().isoformat()
+    meetingbaas.get.return_value = found
+    await _due()
+    assert (await _row())["copied_at"]
+    meetingbaas.delete.assert_not_called()  # until the copy has settled
+    await _due()
+    meetingbaas.delete.assert_called_once()
+    assert (await kept_transcripts.transcript_for("t-1"))["status"] == "kept"
 
 
 @pytest.mark.asyncio
