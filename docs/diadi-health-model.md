@@ -27,6 +27,9 @@ sees it, or that it exists.
 | Strained | An argument still going (with the tense messages cited), two separate tense exchanges not settled, one followed by silence or one-sided contact, or calls that went badly. |
 | Too early to tell | Barely any chat (fewer than 12 messages or 3 days in touch), or a chat Diadi hasn't read yet, and no calls to go on. Only the read looks for someone at risk, so counting alone never gives a status. |
 
+Messages are counted once each, also where the phone and an export both hold
+one, so these counts match what the chat page says is kept.
+
 Signs that mean **Needs care**:
 
 - silent for longer than is usual for you two

@@ -40,6 +40,7 @@ The thresholds are reasoned defaults, not validated cut-offs.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, field, replace
@@ -753,19 +754,50 @@ def is_current(row: dict[str, Any], imported: dict[str, Any], now: datetime) -> 
 CURRENT_SWEEPS = 3
 
 
+# Chats that also came from an export, each message once: who wrote and when,
+# never the words. Kept by what the rows hold, so a change is worked out again.
+_once: dict[str, tuple[bytes, list[dict[str, Any]]]] = {}
+MAX_ONCE = 500
+
+
 async def message_times(partner_id: str) -> list[dict[str, Any]]:
-    """Who wrote and when, oldest first. Opens no message."""
-    from core import database
+    """Who wrote and when, oldest first, each message once: as many as the
+    chat page says are kept (chat_store.messages_for).
+
+    Opens no message, except where some came from an export: the phone's copy
+    of one of those is only known by its words. They are opened again only when
+    the kept rows change."""
+    from core import chat_store, database
 
     cursor = await database.get_db().execute(
         "SELECT message_id, from_me, sent_at FROM chat_messages "
         "WHERE partner_id = ? ORDER BY sent_at",
         (partner_id,),
     )
-    return [
-        {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
-        for row in await cursor.fetchall()
-    ]
+    rows = await cursor.fetchall()
+    if not any(row[0].startswith("x_") for row in rows):
+        return [
+            {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
+            for row in rows
+        ]
+    cursor = await database.get_db().execute(
+        "SELECT message_id, body, media FROM chat_messages "
+        "WHERE partner_id = ? ORDER BY message_id",
+        (partner_id,),
+    )
+    mark = hashlib.sha256()
+    for message_id, body, media in await cursor.fetchall():
+        mark.update(f"{message_id}\n{media}\n".encode() + bytes(body))
+    kept = _once.get(partner_id)
+    if kept is None or kept[0] != mark.digest():
+        kept = mark.digest(), [
+            {key: m[key] for key in ("message_id", "from_me", "sent_at")}
+            for m in await chat_store.messages_for(partner_id)
+        ]
+        _once[partner_id] = kept
+        while len(_once) > MAX_ONCE:
+            del _once[next(iter(_once))]
+    return list(kept[1])
 
 
 async def gather(
