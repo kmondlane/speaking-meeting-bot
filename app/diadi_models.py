@@ -91,8 +91,17 @@ class Participant(BaseModel):
 class FacilitatorActivity(str, Enum):
     """How active the facilitator is in a call."""
 
-    LEAD = "lead"  # opens with ground rules, asks each person, keeps turns fair
+    LEAD = "lead"  # opens the call, asks each person, keeps turns fair
     BACKGROUND = "background"  # speaks little: hostile, tense, one-sided or a long pause
+
+
+class CallKind(str, Enum):
+    """What the call is for: how Diadi opens it and the guide it answers by.
+    Safety and hostile remarks are handled the same in every kind."""
+
+    CATCH_UP = "catch_up"
+    DECIDE = "decide"
+    DISAGREEMENT = "disagreement"
 
 
 class FacilitatorVoice(str, Enum):
@@ -113,11 +122,18 @@ class FacilitatorConfig(BaseModel):
         default=FacilitatorPersona.NEUTRAL_MEDIATOR,
         description="The facilitator persona to use",
     )
+    kind: CallKind = Field(
+        default=CallKind.DISAGREEMENT,
+        description=(
+            "What the call is for: 'catch_up', 'decide' or 'disagreement'. It sets "
+            "the opening and the guide the facilitator answers by"
+        ),
+    )
     activity: FacilitatorActivity = Field(
         default=FacilitatorActivity.LEAD,
         description=(
-            "How active the facilitator is: 'lead' opens with the ground rules, "
-            "asks each person what they want from the call and keeps turns fair; "
+            "How active the facilitator is: 'lead' opens the call, asks each "
+            "person in turn and keeps turns fair; "
             "'background' speaks only when things get hostile, tense or one-sided, "
             "or now and then after a long pause"
         ),

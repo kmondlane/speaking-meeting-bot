@@ -12,6 +12,30 @@ crisis service, and no line it speaks says otherwise.
 On Google Meet and Teams each card also shows on the facilitator's video, and
 people answer it by voice: [diadi-video-cards.md](diadi-video-cards.md).
 
+## The kind of call
+
+Chosen first when setting up a call (`FacilitatorConfig.kind`). It presets how
+active Diadi is and which facilitator it uses; a choice made by hand, or a
+facilitator preferred in Settings, is left alone. It also picks the opening and
+a short guide added to the prompt Diadi answers by when called on
+(`core/referee.py` `KIND_GUIDES` and `opening_lines`). Calls made before kinds,
+and calls made without one, are disagreements.
+
+| | Catching up | Deciding something | Working through a disagreement (default) |
+|---|---|---|---|
+| Defaults | Background, Neutral | Lead, Decision Catalyst | Lead, Neutral |
+| Opening, when it leads | No rules speech; asks each what's been on their mind | One at a time, either can ask for a break; the goal, if one was written; asks each what they are deciding and what matters to them | Ground rules; asks each what they want from the call |
+| Opening, in the background | Greets, says the call is recorded, says how to call on it | The same | The same |
+| Guide when called on | Answer when asked, one curious question, no agenda | What is being decided; each person's options and what matters to them; what is agreed and still open; whether both can live with it; who does what by when. Diadi doesn't choose | None added |
+| Frames | None claimed. That the call is theirs is self-determination [3] | Self-determination [3]; looking behind positions to what matters to each person [11]. The order of the steps is ordinary meeting practice, not from a source | The frames in the table below |
+| The same in every kind | Call-outs and their steps, safety, tension, making room, speaking into a pause, breaks and pausing | | |
+
+A catch-up someone sets to "Lead from the start" still gets no rules speech.
+The other prompts follow how active it is, whatever the kind, so in the
+background "Back to the goal" can still show on screen in a catch-up. The
+opening is not a guided closing: Diadi asks about who does what by when only if
+it is called on.
+
 ## The setting
 
 Chosen for each call, under "How active it is" when setting it up
@@ -19,7 +43,7 @@ Chosen for each call, under "How active it is" when setting it up
 
 | | Lead from the start (default) | Stay in the background |
 |---|---|---|
-| Greeting | Greets, says the call is recorded, sets the ground rules, asks the invited person what they want from the call | Greets, says the call is recorded, says how to call on it |
+| Greeting | Greets, says the call is recorded, says how the call will go and asks the invited person the opening question (see the kinds above) | Greets, says the call is recorded, says how to call on it |
 | Opening round | After the first answer and a pause, asks the other person, then hands over | None |
 | One-sided talk | Spoken at 65/35 for 3 minutes | On screen at 65/35 for 3 minutes, spoken at 70/30 for 5 |
 | 5 minutes left, drifting from the goal | Spoken | On screen |
@@ -52,10 +76,10 @@ all of them.
 
 | Intervention | When | Spoken / shown | Frame |
 |---|---|---|---|
-| Ground rules at the start | Lead: in the greeting | Spoken | Mediator practice: behavioural ground rules are agreed early, such as talking one at a time and treating each other with respect [1] |
+| Ground rules at the start | Lead, in a disagreement: in the greeting. Deciding says only one at a time and breaks | Spoken | Mediator practice: behavioural ground rules are agreed early, such as talking one at a time and treating each other with respect [1] |
 | Each person's aim, in turn | Lead: opening round | Spoken, shown | Mediation opens by asking each side for its view of the problem [2]; equal turns are part of impartiality [3] |
 | Call-out (step 1) | First hostile remark | Spoken, shown | Gottman: contempt is mockery, sarcasm, ridicule and name-calling; criticism attacks the person where a complaint is about a specific issue [4]. So the line names what was done, not what the person is. Ground rule "no put-downs" [1] |
-| Ground rules reminder (step 2) | Second hostile remark | Spoken, shown | Ground rules exist to be pointed back to [1]. "Starting with 'I'" is Gottman's antidote to criticism: complain without blame, with a gentle start-up and "I" statements [5] |
+| Ground rules reminder (step 2) | Second hostile remark | Spoken, shown | Ground rules exist to be pointed back to [1]; the line states them, so it holds where none were read out. "Starting with 'I'" is Gottman's antidote to criticism: complain without blame, with a gentle start-up and "I" statements [5] |
 | Reframe (step 3) | Third | Spoken, shown | Reframing keeps the point and changes how it is put [2]. The form is Nonviolent Communication's feelings and needs [6]: "it sounds like you ..." then asking the person to say it in their own words |
 | Break (step 4) | Fourth | Spoken, shown with Pause | Gottman: once someone is flooded, talking on doesn't work; take a break and self-soothe, and the break should last at least twenty minutes [5]. So the line also says it is fine to stop for today. It asks them to say "Diadi, take a break", which stops the call's timer, and says it will wait up to twenty-five minutes |
 | Ending the call (step 5) | Fifth | Spoken, shown, then the call ends | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
@@ -229,7 +253,7 @@ a new one.
 
 In a real call (staging, never production while testing):
 
-1. Start a call with "Lead from the start". After the greeting it should set
+1. Start a disagreement call with "Lead from the start". After the greeting it should set
    the ground rules and ask the invited person what they want from the call;
    after they answer and pause, it asks the other person, then hands over.
 2. Say something friendly and teasing ("you'd burn the salad"), quote someone
@@ -273,6 +297,8 @@ In a real call (staging, never production while testing):
 9. National Domestic Violence Hotline (US). https://www.thehotline.org/
 10. International Centre for Excellence in Emotionally Focused Therapy, "What
     is EFT?". https://iceeft.com/what-is-eft/
+11. Roger Fisher, William Ury and Bruce Patton, "Getting to Yes: Negotiating
+    Agreement Without Giving In", Penguin ("focus on interests, not positions").
 
 The Gottman pages are the institute's own summaries of its research, not the
 peer-reviewed papers. Nothing here quotes a number from them except the
