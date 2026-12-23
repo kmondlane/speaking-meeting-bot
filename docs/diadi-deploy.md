@@ -50,12 +50,12 @@ An urgent fix takes the same route.
 Set by the deploy (no action needed): `DIADI_ENV=production`,
 `BOT_API_ENABLED=false`, `DIADI_COOKIE_SAMESITE=lax`,
 `DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
-`DIADI_APP_URL` (the web app's address unless you set your own).
-
-Production's deploy also sets `DIADI_DELETE_OLD_RECORDINGS=on`: deleting an
-account then asks MeetingBaas to delete the recordings of that person's older
-calls too. It can't be undone. Never set it on staging or anywhere running a
-copy of production's database ([diadi-recording.md](diadi-recording.md)).
+`DIADI_APP_URL` (the web app's address unless you set your own),
+`DIADI_DELETE_OLD_RECORDINGS=on` (production only: calls with no record of who
+made their recording are production's own, so deleting one, or
+the account that started it, deletes its recording for good; never set it where
+a copy of production's database runs; see
+[diadi-recording.md](diadi-recording.md)).
 
 Secrets in Secret Manager:
 
