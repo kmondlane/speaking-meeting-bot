@@ -39,7 +39,7 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     description: "Quiet unless it's needed.",
     note: "It greets you, then speaks only when things get hostile, tense or one-sided, or now and then after a long pause.",
     invitee:
-      "It says hello, then stays mostly quiet. It speaks when you ask it, or if things get heated or one-sided.",
+      "It says hello, then stays mostly quiet. It speaks when you ask it, if things get heated or one-sided, or now and then after a long pause.",
   },
 ];
 
