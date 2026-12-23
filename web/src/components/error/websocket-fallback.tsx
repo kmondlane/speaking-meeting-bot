@@ -440,7 +440,7 @@ export function ReconnectingOverlay({
   isVisible,
   attemptNumber = 0,
   maxAttempts = 5,
-  message = 'Reconnecting to session...',
+  message = 'Reconnecting to the call...',
 }: ReconnectingOverlayProps) {
   if (!isVisible) return null;
 

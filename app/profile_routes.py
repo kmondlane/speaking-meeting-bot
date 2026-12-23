@@ -57,7 +57,7 @@ def _item(talk, role: str, yours: dict) -> ProfileTalk:
 @router.get("/me/profile", response_model=Profile)
 async def my_profile(client_request: Request):
     """Your profile, counted from your talks."""
-    from app.diadi_access import renamed_calls
+    from app.diadi_access import UNNAMED, renamed_calls
     from app.diadi_routes import _creator_name, _me, _people, _role_of, _seed_follow_ups, _stored
     from core.database import get_account
     from core.talk_store import get_summary_async, talks_for_person
@@ -84,6 +84,8 @@ async def my_profile(client_request: Request):
     if not name:
         started = sorted((t for t, r in mine if r == "creator"), key=lambda t: t.created_at)
         name = _creator_name(started[-1]) if started else None
+        if name in (UNNAMED, "Your partner"):  # calls before UNNAMED used the second
+            name = None
 
     yours = await renamed_calls(session_id, account_id)
 

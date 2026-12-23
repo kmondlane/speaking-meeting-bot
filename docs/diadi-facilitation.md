@@ -128,7 +128,7 @@ the end of the last thing anyone said, Diadi included. It stays quiet:
 **What.** The bot decides, because only the bot has the words. It asks the
 talk's language model with the call's goal and up to 20 lines from the last
 4 minutes, including Diadi's own, the speakers shown as A and B. The bot puts
-the names in afterwards, or "Person A" and "Person B" in Anonymous Mode. Names
+the names in afterwards, or "Person A" and "Person B" when "Don't use our names" is on. Names
 people say aloud are part of their words, so the model does see those. When
 the meeting didn't say who spoke, nobody is named.
 

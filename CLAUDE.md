@@ -326,7 +326,6 @@ Each has its own Cartesia voice, unless whoever sets up the call chooses another
 - **Strict mode**: TypeScript strict with `noUncheckedIndexedAccess`
 - **Styling**: Tailwind CSS with `cn()` utility (clsx + tailwind-merge)
 - **Components**: shadcn/ui (Radix UI primitives)
-- **Forms**: react-hook-form + zod validation
 
 ## Environment Variables
 

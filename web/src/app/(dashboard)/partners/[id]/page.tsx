@@ -188,7 +188,7 @@ export default function PartnerPage() {
                   ) : (
                     <>
                       From the messages you bring in, and from calls you&apos;ve both agreed Diadi
-                      can link.
+                      may remember.
                     </>
                   )}
                 </CardDescription>

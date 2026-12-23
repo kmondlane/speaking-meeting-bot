@@ -12,6 +12,7 @@ import {
   resumeTalk,
 } from "@/lib/api/talks";
 import { parseError } from "@/lib/api";
+import { givenName } from "@/lib/names";
 import { ConsentForm } from "@/components/talk/consent-form";
 import { RecordingAgreement } from "@/components/talk/recording-agreement";
 import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
@@ -79,7 +80,7 @@ export default function InvitePage() {
   const getCreatorName = (): string => {
     if (!talk?.participants) return "Someone";
     const creator = talk.participants.find((p) => p.role === "creator");
-    return creator?.name || "Someone";
+    return givenName(creator?.name) ?? "Someone";
   };
 
   // Handle accept
@@ -156,13 +157,13 @@ export default function InvitePage() {
         <div className="page page-narrow space-y-4">
           <header className="pb-2">
             <h1 className="font-serif text-3xl font-semibold">
-              Your call with {creator?.name || "them"}
+              Your call with {givenName(creator?.name) ?? "them"}
             </h1>
             {talk.goal && <p className="mt-1 text-muted-foreground">{talk.goal}</p>}
           </header>
           <AfterTalk
             talkId={talk.id}
-            partnerName={creator?.name || "the other person"}
+            partnerName={givenName(creator?.name) ?? "the other person"}
             rememberedBy={talk.remembered_by ?? []}
             inviteToken={token}
           />
@@ -278,8 +279,8 @@ export default function InvitePage() {
             Invitation Declined
           </h1>
           <p className="text-muted-foreground">
-            You&apos;ve declined this invitation. We don&apos;t send {getCreatorName()} a message or
-            ask you why. The call shows as archived to them.
+            You&apos;ve declined this invitation. We don&apos;t send them a message or ask
+            you why. The call shows as archived to them.
           </p>
           <Button asChild variant="outline">
             <Link href="/">Go to Home</Link>
