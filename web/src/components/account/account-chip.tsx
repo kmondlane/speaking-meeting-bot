@@ -18,7 +18,7 @@ export function AccountChip({ next = "/hub" }: { next?: string }) {
       className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:underline"
     >
       <UserRound className="h-4 w-4" aria-hidden="true" />
-      Sign in to keep your calls on any device
+      Sign in to keep this on any device
     </Link>
   );
 }

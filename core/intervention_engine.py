@@ -10,8 +10,9 @@ Intervention Policy (from requirements):
 - Respects blockers (mid-sentence, emotional disclosure, etc.)
 
 How active the facilitator is comes from the talk's setup ("activity"):
-- "lead": it opens with the ground rules and asks each person in turn what
-  they want from the call, then speaks its balance, time and drift prompts.
+- "lead": it opens the call and asks each person in turn (what, and whether
+  ground rules come first, depends on the kind of call), then speaks its
+  balance, time and drift prompts.
 - "background": it speaks only when things get hostile, tense or one-sided,
   and keeps silence and drift prompts off for the first 3 minutes.
 
@@ -233,6 +234,14 @@ class InterventionEngine:
     # Speaking into a pause (pause_tick). This is how long nobody, the
     # facilitator included, has to have spoken before it says something.
     PAUSE_BEFORE_SPEAKING = timedelta(seconds=30)
+    # Longer after something hard: a line the referee flagged, or a long turn.
+    PAUSE_AFTER_HARD = timedelta(seconds=60)
+    # A quiet that starts this soon after a flagged line follows from it.
+    FLAGGED_RECENTLY = timedelta(seconds=60)
+    # Seconds one person talks on to make a long turn, and the longest breath
+    # that doesn't end it.
+    LONG_TURN_SECS = 45.0
+    TURN_BREATH_SECS = 3.0
     # It fills some pauses, not all of them: this long between two...
     PAUSE_PROMPT_GAP = {LEAD: timedelta(minutes=2), BACKGROUND: timedelta(minutes=5)}
     # ...and after this many that nobody answered it stays quiet until
@@ -241,7 +250,7 @@ class InterventionEngine:
     # Seconds of talk that count as an answer, and that show a break the
     # facilitator suggested is over (or was never taken).
     PAUSE_ANSWER_SECS = 2.0
-    BREAK_OVER_SECS = 30.0
+    BREAK_OVER_SECS = referee.BREAK_OVER_SECS
 
     # Time warning thresholds
     TIME_WARNING_5_MIN = timedelta(minutes=5)
@@ -284,6 +293,8 @@ class InterventionEngine:
         self.dialogue_equity = config.get("dialogue_equity", True)
         activity = config.get("activity", LEAD)
         self.activity = getattr(activity, "value", activity) or LEAD
+        kind = config.get("kind", referee.DISAGREEMENT)
+        self.kind = getattr(kind, "value", kind) or referee.DISAGREEMENT
 
         # Hostile remarks so far, and when the facilitator last answered one.
         self.conduct_count = 0
@@ -298,6 +309,10 @@ class InterventionEngine:
         self.talk_since_pause_prompt = 0.0
         self.on_break = False
         self.talk_since_break = 0.0
+        # The run of talk now or last heard, and whose it is.
+        self.turn_secs = 0.0
+        self.turn_quiet = 0.0
+        self.turn_of: Optional[str] = None
         self.resumed_at: Optional[datetime] = None
 
         # The opening round, when it leads: None until the greeting is over.
@@ -733,9 +748,15 @@ class InterventionEngine:
             return self._create_intervention(
                 InterventionType.SAFETY,
                 InterventionModality.VOICE,
-                referee.SAFETY_LINE,
+                referee.SAFETY_NOTE,
                 priority=InterventionPriority.CRITICAL,
-                metadata={"kind": kind},
+                metadata={
+                    "kind": kind,
+                    # What the bot says.
+                    "spoken": referee.SAFETY_LINE
+                    if self.leads
+                    else referee.SAFETY_LINE_SHORT,
+                },
             )
         if kind not in referee.HOSTILE:
             return None
@@ -777,7 +798,7 @@ class InterventionEngine:
     ) -> Optional[Intervention]:
         """Move the opening round on, called about once a second.
 
-        After the greeting (which carries the ground rules and the first
+        After the greeting (which carries how the call will go and the first
         question) it waits for an answer and a pause, asks the second person,
         waits again, and hands over. It never speaks while someone is.
         """
@@ -813,7 +834,8 @@ class InterventionEngine:
         ):
             return None
 
-        lines = referee.opening_lines(*(self.opening_names + ["", ""])[:2])
+        first, second = (self.opening_names + ["", ""])[:2]
+        lines = referee.opening_lines(first, second, self.kind)
         if self.opening_state == "first":
             self.opening_state, message = "second", lines["second"]
         else:
@@ -824,7 +846,7 @@ class InterventionEngine:
             InterventionModality.VOICE,
             message,
             priority=InterventionPriority.MEDIUM,
-            metadata={"opening": self.opening_state},
+            metadata={"opening": self.opening_state, "call": self.kind},
         )
 
     def _opening_reset(self, now: datetime) -> None:
@@ -844,6 +866,7 @@ class InterventionEngine:
         someone_speaking: bool,
         bot_speaking: bool,
         last_heard_at: Optional[datetime],
+        speaker: Optional[str] = None,
     ) -> bool:
         """Whether to say something into a long pause now, asked every second.
 
@@ -859,6 +882,13 @@ class InterventionEngine:
         if not self.silence_detection:
             return False
         if someone_speaking:
+            if self.turn_quiet > self.TURN_BREATH_SECS or (
+                speaker and self.turn_of and speaker != self.turn_of
+            ):
+                self.turn_secs = 0.0
+            self.turn_secs += seconds
+            self.turn_quiet = 0.0
+            self.turn_of = speaker or self.turn_of
             self.someone_has_spoken = True
             self.talk_since_pause_prompt += seconds
             if self.talk_since_pause_prompt >= self.PAUSE_ANSWER_SECS:
@@ -867,6 +897,7 @@ class InterventionEngine:
                 self.talk_since_break += seconds
                 self.on_break = self.talk_since_break < self.BREAK_OVER_SECS
             return False
+        self.turn_quiet += seconds
         if bot_speaking or not self.bot_has_greeted or not self.someone_has_spoken:
             return False
         if self.on_break or self.emotional_disclosure or self.repair_in_progress:
@@ -878,7 +909,16 @@ class InterventionEngine:
         heard = [
             at for at in (last_heard_at, self.resumed_at, self.last_voice_prompt) if at
         ]
-        if not heard or now - max(heard) <= self.PAUSE_BEFORE_SPEAKING:
+        if not heard:
+            return False
+        quiet_since = max(heard)
+        wait = self.PAUSE_BEFORE_SPEAKING
+        if self.turn_secs >= self.LONG_TURN_SECS or (
+            self.last_conduct_at
+            and quiet_since - self.last_conduct_at <= self.FLAGGED_RECENTLY
+        ):
+            wait = self.PAUSE_AFTER_HARD
+        if now - quiet_since <= wait:
             return False
         activity = LEAD if self.leads else BACKGROUND
         if self.pauses_unanswered >= self.PAUSE_MAX_UNANSWERED[activity]:
@@ -977,10 +1017,10 @@ class InterventionEngine:
             balance_result: Balance data with participant info.
 
         Returns:
-            Participant name or "your partner" fallback.
+            Participant name or "the other person" fallback.
         """
         if not balance_result:
-            return "your partner"
+            return "the other person"
 
         quiet_id = balance_result.get("quiet_speaker")
         if quiet_id and quiet_id in self.participant_names:
@@ -994,11 +1034,11 @@ class InterventionEngine:
         b_pct = participant_b.get("percentage", 50)
 
         if a_pct < b_pct:
-            return participant_a.get("name", "your partner")
+            return participant_a.get("name", "the other person")
         elif b_pct < a_pct:
-            return participant_b.get("name", "your partner")
+            return participant_b.get("name", "the other person")
 
-        return "your partner"
+        return "the other person"
 
     def get_stats(self) -> Dict[str, Any]:
         """Get intervention statistics for the talk.

@@ -170,7 +170,7 @@ function Timeline({
           id="journey-status-heading"
           className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground"
         >
-          After each linked call
+          After each call that counts
         </h3>
         {latest ? (
           <>
@@ -190,8 +190,8 @@ function Timeline({
         ) : (
           <p className="mt-3 text-sm text-muted-foreground">
             {partner.talk_count === 0
-              ? `Once you and ${partner.name} have calls you've both agreed Diadi can link, how things stood after each shows here.`
-              : "None of your calls are linked yet. Turn on “Remember our calls” on both sides to see this."}
+              ? `Once you and ${partner.name} have calls you've both agreed Diadi may remember, how things stood after each shows here.`
+              : "None of your calls count towards your status yet. Turn on “Remember our calls” on both sides to see this."}
           </p>
         )}
       </section>

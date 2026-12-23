@@ -32,7 +32,7 @@ function StatusBadge({ status }: { status: Talk["status"] }) {
         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-status-active animate-pulse" />
       )}
       {status === "ready"
-        ? "Ready for Facilitation"
+        ? "Ready to start"
         : isInProgress
           ? "Call in Progress"
           : getStatusLabel(status)}

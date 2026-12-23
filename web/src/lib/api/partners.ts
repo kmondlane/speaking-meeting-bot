@@ -105,7 +105,7 @@ export async function fetchPartnerPhoto(partnerId: string): Promise<Blob> {
   return response.blob();
 }
 
-/** The same status the creator sees, for the invited partner (symmetric visibility). */
+/** The status from calls you both let Diadi remember, for the invited partner. */
 export function getHealthByInviteToken(inviteToken: string): Promise<RelationshipHealth> {
   return apiRequest<RelationshipHealth>(`/talks/invite/${encodeURIComponent(inviteToken)}/health`);
 }
@@ -129,6 +129,14 @@ export function setPartnerMemory(partnerId: string, remember: boolean): Promise<
 export function listFollowUps(talkId: string, inviteToken?: string): Promise<FollowUpListResponse> {
   const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
   return apiRequest<FollowUpListResponse>(`/talks/${encodeURIComponent(talkId)}/follow-ups${query}`);
+}
+
+/** Write down something the two of you agreed, once the call has ended. */
+export function addFollowUp(talkId: string, title: string, inviteToken?: string): Promise<FollowUp> {
+  return apiRequest<FollowUp>(`/talks/${encodeURIComponent(talkId)}/follow-ups`, {
+    method: "POST",
+    body: { title, invite_token: inviteToken },
+  });
 }
 
 export function postFollowUp(talkId: string, followUpId: string, data: FollowUpPostRequest): Promise<FollowUp> {

@@ -15,7 +15,7 @@ from fastapi import WebSocket
 from loguru import logger
 
 from app.diadi_models import Talk, TalkSummary
-from core import pause_prompt
+from core import pause_prompt, referee
 from core.balance_tracker import BalanceTracker
 from core.intervention_engine import (
     Intervention,
@@ -390,11 +390,17 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                             spoken=intervention.modality == InterventionModality.VOICE
                         )
 
+                talking = [
+                    person
+                    for person, spoke in (tracker.speakers if tracker else {}).items()
+                    if spoke.is_speaking
+                ]
                 if talk and engine.pause_tick(
                     1.0,
                     is_anyone_speaking(talk_id),
                     is_bot_speaking(talk_id),
                     get_last_heard_at(talk_id),
+                    speaker=talking[0] if len(talking) == 1 else None,
                 ):
                     await ask_for_pause_line(talk)
 
@@ -430,15 +436,16 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
     logger.info(f"Talk {talk.id}: speaking a prompt ({intervention.type.value})")
     from app.services.talk_service import talk_service
 
-    await talk_service._notify_pipecat(
-        talk.client_id,
-        {
-            "action": "speak",
-            "text": intervention.metadata.get("spoken") or intervention.message,
-            # Hold the line until nobody is mid-sentence.
-            "wait": True,
-        },
-    )
+    message = {
+        "action": "speak",
+        "text": intervention.metadata.get("spoken") or intervention.message,
+        # Hold the line until nobody is mid-sentence.
+        "wait": True,
+    }
+    if intervention.metadata.get("step") == referee.BREAK:
+        # The bot waits longer through a silence it asked for.
+        message["break"] = True
+    await talk_service._notify_pipecat(talk.client_id, message)
 
 
 def pause_people(talk: Talk) -> List[Dict[str, Any]]:
@@ -694,6 +701,7 @@ def start_intervention_engine(talk: Talk) -> None:
             "tension_alerts": talk.facilitator.tension_alerts,
             "dialogue_equity": talk.facilitator.dialogue_equity,
             "activity": talk.facilitator.activity,
+            "kind": talk.facilitator.kind,
         },
     )
     engine.set_participant_names(display_names(talk))
@@ -980,13 +988,43 @@ def get_balance_metrics(talk_id: str) -> Optional[Dict[str, Any]]:
 # =============================================================================
 
 
-def register_event_connection(talk_id: str, websocket: WebSocket) -> None:
+# Connections (by id(), a WebSocket can't be hashed) of the invited person.
+_INVITEE_CONNECTIONS: Set[int] = set()
+
+
+def invitee_view(event_type: str, data: dict) -> Optional[dict]:
+    """An event as the invited person's page gets it, or None for not at all.
+
+    Their page shows the facilitator's cards and whether it is paused. Balance,
+    tone and the numbers and names an intervention carries stay with the person
+    who set the call up.
+    """
+    if event_type == "session_state":
+        keep = ("status", "facilitatorPaused", "aiStatus")
+        return {key: data[key] for key in keep if key in data}
+    if event_type == "intervention_closed":
+        return data
+    if event_type != "intervention":
+        return None
+    step = (data.get("metadata") or {}).get("step")
+    return {
+        **{k: data.get(k) for k in ("id", "type", "modality", "message", "created_at")},
+        "metadata": {"step": step} if step else {},
+    }
+
+
+def register_event_connection(
+    talk_id: str, websocket: WebSocket, invitee: bool = False
+) -> None:
     """Register a WebSocket connection for talk events.
 
     Args:
         talk_id: The talk identifier.
         websocket: The WebSocket connection to register.
+        invitee: Whether it is the invited person, who gets less.
     """
+    if invitee:
+        _INVITEE_CONNECTIONS.add(id(websocket))
     if talk_id not in TALK_EVENTS:
         TALK_EVENTS[talk_id] = []
     TALK_EVENTS[talk_id].append(websocket)
@@ -999,6 +1037,7 @@ def unregister_event_connection(talk_id: str, websocket: WebSocket) -> None:
         talk_id: The talk identifier.
         websocket: The WebSocket connection to unregister.
     """
+    _INVITEE_CONNECTIONS.discard(id(websocket))
     if talk_id in TALK_EVENTS:
         try:
             TALK_EVENTS[talk_id].remove(websocket)
@@ -1036,9 +1075,15 @@ async def broadcast_talk_event(
         "data": data,
         "timestamp": datetime.utcnow().isoformat(),
     }
+    theirs = invitee_view(event_type, data)
     for ws in connections:
+        sent = event
+        if id(ws) in _INVITEE_CONNECTIONS:
+            if theirs is None:
+                continue
+            sent = {**event, "data": theirs}
         try:
-            await ws.send_json(event)
+            await ws.send_json(sent)
         except Exception:
             # Connection closed, will be cleaned up on disconnect
             pass
@@ -1062,6 +1107,7 @@ async def close_event_connections(talk_id: str) -> None:
     """
     connections = TALK_EVENTS.pop(talk_id, [])
     for ws in connections:
+        _INVITEE_CONNECTIONS.discard(id(ws))
         try:
             await ws.close(code=1000, reason="Call ended")
         except Exception:

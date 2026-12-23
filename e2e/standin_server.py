@@ -8,8 +8,7 @@ engine. Only the calls that leave the server are replaced:
 - MeetingBaas: creating the meeting bot and asking it to leave.
 - The Pipecat bot process (speech-to-text, the voice, the model that
   talks). The browser test plays the bot over the real /pipecat websocket.
-- OpenAI, for the summary: a fixed answer in the shape the real one has.
-  And for reading an imported chat (core/chat_analysis.py): an answer that
+- OpenAI, for reading an imported chat (core/chat_analysis.py): an answer that
   cites the messages it was given, by the ids in the prompt. And for
   drafting and checking a message (core/message_drafts.py).
 - Email: in development nothing is sent and the sign-in link comes back to
@@ -56,24 +55,6 @@ os.environ.setdefault("OPENAI_API_KEY", "standin-openai-key")
 os.environ.setdefault("MEETING_BAAS_API_KEY", "standin-meetingbaas-key")
 # The token the bot process shows on /pipecat; the test plays the bot.
 os.environ.setdefault("PIPECAT_INTERNAL_TOKEN", "standin-pipecat-token")
-
-SUMMARY = {
-    "consensus_summary": (
-        "You agreed to launch on March 3 and to check in every Friday until then."
-    ),
-    "action_items": ["Alice drafts the launch plan by Friday"],
-    "key_agreements": [
-        {"title": "Launch on March 3", "description": "Both want the date fixed now."},
-        {"title": "Friday check-ins", "description": "Fifteen minutes, every Friday."},
-    ],
-}
-
-
-class _Completions:
-    async def create(self, **_kwargs):
-        content = json.dumps(SUMMARY)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
-
 
 class _ChatRead:
     """Stands in for the model reading a chat: cites the first and last
@@ -702,10 +683,6 @@ def main() -> None:
         start_waha(int(waha_port), int(os.environ.get("PORT", "7014")))
     for stand_in in stand_ins:
         stand_in.start()
-
-    from app.services.summary_service import summary_service
-
-    summary_service.client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
 
     from core import chat_analysis
 

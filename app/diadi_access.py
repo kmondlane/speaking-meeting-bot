@@ -27,6 +27,9 @@ from meetingbaas_pipecat.utils.logger import logger
 
 BOTH_ROLES = {"creator", "invitee"}
 
+# What someone who gave no name is called.
+UNNAMED = "The other person"
+
 # A talk took place once it has started. One being set up, waiting for an
 # answer, ready or declined is only a plan.
 HELD = {TalkStatus.IN_PROGRESS, TalkStatus.PAUSED, TalkStatus.ENDING, TalkStatus.ENDED}
@@ -168,7 +171,7 @@ def partner_id_of(talk) -> str:
 
 def creator_name(talk: Talk) -> str:
     creator = next((p for p in talk.participants if p.role == "creator"), None)
-    return creator.name if creator else "Your partner"
+    return creator.name if creator else UNNAMED
 
 
 def other_name(talk: Talk, role: str) -> str:
@@ -206,9 +209,9 @@ async def talk_record(talk):
             for c in talk.check_ins
         ],
         balance_status=talk.balance_status
-        or (summary.balance.status if summary else None),
+        or (summary.balance.status if summary and summary.balance else None),
         escalations=talk.intervention_counts.get("escalation", 0),
-        # A stand-in summary (AI unavailable) says nothing about agreements.
+        # A facts-only summary says nothing about agreements.
         agreements=len(summary.key_agreements)
         if summary and not summary.fallback
         else None,

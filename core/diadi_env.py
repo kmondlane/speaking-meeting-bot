@@ -7,11 +7,26 @@ variable is safe rather than open.
 """
 
 import os
+import socket
 from typing import Optional
 
 
 def is_development() -> bool:
     return os.getenv("DIADI_ENV", "production").strip().lower() == "development"
+
+
+def deployment() -> str:
+    """Which copy of Diadi this is: DIADI_DEPLOYMENT, else the Cloud Run
+    service's name, else this machine's.
+
+    A database can be copied from one deployment to another, so what only the
+    maker may act on (deleting a recording) is written down with this.
+    """
+    for name in ("DIADI_DEPLOYMENT", "K_SERVICE"):
+        value = os.getenv(name, "").strip()
+        if value:
+            return value
+    return f"local:{socket.gethostname()}"
 
 
 def cookie_samesite() -> str:

@@ -32,6 +32,16 @@ class SystemPromptTest(unittest.TestCase):
         self.assertIn("talking to each other, do not reply", VOICE_STYLE_PROMPT)
 
 
+def test_a_kind_of_call_adds_its_guide():
+    from core import referee
+    from utils.system_prompt import build_system_prompt
+
+    guide = referee.KIND_GUIDES[referee.DECIDE]
+    persona = {"prompt": "Be brief.", "diadi_guide": guide}
+    assert build_system_prompt(persona, "bot").endswith(guide)
+    assert referee.DISAGREEMENT not in referee.KIND_GUIDES
+
+
 def test_mentioned_mode_adds_the_hearing_rules():
     from utils.system_prompt import build_system_prompt
 

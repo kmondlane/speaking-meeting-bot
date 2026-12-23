@@ -89,6 +89,10 @@ CARDS: Dict[str, Card] = {
     for card in (
         Card("opening", "Getting started", "What do you each want from this call?",
              icon="speech", secs=20, **_NOTED_OR_SKIP),
+        Card("opening_catch_up", "Getting started", "What's been on your mind lately?",
+             icon="speech", secs=20, **_NOTED_OR_SKIP),
+        Card("opening_decide", "Getting started", "What are you deciding, and what matters to you?",
+             icon="speech", secs=20, **_NOTED_OR_SKIP),
         Card("opening_done", "Over to you both", "You'll each get your say.",
              icon="speech", secs=10, **_NOTED_OR_SKIP),
         Card("icebreaker", "Who'll go first?", "Say what matters most to you today.",
@@ -115,14 +119,18 @@ CARDS: Dict[str, Card] = {
              tone=WARM, icon="rules", rank=_HIGH, secs=40, **_NOTED),
         Card("reframe", "Try it another way", "Say it again, starting with “I”.",
              tone=WARM, icon="again", rank=_HIGH, secs=40, **_NOTED),
-        Card("break_step", "Time for a break", "Step away for a few minutes.",
+        Card("break_step", "Time for a break",
+             f"Ask for one, and I'll wait {referee.BREAK_WAIT_WORDS}.",
              ("Diadi, take a break", "Diadi, we're ready"), (vc.READY, vc.GOT_IT),
              tone=WARM, icon="pause", rank=_HIGH, secs=None),
         Card("ending", "Ending the call", "Take care, both of you.",
              tone=WARM, icon="leave", rank=_TOP, secs=None),
-        Card("safety", "Safety first", "In danger? Call your local emergency number. In the US, call or text 988.",
+        # Both people see it: no helpline, only the emergency number.
+        Card("safety", "Safety first",
+             "In immediate danger? Call your local emergency number. It's okay to end this call.",
              tone=WARM, icon="shield", rank=_TOP, secs=None, **_NOTED),
-        Card("break", "On a break", "Carry on once you've both said it.",
+        Card("break", "On a break",
+             f"I'll wait {referee.BREAK_WAIT_WORDS}. Carry on once you've both said it.",
              icon="pause", rank=_STATE, secs=None, **_READY),
         Card("quiet", "Facilitator paused", "It comes back when you both ask.",
              icon="pause", rank=_STATE, secs=None, **_READY),
@@ -158,6 +166,13 @@ _STEP_CARDS = {
 }
 
 
+# The card for the opening question, where the kind of call asks its own.
+_OPENING_CARDS = {
+    referee.CATCH_UP: "opening_catch_up",
+    referee.DECIDE: "opening_decide",
+}
+
+
 def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
     """The card for an intervention, or None if it has none.
 
@@ -171,7 +186,8 @@ def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
         if name == "call_out" and about.get("kind") == referee.THREAT:
             name = "call_out_threat"
     elif kind == "opening":
-        name = "opening_done" if about.get("opening") == "done" else "opening"
+        asked = _OPENING_CARDS.get(str(about.get("call") or ""), "opening")
+        name = "opening_done" if about.get("opening") == "done" else asked
     elif kind == "time_warning":
         name = "time"
     else:
@@ -189,7 +205,7 @@ def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
 
 
 _FROM_INTERVENTIONS = {
-    "opening", "opening_done", "icebreaker", "balance", "time", "silence",
+    "opening", "opening_done", *_OPENING_CARDS.values(), "icebreaker", "balance", "time", "silence",
     "goal_drift", "escalation", "safety", "call_out_threat", *_STEP_CARDS.values(),
 }
 
@@ -520,7 +536,11 @@ async def handle_command(talk_id: str, command: str, speaker: Optional[str] = No
     closed = tile.card.ref if tile.card else ""
 
     if command in (vc.BREAK, vc.QUIET):
-        await _pause(talk, person, tile, on_break=command == vc.BREAK)
+        try:
+            role = person.role if person else None
+            await _pause(talk, role, tile, on_break=command == vc.BREAK)
+        except ValueError:
+            pass  # Someone pressed Pause at the same moment.
     elif command == vc.READY:
         await _ready(talk, person, paused)
     elif command == vc.END:
@@ -552,19 +572,43 @@ async def handle_command(talk_id: str, command: str, speaker: Optional[str] = No
         )
 
 
-async def _pause(talk: Any, person: Any, tile: _Tile, on_break: bool) -> None:
+async def take_break(talk_id: str, role: Optional[str] = None) -> Any:
+    """A card's "take a break" button: the same as asking for one aloud.
+
+    Raises:
+        ValueError: If the call isn't found or isn't in progress.
+    """
+    from core import talk_store
+
+    talk = talk_store.get_talk(talk_id)
+    if talk is None:
+        raise ValueError("Call not found")
+    tile = _TILES.setdefault(talk_id, _Tile())
+    closed = tile.card.ref if tile.card else ""
+    await _pause(talk, role, tile, on_break=True)
+    if closed:
+        # Close the same card on the other person's page.
+        await talk_store.broadcast_talk_event(
+            talk_id, "intervention_closed", {"interventionId": closed}
+        )
+    return talk
+
+
+async def _pause(
+    talk: Any, role: Optional[str], tile: _Tile, on_break: bool
+) -> None:
     from app.services.talk_service import talk_service
 
-    tile.on_break = on_break
+    before, tile.on_break = tile.on_break, on_break
     try:
-        await talk_service.pause_facilitation(talk.id, person.role if person else None)
+        await talk_service.pause_facilitation(talk.id, role)
     except ValueError:
-        # Someone pressed Pause at the same moment.
-        return
+        tile.on_break = before
+        raise
     await _say(
         talk,
-        "Okay, let's take a break. When you're ready to go on, each of you say "
-        "my name and 'I'm ready'."
+        f"Okay, let's take a break. I'll wait up to {referee.BREAK_WAIT_WORDS}. "
+        "When you're ready to go on, each of you say my name and 'I'm ready'."
         if on_break
         else "Okay, I'll stay quiet. If you both want me back, each of you say "
         "my name and 'I'm ready'.",

@@ -8,8 +8,8 @@ is told, and agrees, before a call.
 | What | Where | How long |
 |---|---|---|
 | Video, sound, transcript (and the transcriber's raw output) | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them; see below |
-| The call's details and AI summary | Diadi's server | Until the call is deleted in Diadi |
-| The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings |
+| The call's details and summary | Diadi's server | Until the call is deleted in Diadi |
+| The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings. Diadi opts every call out of Deepgram's Model Improvement Program (`mip_opt_out` in `scripts/meetingbaas.py`) |
 
 Checked on 2026-12-22 by reading the bots in our MeetingBaas account: a call
 finished that day had video, sound, a transcript and a raw transcript. A bot
@@ -30,9 +30,20 @@ to delete the video, sound and transcript for good, with the transcription
 service's copy (`DELETE /v2/bots/{bot_id}/delete-data?delete_from_provider=true`,
 `core/recording_deletion.py`). The partner can't delete the call.
 
+- **Only the deployment that made a recording asks for it to be deleted.** A
+  copy of the database can run elsewhere with the same MeetingBaas key, as
+  staging does. When a call starts, Diadi writes down which deployment made its
+  bot (`DIADI_DEPLOYMENT`, else Cloud Run's service name, else the host name).
+  Elsewhere, deleting the call still deletes it in Diadi, nothing is asked or
+  kept waiting, and the person is told. A recording with no maker written down
+  (a call from before this, or a failed write) is asked for only with
+  `DIADI_DELETE_OLD_RECORDINGS=on`, which only the production deploy sets.
+  Renaming a deployment leaves its earlier recordings unasked; set
+  `DIADI_DEPLOYMENT` to the old name to keep them.
 - MeetingBaas refuses while the call is still being transcribed (409), and can
   be out of reach. The call is deleted in Diadi anyway. Diadi keeps the bot's
-  id, who asked (session and account id) and when, and nothing about the call,
+  id, who asked (session and account id), when and which deployment may ask,
+  and nothing about the call,
   and asks again: after 2 minutes, then less often, up to every 6 hours, until
   MeetingBaas confirms. Then the row goes.
 - Until then Home and Settings tell the person who deleted it that the

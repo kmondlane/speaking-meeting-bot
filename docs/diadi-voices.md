@@ -6,7 +6,7 @@ Marvin and Alfie. Until someone chooses, each facilitator keeps its own:
 
 | Facilitator | Its own voice |
 |---|---|
-| Neutral Mediator | Jacqueline |
+| Neutral | Jacqueline |
 | Deep Empath | Michelle, shown as "Deep Empath's own voice" |
 | Decision Catalyst | Zander, shown as "Decision Catalyst's own voice" |
 

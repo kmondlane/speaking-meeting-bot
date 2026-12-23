@@ -175,7 +175,7 @@ function SignedIn({ email, name }: { email: string; name: string }) {
           <p className="text-muted-foreground">
             This deletes every call you started, with its summary, notes and check-ins, and their
             invite links stop working. On calls you were invited to, it removes your check-ins,
-            your email address and your choice to remember them. Your partner keeps their side and
+            your email address and your choice to remember them. The other person keeps their side and
             the notes you both wrote. It doesn&apos;t delete recordings and transcripts of your calls,
             which MeetingBaas holds and deletes on its own schedule. To delete those too, delete each
             call you started first.

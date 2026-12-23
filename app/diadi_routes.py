@@ -5,6 +5,7 @@ conflict with Diadi. Mounted in app/main.py.
 """
 
 import os
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -22,6 +23,7 @@ from app.diadi_models import (
     DeleteTalkResponse,
     EndTalkResponse,
     FollowUp,
+    FollowUpAddRequest,
     FollowUpListResponse,
     FollowUpMessage,
     FollowUpPostRequest,
@@ -58,6 +60,7 @@ from app.diadi_models import (
 )
 from app.diadi_access import (  # noqa: F401  (old names, kept for other modules)
     BOTH_ROLES,
+    UNNAMED,
     app_url_for as _app_url,
     as_you_call_them as _as_you_call_them,
     creator_name as _creator_name,
@@ -81,21 +84,29 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     talk_record as _talk_record,
 )
 from app.services.talk_service import talk_service
+from core import stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
 
 # Diadi product API for its own frontend; kept out of the public bot API schema.
 router = APIRouter(include_in_schema=False)
 
-def _public_talk(talk: Talk) -> Talk:
-    """A talk as the API shows it to either person.
+def _public_talk(talk: Talk, role: Optional[str]) -> Talk:
+    """A talk as the API shows it to one of its two people (role).
 
     The owner's session id is the creator's session cookie, so it must never
     leave the server (anyone holding it could act as the creator). Check-in
-    answers stay private to each person, as the check-in screen promises."""
+    answers stay private to each person, as the check-in screen promises.
+
+    How the creator described the two of you, and which of their people this
+    is, are the creator's alone: the description can come from Diadi's reading
+    of their chat. Only the creator gets them."""
     from core.talk_store import TALK_PAUSED_BY, TALK_RESUME_ASKS
 
     paused = talk.status == TalkStatus.PAUSED
+    creators_own = (
+        {} if role == "creator" else {"relationship_context": "", "partner_id": None}
+    )
     return talk.model_copy(
         update={
             "paused_by": TALK_PAUSED_BY.get(talk.id) if paused else None,
@@ -111,6 +122,7 @@ def _public_talk(talk: Talk) -> Talk:
             # The bot's ids let whoever holds them join its audio socket.
             "bot_id": None,
             "client_id": None,
+            **creators_own,
         }
     )
 
@@ -193,14 +205,14 @@ async def create_talk(
     if request.skip_consent and not is_development():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Your partner has to accept the invite before the call can start",
+            detail="They have to accept the invite before the call can start",
         )
     _limit(client_request, "create_talk", 20, "You've made a lot of calls in the last hour. Try again later.")
     # Before anything is saved: without a web address there's no invite link.
     link_base = _app_url(client_request).rstrip("/")
     try:
         # The partner sees this name on their invite.
-        creator_name = (request.creator_name or "").strip() or "Your partner"
+        creator_name = (request.creator_name or "").strip() or UNNAMED
 
         # Link talk to anonymous user session, and the account if signed in
         owner_session_id, account_id = _me(client_request)
@@ -326,7 +338,7 @@ async def list_talks(
 
     def shown(t: Talk) -> Talk:
         role = _role_of(t, session_id, account_id)
-        return _as_you_call_them(_public_talk(t), role, yours.get(t.id)).model_copy(
+        return _as_you_call_them(_public_talk(t, role), role, yours.get(t.id)).model_copy(
             update={"viewer_role": role}
         )
 
@@ -372,7 +384,8 @@ async def get_talk_by_invite_token(invite_token: str):
             detail="Call not found for invite token",
         )
 
-    return _public_talk(talk)
+    # Whoever holds the link, the creator included, reads it as the partner does.
+    return _public_talk(talk, "invitee")
 
 
 @router.get(
@@ -412,7 +425,7 @@ async def get_talk(talk_id: str, client_request: Request):
     who = _me(client_request)
     yours = await _renamed_calls(*who)
     role = _role_of(talk, *who)
-    shown = _public_talk(talk).model_copy(update={"viewer_role": role})
+    shown = _public_talk(talk, role).model_copy(update={"viewer_role": role})
     return _as_you_call_them(shown, role, yours.get(talk.id))
 
 
@@ -617,7 +630,10 @@ async def start_talk(
     },
 )
 async def pause_talk(
-    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+    talk_id: str,
+    client_request: Request,
+    invite_token: Optional[str] = None,
+    on_break: bool = False,
 ):
     """
     Pause AI facilitation for a talk (kill switch).
@@ -628,6 +644,8 @@ async def pause_talk(
 
     Args:
         talk_id: The talk identifier.
+        on_break: Pressed on a card that offers a break: Diadi also says so
+            and puts the break card up.
 
     Returns:
         PauseResumeResponse with status "paused".
@@ -638,7 +656,10 @@ async def pause_talk(
     # Either person can stop the facilitator: the partner with their invite link.
     role = await _role_in_talk(talk_id, client_request, invite_token)
     try:
-        talk = await talk_service.pause_facilitation(talk_id, role=role)
+        if on_break:
+            talk = await stage.take_break(talk_id, role)
+        else:
+            talk = await talk_service.pause_facilitation(talk_id, role=role)
         return PauseResumeResponse(status=talk.status)
 
     except ValueError as e:
@@ -1476,7 +1497,8 @@ async def delete_talk(talk_id: str, client_request: Request):
 
     The recording and transcript at MeetingBaas are deleted too. When
     MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
-    keeps asking (core/recording_deletion.py)."""
+    keeps asking (core/recording_deletion.py). A recording another deployment
+    made isn't asked for: the answer is 'not_asked'."""
     from core import recording_deletion
     from core.talk_store import forget_talk, get_talk_async
 
@@ -1661,8 +1683,8 @@ async def set_partner_memory(
 async def _seed_follow_ups(talk: Talk) -> Talk:
     """Create follow-ups from the summary's agreements and action items, once.
 
-    Waits for a real summary: the stand-in written when the AI summary fails
-    has generic action items that nobody agreed to."""
+    Only a summary made from what was said counts: one that states facts only
+    has nothing anyone agreed to (older stored ones hold generic items)."""
     from core.talk_store import get_summary_async, update_talk
 
     if talk.follow_ups_seeded or talk.status != TalkStatus.ENDED:
@@ -1683,8 +1705,9 @@ async def _seed_follow_ups(talk: Talk) -> Talk:
         for i, text in enumerate(summary.action_items)
         if text and text.strip()
     ]
-    # The pair's WhatsApp chat thread may already be here; keep it.
-    talk.follow_ups = items + [f for f in talk.follow_ups if f.kind == "whatsapp"]
+    # Keep what is already here: the WhatsApp chat thread and anything either
+    # person wrote down.
+    talk.follow_ups = items + talk.follow_ups
     talk.follow_ups_seeded = True
     update_talk(talk.id, talk)
     return talk
@@ -1726,6 +1749,48 @@ def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
         email_notices=bool(talk.notify_emails.get(role)),
         email_available=email_configured(),
     )
+
+
+MAX_ADDED_FOLLOW_UPS = 20
+
+
+@router.post(
+    "/talks/{talk_id}/follow-ups",
+    tags=["talks"],
+    response_model=FollowUp,
+    responses={
+        400: {"description": "Nothing to add, or the list is full"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+        409: {"description": "The talk hasn't ended"},
+    },
+)
+async def add_follow_up(
+    talk_id: str, body: FollowUpAddRequest, client_request: Request
+):
+    """Either person writes down something they agreed, once the talk has
+    ended. It says who wrote it, and both see it."""
+    from core.talk_store import get_talk_async, update_talk
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    if talk.status != TalkStatus.ENDED:
+        raise HTTPException(status_code=409, detail="This call hasn't ended yet")
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Write what you agreed")
+    _limit(client_request, "follow_ups_added", 60, "Too many additions. Try again later.")
+    talk = await _seed_follow_ups(talk)
+    if sum(1 for f in talk.follow_ups if f.added_by) >= MAX_ADDED_FOLLOW_UPS:
+        raise HTTPException(status_code=400, detail="This call's list is full")
+    item = FollowUp(
+        id=f"h{uuid.uuid4().hex[:8]}", kind="agreement", title=title, added_by=role
+    )
+    talk.follow_ups.append(item)
+    update_talk(talk.id, talk)
+    return item
 
 
 @router.post(
@@ -1796,7 +1861,7 @@ async def _tell_the_other_person(talk: Talk, from_role: str, app_url: str) -> No
         return
     if from_role == "creator":
         creator = next((p for p in talk.participants if p.role == "creator"), None)
-        from_name = creator.name if creator else "Your partner"
+        from_name = creator.name if creator else UNNAMED
     else:
         invitee = next((p for p in talk.participants if p.role == "invitee"), None)
         yours = await _renamed_calls(talk.owner_session_id, talk.owner_account_id)

@@ -22,6 +22,8 @@ from pipecat.frames.frames import TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from core import pause_prompt
+from core.speaker_match import VoiceNames
+from scripts.diadi_conduct import words_of
 from meetingbaas_pipecat.utils.logger import logger
 
 Ask = Callable[[str], Awaitable[str]]
@@ -167,12 +169,15 @@ class PauseProcessor(FrameProcessor):
         goal: str = "",
         speaker_of: Callable[[], Optional[str]] = lambda: None,
         is_paused: Callable[[], bool] = lambda: False,
+        voices: Optional[VoiceNames] = None,
     ):
         super().__init__()
         self._emitter = emitter
         self._gate = gate
         self._speaker_of = speaker_of
         self._is_paused = is_paused
+        # Shared with the referee, which does the learning.
+        self._voices = voices or VoiceNames()
         self._task: Optional[asyncio.Task] = None
         self.writer = PauseWriter(ask, goal)
 
@@ -209,7 +214,10 @@ class PauseProcessor(FrameProcessor):
             and isinstance(frame, TranscriptionFrame)
             and not self._is_paused()
         ):
-            self.writer.heard(frame.text or "", self._speaker_of())
+            self.writer.heard(
+                frame.text or "",
+                self._voices.agreed(words_of(frame), self._speaker_of()),
+            )
         await self.push_frame(frame, direction)
 
     async def cleanup(self):

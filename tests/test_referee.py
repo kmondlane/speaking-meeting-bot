@@ -11,12 +11,13 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from core import referee
+from core import referee, stage
 from core.intervention_engine import (
     InterventionEngine,
     InterventionModality,
     InterventionType,
 )
+from core.speaker_match import VoiceNames
 
 
 def engine(activity="lead", started_secs_ago=5, **config):
@@ -189,12 +190,30 @@ class ConductTest(unittest.TestCase):
         made = engine()
         found = made.on_conduct(referee.SAFETY, "a")
         self.assertEqual(found.type, InterventionType.SAFETY)
-        self.assertIn("emergency number", found.message)
-        self.assertIn("988", found.message)
+        self.assertEqual(found.message, referee.SAFETY_NOTE)
+        self.assertEqual(found.metadata["spoken"], referee.SAFETY_LINE)
         # No call-outs and no other prompts for the rest of the talk.
         self.assertIsNone(made.on_conduct(referee.INSULT, "b"))
         self.assertIsNone(made.evaluate("severe_imbalance", {"quiet_speaker": "b"}))
         self.assertIsNone(made.opening_tick(1.0, False, False))
+
+    def test_a_safety_concern_is_said_shorter_in_the_background(self):
+        made = engine(activity="background")
+        found = made.on_conduct(referee.SAFETY, "a")
+        self.assertEqual(found.metadata["spoken"], referee.SAFETY_LINE_SHORT)
+        self.assertLess(len(referee.SAFETY_LINE_SHORT), len(referee.SAFETY_LINE))
+
+    def test_no_helpline_is_ever_spoken_or_put_on_the_video(self):
+        card = stage.CARDS["safety"]
+        for said in (
+            referee.SAFETY_LINE,
+            referee.SAFETY_LINE_SHORT,
+            referee.SAFETY_NOTE,
+            card.body,
+        ):
+            for number in ("988", "799", "Hotline", "Lifeline"):
+                self.assertNotIn(number, said)
+            self.assertIn("call", said)
 
     def test_the_reframe_reaches_the_bot_with_its_slot(self):
         made = engine()
@@ -278,6 +297,57 @@ class ActivityTest(unittest.TestCase):
         # Anonymous talks have no names to ask by.
         self.assertIn("Who'd like to start", opening_message("Hello.", "lead", []))
 
+    def test_each_kind_of_call_opens_in_its_own_way(self):
+        from app.services.talk_service import opening_message
+
+        def said(kind, activity="lead", goal="Where we spend Christmas."):
+            return opening_message("Hello.", activity, ["Ben", "Ana"], kind, goal)
+
+        self.assertEqual(said("disagreement"), opening_message("Hello.", "lead", ["Ben", "Ana"]))
+        decide = said("decide")
+        self.assertIn("one of you speaks at a time", decide)
+        self.assertIn("ask for a break", decide)
+        self.assertIn("The goal for this call is: Where we spend Christmas.", decide)
+        self.assertIn("Ben, to start us off: what are you deciding", decide)
+        for absent in ("ground rules", "name-calling", "put-downs"):
+            self.assertNotIn(absent, decide)
+        self.assertNotIn("The goal", said("decide", goal=referee.DEFAULT_GOAL))
+        catch_up = said("catch_up")
+        self.assertEqual(
+            catch_up,
+            "Hello. If you'd like me to join in, just say Diadi. "
+            "Ben, to start us off: what's been on your mind lately?",
+        )
+        for kind in ("catch_up", "decide", "disagreement"):
+            self.assertEqual(said(kind, "background"), said("disagreement", "background"))
+
+    def test_the_opening_rounds_second_question_suits_the_kind(self):
+        for kind, asked, card in (
+            ("catch_up", "what's been on your mind", "opening_catch_up"),
+            ("decide", "what are you deciding", "opening_decide"),
+            ("disagreement", "what do you most want", "opening"),
+        ):
+            made = InterventionEngine(
+                "t", datetime.utcnow(), 30, {"activity": "lead", "kind": kind}
+            )
+            made.set_opening_order(["Ben", "Ana"])
+            made.bot_has_greeted = True
+            self.tick(made, 1)
+            second = self.tick(made, 60)
+            self.assertIn(f"Ana, how about you: {asked}", second.message)
+            self.assertEqual(stage.card_for(second.to_dict()).kind, card)
+
+    def test_hostile_remarks_are_handled_the_same_in_every_kind(self):
+        for kind in ("catch_up", "decide", "disagreement"):
+            made = InterventionEngine(
+                "t", datetime.utcnow(), 30, {"activity": "background", "kind": kind}
+            )
+            self.assertIsNotNone(made.on_conduct(referee.INSULT, "a"))
+        # The reminder states the rules, since they may never have been read out.
+        line = referee.line_for(referee.GROUND_RULES, referee.INSULT)
+        self.assertIn(referee.GROUND_RULES_SPOKEN, line)
+        self.assertNotIn("The ground rules", line)
+
     def test_leading_it_speaks_the_balance_prompt_and_not_twice_in_a_row(self):
         made = engine("lead", started_secs_ago=400)
         made.opening_state = "done"
@@ -358,8 +428,17 @@ class CheckerTest(unittest.IsolatedAsyncioTestCase):
 
         emitter = SimpleNamespace(emit=AsyncMock())
         needs = []
+        voices = SimpleNamespace(
+            shown=lambda name: None,
+            learn=lambda words, name: None,
+            agreed=lambda words, name: name,
+        )
         processor = ConductProcessor(
-            emitter, ask, speaker_of=lambda: "Ana Lopez", remember_need=needs.append
+            emitter,
+            ask,
+            speaker_of=lambda: "Ana Lopez",
+            remember_need=needs.append,
+            voices=voices,
         )
         processor.push_frame = AsyncMock()
         frame = TranscriptionFrame("you're an idiot, Ben", "user", "now")
@@ -374,6 +453,135 @@ class CheckerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(needs, ["want to be heard"])
         processor.push_frame.assert_awaited_once()
         await processor.cleanup()
+
+
+def line(voice, seconds=4.0, words=6):
+    """A finished line's words: (voice label, start, end)."""
+    each = seconds / words
+    return [(voice, i * each, (i + 1) * each) for i in range(words)]
+
+
+class VoiceNamesTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.voices = VoiceNames(clock=lambda: self.now)
+
+    def show(self, name, seconds):
+        for _ in range(int(seconds * 4)):
+            self.now += 0.25
+            self.voices.shown(name)
+
+    def said(self, voice, name, seconds=4.0, then=None):
+        """A line, the meeting showing ``name`` through it, then ``then``."""
+        self.show(None, 4)
+        self.show(name, seconds)
+        arrives = name
+        if then:
+            self.show(then, 0.5)
+            arrives = then
+        words = line(voice, seconds)
+        self.voices.learn(words, arrives)
+        return self.voices.agreed(words, arrives)
+
+    def learnt(self):
+        for _ in range(3):
+            self.said("0", "Ana")
+            self.said("1", "Ben")
+
+    def test_no_name_until_both_voices_are_known(self):
+        for _ in range(3):
+            self.assertIsNone(self.said("0", "Ana"))
+        self.assertIsNone(self.said("1", "Ben"))
+        self.assertIsNone(self.said("1", "Ben"))
+        self.assertEqual(self.said("1", "Ben"), "Ben")
+        self.assertEqual(self.said("0", "Ana"), "Ana")
+
+    def test_the_answerer_already_speaking_is_not_named(self):
+        self.learnt()
+        self.assertIsNone(self.said("0", "Ana", then="Ben"))
+        self.assertIsNone(self.voices.agreed(line("1", 1.0), "Ana"))
+
+    def test_back_and_forth_never_learns_the_names_swapped(self):
+        for _ in range(10):
+            self.said("0", "Ana", then="Ben")
+            self.said("1", "Ben", then="Ana")
+        self.assertIsNone(self.voices.agreed(line("0"), "Ben"))
+        self.assertIsNone(self.voices.agreed(line("1"), "Ana"))
+
+    def test_both_voices_showing_one_name_name_nobody(self):
+        for _ in range(4):
+            self.said("0", "Ana")
+            self.said("1", "Ana")
+        self.assertIsNone(self.voices.agreed(line("0"), "Ana"))
+
+    def test_a_short_line_teaches_nothing(self):
+        for _ in range(4):
+            self.said("0", "Ana", seconds=2.0)
+            self.said("1", "Ben", seconds=2.0)
+        self.assertIsNone(self.voices.agreed(line("0"), "Ana"))
+
+    def test_no_labels_or_a_split_line_has_no_name(self):
+        self.learnt()
+        self.assertIsNone(self.voices.agreed([], "Ana"))
+        self.assertIsNone(self.voices.agreed(line(None), "Ana"))
+        split = line("0", words=3) + line("1", words=2)
+        self.assertIsNone(self.voices.agreed(split, "Ana"))
+        self.assertIsNone(self.voices.agreed(line("0"), None))
+
+
+class BreakTest(unittest.TestCase):
+    def test_only_a_break_outlasts_the_idle_timeout(self):
+        from scripts.diadi_pipeline import BreakIdle, FacilitationState
+
+        now = [0.0]
+        state = FacilitationState()
+        idle = BreakIdle(state, clock=lambda: now[0])
+
+        def quiet():
+            now[0] += 300.0
+            return idle.should_end(300.0)
+
+        # Nobody there: it ends as before.
+        self.assertTrue(quiet())
+        state.paused = True
+        self.assertEqual([quiet() for _ in range(5)], [False] * 4 + [True])
+        # Someone spoke in between: the wait starts again.
+        now[0] += 1000.0
+        self.assertFalse(quiet())
+
+    def test_resuming_by_button_starts_the_silence_again(self):
+        from scripts.diadi_pipeline import BreakIdle, FacilitationState
+
+        now = [0.0]
+        state = FacilitationState(paused=True)
+        idle = BreakIdle(state, clock=lambda: now[0])
+
+        def quiet_at(secs):
+            now[0] = secs
+            return idle.should_end(300.0)
+
+        self.assertEqual([quiet_at(t) for t in (300.0, 600.0, 900.0)], [False] * 3)
+        state.resume(1190.0)
+        self.assertFalse(quiet_at(1200.0))
+        self.assertTrue(quiet_at(1500.0))
+
+    def test_talking_on_ends_a_break_nobody_took(self):
+        from scripts.diadi_pipeline import FacilitationState
+
+        state = FacilitationState(break_asked=True)
+        state.talked(20)
+        self.assertTrue(state.on_break)
+        state.talked(15)
+        self.assertFalse(state.on_break)
+
+    def test_the_break_lines_say_how_long(self):
+        self.assertEqual(
+            (referee.BREAK_WAIT_SECS, referee.BREAK_WAIT_WORDS),
+            (1500, "twenty-five minutes"),
+        )
+        self.assertIn("twenty-five minutes", referee.line_for(referee.BREAK, "insult"))
+        for kind in ("break_step", "break"):
+            self.assertIn("twenty-five minutes", stage.CARDS[kind].body)
 
 
 class GateTest(unittest.IsolatedAsyncioTestCase):

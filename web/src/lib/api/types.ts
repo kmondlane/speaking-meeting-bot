@@ -24,6 +24,8 @@ export interface Participant {
 
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** What the call is for; "disagreement" is the default. */
+  kind?: "catch_up" | "decide" | "disagreement";
   /** How active it is: "lead" (the default) or "background". */
   activity?: "lead" | "background";
   /** The voice chosen for the call; none means the persona's own. */
@@ -82,10 +84,12 @@ export interface TalkBalanceMetrics {
 
 export interface TalkSummary {
   talk_id: string;
-  duration_minutes: number;
+  /** How long the call ran; null if unknown. */
+  duration_minutes: number | null;
   consensus_summary: string;
   action_items: string[];
-  balance: TalkBalanceMetrics;
+  /** Null when nothing measured who spoke. */
+  balance: TalkBalanceMetrics | null;
   intervention_count: number;
   key_agreements: KeyAgreement[];
 }
@@ -153,7 +157,7 @@ export interface PauseResumeResponse {
 
 /** What became of a deleted call's recording at MeetingBaas. */
 export interface DeleteTalkResponse {
-  recording: "deleted" | "waiting" | "not_found";
+  recording: "deleted" | "waiting" | "not_found" | "not_asked";
 }
 
 /** Recordings of calls you deleted that MeetingBaas hasn't confirmed deleting. */
@@ -351,6 +355,8 @@ export interface FollowUp {
   title: string;
   detail?: string | null;
   status: FollowUpStatus;
+  /** Who wrote it down; null when it came from the summary. */
+  added_by?: ParticipantRole | null;
   messages: FollowUpMessage[];
 }
 
@@ -396,7 +402,7 @@ export interface TalkRequestAnswer {
 
 export interface FollowUpListResponse {
   talk_id: string;
-  /** False until the talk summary's agreements have been read in. */
+  /** False when no summary's agreements have been read in. */
   ready: boolean;
   follow_ups: FollowUp[];
   /** Who is reading: the creator, or the partner on their invite link. */

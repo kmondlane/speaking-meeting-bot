@@ -37,6 +37,7 @@ from typing import Dict, List, Optional
 
 from loguru import logger
 
+from app.diadi_access import UNNAMED
 from app.diadi_models import (
     FollowUp,
     FollowUpMessage,
@@ -88,7 +89,7 @@ def name_of(talk: Talk, role: str) -> str:
     person = next((p for p in talk.participants if p.role == role), None)
     if person and person.name:
         return person.name
-    return talk.partner_name if role == "invitee" else "Your partner"
+    return talk.partner_name if role == "invitee" else UNNAMED
 
 
 def _other(role: str) -> str:
@@ -231,7 +232,7 @@ def _welcome(talk: Talk) -> str:
         "messages between your calls.\n\n"
         "What syncs: notes and \"done\" on what you agreed, requests for a next call, "
         "and a note when a summary is ready. Text you write here shows up in Diadi as "
-        "a note you both see. Diadi never uses these messages to score or profile you.\n\n"
+        "a note you both see. Messages in this shared chat aren't used for your status.\n\n"
         "Working through a disagreement goes better in a call than in messages. "
         "Either of you can turn this off in Diadi at any time."
     )

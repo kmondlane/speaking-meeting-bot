@@ -89,8 +89,9 @@ Each is confirmed aloud and on the card.
 - The bot sends the server the request and who made it, never the words.
 
 The buttons on the live page work as before. Closing a card there takes it off
-the video, and answering by voice closes it there. "Let's take a break" on the
-live page still only closes the card; said aloud, it starts the break.
+the video, and answering by voice closes it there. "Let's take a breath" and
+"Let's take a break", on the live page or the invited person's page, pause Diadi
+and put up the break card, as asking aloud does. Coming back takes both people.
 
 ## Trying it in a real call (staging)
 

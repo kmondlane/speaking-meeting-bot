@@ -171,7 +171,7 @@ function WhatsAppCard({
             {history.live && (
               <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
             )}
-            {history.live ? "Live" : history.from_phone ? "Connected" : "From export"}
+            {history.live ? "Live" : history.from_phone ? "From your phone" : "From export"}
           </span>
         )}
       </div>

@@ -35,7 +35,7 @@ from pipecat.observers.user_bot_latency_observer import UserBotLatencyObserver
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.runner import WorkerRunner
 from pipecat.pipeline.task import PipelineParams
-from pipecat.pipeline.worker import PipelineWorker
+from pipecat.pipeline.worker import IDLE_TIMEOUT_SECS, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
@@ -106,7 +106,12 @@ from utils.mcp_client import (
 )
 from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
-from scripts.diadi_pipeline import build_diadi_processors, diadi_talk_id
+from scripts.diadi_pipeline import (
+    BreakIdle,
+    FacilitationState,
+    build_diadi_processors,
+    diadi_talk_id,
+)
 from scripts.diadi_goal import build_goal_asker
 from scripts.diadi_serializer import DiadiProtobufSerializer
 from utils.speech_activity import SpeechActivityTracker
@@ -177,7 +182,7 @@ def _voice_max_tokens() -> int:
         return 1024
 
 
-async def build_pipeline_runner(pipeline):
+async def build_pipeline_runner(pipeline, break_idle: BreakIdle | None = None):
     """Construct and register the meeting worker before the runner starts."""
     # Per-turn latency accounting: every user-to-bot interval broken into named
     # parts that sum to the measured total (VAD silence, turn decision, LLM
@@ -190,12 +195,26 @@ async def build_pipeline_runner(pipeline):
         for line in breakdown.turn_contribution_lines():
             log_and_flush(logging.INFO, f"[LATENCY] {line}")
 
+    # A Diadi bot decides for itself at each idle timeout (see BreakIdle).
+    idle = (
+        {}
+        if break_idle is None
+        else {"cancel_on_idle_timeout": False, "idle_timeout_secs": IDLE_TIMEOUT_SECS}
+    )
     task = PipelineWorker(
         pipeline,
+        **idle,
         params=PipelineParams(enable_metrics=True, enable_usage_metrics=True),
         check_dangling_tasks=True,
         observers=[latency_observer],
     )
+    if break_idle is not None:
+
+        @task.event_handler("on_idle_timeout")
+        async def on_idle_timeout(worker):
+            if break_idle.should_end(IDLE_TIMEOUT_SECS):
+                await worker.cancel(reason="idle timeout")
+
     # SIGTERM is what the API sends a child that outstayed its socket; handled,
     # it cancels the pipeline so the shutdown path below still runs (final
     # transcript, MCP sessions) instead of the process just vanishing.
@@ -1392,6 +1411,8 @@ async def main(
     if keyterms:
         log_and_flush(logging.INFO, f"[STT] Boosting key terms: {keyterms}")
     wake_phrases = wake_phrases_for(bot_display_name, persona.get("wake_phrases"))
+    # mip_opt_out, on both services: Deepgram keeps audio to improve its models
+    # unless each request says no.
     if speculative_turns_enabled():
         # Flux is the Deepgram service that emits eager end-of-turn
         # predictions; the Eager turn strategies below depend on them.
@@ -1407,6 +1428,7 @@ async def main(
             # Without this Flux emits no eager end-of-turn predictions and the
             # Eager strategies below never speculate.
             enable_eager_end_of_turn=True,
+            mip_opt_out=True,
             **flux_kwargs,
         )
     else:
@@ -1428,6 +1450,7 @@ async def main(
             encoding="linear16" if streaming_audio_frequency == "16khz" else "linear24",
             sample_rate=output_sample_rate,
             settings=DeepgramSTTService.Settings(**stt_settings_kwargs),
+            mip_opt_out=True,
         )
 
     # stt = GladiaSTTService(
@@ -1586,6 +1609,7 @@ async def main(
     utterance_tap = UtteranceTap(sink, memory=memory, bot_name=bot_display_name)
     usage_meter = UsageMeter(ledger)
     diadi_goal = str(persona_data.get("diadi_goal") or "") if talk_id else ""
+    diadi_state = FacilitationState() if talk_id else None
     diadi_before_stt, diadi_after_stt, diadi_before_tts = (
         build_diadi_processors(
             transport.output(),
@@ -1597,6 +1621,7 @@ async def main(
             referee_ask=build_goal_asker(persona_data, max_tokens=160),
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
             names=wake_phrases,
+            state=diadi_state,
         )
         if talk_id
         else ([], [], [])
@@ -1621,7 +1646,9 @@ async def main(
         transport.output(),  # Add transport output to send audio/data
     ])
 
-    task, runner = await build_pipeline_runner(pipeline)
+    task, runner = await build_pipeline_runner(
+        pipeline, BreakIdle(diadi_state) if diadi_state else None
+    )
 
     @transport.event_handler("on_disconnected")
     async def on_disconnected(transport, websocket):

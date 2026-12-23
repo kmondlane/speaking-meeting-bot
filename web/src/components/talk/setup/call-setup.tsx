@@ -17,7 +17,12 @@ import { listPartners } from "@/lib/api/partners";
 import type { PartnerSummary } from "@/lib/api/types";
 import { PLATFORM_NAMES, readMeetingLink } from "@/lib/call-links";
 import { cn } from "@/lib/utils";
-import type { FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
+import type {
+  CallKind,
+  FacilitatorActivity,
+  FacilitatorConfig,
+  FacilitatorPersona,
+} from "@/types/talk";
 import { SettingRow } from "./setting-row";
 import type { CallStartState } from "./use-call-start";
 
@@ -37,6 +42,7 @@ const MOST_PEOPLE = 8;
 const DEFAULT_GOAL = "Talk things through together";
 
 const DEFAULT_FACILITATOR: FacilitatorConfig = {
+  kind: "disagreement",
   persona: "neutral_mediator",
   activity: "lead",
   interruptAuthority: true,
@@ -48,10 +54,27 @@ const DEFAULT_FACILITATOR: FacilitatorConfig = {
   dialogueEquity: true,
 };
 
+/** The kinds of call, and what each one sets before you change anything. */
+const CALL_KINDS: {
+  id: CallKind;
+  name: string;
+  persona: FacilitatorPersona;
+  activity: FacilitatorActivity;
+}[] = [
+  { id: "catch_up", name: "Catching up", persona: "neutral_mediator", activity: "background" },
+  { id: "decide", name: "Deciding something", persona: "decision_catalyst", activity: "lead" },
+  {
+    id: "disagreement",
+    name: "Working through a disagreement",
+    persona: "neutral_mediator",
+    activity: "lead",
+  },
+];
+
 const LIVE_ANALYSIS = [
   {
     key: "sentimentAnalysis",
-    label: "Sentiment Analysis",
+    label: "Room tone",
     description: "Shows the room's tone, calm to tense, during the call.",
   },
   {
@@ -61,7 +84,7 @@ const LIVE_ANALYSIS = [
   },
   {
     key: "dialogueEquity",
-    label: "Dialogue Equity",
+    label: "Talking time",
     description: "A speaking timer for each of you, and a nudge when one voice dominates.",
   },
 ] as const;
@@ -170,6 +193,8 @@ export function CallSetup({
     ...DEFAULT_FACILITATOR,
     ...(persona ? { persona } : {}),
   });
+  // What you chose yourself, here or in Settings: the kind of call leaves it.
+  const byHand = React.useRef({ persona: !!persona, activity: false });
   const [link, setLink] = React.useState("");
   const [rows, setRows] = React.useState<Partial<Record<Row, boolean>>>(
     begin.later ? { when: true } : {},
@@ -252,6 +277,12 @@ export function CallSetup({
   });
   const change = (next: Partial<FacilitatorConfig>) =>
     setFacilitator((was) => ({ ...was, ...next }));
+  const chooseKind = (kind: (typeof CALL_KINDS)[number]) =>
+    change({
+      kind: kind.id,
+      ...(byHand.current.persona ? {} : { persona: kind.persona }),
+      ...(byHand.current.activity ? {} : { activity: kind.activity }),
+    });
 
   const them = partnerName.trim();
   const meeting = readMeetingLink(link);
@@ -307,6 +338,7 @@ export function CallSetup({
         partner_id: withId || undefined,
         new_partner: choice === "new" || undefined,
         facilitator: {
+          kind: facilitator.kind,
           persona: facilitator.persona,
           activity: facilitator.activity,
           voice: facilitator.voice,
@@ -473,6 +505,35 @@ export function CallSetup({
             )}
           </div>
         </div>
+
+        <div>
+          <p id="call-kind-label" className={LABEL}>
+            What kind of call?
+          </p>
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-labelledby="call-kind-label"
+            aria-describedby="call-kind-hint"
+          >
+            {CALL_KINDS.map((kind) => (
+              <Button
+                key={kind.id}
+                type="button"
+                variant={facilitator.kind === kind.id ? "default" : "outline"}
+                aria-pressed={facilitator.kind === kind.id}
+                onClick={() => chooseKind(kind)}
+                className={cn(CHIP, "h-auto min-h-11 max-w-full whitespace-normal px-4 py-2")}
+              >
+                {kind.name}
+              </Button>
+            ))}
+          </div>
+          <p id="call-kind-hint" className="mt-2 text-sm text-muted-foreground">
+            It sets how Diadi starts and helps. You can still change the facilitator and how
+            active it is.
+          </p>
+        </div>
       </div>
 
       {/* Everything else, already set */}
@@ -559,7 +620,10 @@ export function CallSetup({
           >
             <PersonaSelector
               value={facilitator.persona}
-              onChange={(next) => change({ persona: next })}
+              onChange={(next) => {
+                byHand.current.persona = true;
+                change({ persona: next });
+              }}
             />
           </SettingRow>
 
@@ -571,7 +635,11 @@ export function CallSetup({
             <div className={PLAIN}>
               <ActivitySelector
                 value={facilitator.activity}
-                onChange={(activity) => change({ activity })}
+                kind={facilitator.kind}
+                onChange={(activity) => {
+                  byHand.current.activity = true;
+                  change({ activity });
+                }}
               />
             </div>
           </SettingRow>
@@ -636,18 +704,18 @@ export function CallSetup({
               className={FIELD}
             />
             <p id="creatorName-hint" className="mt-2 text-sm text-muted-foreground">
-              Who the invite says it&apos;s from. Without it, it says &ldquo;Your
-              partner&rdquo;.
+              Who the invite says it&apos;s from. Without it, it says &ldquo;The other
+              person&rdquo;.
             </p>
           </SettingRow>
 
           <SettingRow
             label="Privacy and behaviour"
-            value={facilitator.anonymousMode ? "Anonymous Mode on" : "Diadi uses your names"}
+            value={facilitator.anonymousMode ? "Names not used" : "Diadi uses your names"}
             {...rowProps("privacy")}
           >
             <SettingSwitch
-              label="Anonymous Mode"
+              label="Don't use our names"
               description="The facilitator and the summary call you Person A and Person B, and your names aren't sent to the AI. Names you type in the goal or in files stay as written."
               checked={!!facilitator.anonymousMode}
               onChange={(anonymousMode) => change({ anonymousMode })}

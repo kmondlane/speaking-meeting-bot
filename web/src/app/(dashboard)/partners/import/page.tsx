@@ -91,7 +91,7 @@ export default function ImportPeoplePage() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-                Connected account
+                From your phone
               </p>
               <p className="text-base font-bold sm:text-lg">
                 {data.phone_ending ? `Number ending ${data.phone_ending}` : "WhatsApp"}

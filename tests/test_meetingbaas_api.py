@@ -36,6 +36,13 @@ class CreateMeetingBotPayloadTest(unittest.TestCase):
             payload["streaming_config"]["input_url"], "wss://bots.example.com/ws/client-1"
         )
 
+    def test_sends_a_silence_timeout_only_when_asked(self) -> None:
+        self.assertNotIn("timeout_config", self._payload())
+        self.assertEqual(
+            self._payload(silence_timeout=1500)["timeout_config"]["silence_timeout"],
+            1500,
+        )
+
     def test_honours_the_chosen_provider(self) -> None:
         payload = self._payload(transcription_provider="deepgram")
 

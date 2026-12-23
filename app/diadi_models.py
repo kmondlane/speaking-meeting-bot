@@ -91,8 +91,17 @@ class Participant(BaseModel):
 class FacilitatorActivity(str, Enum):
     """How active the facilitator is in a call."""
 
-    LEAD = "lead"  # opens with ground rules, asks each person, keeps turns fair
+    LEAD = "lead"  # opens the call, asks each person, keeps turns fair
     BACKGROUND = "background"  # speaks little: hostile, tense, one-sided or a long pause
+
+
+class CallKind(str, Enum):
+    """What the call is for: how Diadi opens it and the guide it answers by.
+    Safety and hostile remarks are handled the same in every kind."""
+
+    CATCH_UP = "catch_up"
+    DECIDE = "decide"
+    DISAGREEMENT = "disagreement"
 
 
 class FacilitatorVoice(str, Enum):
@@ -113,11 +122,18 @@ class FacilitatorConfig(BaseModel):
         default=FacilitatorPersona.NEUTRAL_MEDIATOR,
         description="The facilitator persona to use",
     )
+    kind: CallKind = Field(
+        default=CallKind.DISAGREEMENT,
+        description=(
+            "What the call is for: 'catch_up', 'decide' or 'disagreement'. It sets "
+            "the opening and the guide the facilitator answers by"
+        ),
+    )
     activity: FacilitatorActivity = Field(
         default=FacilitatorActivity.LEAD,
         description=(
-            "How active the facilitator is: 'lead' opens with the ground rules, "
-            "asks each person what they want from the call and keeps turns fair; "
+            "How active the facilitator is: 'lead' opens the call, asks each "
+            "person in turn and keeps turns fair; "
             "'background' speaks only when things get hostile, tense or one-sided, "
             "or now and then after a long pause"
         ),
@@ -190,8 +206,9 @@ class FollowUpMessage(BaseModel):
 
 
 class FollowUp(BaseModel):
-    """An agreement or action item from a talk's summary, followed up between
-    talks. Both people see the same item and the same notes."""
+    """An agreement or action item, from a talk's summary or written down by
+    one of the two, followed up between talks. Both people see the same item
+    and the same notes."""
 
     id: str
     kind: str = Field(
@@ -202,6 +219,11 @@ class FollowUp(BaseModel):
     title: str
     detail: Optional[str] = None
     status: str = Field("open", description="'open', 'done' or 'needs_change'")
+    added_by: Optional[str] = Field(
+        None,
+        description="'creator' or 'invitee' when one of them wrote it down, "
+        "None when it came from the summary",
+    )
     messages: List[FollowUpMessage] = Field(default_factory=list)
 
 
@@ -386,12 +408,19 @@ class TalkSummary(BaseModel):
     """Post-talk summary."""
 
     talk_id: str = Field(..., description="ID of the talk")
-    duration_minutes: int = Field(..., description="Actual talk duration")
-    consensus_summary: str = Field(..., description="AI-generated summary of consensus")
+    duration_minutes: Optional[int] = Field(
+        None, description="How long the call ran, or null if unknown"
+    )
+    consensus_summary: str = Field(
+        ...,
+        description="The summary text. Without a transcript, only known facts",
+    )
     action_items: List[str] = Field(
         default_factory=list, description="List of action items"
     )
-    balance: TalkBalanceMetrics = Field(..., description="Final talk balance metrics")
+    balance: Optional[TalkBalanceMetrics] = Field(
+        None, description="Final talk balance, or null if nothing measured it"
+    )
     intervention_count: int = Field(
         ..., description="Number of interventions during talk"
     )
@@ -401,8 +430,9 @@ class TalkSummary(BaseModel):
     )
     fallback: bool = Field(
         False,
-        description="True when the AI summary failed and this is a stand-in, "
-        "so an empty agreement list means 'unknown', not 'none reached'",
+        description="True when the summary states facts only (no transcript, or "
+        "the AI summary failed), so an empty agreement list means 'unknown', "
+        "not 'none reached'",
     )
 
 
@@ -595,11 +625,12 @@ class EndTalkResponse(BaseModel):
 class DeleteTalkResponse(BaseModel):
     """What became of a deleted call's recording at MeetingBaas."""
 
-    recording: Literal["deleted", "waiting", "not_found"] = Field(
+    recording: Literal["deleted", "waiting", "not_found", "not_asked"] = Field(
         ...,
         description="'deleted' once MeetingBaas confirms; 'waiting' when it hasn't "
         "yet and Diadi keeps asking; 'not_found' when it has no such recording, "
-        "which Diadi doesn't take as confirmed",
+        "which Diadi doesn't take as confirmed; 'not_asked' when this copy of "
+        "Diadi has no record of making it, so it didn't ask",
     )
 
 
@@ -856,6 +887,13 @@ class PartnerRememberResponse(BaseModel):
     partner_id: str
     remember: bool
     talks_updated: int
+
+
+class FollowUpAddRequest(BaseModel):
+    """Write down something the two of you agreed."""
+
+    invite_token: Optional[str] = None
+    title: str = Field(..., max_length=200)
 
 
 class FollowUpPostRequest(BaseModel):

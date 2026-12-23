@@ -5,11 +5,7 @@
  * including real-time indicators and overlays.
  */
 
-export {
-  TalkBalance,
-  TalkBalanceCompact,
-  TalkBalanceVertical,
-} from './talk-balance';
+export { TalkBalance } from './talk-balance';
 
 export {
   AIStatusIndicator,
@@ -32,12 +28,3 @@ export {
   GoalSnippetInline,
   GoalCard,
 } from './goal-snippet';
-
-export {
-  KillSwitch,
-  KillSwitchCompact,
-  KillSwitchLarge,
-  KillSwitchBanner,
-  KillSwitchHUD,
-  KillSwitchOverlay,
-} from './kill-switch';

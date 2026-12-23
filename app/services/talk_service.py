@@ -21,7 +21,7 @@ from app.diadi_models import (
     Talk,
     TalkStatus,
 )
-from core import referee
+from core import recording_deletion, referee
 from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
     close_event_connections,
@@ -33,6 +33,7 @@ from core.talk_store import (
     get_summary,
     list_talks as store_list_talks,
     get_balance_snapshot,
+    get_balance_tracker,
     get_intervention_history,
     TALK_PAUSED_BY,
     TALK_RESUME_ASKS,
@@ -72,23 +73,48 @@ RECORDING_NOT_AGREED = (
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 
 
+# A call still "running" after this long was left open, so how long it really
+# ran isn't known.
+MAX_KNOWN_CALL_MINUTES = 240
+
+
+def _minutes_run(first_heard_at: Optional[datetime]) -> Optional[int]:
+    """How long the call ran, from the first words heard to now, or None if
+    unknown. Not from talk.started_at: that is when the bot was asked for, and
+    it may never have been let in."""
+    if not first_heard_at:
+        return None
+    started = first_heard_at.replace(tzinfo=timezone.utc)  # the tracker's UTC
+    minutes = round((datetime.now(timezone.utc) - started).total_seconds() / 60)
+    return minutes if 0 <= minutes <= MAX_KNOWN_CALL_MINUTES else None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def opening_message(greeting: str, activity: Any, order: List[str]) -> str:
+def opening_message(
+    greeting: str,
+    activity: Any,
+    order: List[str],
+    kind: str = referee.DISAGREEMENT,
+    goal: str = "",
+) -> str:
     """What the facilitator says when it joins.
 
     In the background it greets and says how to call on it, since it then
-    stays quiet. Leading, it also sets the ground rules and asks the first
-    person what they want from the call; the second question and the
-    hand-over follow from the intervention engine's opening round.
+    stays quiet. Leading, it also says how the call will go (nothing for a
+    catch-up) and asks the first person its question; the second question and
+    the hand-over follow from the intervention engine's opening round. Both
+    depend on the kind of call.
     """
     greeting = greeting.rstrip()
     if getattr(activity, "value", activity) == FacilitatorActivity.BACKGROUND.value:
         return f"{greeting} {HOW_TO_CALL_ON_IT}"
-    lines = referee.opening_lines(*(order + ["", ""])[:2])
-    return f"{greeting} {lines['rules']} {HOW_TO_CALL_ON_IT} {lines['first']}"
+    first, second = (order + ["", ""])[:2]
+    lines = referee.opening_lines(first, second, kind, goal)
+    said = (greeting, lines["rules"], HOW_TO_CALL_ON_IT, lines["first"])
+    return " ".join(part for part in said if part)
 
 
 class TalkService:
@@ -454,10 +480,13 @@ class TalkService:
         )
         # Someone who came straight from the meeting link hasn't been told it is
         # recorded. This is said aloud, and MeetingBaas posts it in the chat.
+        kind = talk.facilitator.kind.value
         entry_message = opening_message(
             f"{entry_message.rstrip()} {RECORDING_NOTICE}",
             talk.facilitator.activity,
             opening_order(talk),
+            kind=kind,
+            goal=talk.goal,
         )
 
         # Shared text files (chat exports, notes both people added) are
@@ -490,11 +519,17 @@ class TalkService:
             allow_forward=False,
             # The goal is what both people agreed to talk about; the bot uses
             # it to tell whether the talk has drifted (scripts/diadi_goal.py).
-            persona_extras={"diadi_talk_id": talk_id, "diadi_goal": talk.goal or ""},
+            # The guide is what it answers by when called on, for this kind.
+            persona_extras={
+                "diadi_talk_id": talk_id,
+                "diadi_goal": talk.goal or "",
+                "diadi_guide": referee.KIND_GUIDES.get(kind, ""),
+            },
             # The voice chosen for this call; none keeps the persona's own.
             voice_id=CHOICES[talk.facilitator.voice.value]
             if talk.facilitator.voice
             else None,
+            silence_timeout=referee.BREAK_WAIT_SECS,
         )
         if isinstance(result, JSONResponse):
             try:
@@ -505,6 +540,8 @@ class TalkService:
             raise RuntimeError(message)
 
         meetingbaas_bot_id = result.bot_id
+        # Only the deployment that made a bot may delete its recording.
+        await recording_deletion.note_made(meetingbaas_bot_id)
         client_id = _live_client_id(meetingbaas_bot_id)
         logger.info(
             f"Talk {talk_id}: MeetingBaas bot {meetingbaas_bot_id}, client {client_id}"
@@ -645,8 +682,16 @@ class TalkService:
         intervention_history = get_intervention_history(talk_id)
 
         balance_metrics = None
+        duration_minutes = None
         balance_snapshot = get_balance_snapshot(talk_id)
-        if balance_snapshot and balance_snapshot.get("status") != "waiting_for_speakers":
+        tracker = get_balance_tracker(talk_id)
+        # With no talk time the tracker still reports 50/50, and nothing shows
+        # that a call took place.
+        measured = tracker is not None and any(
+            tracker.get_current_speaking_time(p.id) > 0 for p in talk.participants
+        )
+        if measured and balance_snapshot.get("status") != "waiting_for_speakers":
+            duration_minutes = _minutes_run(tracker.first_heard_at)
             balance_metrics = {
                 "participant_a": {
                     "id": balance_snapshot["participantA"]["id"],
@@ -794,6 +839,7 @@ class TalkService:
             talk_id,
             balance_metrics=balance_metrics,
             intervention_history=intervention_history,
+            duration_minutes=duration_minutes,
         )
 
         return {
@@ -929,6 +975,7 @@ class TalkService:
         talk_id: str,
         balance_metrics: Optional[Dict[str, Any]] = None,
         intervention_history: Optional[List[Dict[str, Any]]] = None,
+        duration_minutes: Optional[int] = None,
     ) -> bool:
         """Generate post-talk summary using OpenAI.
 
@@ -936,6 +983,7 @@ class TalkService:
             talk_id: The talk identifier.
             balance_metrics: Optional talk balance metrics to include.
             intervention_history: Optional intervention history to include.
+            duration_minutes: How long the call ran, or None if unknown.
 
         Returns:
             True if summary was generated and stored, False otherwise.
@@ -960,14 +1008,15 @@ class TalkService:
                 for p in talk.participants
             ]
 
-            # TODO: Wire in live balance metrics when available.
+            # Diadi doesn't keep what was said. Until it has a real source,
+            # the summary states facts only and no model is asked.
             transcript = None
 
             # Generate summary via SummaryService
             summary = await summary_service.generate_summary(
                 talk_id=talk_id,
                 goal=talk.goal,
-                duration_minutes=talk.duration_minutes,
+                duration_minutes=duration_minutes,
                 participants=participants,
                 balance_metrics=balance_metrics,
                 intervention_history=intervention_history,

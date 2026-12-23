@@ -20,6 +20,7 @@ import { useTalkEvents } from '@/hooks/use-talk-events';
 import { useTalkStore } from '@/stores/talk-store';
 import { useInterventionStore } from '@/stores/intervention-store';
 import { InterventionOverlay } from '@/components/intervention/intervention-overlay';
+import { SafetyFold } from '@/components/safety/safety-help';
 import {
   TalkBalance,
   TalkTimer,
@@ -91,7 +92,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
  */
 function getPartnerName(participants: Talk['participants']): string {
   const invitee = participants.find((p) => p.role === 'invitee');
-  return invitee?.name || 'Partner';
+  return invitee?.name || 'the other person';
 }
 
 // =============================================================================
@@ -163,7 +164,7 @@ function notActiveText(status: string): string {
     case 'archived':
       return 'You can read the summary from the call page.';
     case 'pending_consent':
-      return "Your partner hasn't accepted the invite yet.";
+      return "They haven't accepted the invite yet.";
     case 'ready':
       return 'Start it from the call page when you are both ready.';
     case 'draft':
@@ -187,7 +188,7 @@ function TalkNotActive({ status }: { status: string }) {
       <h2 className="text-xl font-semibold mb-2">{notActiveTitle(status)}</h2>
       <p className="text-muted-foreground mb-4 max-w-sm">{notActiveText(status)}</p>
       <Button onClick={() => router.push('/hub')} variant="outline">
-        Return to Hub
+        Back to Home
       </Button>
     </div>
   );
@@ -220,7 +221,7 @@ function TalkHeader({
           facilitatorPaused ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'
         )}
       >
-        {facilitatorPaused ? 'Facilitation Paused' : 'AI Facilitation Active'}
+        {facilitatorPaused ? 'Diadi is paused' : 'Diadi is listening'}
       </p>
     </div>
   );
@@ -307,7 +308,7 @@ function MetricsPanel({
     <div className="space-y-4">
       {anonymous && (
         <p className="text-center text-xs text-white/60" data-testid="anonymous-note">
-          Anonymous Mode is on. The facilitator calls you Person A and Person B.
+          Your names aren&apos;t used. Diadi calls you Person A and Person B.
         </p>
       )}
 
@@ -353,7 +354,7 @@ function TalkControls({
   isPausing,
   resumeRequestedBy = [],
   pausedBy = null,
-  partnerName = 'your partner',
+  partnerName = 'the other person',
   meetingUrl,
 }: {
   meetingUrl?: string | null;
@@ -405,12 +406,12 @@ function TalkControls({
             <PauseIcon className="w-4 h-4" />
           )}
           {!facilitatorPaused
-            ? 'Pause Facilitation'
+            ? 'Pause Diadi'
             : iAsked
               ? 'Waiting for agreement'
               : theyAsked
                 ? 'Agree to Resume'
-                : 'Resume Facilitation'}
+                : 'Resume Diadi'}
         </button>
         {meetingUrl && (
           <a
@@ -819,6 +820,16 @@ export default function LiveTalkPage() {
     }
   }, [talkId, facilitatorPaused, setPausing, setFacilitatorPaused, updateTalk]);
 
+  const handleTakeBreak = useCallback(async () => {
+    if (!talkId || facilitatorPaused) return;
+    try {
+      // The live connection brings the paused state back.
+      await pauseTalk(talkId, undefined, true);
+    } catch (err) {
+      console.error("Failed to take a break:", err);
+    }
+  }, [talkId, facilitatorPaused]);
+
   // ---------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------
@@ -898,12 +909,18 @@ export default function LiveTalkPage() {
               />
             </div>
           </section>
+          {/* The spoken safety line says there is more here. */}
+          <SafetyFold />
         </div>
       </div>
 
       {/* Nudges from the facilitator, shown to whoever has this page open */}
       {/* Closing one here also takes it off the facilitator's video. */}
-      <InterventionOverlay talkId={talkId} onDismiss={acknowledgeIntervention} />
+      <InterventionOverlay
+        talkId={talkId}
+        onDismiss={acknowledgeIntervention}
+        onTakeBreak={handleTakeBreak}
+      />
 
       {/* Footer Controls */}
       <TalkControls

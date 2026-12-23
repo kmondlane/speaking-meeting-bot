@@ -365,7 +365,7 @@ export function AIStatusIndicator({
         )}
         role="status"
         aria-live="polite"
-        aria-label={`AI facilitator ${label.toLowerCase()}`}
+        aria-label={`Diadi ${label.toLowerCase()}`}
       >
         <AIStatusDot status={status} size="sm" />
         {showLabel && (
@@ -385,7 +385,7 @@ export function AIStatusIndicator({
       )}
       role="status"
       aria-live="polite"
-      aria-label={`AI facilitator ${label.toLowerCase()}`}
+      aria-label={`Diadi ${label.toLowerCase()}`}
     >
       <AIStatusRing status={status} size="md" />
       {showLabel && (
@@ -432,7 +432,7 @@ export function AIStatusBadge({ status, message, className }: AIStatusBadgeProps
       )}
       role="status"
       aria-live="polite"
-      aria-label={`AI facilitator ${label.toLowerCase()}`}
+      aria-label={`Diadi ${label.toLowerCase()}`}
     >
       <AIStatusDot status={status} size="sm" />
       <span className={cn('text-xs font-medium', styles.text)}>
@@ -477,7 +477,7 @@ export function AIStatusHUD({ status, message, className }: AIStatusHUDProps) {
       )}
       role="status"
       aria-live="polite"
-      aria-label={`AI facilitator ${label.toLowerCase()}`}
+      aria-label={`Diadi ${label.toLowerCase()}`}
     >
       {/* Animated dot */}
       <div className="relative">
@@ -533,7 +533,7 @@ export function AIStatusLarge({ status, message, className }: AIStatusLargeProps
       )}
       role="status"
       aria-live="polite"
-      aria-label={`AI facilitator ${label.toLowerCase()}`}
+      aria-label={`Diadi ${label.toLowerCase()}`}
     >
       {/* Large animated ring */}
       <div className="relative">
@@ -567,7 +567,7 @@ export function AIStatusLarge({ status, message, className }: AIStatusLargeProps
       {/* Label and message */}
       <div className="text-center space-y-1">
         <p className={cn('text-sm font-semibold uppercase tracking-widest', styles.text)}>
-          AI Facilitator: {label}
+          Diadi: {label}
         </p>
         {message && (
           <p className="text-sm text-muted-foreground max-w-xs">
