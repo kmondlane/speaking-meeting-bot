@@ -141,6 +141,17 @@ export const useInterventionStore = create<InterventionStore>()(
             state.current?.id === meta.id;
           if (exists) return state;
 
+          // A safety note shows at once, and nothing from before it comes back.
+          if (meta.type === 'safety') {
+            return {
+              queue: [],
+              current: meta,
+              isOverlayVisible: true,
+              totalInterventions: state.totalInterventions + 1,
+              lastInterventionAt: new Date().toISOString(),
+            };
+          }
+
           // Add to queue and sort by priority
           const newQueue = [...state.queue, meta]
             .sort(sortByPriority)

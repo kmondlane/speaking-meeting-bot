@@ -132,6 +132,7 @@ async def launch_bot(
     voice_id: str | None = None,
     recording_mode: str | None = None,
     chat_message: str | None = None,
+    silence_timeout: int | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
 
@@ -142,6 +143,8 @@ async def launch_bot(
     the Cartesia voice chosen for this call, in place of the persona's own; it
     goes through the same check and fallback. chat_message is posted in the
     meeting chat in place of the entry message, which is still what is said.
+    silence_timeout is how long Diadi's bot stays in a silent call; POST /bots
+    leaves MeetingBaas's default.
     """
     # Validate required parameters
     if not request.meeting_url:
@@ -685,6 +688,7 @@ async def launch_bot(
             transcription_provider=request.transcription_provider,
             camera_page_url=camera_page_url,
             recording_mode=recording_mode,
+            silence_timeout=silence_timeout,
         )
 
     try:

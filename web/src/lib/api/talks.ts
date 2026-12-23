@@ -81,10 +81,15 @@ export function startTalk(
 }
 
 /** The invited partner passes their invite token; the creator passes none. */
-export function pauseTalk(talkId: string, inviteToken?: string): Promise<PauseResumeResponse> {
+/** `onBreak`: a card's "take a break" button, which Diadi answers aloud. */
+export function pauseTalk(
+  talkId: string,
+  inviteToken?: string,
+  onBreak?: boolean,
+): Promise<PauseResumeResponse> {
   return apiRequest<PauseResumeResponse>(talkPath(talkId, "/pause"), {
     method: "POST",
-    query: { invite_token: inviteToken },
+    query: { invite_token: inviteToken, on_break: onBreak ? "true" : undefined },
   });
 }
 

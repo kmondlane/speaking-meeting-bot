@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { SafetyQuestion } from "@/components/safety/safety-question";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,7 @@ import {
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
 import type { RecordingTerms } from "@/lib/api/types";
-import type { FacilitatorActivity } from "@/types/talk";
+import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 interface ConsentFormProps {
   inviterName: string;
@@ -36,6 +37,8 @@ interface ConsentFormProps {
   terms?: RecordingTerms | null;
   /** Why the last answer didn't go through. */
   failure?: string;
+  /** What the call is for. */
+  kind?: CallKind;
   onAccept: (inviteeName: string) => Promise<void>;
   onDecline: () => Promise<void>;
   isSubmitting?: boolean;
@@ -55,6 +58,7 @@ export function ConsentForm({
   activity,
   terms,
   failure,
+  kind,
   onAccept,
   onDecline,
   isSubmitting = false,
@@ -134,7 +138,7 @@ export function ConsentForm({
           {/* What Diadi does, for someone who has never had it on a call */}
           <div className="space-y-2 text-sm leading-relaxed" data-testid="what-facilitated-means">
             <p>Diadi, an AI, joins the two of you on the call. It doesn&apos;t take sides.</p>
-            <p>{inviteeActivity(activity)}</p>
+            <p>{inviteeActivity(activity, kind)}</p>
             <p>
               Either of you can pause Diadi or end the call. Pausing doesn&apos;t stop the recording;
               ending the call in Diadi does.
@@ -187,6 +191,9 @@ export function ConsentForm({
               )}
             </div>
 
+            <SafetyQuestion
+              otherSees={`${inviterName} can't see this question or your answer. They can see if you decline: the call shows as archived to them.`}
+            />
             {failure && (
               <p role="alert" className="text-sm text-destructive">
                 {failure}

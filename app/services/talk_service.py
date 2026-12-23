@@ -101,19 +101,28 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def opening_message(greeting: str, activity: Any, order: List[str]) -> str:
+def opening_message(
+    greeting: str,
+    activity: Any,
+    order: List[str],
+    kind: str = referee.DISAGREEMENT,
+    goal: str = "",
+) -> str:
     """What the facilitator says when it joins.
 
     In the background it greets and says how to call on it, since it then
-    stays quiet. Leading, it also sets the ground rules and asks the first
-    person what they want from the call; the second question and the
-    hand-over follow from the intervention engine's opening round.
+    stays quiet. Leading, it also says how the call will go (nothing for a
+    catch-up) and asks the first person its question; the second question and
+    the hand-over follow from the intervention engine's opening round. Both
+    depend on the kind of call.
     """
     greeting = greeting.rstrip()
     if getattr(activity, "value", activity) == FacilitatorActivity.BACKGROUND.value:
         return f"{greeting} {HOW_TO_CALL_ON_IT}"
-    lines = referee.opening_lines(*(order + ["", ""])[:2])
-    return f"{greeting} {lines['rules']} {HOW_TO_CALL_ON_IT} {lines['first']}"
+    first, second = (order + ["", ""])[:2]
+    lines = referee.opening_lines(first, second, kind, goal)
+    said = (greeting, lines["rules"], HOW_TO_CALL_ON_IT, lines["first"])
+    return " ".join(part for part in said if part)
 
 
 # The longest entry_message MeetingBaas's spec allows (openapi-v2.json).
@@ -553,11 +562,14 @@ class TalkService:
             if choice
             else None
         )
+        kind = talk.facilitator.kind.value
         entry_message = opening_message(
             f"{entry_message.rstrip()} "
             f"{recording_choice.notice(choice) if choice else RECORDING_NOTICE}",
             talk.facilitator.activity,
             opening_order(talk),
+            kind=kind,
+            goal=talk.goal,
         )
 
         # Shared text files (chat exports, notes both people added) are
@@ -592,13 +604,19 @@ class TalkService:
             allow_forward=False,
             # The goal is what both people agreed to talk about; the bot uses
             # it to tell whether the talk has drifted (scripts/diadi_goal.py).
-            persona_extras={"diadi_talk_id": talk_id, "diadi_goal": talk.goal or ""},
+            # The guide is what it answers by when called on, for this kind.
+            persona_extras={
+                "diadi_talk_id": talk_id,
+                "diadi_goal": talk.goal or "",
+                "diadi_guide": referee.KIND_GUIDES.get(kind, ""),
+            },
             # The voice chosen for this call; none keeps the persona's own.
             voice_id=CHOICES[talk.facilitator.voice.value]
             if talk.facilitator.voice
             else None,
             recording_mode=recording_choice.recording_mode(choice) if choice else None,
             chat_message=chat_message,
+            silence_timeout=referee.BREAK_WAIT_SECS,
         )
         if isinstance(result, JSONResponse):
             try:

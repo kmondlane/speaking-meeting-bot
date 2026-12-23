@@ -261,6 +261,23 @@ async def test_either_person_can_take_a_break_and_both_bring_it_back(call):
 
 
 @pytest.mark.asyncio
+async def test_the_cards_break_button_pauses_like_asking_aloud(call):
+    await fire("escalation")
+    await stage.take_break(TALK, "invitee")
+    assert call.talk.status == TalkStatus.PAUSED
+    assert talk_store.TALK_PAUSED_BY[TALK] == "invitee"
+    assert call.shown()["kind"] == "break"
+    assert "break" in call.spoken()[-1]
+    assert {"action": "pause"} in call.sent
+    # A second press finds the call already paused and changes nothing.
+    said = len(call.spoken())
+    with pytest.raises(ValueError):
+        await stage.take_break(TALK, "creator")
+    assert talk_store.TALK_PAUSED_BY[TALK] == "invitee"
+    assert len(call.spoken()) == said
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("request_", [vc.BREAK, vc.QUIET])
 async def test_long_pauses_stay_quiet_after_a_spoken_break(call, monkeypatch, request_):
     """Speaking into a pause waits until both people have asked it back."""

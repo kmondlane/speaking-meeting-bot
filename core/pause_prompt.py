@@ -128,7 +128,12 @@ _ASKED_FOR_TIME = re.compile(
     r"|\b(?:just|wait) (?:a|one) (?:sec|second|minute|min|moment)\b"
     r"|\blet me (?:just )?(?:think|find the words|look|check|get)\b"
     r"|\bneed to think\b|\bbear with me\b|\bbe right back\b"
-    r"|\b(?:hang|hold) on[.!]?$",
+    r"|\b(?:hang|hold) on[.!]?$"
+    # Only where the line trails off there, not "where to start with the garden".
+    r"|(?:\b(?:i[’']?m|i am)(?: just| still)? trying to (?:work out|figure out|find)"
+    r"|\bi (?:really |just )?(?:don[’']?t|do not) know)"
+    r" (?:where to (?:start|begin)|how to (?:say|put)(?: this| it| that)?|the words)"
+    r"[.!…]*$",
     re.IGNORECASE,
 )
 
