@@ -2,12 +2,19 @@ import { NOT_A_SERVICE, SAFETY_RESOURCES } from "@/lib/safety";
 import { cn } from "@/lib/utils";
 
 /** The lines to turn to, and that Diadi isn't one of them. */
-export function SafetyResources({ className }: { className?: string }) {
+export function SafetyResources({
+  className,
+  itemClassName,
+}: {
+  className?: string;
+  /** For a surface whose colour doesn't follow the theme. */
+  itemClassName?: string;
+}) {
   return (
     <div className={cn("space-y-2 text-sm leading-relaxed", className)}>
       <ul className="space-y-1">
         {SAFETY_RESOURCES.map((line) => (
-          <li key={line} className="rounded-xl bg-muted/60 px-4 py-2">
+          <li key={line} className={cn("rounded-xl bg-muted/60 px-4 py-2", itemClassName)}>
             {line}
           </li>
         ))}

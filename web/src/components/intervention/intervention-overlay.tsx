@@ -366,7 +366,10 @@ function InterventionCard({
         {intervention.message}
       </p>
 
-      {intervention.type === 'safety' && <SafetyResources className="mt-4 text-left" />}
+      {/* The card is light even in the dark live room, so its lines are too. */}
+      {intervention.type === 'safety' && (
+        <SafetyResources className="mt-4 text-left" itemClassName="bg-white/60" />
+      )}
 
       <div className={cn('mt-6 grid gap-3', secondary && !warm && 'grid-cols-2')}>
         <button
