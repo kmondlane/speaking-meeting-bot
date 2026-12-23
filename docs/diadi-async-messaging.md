@@ -99,8 +99,10 @@ Follow-ups on agreements, from Dec 12:
   (`TalkSummary.unheard`: neither facts only nor from a transcript, or the old
   stand-in for a failed model). They are kept as they were and labelled
   "Written without hearing the call". No follow-ups are made from them. Ones
-  made earlier are kept and labelled, and count only once someone has written a
-  note on one or marked it. Agreements people added by hand always count.
+  made earlier are kept, and labelled until someone writes a note on one or
+  marks it; from then it counts as open until done. It counts as agreed only
+  once marked done, since a note or "needs a change" may be disputing it.
+  Agreements people added by hand always count.
 
 Notifications, also from Dec 12:
 

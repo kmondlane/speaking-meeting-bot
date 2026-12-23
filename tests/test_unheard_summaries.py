@@ -76,7 +76,7 @@ def test_nothing_is_counted_or_seeded_from_one(client, ended_talk):
     assert talk["balance_status"] is None
 
 
-def test_follow_ups_already_made_count_once_someone_acts(client, ended_talk):
+def test_follow_ups_already_made_count_as_people_act(client, ended_talk):
     talk_id = ended_talk(client)
     # Made before anyone could tell, then the summary as it really is stored.
     _store(talk_id, {**MODEL_WRITTEN, "from_transcript": True})
@@ -99,12 +99,29 @@ def test_follow_ups_already_made_count_once_someone_acts(client, ended_talk):
     untouched = {"a1": True, "t1": True, "t2": True}
     assert counts() == (untouched, 0, None, 0, "done")
 
-    client.post(f"/talks/{talk_id}/follow-ups/a1", json={"text": "I'll sign on Friday"})
-    assert counts() == ({**untouched, "a1": False}, 1, 1, 1, "follow_up")
+    def mark():
+        return client.get("/people/changes").json()["stamp"]
+
+    def act(**body):
+        client.post(f"/talks/{talk_id}/follow-ups/a1", json=body)
+
+    # A note or "needs a change" may be disputing it: open, but not agreed.
+    before = mark()
+    act(text="We never agreed this")
+    assert mark() != before
+    assert counts() == ({**untouched, "a1": False}, 0, None, 1, "follow_up")
+    act(status="needs_change", text="Can we adjust this?")
+    assert counts() == ({**untouched, "a1": False}, 0, None, 1, "follow_up")
+
+    act(status="done")
+    assert counts() == ({**untouched, "a1": False}, 1, 1, 0, "done")
+    act(status="open")
+    assert counts() == ({**untouched, "a1": False}, 0, None, 1, "follow_up")
+    act(status="done")
 
     client.post(f"/talks/{talk_id}/follow-ups", json={"title": "Meet on Monday"})
     marks, agreements, on_talk, open_items, _stage = counts()
-    assert (agreements, on_talk, open_items) == (2, 2, 2)
+    assert (agreements, on_talk, open_items) == (2, 2, 1)
     assert sorted(marks.values()) == [False, False, True, True]
 
 

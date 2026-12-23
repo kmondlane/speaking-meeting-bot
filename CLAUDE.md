@@ -192,9 +192,10 @@ FastAPI Server (app/main.py:7014)
 │       message once
 ├── Older summaries (TalkSummary.unheard, app/diadi_models.py)
 │   └── written without hearing the call: labelled so, kept as they are, and
-│       their agreements and action items count nowhere unless someone acted on
-│       one (app/diadi_access.py:unheard_follow_ups). Check it wherever a
-│       summary or a follow-up is counted
+│       an item nobody has acted on counts nowhere (app/diadi_access.py:
+│       unheard_follow_ups), and only one added by hand or marked done counts
+│       as agreed (counts_as_agreed). Check it wherever a summary or a
+│       follow-up is counted
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough

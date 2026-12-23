@@ -102,7 +102,7 @@ from the post-talk summary. Diadi exists to help pairs move forward, so two
 talks in a row without one is worth noticing. A talk with no summary, or
 only the stand-in summary written when the AI summary fails, does not
 count as "no agreement". Nor does an older summary written without hearing
-the call: only agreements one of them added or acted on count there, and with
+the call: only agreements one of them added or marked done count there, and with
 none, no reason about "your last calls" reaches back past that call.
 
 ## How the status is worked out

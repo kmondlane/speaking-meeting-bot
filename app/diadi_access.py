@@ -211,6 +211,13 @@ async def unheard_follow_ups(talk) -> set:
     }
 
 
+def counts_as_agreed(follow_up, unheard: bool) -> bool:
+    """Whether an agreement or action item counts as agreed. From a summary
+    written without hearing the call, only when someone added it by hand or
+    marked it done: a note, or "needs a change", may be disputing it."""
+    return bool(follow_up.added_by) or (unheard and follow_up.status == "done")
+
+
 async def talk_record(talk):
     """What relationship health reads from one talk: check-ins, balance,
     escalations and (when a real summary exists) agreements."""
@@ -226,13 +233,12 @@ async def talk_record(talk):
         listed = len(summary.key_agreements)
         if not listed and summary.agreements_unsure:
             listed = None
-    # Agreements one of them wrote down and, from a summary written without
-    # hearing the call, those either of them acted on.
-    untouched = await unheard_follow_ups(talk)
+    # Agreements one of them wrote down, and any marked done from a summary
+    # written without hearing the call.
     added = sum(
         1
         for f in talk.follow_ups
-        if f.kind == "agreement" and (f.added_by or unheard) and f.id not in untouched
+        if f.kind == "agreement" and counts_as_agreed(f, unheard)
     )
     balance = summary.balance.status if summary and summary.balance else None
     # Older summaries filled in "balanced" when nothing had measured it.
