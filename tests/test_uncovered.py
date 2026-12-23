@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, health
+from core import chat_analysis, chat_store, health
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ready, few_messages_will_do
 from tests.test_diadi_flow import client  # noqa: F401
@@ -40,6 +40,7 @@ class Reader:
             "insight": {"text": "You plan things together.", "cites": ids[1:2]},
             "moments": [{"title": "A plan", "text": "You made one.", "cites": ids[:1]}],
             "safety": self.safety,
+            "relationship": {"tag": "Family", "context": "My sister.", "cites": ids[:1]},
         }
         if self.covered is not None:
             answer["covered"] = self.covered
@@ -81,12 +82,32 @@ def test_no_status_from_a_chat_diadi_cannot_check(
     _ready(client, ana)
     status, read = _seen(client, ana)
     assert read["uncovered"] is not checked
+    # Nor is a guess at who they are to each other taken from it.
+    partner = client.get(f"/partners/{ana}").json()
+    assert partner["relationship_suggested"] is checked
+    assert bool(partner["relationship_context"]) is checked and bool(partner["tags"]) is checked
     assert bool(read["insight"]) is checked and bool(read["moments"]) is checked
     assert (status["reason"] == health.UNCOVERED) is not checked
     if not checked:
         assert (status["status"], status["label"]) == ("too_early", "No status")
         glance = client.get("/chats/glances").json()["people"][0]
         assert glance["insight"] is None and glance["next_step"] is None
+
+
+def test_a_guess_made_before_is_not_shown_once_uncovered(client, phone, reader):
+    phone.messages[ANA] = list(SPANISH)
+    ana = _ana(client)
+    _ready(client, ana)
+    assert client.get(f"/partners/{ana}").json()["relationship_suggested"] is True
+    client.portal.call(_say_not_covered, ana)
+    (listed,) = client.get("/partners").json()["partners"]
+    assert listed["relationship_context"] == "" and not listed["relationship_suggested"]
+
+
+async def _say_not_covered(partner_id):
+    stored = (await chat_analysis._stored(partner_id))["result"]
+    body = json.dumps({**stored, "uncovered": True}).encode()
+    await chat_analysis._save(partner_id, body=chat_store._fernet().encrypt(body))
 
 
 def test_someone_at_risk_is_handled_as_in_any_chat(client, phone, reader):

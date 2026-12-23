@@ -20,7 +20,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from app.diadi_access import limit, my_partner_row
 from app.diadi_models import PartnerNote, PartnerNotes, PartnerNoteText
-from core import chat_analysis, chat_store, health, partner_notes
+from app.diadi_routes import page_standing
+from core import chat_analysis, chat_store, partner_notes
 
 router = APIRouter(include_in_schema=False)
 
@@ -102,8 +103,7 @@ async def status_not_right(partner_id: str, item_id: str, client_request: Reques
     if not _STATUS_ITEM.fullmatch(item_id):
         raise HTTPException(status_code=404, detail="Not found")
     imported = next(iter(await chat_store.get_imports([partner_id])), None)
-    evidence, _ = await health.gather(row, imported)
-    found = health.assess(evidence)
+    found = await page_standing(row, imported, client_request)
     if found.status is None:
         raise HTTPException(status_code=404, detail="Not found")
     if not item_id.startswith("c"):

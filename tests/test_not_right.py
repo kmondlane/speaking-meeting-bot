@@ -4,14 +4,21 @@
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from core import chat_analysis, health
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ready, few_messages_will_do
-from tests.test_diadi_flow import _another_browser, client  # noqa: F401
+from tests.test_diadi_flow import (  # noqa: F401
+    MEETING_URL,
+    _another_browser,
+    _create_talk,
+    client,
+)
 from tests.test_message_drafts import ANA, CHAT, _ana
 from tests.test_whatsapp_import import phone  # noqa: F401
 
@@ -21,6 +28,7 @@ class Reader:
 
     def __init__(self):
         self.safety = False
+        self.warm = False
         self.insight = "You plan things together."
         self.chat = SimpleNamespace(completions=self)
 
@@ -36,6 +44,8 @@ class Reader:
             },
             "safety": self.safety,
         }
+        if self.warm:
+            answer["standing"] = {"warm": [{"text": "Kind words.", "cites": ids[-2:], "health": False}]}
         message = SimpleNamespace(content=json.dumps(answer))
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
@@ -125,6 +135,39 @@ def test_a_marked_reason_stops_counting_until_undone(client, phone, reader):
     assert client.delete(path).status_code == 404
 
 
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_a_reason_that_rests_on_a_call_too_can_be_marked(
+    _create_bot, start_process, _terminate, _leave_bot, client, phone, reader, monkeypatch
+):
+    start_process.return_value = MagicMock()
+    monkeypatch.setattr(health, "is_current", lambda row, imported, now: True)
+    # In touch every two days until four weeks ago; only the call since then
+    # keeps them from drifting.
+    now = datetime.now(timezone.utc)
+    phone.messages[ANA] = [
+        ChatMessage(f"w{n}", n % 2 == 0, (now - timedelta(days=days)).isoformat(), "Lovely")
+        for n, days in enumerate(range(40, 27, -2))
+    ]
+    reader.warm = True
+    ana = _ana(client)
+    _ready(client, ana)
+    assert _health(client, ana)["status"] == "needs_care"
+    talk_id = _create_talk(client, partner_name="Ana", partner_id=ana)
+    client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    assert client.post(f"/talks/{talk_id}/end").status_code == 200
+    seen = _health(client, ana)
+    assert seen["status"] == "steady"
+    reason = next(r for r in seen["reasons"] if r["signal"] == "tone")
+    assert reason["counts"] is True
+    path = f"/partners/{ana}/status/{reason['id']}/not-right"
+    assert client.post(path).status_code == 204
+    after = _health(client, ana)
+    assert after["set_aside"] == [{"id": reason["id"], "message": reason["message"]}]
+
+
 def test_the_status_word_is_only_noted(client, phone, reader):
     ana = _ana(client)
     _ready(client, ana)
@@ -153,6 +196,9 @@ def test_marking_never_hides_or_changes_that_someone_may_be_at_risk(client, phon
     assert at_risk["status"] == "not_shown"
     assert at_risk["set_aside"] == [] and at_risk["status_noted"] is False
     assert _glance(client, ana)["safety"] is True
+    # The insight can't be put away any more, from a page still open either.
+    hide = f"/partners/{ana}/keep-in-mind/{insight['id']}/hide"
+    assert client.post(hide).status_code == 404
     # And none of it can be marked while it stands.
     line = health.assess(health.Evidence(safety=True)).reasons[0]
     for item in (line.id, reason["id"], "status-needs_care"):

@@ -905,7 +905,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             analysed_at=_now(),
         )
         guess = result.get("relationship")
-        if guess and not _too_early(messages):
+        if guess and not _too_early(messages) and not await uncovered(partner_id):
             # Fills in the relationship only where the person wrote nothing.
             await database.suggest_partner_relationship(
                 partner_id, guess["context"], [guess["tag"]] if guess["tag"] else [], _now()
@@ -1305,7 +1305,7 @@ async def hide(partner_id: str, point_id: str) -> bool:
     away."""
     result = (await _stored(partner_id) or {}).get("result") or {}
     known = {p["id"] for key in KEPT_KEYS for p in result.get(key) or []}
-    if result.get("insight"):
+    if result.get("insight") and not result.get("safety"):
         known.add(_insight_id(result["insight"]))
     if point_id not in known:
         return False

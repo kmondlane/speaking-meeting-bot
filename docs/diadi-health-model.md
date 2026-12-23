@@ -192,7 +192,8 @@ with the chat. Nobody at Diadi has a screen for them.
 The filters cover seven languages: English, and the commonest words in
 Spanish, Portuguese, French, German, Italian and Dutch. When most of a chat is
 in another, Diadi gives no status and says why, and holds back the insight,
-summary, next steps, goal and moments, as for a chat below the bar. The
+summary, next steps, goal, moments and the guess at who they are to each
+other, as for a chat below the bar. The
 at-risk handling is as for any chat.
 
 - **Another script** (Cyrillic, Arabic, Chinese and so on): checked in code
