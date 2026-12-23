@@ -147,10 +147,10 @@ export interface KeyAgreement {
 
 export interface TalkSummary {
   talkId: string;
-  durationMinutes: number;
+  durationMinutes: number | null;
   consensusSummary: string;
   actionItems: string[];
-  balance: TalkBalanceMetrics;
+  balance: TalkBalanceMetrics | null;
   interventionCount: number;
   keyAgreements: KeyAgreement[];
 }

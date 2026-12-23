@@ -12,7 +12,7 @@ Speaking Meeting Bot is an AI-powered meeting agent system that enables voice-in
 - **Deepgram/Gladia** - Speech-to-text transcription
 - **FastAPI** - REST API and WebSocket server
 
-The project also includes a **Diadi** talk system for facilitated conversations with consent workflows, talk lifecycle management, and AI-generated summaries. "Talks" are the Diadi concept for facilitated conversations (previously called "sessions"). The word "session" is now reserved for user/browser sessions.
+The project also includes a **Diadi** talk system for facilitated conversations with consent workflows, talk lifecycle management, and call summaries. "Talks" are the Diadi concept for facilitated conversations (previously called "sessions"). The word "session" is now reserved for user/browser sessions.
 
 Anonymous user sessions are tracked via `diadi_session` httpOnly cookies backed by SQLite (`core/database.py`). Each browser gets a unique session ID, and talks are linked to sessions via `owner_session_id`.
 
@@ -166,6 +166,13 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── Call summary (app/services/summary_service.py)
+│   └── Diadi keeps no words from a call, so there is no model call and no
+│       agreements, action items or invented balance: it states who, the goal
+│       and, only when both were heard, how long from the first words
+│       (`fallback` true). Otherwise no length and no balance. Either person writes down what they
+│       agreed (POST /talks/{id}/follow-ups). generate_summary with a
+│       transcript still asks the model, for when there is a real source
 ├── Writing to someone (app/write_routes.py, core/message_drafts.py)
 │   └── beside the message: status and reason, last messages, what's waiting,
 │       Coming up, Keep in mind and open goals (GET .../write/context), and a
@@ -190,7 +197,7 @@ FastAPI Server (app/main.py:7014)
 │       on the bot, stage.handle_command acts. docs/diadi-video-cards.md
 ├── Services (app/services/)
 │   ├── talk_service.py - Talk lifecycle management
-│   └── summary_service.py - AI summary generation
+│   └── summary_service.py - Call summary
 └── Core Components (core/)
     ├── connection.py - ConnectionRegistry, MEETING_DETAILS, PIPECAT_PROCESSES
     ├── process.py - Pipecat subprocess management
@@ -267,7 +274,7 @@ web/src/
 **SQLite (persistent, via core/database.py):**
 - `user_sessions` table - Anonymous browser sessions (cookie → session ID)
 - `talks` table - Talk data (JSON blob), linked to owner session via `owner_session_id`
-- `talk_summaries` table - AI-generated talk summaries
+- `talk_summaries` table - Call summaries
 
 Hybrid storage: `create_talk()` / `update_talk()` write to both in-memory and SQLite. `get_talk()` checks in-memory first, falls back to SQLite. `list_talks()` reads from SQLite filtered by owner.
 

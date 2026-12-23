@@ -61,8 +61,6 @@ export interface TalkStateData {
   durationMinutes?: number;
   participants?: Participant[];
   facilitatorConfig?: FacilitatorConfig;
-  botId?: string | null;
-  clientId?: string | null;
   facilitatorPaused?: boolean;
   aiStatus?: AIStatus;
   /** While paused: who paused, and who has asked to resume. */
