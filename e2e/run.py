@@ -1848,7 +1848,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.wait_for_url("**/partners/import/progress", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Your people are in")).to_be_visible(timeout=WAIT)
         steps = alice.get_by_test_id("import-step")
-        await expect(steps.filter(has_text="Dana")).to_contain_text("3 messages, back to")
+        await expect(steps.filter(has_text="Dana")).to_contain_text("12 messages, back to")
         await expect(steps.filter(has_text="Eli")).to_contain_text("1 message, back to")
         # Diadi reads each chat by itself once it is in: Dana's is read before
         # Alice has opened her page, and Eli's single message is too few.
@@ -1866,6 +1866,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.wait_for_url("**/partners", timeout=WAIT)
         for name in ("Dana", "Eli"):
             await expect(alice.get_by_test_id(f"person-{name}")).to_be_visible(timeout=WAIT)
+        # Eli's chat is below the bar: the page says once that it is too early
+        # to say more, and shows nothing read into it.
+        await open_person(alice, "Eli")
+        await expect(alice.get_by_test_id("too-early")).to_contain_text(
+            "too early to say more about you and Eli", timeout=WAIT
+        )
+        await expect(alice.get_by_role("region", name="Insight")).to_have_count(0)
+        await alice.goto(f"{WEB}/partners")
 
     async def fills_in_danas_history():
         # Dana's history: what the phone gave, then an export for older
@@ -1873,7 +1881,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await open_person(alice, "Dana")
         # The profile shows the history in short before the full page.
         chat = alice.get_by_role("region", name="WhatsApp history")
-        await expect(chat.get_by_test_id("chat-kept")).to_have_text("3", timeout=WAIT)
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("12", timeout=WAIT)
         await expect(chat.get_by_role("button", name="Sync again")).to_be_visible()
         await chat.get_by_role("link", name=re.compile("Chat history")).click()
         await alice.wait_for_url("**/history", timeout=WAIT)
@@ -1883,7 +1891,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
         await assert_readable(whatsapp.get_by_test_id("chat-source"))
         await expect(whatsapp.get_by_test_id("chat-live")).to_contain_text("Nothing to press")
-        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
+        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
         # clicks in one task, so React can't re-render between them, still
@@ -1911,7 +1919,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert len(waha_calls("chat_messages")) == read_before + 1
         await expect(whatsapp.get_by_text("Last synced just now")).to_be_visible(timeout=WAIT)
         await expect(whatsapp.get_by_role("button", name="Sync again")).to_be_enabled(timeout=WAIT)
-        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("3")
+        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
 
         # Dana's photo is counted, not opened, and so is each reaction; one
         # taken back isn't.
@@ -1980,7 +1988,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await page.get_by_role("button", name="Back to Dana's history").click()
         await page.wait_for_url("**/history", timeout=WAIT)
         whatsapp = page.get_by_role("region", name="WhatsApp")
-        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4", timeout=WAIT)
+        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("13", timeout=WAIT)
         await expect(whatsapp).to_contain_text("2025")
         await _midshot(page, walk, "history")
 
@@ -1994,7 +2002,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("region", name="Linked phone")).to_contain_text("Number ending 0009", timeout=WAIT)
         kept = alice.get_by_role("list", name="Chats Diadi keeps")
         await expect(kept.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
-        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("4 messages, from your phone")
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("13 messages, from your phone")
         await expect(kept.get_by_role("listitem").filter(has_text="Eli")).to_contain_text("1 message, from your phone")
 
         await alice.get_by_label("A word to leave out").fill("Kids")
@@ -2002,7 +2010,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("group", name="Confirm").get_by_role("button", name="Leave it out").click()
         await expect(alice.get_by_role("status")).to_contain_text("1 kept message was deleted", timeout=WAIT)
         await expect(alice.get_by_role("list", name="Words left out")).to_contain_text("kids")
-        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("3 messages", timeout=WAIT)
+        await expect(kept.get_by_role("listitem").filter(has_text="Dana")).to_contain_text("12 messages", timeout=WAIT)
         await _midshot(alice, walk, "manage-sync")
 
         await kept.get_by_role("checkbox", name=re.compile("Eli")).check()
@@ -2022,7 +2030,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("link", name="People", exact=True).locator("visible=true").click()
         await alice.wait_for_url("**/partners", timeout=WAIT)
         health = alice.get_by_test_id("people-health")
-        await expect(health).to_contain_text("It’s early days with", timeout=WAIT)
+        await expect(health).to_contain_text("Things are steady with Dana", timeout=WAIT)
         assert "%" not in await health.inner_text()
         people = alice.get_by_role("region", name="Your people")
         await expect(people.get_by_test_id("person-Eli")).to_be_visible()
@@ -2035,9 +2043,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         statuses = health.get_by_role("group", name="Filter by status")
         # A status nobody has isn't offered: no zeros.
         await expect(statuses.get_by_role("button")).to_have_count(1)
-        await statuses.get_by_role("button", name=re.compile("^Too early to tell")).click()
+        await statuses.get_by_role("button", name=re.compile("^Steady")).click()
         await expect(
-            alice.get_by_role("region", name="Family: too early to tell")
+            alice.get_by_role("region", name="Family: steady")
         ).to_be_visible()
         await _midshot(alice, walk, "people-health")
         await alice.get_by_role("button", name="Show everyone").click()
@@ -2121,10 +2129,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         day = kept[-1]
         await leaves.last.click()
         await expect(axis).to_have_css("opacity", "1")
-        # Dana's chat is barely any chat, so the day claims no tone, and the
-        # key says what the others mean.
-        assert day["tone"] is None and day["standing"] == {}, day
-        await expect(said).to_contain_text("Too early to tell how things stood")
+        # Only Dana wrote that day, so it stood as she did, and the key says
+        # what the others mean.
+        assert day["tone"] == "steady" and day["standing"] == {"steady": 1}, day
         await expect(said).to_contain_text(re.compile("Strained.*Needs care.*Steady.*Flourishing"))
         await expect(said).to_contain_text(f"{day['messages']} message")
         await expect(said).to_contain_text(str(int(day["date"][-2:])))
@@ -2147,8 +2154,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
             assert await leaves.last.bounding_box() == at, "The day moved, not only its leaf"
             await alice.mouse.move(0, 0)
             await expect(leaf).to_have_css("transform", "none", timeout=WAIT)
-        # A day with a tone, from a set answer: the stand-in chats are too
-        # short for one (tests/test_activity.py has how it's worked out).
+        # A day with more than one person, from a set answer
+        # (tests/test_activity.py has how it's worked out).
         toned = {**day, "tone": "needs_care", "standing": {"strained": 1, "steady": 1}}
 
         async def set_answer(route):
@@ -2180,8 +2187,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             "Plans with the kids come up most between you.", timeout=WAIT
         )
         await expect(dana_card).to_contain_text("Only you see this")
-        # Dana's chat is only a few messages: barely any chat, so too early.
-        await expect(dana_card).to_contain_text("Too early to tell")
+        await expect(dana_card).to_contain_text("Steady")
         await expect(dana_card).to_contain_text("Next: Fix a regular Sunday")
         await expect(dana_card).to_contain_text(re.compile(r"Last contact .+ \(message\)"))
         await expect(dana_card.get_by_role("link", name="Write to Dana")).to_be_visible()
@@ -2324,12 +2330,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners")
         await open_person(alice, "Dana")
         chat = alice.get_by_role("region", name="WhatsApp history")
-        await expect(chat.get_by_test_id("chat-kept")).to_have_text("3", timeout=WAIT)
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("12", timeout=WAIT)
         read_before = len(waha_calls("chat_messages"))
         answer = whatsapp_message("15550100021@c.us", "Shall I bring a cake on Sunday?")
         assert answer.get("outcome") == "chat will be read", answer
         # The page finds out by itself too: no reload, no "Sync again".
-        await expect(chat.get_by_test_id("chat-kept")).to_have_text("4", timeout=60_000)
+        await expect(chat.get_by_test_id("chat-kept")).to_have_text("13", timeout=60_000)
         # And so does Home's graph, in the other tab, with no reload.
         await expect(leaves).to_have_count(before + 1, timeout=60_000)
         walk.pages.pop("alice-home", None)
@@ -2339,7 +2345,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.wait_for_url("**/history", timeout=WAIT)
         whatsapp = alice.get_by_role("region", name="WhatsApp")
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
-        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("4")
+        await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("13")
         await _midshot(alice, walk, "live-sync")
 
         # A message in a chat Alice didn't bring in (Fran) is not read, and
@@ -2356,8 +2362,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
     async def alice_gets_help_writing_to_dana():
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the
         # chat Alice brought in, Diadi suggests what she could write next.
-        # Only she sees it, and she sends it herself. The chat needs a few
-        # more messages first; they arrive by live sync while People is open.
+        # Only she sees it, and she sends it herself. Dana asks something
+        # first; the messages arrive by live sync while People is open.
         await alice.goto(f"{WEB}/partners")
         card = alice.get_by_test_id("person-Dana")
         await expect(card).to_be_visible(timeout=WAIT)

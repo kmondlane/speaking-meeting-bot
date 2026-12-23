@@ -1776,6 +1776,11 @@ class ChatAnalysis(BaseModel):
     status: str
     updating: bool = False
     current: bool = True
+    early: bool = Field(
+        False,
+        description="Too few messages to say anything about the two of you yet: "
+        "insight, focus, summary, next steps, goal and moments are left out",
+    )
     analysed_at: Optional[str] = None
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None

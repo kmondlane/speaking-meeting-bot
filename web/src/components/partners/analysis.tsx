@@ -143,6 +143,14 @@ export function AnalysisState({ partner, analysis }: { partner: PartnerDetail; a
       </div>
     );
   }
+  if (analysis.early && !analysis.safety) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="too-early">
+        It&apos;s too early to say more about you and {partner.name}. Diadi needs at least 12
+        messages on 3 different days, so bringing in more of your chat would help.
+      </p>
+    );
+  }
   return null;
 }
 

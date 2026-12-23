@@ -378,7 +378,11 @@ from tests.test_diadi_flow import _another_browser, client  # noqa: E402, F401
 from tests.test_whatsapp_import import phone  # noqa: E402, F401
 
 
-def test_the_person_who_added_someone_sees_a_private_status(client, phone, model):  # noqa: F811
+def test_the_person_who_added_someone_sees_a_private_status(
+    client, phone, model, monkeypatch  # noqa: F811
+):
+    # `model` lowers the bar for tests about the read; this one is about the bar.
+    monkeypatch.setattr(health, "MIN_MESSAGES", 12)
     ana = _ana(client)
     _ready(client, ana)
     one = client.get(f"/partners/{ana}").json()["health"]

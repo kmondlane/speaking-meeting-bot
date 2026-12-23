@@ -5,12 +5,13 @@
 import json
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core import chat_analysis
+from core import chat_analysis, health
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
     MEETING_URL,
     _another_browser,
@@ -53,11 +54,24 @@ class FakeModel:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+def few_messages_will_do(monkeypatch):
+    """Most tests are about the read, on chats of a handful of messages. The
+    bar for showing it has its own tests."""
+    monkeypatch.setattr(health, "MIN_MESSAGES", 3)
+    monkeypatch.setattr(health, "MIN_DAYS", 1)
+
+
+def _the_real_bar(monkeypatch):
+    monkeypatch.setattr(health, "MIN_MESSAGES", 12)
+    monkeypatch.setattr(health, "MIN_DAYS", 3)
+
+
 @pytest.fixture
 def model(monkeypatch):
     fake = FakeModel()
     monkeypatch.setattr(chat_analysis, "client", fake)
     monkeypatch.delenv("DIADI_CHAT_ANALYSIS", raising=False)
+    few_messages_will_do(monkeypatch)
     yield fake
     chat_analysis._tasks.clear()
 
@@ -196,6 +210,86 @@ def test_too_few_messages_say_so(client, phone, model):
     body = client.get(f"/partners/{ben['partner_id']}/analysis").json()
     assert body["status"] == "too_few"
     assert model.calls == []
+
+
+def test_the_bar_is_twelve_messages_on_three_days():
+    start = datetime(2026, 3, 1, tzinfo=timezone.utc)
+
+    def times(count, days):
+        return [start + timedelta(days=i % days, minutes=i) for i in range(count)]
+
+    assert health.enough_to_say(times(12, 3))
+    assert not health.enough_to_say(times(11, 3))
+    assert not health.enough_to_say(times(40, 2))
+
+
+def _partner(client, partner_id) -> dict:
+    return client.get(f"/partners/{partner_id}").json()
+
+
+def test_below_the_bar_the_read_is_made_and_kept_but_not_shown_or_used(
+    client, phone, model, monkeypatch
+):
+    _the_real_bar(monkeypatch)
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert len(model.calls) == 1  # still read: only the read sees someone at risk
+    assert body["status"] == "ready" and body["early"] and not body["safety"]
+    for key in ("insight", "focus", "summary", "proposed_goal"):
+        assert body[key] is None, key
+    assert body["next_steps"] == [] and body["moments"] == []
+    assert body["quotes"] == {} and body["counts"]["messages"] == 3
+    (line,) = client.get("/chats/glances").json()["people"]
+    assert line["insight"] is None and line["next_step"] is None
+    assert client.get("/goals").json()["proposals"] == []
+    assert "You two plan" not in client.get("/coming-up").text
+    person = _partner(client, ana)
+    assert person["relationship_context"] == "" and person["tags"] == []
+    assert not person["relationship_suggested"]
+
+    # Nothing was thrown away: with enough, the same read shows.
+    monkeypatch.setattr(health, "MIN_MESSAGES", 3)
+    body = client.get(f"/partners/{ana}/analysis").json()
+    assert not body["early"] and body["insight"] and body["moments"]
+    assert client.get("/goals").json()["proposals"]
+    assert len(model.calls) == 1
+
+
+def test_a_guess_kept_earlier_waits_for_the_bar(client, phone, model, monkeypatch):
+    ana = _ana(client)
+    _ready(client, ana)
+    assert _partner(client, ana)["relationship_suggested"]
+    _the_real_bar(monkeypatch)
+    person = _partner(client, ana)
+    assert person["relationship_context"] == "" and person["tags"] == []
+    (listed,) = client.get("/partners").json()["partners"]
+    assert listed["relationship_context"] == "" and not listed["relationship_suggested"]
+    # What you wrote yourself is never held back.
+    client.put(
+        f"/partners/{ana}/relationship",
+        json={"relationship_context": "My sister.", "tags": ["Family"]},
+    )
+    assert _partner(client, ana)["relationship_context"] == "My sister."
+
+
+def test_someone_at_risk_is_still_noticed_below_the_bar(
+    client, phone, model, monkeypatch
+):
+    _the_real_bar(monkeypatch)
+    create = model.create
+
+    async def risky(**kwargs):
+        answer = await create(**kwargs)
+        message = answer.choices[0].message
+        message.content = json.dumps({**json.loads(message.content), "safety": True})
+        return answer
+
+    model.create = risky
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    (one,) = client.get("/chats/glances").json()["people"]
+    assert one["safety"] is True
+    assert _partner(client, ana)["health"]["status"] == "not_shown"
 
 
 def test_a_failed_read_says_so_and_can_be_tried_again(client, phone, model, monkeypatch):
