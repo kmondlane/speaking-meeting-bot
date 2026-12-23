@@ -194,6 +194,23 @@ def inviter_id(first_talk: Talk) -> str:
     return "i_" + hashlib.sha256(seed.encode()).hexdigest()[:16]
 
 
+async def unheard_follow_ups(talk) -> set:
+    """Ids of the follow-ups that came from a summary written without hearing
+    the call and that nobody has acted on (no note, never marked anything).
+    They are shown with that said, and left out of every count."""
+    from core.talk_store import get_summary_async
+
+    summary = await get_summary_async(talk.id)
+    if not summary or not summary.unheard:
+        return set()
+    return {
+        f.id
+        for f in talk.follow_ups
+        if f.kind in ("agreement", "action")
+        and not (f.added_by or f.messages or f.status != "open")
+    }
+
+
 async def talk_record(talk):
     """What relationship health reads from one talk: check-ins, balance,
     escalations and (when a real summary exists) agreements."""
@@ -203,12 +220,24 @@ async def talk_record(talk):
     summary = await get_summary_async(talk.id)
     # A facts-only summary says nothing about agreements, and neither does a
     # list left empty by dropping or taking out what was wrong.
+    unheard = bool(summary and summary.unheard)
     listed = None
-    if summary and not summary.fallback:
+    if summary and not (summary.fallback or unheard):
         listed = len(summary.key_agreements)
         if not listed and summary.agreements_unsure:
             listed = None
-    added = sum(1 for f in talk.follow_ups if f.kind == "agreement" and f.added_by)
+    # Agreements one of them wrote down and, from a summary written without
+    # hearing the call, those either of them acted on.
+    untouched = await unheard_follow_ups(talk)
+    added = sum(
+        1
+        for f in talk.follow_ups
+        if f.kind == "agreement" and (f.added_by or unheard) and f.id not in untouched
+    )
+    balance = summary.balance.status if summary and summary.balance else None
+    # Older summaries filled in "balanced" when nothing had measured it.
+    if unheard and balance == "balanced":
+        balance = None
     return TalkRecord(
         talk_id=talk.id,
         created_at=talk.created_at,
@@ -216,10 +245,10 @@ async def talk_record(talk):
             CheckInScores(c.role, c.felt_heard, c.understood, c.progress)
             for c in talk.check_ins
         ],
-        balance_status=talk.balance_status
-        or (summary.balance.status if summary and summary.balance else None),
+        balance_status=talk.balance_status or balance,
         escalations=talk.intervention_counts.get("escalation", 0),
         agreements=(listed or 0) + added if added else listed,
+        unheard=unheard,
     )
 
 

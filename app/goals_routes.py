@@ -49,7 +49,8 @@ def _stage(talk, steps) -> str:
         return "setting_up"
     if talk.status in _LIVE:
         return "live"
-    return "follow_up" if any(s.status != "done" for s in steps) else "done"
+    waiting = any(s.status != "done" and not s.unheard for s in steps)
+    return "follow_up" if waiting else "done"
 
 
 async def goal_items(
@@ -58,6 +59,7 @@ async def goal_items(
     """Every goal of one person's: their talks', the talks asked for but not
     set up, and the ones they keep for themselves. "Coming up"
     (app/coming_up_routes.py) takes its planned calls from these too."""
+    from app.diadi_access import unheard_follow_ups
     from app.diadi_routes import _seed_follow_ups
 
     goals = []
@@ -68,8 +70,15 @@ async def goal_items(
                 continue
             role = roles.get(talk.id, "creator")
             talk = await _seed_follow_ups(talk)
+            untouched = await unheard_follow_ups(talk)
             steps = [
-                GoalStep(id=f.id, kind=f.kind, title=f.title, status=f.status)
+                GoalStep(
+                    id=f.id,
+                    kind=f.kind,
+                    title=f.title,
+                    status=f.status,
+                    unheard=f.id in untouched,
+                )
                 for f in talk.follow_ups
                 if f.kind != "whatsapp"
             ]

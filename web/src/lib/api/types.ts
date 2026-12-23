@@ -124,6 +124,8 @@ export interface TalkSummary {
   from_transcript: boolean;
   /** The summary from the transcript isn't ready yet; this one is facts only. */
   writing: boolean;
+  /** An older one, written without hearing the call; its lists aren't counted. */
+  unheard: boolean;
 }
 
 export interface CreateTalkRequest {
@@ -402,6 +404,8 @@ export interface FollowUp {
   /** Who wrote it down; null when it came from the summary. */
   added_by?: ParticipantRole | null;
   messages: FollowUpMessage[];
+  /** From a summary written without hearing the call, untouched: not counted. */
+  unheard?: boolean;
 }
 
 export type TalkRequestStatus = "open" | "accepted" | "declined" | "withdrawn" | "scheduled";
@@ -752,6 +756,7 @@ export interface GoalStep {
   kind: string;
   title: string;
   status: "open" | "done" | "needs_change" | string;
+  unheard?: boolean;
 }
 
 export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked" | "saved";

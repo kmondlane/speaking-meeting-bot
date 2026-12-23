@@ -64,10 +64,12 @@ def chat_goal_id(point: dict[str, Any]) -> str:
 
 def from_talk(talk: Any, summary: Any) -> Optional[dict[str, Any]]:
     """The goal of a finished talk that noted no agreement, to pick up again.
-    A facts-only summary says nothing about agreements, so nothing is
-    proposed from it."""
+    A facts-only summary says nothing about agreements, nor does one written
+    without hearing the call, so nothing is proposed from either."""
     goal = (talk.goal or "").strip()
-    if not goal or summary is None or summary.fallback or summary.key_agreements:
+    if not goal or summary is None or summary.fallback or summary.unheard:
+        return None
+    if summary.key_agreements:
         return None
     # Something they wrote down, or a list emptied of what was wrong.
     if summary.agreements_unsure or any(f.kind == "agreement" for f in talk.follow_ups):

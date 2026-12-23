@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { UnheardLabel } from "@/components/recap/summary-note";
 import { Textarea } from "@/components/ui/textarea";
 import {
   addFollowUp,
@@ -182,6 +183,7 @@ function FollowUpItem({
             {item.added_by && ` · added by ${item.added_by === viewer ? "you" : partnerName}`} ·{" "}
             {STATUS_TEXT[item.status]}
           </p>
+          {item.unheard && <UnheardLabel className="mt-1" />}
         </div>
       </div>
 
@@ -477,7 +479,10 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           )}
         </CardTitle>
         <CardDescription>
-          What you agreed in this call. You and {partnerName} see the same list and each other&apos;s notes.
+          {data?.follow_ups.some((item) => item.unheard)
+            ? "What's listed for this call."
+            : "What you agreed in this call."}{" "}
+          You and {partnerName} see the same list and each other&apos;s notes.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

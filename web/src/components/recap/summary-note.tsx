@@ -19,3 +19,8 @@ export function SummaryNote({
     </p>
   );
 }
+
+/** On an older summary, and what came from it, that no one wrote from what was said. */
+export function UnheardLabel({ className }: { className?: string }) {
+  return <p className={cn('text-sm font-semibold', className)}>Written without hearing the call</p>;
+}

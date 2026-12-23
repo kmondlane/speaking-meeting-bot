@@ -57,7 +57,7 @@ def _item(talk, role: str, yours: dict) -> ProfileTalk:
 @router.get("/me/profile", response_model=Profile)
 async def my_profile(client_request: Request):
     """Your profile, counted from your talks."""
-    from app.diadi_access import UNNAMED, renamed_calls
+    from app.diadi_access import UNNAMED, renamed_calls, unheard_follow_ups
     from app.diadi_routes import _creator_name, _me, _people, _role_of, _seed_follow_ups, _stored
     from core.database import get_account
     from core.talk_store import get_summary_async, talks_for_person
@@ -73,11 +73,18 @@ async def my_profile(client_request: Request):
     ]
     active = [(t, r) for t, r in mine if t.status in ACTIVE]
     minutes = 0
+    untouched = set()
     for talk, _role in ended:
+        untouched |= {(talk.id, i) for i in await unheard_follow_ups(talk)}
         summary = await get_summary_async(talk.id)
         if summary:
             minutes += summary.duration_minutes or 0
-    follow_ups = [f for t, _r in ended for f in t.follow_ups if f.kind in ("agreement", "action")]
+    follow_ups = [
+        f
+        for t, _r in ended
+        for f in t.follow_ups
+        if f.kind in ("agreement", "action") and (t.id, f.id) not in untouched
+    ]
     people = set(await _people(session_id, account_id)) | set(await _stored(session_id, account_id))
 
     name = account.get("name") if account else None

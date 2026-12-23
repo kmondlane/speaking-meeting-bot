@@ -6,7 +6,13 @@ from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 # =============================================================================
@@ -252,6 +258,12 @@ class FollowUp(BaseModel):
         "None when it came from the summary",
     )
     messages: List[FollowUpMessage] = Field(default_factory=list)
+    unheard: bool = Field(
+        False,
+        description="True when it came from a summary written without hearing "
+        "the call and nobody has acted on it, so it isn't counted. Worked out "
+        "when read, never stored",
+    )
 
 
 class TalkRequest(BaseModel):
@@ -439,6 +451,9 @@ class InterventionRecord(BaseModel):
     created_at: str = Field(..., description="ISO8601 timestamp")
 
 
+_OLD_STAND_IN = re.compile(r"A \d+-minute facilitated conversation took place ")
+
+
 class TalkSummary(BaseModel):
     """Post-talk summary."""
 
@@ -482,6 +497,20 @@ class TalkSummary(BaseModel):
         description="True while the summary from the transcript is still being "
         "written. Worked out when read, never stored",
     )
+
+    @computed_field
+    @property
+    def unheard(self) -> bool:
+        """Written without hearing the call: an older summary that says what was
+        discussed or agreed though nothing that was said was read. Its
+        agreements and action items count for nothing.
+
+        Those are the ones a model wrote from the goal alone (neither facts
+        only nor from a transcript), and the older stand-ins for when the model
+        failed, which opened with a claim about the conversation."""
+        if self.from_transcript:
+            return False
+        return not self.fallback or bool(_OLD_STAND_IN.match(self.consensus_summary))
 
 
 # =============================================================================
@@ -1578,6 +1607,7 @@ class GoalStep(BaseModel):
     kind: str
     title: str
     status: str
+    unheard: bool = False
 
 
 class GoalItem(BaseModel):
