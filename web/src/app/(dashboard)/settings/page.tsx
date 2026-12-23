@@ -147,9 +147,9 @@ export default function SettingsPage() {
               <Disc className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
               <p>
                 Calls with Diadi are recorded and transcribed by MeetingBaas, the service that brings Diadi
-                into your meeting. You both agree before a call starts. MeetingBaas holds the recording and
-                transcript. Delete a call you set up and Diadi has MeetingBaas delete them too; otherwise
-                MeetingBaas deletes them on its own schedule.
+                into your meeting. You both agree before a call starts, to what the call&apos;s page says is
+                kept and for how long. Delete a call you set up and Diadi deletes any transcript it keeps
+                and has MeetingBaas delete the rest.
               </p>
             </div>
             <RecordingDeletions className="mt-3" />

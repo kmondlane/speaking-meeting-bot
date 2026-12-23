@@ -378,3 +378,19 @@ def test_there_is_one_way_to_meetingbaas_delete():
         if "delete_recording" in path.read_text(encoding="utf-8")
     }
     assert users == {"core/recording_deletion.py", "scripts/meetingbaas_api.py"}
+
+
+@pytest.mark.asyncio
+async def test_a_calls_recording_choice_also_says_who_made_it(meetingbaas):
+    """Writing down the maker failed at the start, but the row kept for the
+    call's recording choice has it: the sound promised not to be kept goes."""
+    db = database.get_db()
+    for bot, maker in (("bot-here", deployment()), ("bot-copied", "another-service")):
+        await db.execute(
+            "INSERT INTO call_recordings (bot_id, talk_id, made_by, keep, created_at) "
+            "VALUES (?, ?, ?, 'transcript', '2026-01-01T00:00:00+00:00')",
+            (bot, bot, maker),
+        )
+        await recording_deletion.ask(bot, None, None)
+    assert await recording_deletion.attempt("bot-here") == recording_deletion.DELETED
+    assert await recording_deletion.attempt("bot-copied") == recording_deletion.NOT_ASKED

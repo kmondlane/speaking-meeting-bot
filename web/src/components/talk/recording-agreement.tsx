@@ -6,10 +6,32 @@ import { Check, Disc } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { parseError } from "@/lib/api";
 import { agreeToRecording } from "@/lib/api/talks";
+import type { RecordingTerms } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
+/** What a call with a recording choice keeps, as the server words it. */
+export function RecordingTermsFacts({
+  terms,
+  className,
+}: {
+  terms: RecordingTerms;
+  className?: string;
+}) {
+  return (
+    <div className={cn("space-y-2 text-sm text-muted-foreground", className)} data-testid="recording-facts">
+      <p className="flex items-center gap-2 font-medium text-foreground">
+        <Disc className="h-4 w-4 shrink-0" aria-hidden="true" />
+        {terms.title}
+      </p>
+      {terms.facts.map((fact) => (
+        <p key={fact}>{fact}</p>
+      ))}
+    </div>
+  );
+}
+
 /**
- * What happens to a call's recording. Say only what is so: MeetingBaas makes
+ * What happens to the recording of a call set up without a choice. Say only what is so: MeetingBaas makes
  * and holds it (docs/diadi-recording.md), and how long it keeps it depends on
  * our plan there, so no number of days is given here.
  */
@@ -93,18 +115,25 @@ export function RecordingAgreement({
   inviteToken,
   agreed,
   onAgreed,
+  terms,
 }: {
   talkId: string;
   inviteToken?: string;
   agreed: boolean;
+  /** Called after agreeing, and when what was read may be out of date. */
   onAgreed: () => void;
+  terms?: RecordingTerms | null;
 }) {
-  const [ticked, setTicked] = React.useState(false);
+  // A tick and an agreement count only for what was on screen at the time.
+  const key = terms?.key ?? "";
+  const [tickedFor, setTickedFor] = React.useState<string | null>(null);
+  const ticked = tickedFor === key;
   const agree = useMutation({
-    mutationFn: () => agreeToRecording(talkId, inviteToken),
+    mutationFn: (read: string) => agreeToRecording(talkId, inviteToken, read || undefined),
     onSuccess: onAgreed,
+    onError: onAgreed,
   });
-  const done = agreed || agree.isSuccess;
+  const done = agreed || (agree.isSuccess && agree.variables === key);
 
   return (
     <section
@@ -112,7 +141,7 @@ export function RecordingAgreement({
       className="space-y-4 rounded-card border bg-card p-4 text-left"
       data-testid="recording-agreement"
     >
-      <RecordingFacts />
+      {terms ? <RecordingTermsFacts terms={terms} /> : <RecordingFacts />}
       {done ? (
         <p className="flex items-center gap-2 text-sm" role="status">
           <Check className="h-4 w-4 text-status-active" aria-hidden="true" />
@@ -120,12 +149,16 @@ export function RecordingAgreement({
         </p>
       ) : (
         <>
-          <RecordingCheckbox checked={ticked} onChange={setTicked} disabled={agree.isPending} />
+          <RecordingCheckbox
+            checked={ticked}
+            onChange={(checked) => setTickedFor(checked ? key : null)}
+            disabled={agree.isPending}
+          />
           <Button
             type="button"
             variant="outline"
             disabled={!ticked || agree.isPending}
-            onClick={() => agree.mutate()}
+            onClick={() => agree.mutate(key)}
           >
             Agree
           </Button>

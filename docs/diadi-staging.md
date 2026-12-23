@@ -26,6 +26,8 @@ hand, and never force-push.
 - The facilitator's cards show on its video (`DIADI_VIDEO_CARDS=on`), which
   production doesn't have yet. See [diadi-video-cards.md](diadi-video-cards.md).
 - Both services scale to zero, so the first visit after a quiet spell is slow.
+- Staging never copies or deletes by itself anything for a call production
+  made.
 - Deleting a call copied from production deletes it here only: staging never
   asks MeetingBaas to delete a recording it didn't make
   ([diadi-recording.md](diadi-recording.md#deleting-a-call-deletes-its-recording)).

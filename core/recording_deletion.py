@@ -20,8 +20,9 @@ failed write) is asked for only where DIADI_DELETE_OLD_RECORDINGS=on, which is
 production alone. attempt() is the only way to MeetingBaas's delete, and it
 refuses by the same rule.
 
-Only deleting a call does this. Deleting an account doesn't: the app says so
-(docs/diadi-recording.md).
+Deleting a call does this, and so does a call's recording choice once the
+transcript is copied or its days are up (core/kept_transcripts.py). Deleting
+an account doesn't by itself: the app says so (docs/diadi-recording.md).
 """
 
 from __future__ import annotations
@@ -90,19 +91,35 @@ async def note_made(bot_id: str) -> None:
             await asyncio.sleep(NOTE_WAIT_SECONDS)
 
 
+async def _maker(bot_id: str) -> Optional[str]:
+    """Which deployment made this bot, or None when nothing says."""
+    db = get_db()
+    for table in ("bots_made", "call_recordings"):
+        cursor = await db.execute(
+            f"SELECT made_by FROM {table} WHERE bot_id = ?", (bot_id,)
+        )
+        row = await cursor.fetchone()
+        if row and row[0]:
+            return row[0]
+    return None
+
+
 async def ask(bot_id: str, session_id: Optional[str], account_id: Optional[str]) -> None:
     """Write down that this recording has to go, before the call that names
     it is deleted. Writes nothing when it isn't this deployment's to delete."""
     now = _now()
     db = get_db()
-    cursor = await db.execute("SELECT made_by FROM bots_made WHERE bot_id = ?", (bot_id,))
-    made = await cursor.fetchone()
-    if not _may_ask(made[0] if made else None):
+    if not _may_ask(await _maker(bot_id)):
         return
+    # Diadi may have asked already, for a call's recording choice: whoever
+    # now deletes the call is the one to tell.
     await db.execute(
-        "INSERT OR IGNORE INTO recording_deletions "
+        "INSERT INTO recording_deletions "
         "(bot_id, session_id, account_id, asked_at, next_try_at, made_by) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(bot_id) DO UPDATE SET made_by = excluded.made_by, "
+        "session_id = COALESCE(excluded.session_id, session_id), "
+        "account_id = COALESCE(excluded.account_id, account_id)",
         # The caller tries at once; the loop leaves it alone until then.
         (
             bot_id,

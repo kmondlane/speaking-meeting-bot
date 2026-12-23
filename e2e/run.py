@@ -725,7 +725,9 @@ async def open_setting(page: Page, label: str) -> None:
     await expect(row).to_have_attribute("aria-expanded", "true")
 
 
-async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False) -> None:
+async def make_talk(
+    page: Page, walk: Walk, state: dict, anonymous: bool = False, sound: bool = False
+) -> None:
     async def what_is_missing():
         await page.goto(f"{WEB}/hub")
         # The way in most people take: Call on a computer, New > Call on a phone.
@@ -741,6 +743,9 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_role("button", name="Goal: Talk things through together")).to_be_visible(
             timeout=WAIT
         )
+        await expect(
+            page.get_by_role("button", name="What's kept: Transcript only, for 30 days")
+        ).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
         await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
         await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
@@ -789,6 +794,9 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
         await lead.click()
         await expect(lead).to_have_attribute("aria-checked", "true")
+        if sound:
+            await open_setting(page, "What's kept")
+            await page.get_by_role("button", name="Sound and transcript", exact=True).click()
         await open_setting(page, "Voice")
         await choose_a_voice(page, "Ailsa")
         # Closed, the row still says and plays the voice.
@@ -825,7 +833,10 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         sent = (await created.value).request.post_data_json
         assert (sent["platform"], sent["meeting_url"]) == ("meet", MEETING), sent
         assert (sent["goal"], sent["duration_minutes"]) == (GOAL, 15), sent
+        keep = "sound" if sound else "transcript"
+        assert sent["recording"] == {"keep": keep, "days": 30}, sent
         state["anonymous"] = anonymous
+        state["keep"] = keep
         state["talk_id"] = body["id"]
         state["token"] = body["invite_token"]
         await page.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
@@ -841,6 +852,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(invite).to_have_value(f"{WEB}/invite/{state['token']}")
         await expect(links.get_by_role("textbox", name="Meeting link")).to_have_value(MEETING)
         await expect(links.get_by_role("link", name="Open meeting")).to_have_attribute("href", MEETING)
+        await expect(links).to_contain_text("Let Diadi in only when everyone there knows.")
         state["invite_link"] = await invite.input_value()
         # It opens for the person who set the call up, too.
         tab = await page.context.new_page()
@@ -894,7 +906,14 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # Accepting needs their own agreement to the recording.
         await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("MeetingBaas")
         # Who processes it is in view too; only the rest is under "More".
-        await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("AI services")
+        for said in ("Deepgram", "OpenAI", "Cartesia", "for 30 days"):
+            await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text(said)
+        heading = (
+            "only the transcript is kept"
+            if state["keep"] == "transcript"
+            else "The sound of this call is recorded"
+        )
+        await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text(heading)
         kept = shown(bob.get_by_text("keeps the call's details"))
         await expect(bob.get_by_text("keeps the call's details").locator("visible=true")).to_have_count(0)
         await shown(bob.get_by_text("More", exact=True)).click()
@@ -1239,8 +1258,25 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await alice.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
         await expect(alice.get_by_text("CALL SUMMARY")).to_be_visible(timeout=60_000)
         await expect(alice.get_by_text(re.compile(r"A call between .+ and .+ that lasted"))).to_be_visible()
-        # Nothing was kept of what was said, so nothing is claimed as agreed.
-        await expect(alice.get_by_text("Diadi didn't keep what was said")).to_be_visible(timeout=WAIT)
+        # No summary is written from the transcript, so nothing is claimed as agreed.
+        await expect(
+            alice.get_by_text("Diadi hasn't made a list of agreements from this call.")
+        ).to_be_visible(timeout=WAIT)
+        transcript = alice.get_by_test_id("transcript")
+        await expect(transcript).to_contain_text("let's settle the second weekend", timeout=WAIT * 2)
+        await expect(transcript).to_contain_text("Diadi deletes it on")
+        if state["keep"] == "transcript":
+            # Only the transcript was to be kept: the rest is asked to be deleted.
+            for _ in range(30):
+                answer = await alice.request.get(
+                    f"{API}/_standin/talks/{state['talk_id']}/bot",
+                    headers={"x-meeting-baas-api-key": "standin"},
+                )
+                if (await answer.json())["deletion_asked"]:
+                    break
+                await alice.wait_for_timeout(500)
+            else:
+                raise AssertionError("MeetingBaas wasn't asked to delete the recording")
         await expect(alice.get_by_text("KEY AGREEMENTS")).to_have_count(0)
         await expect(alice.get_by_text("ACTION ITEMS")).to_have_count(0)
         # The folded help is on every recap, so it says nothing about this call.
@@ -3152,7 +3188,9 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
-        await make_talk(alice, walk, state, anonymous=True)
+        # This one keeps the sound, so deleting the call is what asks
+        # MeetingBaas to delete it.
+        await make_talk(alice, walk, state, anonymous=True, sound=True)
         await invite_and_start(alice, bob, walk, state, bot)
         # Bob's open invite page would read Alice's coming note itself and clear
         # its new-note mark before he comes back to look; park it.

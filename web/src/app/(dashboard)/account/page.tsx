@@ -176,9 +176,10 @@ function SignedIn({ email, name }: { email: string; name: string }) {
             This deletes every call you started, with its summary, notes and check-ins, and their
             invite links stop working. On calls you were invited to, it removes your check-ins,
             your email address and your choice to remember them. The other person keeps their side and
-            the notes you both wrote. It doesn&apos;t delete recordings and transcripts of your calls,
-            which MeetingBaas holds and deletes on its own schedule. To delete those too, delete each
-            call you started first.
+            the notes you both wrote. Diadi&apos;s copies of those calls&apos; transcripts go too. It
+            doesn&apos;t always delete what MeetingBaas holds: that can stay until the days chosen for a
+            call are up, or on MeetingBaas&apos;s own schedule. To have it deleted now, delete each call
+            you started first.
           </p>
           {!confirming ? (
             <Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>

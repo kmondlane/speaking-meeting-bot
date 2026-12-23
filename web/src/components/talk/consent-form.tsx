@@ -14,9 +14,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { inviteeActivity } from "./activity-selector";
-import { RecordingCheckbox, RecordingDeletion, RecordingFacts } from "./recording-agreement";
+import {
+  RecordingCheckbox,
+  RecordingDeletion,
+  RecordingFacts,
+  RecordingTermsFacts,
+} from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
+import type { RecordingTerms } from "@/lib/api/types";
 import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 interface ConsentFormProps {
@@ -27,6 +33,10 @@ interface ConsentFormProps {
   meetingUrl?: string;
   /** How active Diadi is in this call. */
   activity?: FacilitatorActivity;
+  /** What this call keeps; none on calls set up before there was a choice. */
+  terms?: RecordingTerms | null;
+  /** Why the last answer didn't go through. */
+  failure?: string;
   /** What the call is for. */
   kind?: CallKind;
   onAccept: (inviteeName: string) => Promise<void>;
@@ -46,6 +56,8 @@ export function ConsentForm({
   durationMinutes,
   meetingUrl,
   activity,
+  terms,
+  failure,
   kind,
   onAccept,
   onDecline,
@@ -60,7 +72,10 @@ export function ConsentForm({
   const nameId = `invitee-name-${fieldId}`;
   const errorId = `name-error-${fieldId}`;
   const [error, setError] = React.useState("");
-  const [recordingAgreed, setRecordingAgreed] = React.useState(false);
+  // Ticked for what is on screen: if what's kept changes, it unticks.
+  const termsKey = terms?.key ?? "";
+  const [tickedFor, setTickedFor] = React.useState<string | null>(null);
+  const recordingAgreed = tickedFor === termsKey;
   const [recordingError, setRecordingError] = React.useState("");
   const recordingErrorId = `recording-error-${fieldId}`;
 
@@ -155,13 +170,17 @@ export function ConsentForm({
             </div>
 
             {/* What is recorded and who holds it stays in view: agreeing has to be informed. */}
-            <RecordingFacts short className="rounded-lg border border-border p-3" />
+            {terms ? (
+              <RecordingTermsFacts terms={terms} className="rounded-lg border border-border p-3" />
+            ) : (
+              <RecordingFacts short className="rounded-lg border border-border p-3" />
+            )}
 
             {/* Agreeing to the recording is its own choice, never ticked for you */}
             <div className="space-y-2">
               <RecordingCheckbox
                 checked={recordingAgreed}
-                onChange={setRecordingAgreed}
+                onChange={(checked) => setTickedFor(checked ? termsKey : null)}
                 disabled={isSubmitting}
                 describedBy={recordingError ? recordingErrorId : undefined}
               />
@@ -175,6 +194,11 @@ export function ConsentForm({
             <SafetyQuestion
               otherSees={`${inviterName} can't see this question or your answer. They can see if you decline: the call shows as archived to them.`}
             />
+            {failure && (
+              <p role="alert" className="text-sm text-destructive">
+                {failure}
+              </p>
+            )}
 
             {/* Actions */}
             <div className="flex flex-col gap-3">
@@ -202,10 +226,11 @@ export function ConsentForm({
           <details className="text-sm text-muted-foreground">
             <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">More</summary>
             <div className="space-y-2">
-              <RecordingDeletion />
+              {!terms && <RecordingDeletion />}
               <p>
-                Diadi&apos;s own server doesn&apos;t hold the recording. It keeps the call&apos;s
-                details and a short summary until the call is deleted.
+                {!terms && "Diadi\u2019s own server doesn\u2019t hold the recording. "}
+                {terms ? "Diadi also keeps" : "It keeps"} the call&apos;s details and a short
+                summary until the call is deleted.
               </p>
               {meetingUrl && /^https?:\/\//i.test(meetingUrl) && (
                 <p>

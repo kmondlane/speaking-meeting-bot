@@ -45,7 +45,11 @@ from app.diadi_models import (
     PauseResumeResponse,
     RecordingAgreementRequest,
     RecordingAgreementResponse,
+    RecordingChoice,
     RecordingDeletionsResponse,
+    RecordingOptionsResponse,
+    RecordingTerms,
+    TranscriptResponse,
     StartTalkRequest,
     StartTalkResponse,
     Talk,
@@ -84,7 +88,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     talk_record as _talk_record,
 )
 from app.services.talk_service import talk_service
-from core import stage
+from core import kept_transcripts, recording_choice, stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -107,8 +111,28 @@ def _public_talk(talk: Talk, role: Optional[str]) -> Talk:
     creators_own = (
         {} if role == "creator" else {"relationship_context": "", "partner_id": None}
     )
+    choice = talk.recording
+    terms = (
+        RecordingTerms(
+            key=recording_choice.key(choice),
+            title=recording_choice.title(choice),
+            facts=recording_choice.facts(choice),
+            link_line=recording_choice.link_line(choice),
+        )
+        if choice
+        else None
+    )
+    # An agreement to something else (an earlier choice or wording) isn't one.
+    participants = [
+        p
+        if recording_choice.agreed(choice, p)
+        else p.model_copy(update={"recording_agreed_at": None})
+        for p in talk.participants
+    ]
     return talk.model_copy(
         update={
+            "recording_terms": terms,
+            "participants": participants,
             "paused_by": TALK_PAUSED_BY.get(talk.id) if paused else None,
             "resume_requested_by": (
                 sorted(TALK_RESUME_ASKS.get(talk.id, set())) if paused else []
@@ -245,6 +269,9 @@ async def create_talk(
             meeting_url=request.meeting_url,
             skip_consent=request.skip_consent,
             owner_session_id=owner_session_id,
+            # With no key to keep a transcript with, there is no choice to
+            # make: the call is recorded as calls were before.
+            recording=request.recording if kept_transcripts.available() else None,
         )
         from core.talk_store import update_talk
 
@@ -470,6 +497,7 @@ async def record_consent(
             invitee_name=request.invitee_name,
             consented=request.consented,
             recording_agreed=request.recording_agreed,
+            agreed_to=request.agreed_to,
         )
         # A signed-in partner keeps the talk on their account from the start.
         _session_id, account_id = _me(client_request)
@@ -526,12 +554,77 @@ async def agree_to_recording(
         raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, body.invite_token, client_request)
     try:
-        agreed_at = await talk_service.agree_to_recording(talk_id, role)
+        agreed_at = await talk_service.agree_to_recording(
+            talk_id, role, body.agreed_to
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return RecordingAgreementResponse(
         talk_id=talk_id, role=role, recording_agreed_at=agreed_at
     )
+
+
+@router.put(
+    "/talks/{talk_id}/recording",
+    tags=["talks"],
+    response_model=Talk,
+    responses={
+        400: {"description": "The call has started, or has no recording choice"},
+        403: {"description": "Only the call's creator can change it"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def change_recording(
+    talk_id: str, body: RecordingChoice, client_request: Request
+):
+    """Change what a call records and keeps, before it starts. You both agree
+    again before it can."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    if _role_for(talk, None, client_request) != "creator":
+        raise HTTPException(
+            status_code=403, detail="Only the call's creator can change it"
+        )
+    try:
+        talk = await talk_service.change_recording(talk_id, body)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _public_talk(talk, "creator").model_copy(update={"viewer_role": "creator"})
+
+
+@router.get(
+    "/me/recording-options", tags=["talks"], response_model=RecordingOptionsResponse
+)
+async def recording_options():
+    """Whether this Diadi can offer a choice of what is kept."""
+    return RecordingOptionsResponse(offered=kept_transcripts.available())
+
+
+@router.get(
+    "/talks/{talk_id}/transcript",
+    tags=["talks"],
+    response_model=TranscriptResponse,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def get_transcript(
+    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+):
+    """The transcript Diadi kept of a call, for the two people in it."""
+    from core.talk_store import get_talk_async
+
+    await _require_part_of_talk(talk_id, client_request, invite_token)
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    if not talk.recording:
+        return TranscriptResponse(status="not_offered")
+    return TranscriptResponse(**await kept_transcripts.transcript_for(talk_id))
 
 
 @router.post(
@@ -1495,7 +1588,8 @@ async def delete_talk(talk_id: str, client_request: Request):
     WhatsApp chat and leaves it. The partner's invite link stops working. It
     can't be undone.
 
-    The recording and transcript at MeetingBaas are deleted too. When
+    Diadi's copy of the transcript goes too. The recording and transcript at
+    MeetingBaas are deleted too. When
     MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
     keeps asking (core/recording_deletion.py). A recording another deployment
     made isn't asked for: the answer is 'not_asked'."""
@@ -1510,9 +1604,13 @@ async def delete_talk(talk_id: str, client_request: Request):
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
     me = _me(client_request)
+    gone = False
     if talk.bot_id:
-        # First, so the recording can't be lost track of.
-        await recording_deletion.ask(talk.bot_id, *me)
+        gone = await kept_transcripts.already_gone(talk.bot_id)
+        if not gone:
+            # First, so the recording can't be lost track of.
+            await recording_deletion.ask(talk.bot_id, *me)
+        await kept_transcripts.drop(talk.bot_id)
     await forget_talk(talk_id)
     # Someone known only from this talk (an older one, so never saved as one of
     # your people) is gone with it, and so are the goals kept for them.
@@ -1523,6 +1621,8 @@ async def delete_talk(talk_id: str, client_request: Request):
         await goal_proposals.forget(*me, partner_id)
     if not talk.bot_id:
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+    if gone:
+        return DeleteTalkResponse(recording=recording_deletion.DELETED)
     return DeleteTalkResponse(
         recording=await recording_deletion.attempt(
             talk.bot_id, getattr(client_request.state, "api_key", None)
@@ -1743,6 +1843,7 @@ def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
     return FollowUpListResponse(
         talk_id=talk.id,
         ready=talk.follow_ups_seeded,
+        words_kept=talk.recording is not None,
         follow_ups=talk.follow_ups,
         role=role,
         unread=_unread_for(talk, role),

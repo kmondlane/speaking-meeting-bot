@@ -449,7 +449,11 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           <p className="text-sm text-muted-foreground">
             {data.ready
               ? "This call didn't end with anything to follow up."
-              : `Diadi didn't keep what was said, so it has no list of agreements. Write down what you agreed, and you and ${partnerName} will both see it.`}
+              : `${
+                  data.words_kept
+                    ? "Diadi hasn't made a list of agreements from this call."
+                    : "Diadi didn't keep what was said, so it has no list of agreements."
+                } Write down what you agreed, and you and ${partnerName} will both see it.`}
           </p>
         )}
         {data && data.follow_ups.length > 0 && (

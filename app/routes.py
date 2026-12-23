@@ -130,6 +130,8 @@ async def launch_bot(
     allow_forward: bool = True,
     persona_extras: Dict[str, Any] | None = None,
     voice_id: str | None = None,
+    recording_mode: str | None = None,
+    chat_message: str | None = None,
     silence_timeout: int | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
@@ -139,8 +141,10 @@ async def launch_bot(
     bot must run here rather than on the meeting's owner pod. persona_extras
     are merged into the persona dict the Pipecat child receives. voice_id is
     the Cartesia voice chosen for this call, in place of the persona's own; it
-    goes through the same check and fallback. silence_timeout is how long
-    Diadi's bot stays in a silent call; POST /bots leaves MeetingBaas's default.
+    goes through the same check and fallback. chat_message is posted in the
+    meeting chat in place of the entry message, which is still what is said.
+    silence_timeout is how long Diadi's bot stays in a silent call; POST /bots
+    leaves MeetingBaas's default.
     """
     # Validate required parameters
     if not request.meeting_url:
@@ -676,13 +680,14 @@ async def launch_bot(
             bot_name=display_name,
             api_key=api_key,
             bot_image=bot_image_str,  # Use the pre-stringified value
-            entry_message=final_entry_message,
+            entry_message=chat_message or final_entry_message,
             extra=request.extra,
             streaming_audio_frequency=streaming_audio_frequency,
             webhook_url=webhook_url,
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
             camera_page_url=camera_page_url,
+            recording_mode=recording_mode,
             silence_timeout=silence_timeout,
         )
 
@@ -1180,6 +1185,13 @@ async def meetingbaas_webhook(request: Request):
                 schedule_talk_end_after_call_ended(
                     str(diadi_talk_id), event_type or status_code
                 )
+                try:
+                    from core import kept_transcripts
+
+                    await kept_transcripts.wake(bot_id)
+                except Exception as e:
+                    # The loop gets to it without the webhook.
+                    logger.debug(f"Transcript job not woken: {type(e).__name__}")
             await shutdown_bot(
                 internal_client_id,
                 reason=ShutdownReason.with_detail(

@@ -4,7 +4,8 @@ MeetingBaas, which puts Diadi in the meeting, records every call and has it
 transcribed. The two people agree to that in Diadi before the call can start
 (Participant.recording_agreed_at). Anyone else who opens the meeting link never
 sees Diadi's pages, so Diadi says it in the meeting: in its greeting, which is
-also posted in the meeting chat, and again when somebody new shows up. That
+also posted in the meeting chat (in a shorter form), and again when somebody new
+shows up. That
 tells them; it can't get their agreement first (docs/diadi-recording.md).
 """
 
@@ -91,6 +92,7 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     """Say it aloud and post it in the chat. Aloud is skipped while Diadi is
     paused (scripts/diadi_pipeline.py); the chat message still goes."""
     from app.services.talk_service import talk_service
+    from core import recording_choice
     from core.talk_store import get_talk
     from scripts.meetingbaas_api import send_chat_message
 
@@ -98,16 +100,21 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     talk = get_talk(talk_id)
     if not talk:
         return
+    text = (
+        f"For anyone who just joined: {recording_choice.notice(talk.recording)}"
+        if talk.recording
+        else JOINED_LATER_NOTICE
+    )
     try:
         await talk_service._notify_pipecat(
-            client_id, {"action": "speak", "text": JOINED_LATER_NOTICE}
+            client_id, {"action": "speak", "text": text}
         )
     except Exception as e:
         logger.warning(f"Talk {talk_id}: could not say the recording notice: {e}")
     posted = bool(talk.bot_id) and await asyncio.to_thread(
         send_chat_message,
         talk.bot_id,
-        JOINED_LATER_NOTICE,
+        text,
         os.getenv("MEETING_BAAS_API_KEY", ""),
     )
     logger.info(f"Talk {talk_id}: recording notice for someone new (chat: {posted})")

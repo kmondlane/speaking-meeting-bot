@@ -10,10 +10,16 @@ import { PartnerAvatar } from "@/components/partners";
 import { ActivitySelector, activityName } from "@/components/talk/activity-selector";
 import { ParameterToggles } from "@/components/talk/parameter-toggles";
 import { PartnerNameInput } from "@/components/talk/partner-name-input";
+import {
+  DEFAULT_RECORDING,
+  RecordingChoiceFields,
+  recordingChoiceText,
+} from "@/components/talk/recording-choice";
 import { PERSONA_OPTIONS, PersonaSelector } from "@/components/talk/persona-selector";
 import { currentVoice, VoicePreview, VoiceSelector } from "@/components/talk/voice-selector";
 import { createTalk, getPartnerAnalysis, parseError } from "@/lib/api";
 import { listPartners } from "@/lib/api/partners";
+import { getRecordingOptions } from "@/lib/api/talks";
 import type { PartnerSummary } from "@/lib/api/types";
 import { PLATFORM_NAMES, readMeetingLink } from "@/lib/call-links";
 import { cn } from "@/lib/utils";
@@ -108,6 +114,7 @@ type Row =
   | "voice"
   | "context"
   | "name"
+  | "recording"
   | "privacy";
 type Errors = { partnerName?: string; meetingUrl?: string; scheduledAt?: string };
 
@@ -196,6 +203,14 @@ export function CallSetup({
   // What you chose yourself, here or in Settings: the kind of call leaves it.
   const byHand = React.useRef({ persona: !!persona, activity: false });
   const [link, setLink] = React.useState("");
+  const [recording, setRecording] = React.useState(DEFAULT_RECORDING);
+  // A server with no way to encrypt a transcript offers no choice.
+  const options = useQuery({
+    queryKey: ["recording-options"],
+    queryFn: getRecordingOptions,
+    retry: false,
+  });
+  const choosesRecording = options.data?.offered !== false;
   const [rows, setRows] = React.useState<Partial<Record<Row, boolean>>>(
     begin.later ? { when: true } : {},
   );
@@ -351,6 +366,7 @@ export function CallSetup({
           dialogue_equity: facilitator.dialogueEquity,
         },
         duration_minutes: duration,
+        recording,
         // With its time zone: they may be in another one.
         scheduled_at: at?.toISOString(),
         platform: meeting.platform,
@@ -612,6 +628,19 @@ export function CallSetup({
               ))}
             </div>
           </SettingRow>
+
+          {choosesRecording && (
+            <SettingRow
+              label="What's kept"
+              value={recordingChoiceText(recording)}
+              {...rowProps("recording")}
+            >
+              <RecordingChoiceFields value={recording} onChange={setRecording} />
+              <p className="mt-3 text-sm text-muted-foreground">
+                You both read what this means and agree before the call can start.
+              </p>
+            </SettingRow>
+          )}
 
           <SettingRow
             label="Facilitator"

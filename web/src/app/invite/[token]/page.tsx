@@ -99,6 +99,8 @@ export default function InvitePage() {
       talkId: string;
       data: ConsentRequest;
     }) => recordConsent(talkId, data),
+    // What's kept may have changed since they read it: show it as it is now.
+    onError: () => refetch(),
     onSuccess: (_response, variables) => {
       if (variables.data.consented) {
         // The partner stays on their invite link: it's their way back in,
@@ -122,7 +124,7 @@ export default function InvitePage() {
   const handleAccept = async (inviteeName: string) => {
     if (!talk) return;
 
-    await consentMutation.mutateAsync({
+    consentMutation.mutate({
       talkId: talk.id,
       data: {
         invite_token: token,
@@ -130,6 +132,7 @@ export default function InvitePage() {
         consented: true,
         // The form only lets them accept with the box ticked.
         recording_agreed: true,
+        agreed_to: talk.recording_terms?.key,
       },
     });
   };
@@ -147,6 +150,10 @@ export default function InvitePage() {
       },
     });
   };
+
+  const failure = consentMutation.isError
+    ? parseError(consentMutation.error).message
+    : undefined;
 
   // Loading state
   if (isLoading) {
@@ -307,6 +314,7 @@ export default function InvitePage() {
               inviteToken={token}
               agreed={false}
               onAgreed={() => refetch()}
+              terms={talk.recording_terms}
             />
           )}
           {/* Nothing to fill in while the call runs. */}
@@ -368,6 +376,8 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            terms={talk.recording_terms}
+            failure={failure}
             kind={talk.facilitator?.kind}
             onAccept={handleAccept}
             onDecline={handleDecline}
@@ -410,6 +420,8 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            terms={talk.recording_terms}
+            failure={failure}
             kind={talk.facilitator?.kind}
             onAccept={handleAccept}
             onDecline={handleDecline}

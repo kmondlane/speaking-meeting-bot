@@ -289,6 +289,26 @@ async def init_db() -> None:
                 made_by TEXT NOT NULL
             );
 
+            -- A call's recording choice at work (core/kept_transcripts.py):
+            -- one row per bot sent to a call that has one. The transcript is
+            -- encrypted with the chat key.
+            CREATE TABLE IF NOT EXISTS call_recordings (
+                bot_id TEXT PRIMARY KEY,
+                talk_id TEXT,
+                made_by TEXT NOT NULL,
+                keep TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT,
+                next_try_at TEXT,
+                transcript BLOB,
+                copied_at TEXT,
+                asked_at TEXT,
+                tries INTEGER NOT NULL DEFAULT 0,
+                nothing_tries INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_call_recordings_talk
+                ON call_recordings(talk_id);
+
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_partner
                 ON whatsapp_pairs(partner_id);
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_group
@@ -713,6 +733,13 @@ async def delete_talk_from_db(talk_id: str) -> bool:
     await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
     await db.execute("DELETE FROM talk_files WHERE talk_id = ?", (talk_id,))
     await db.execute("DELETE FROM private_notes WHERE talk_id = ?", (talk_id,))
+    # The copy of the transcript goes now. The row stays, so that what was to
+    # be deleted at MeetingBaas still is (core/kept_transcripts.py).
+    await db.execute(
+        "UPDATE call_recordings SET talk_id = NULL, transcript = NULL, next_try_at = ? "
+        "WHERE talk_id = ?",
+        (datetime.now(timezone.utc).isoformat(), talk_id),
+    )
     cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
     await db.commit()
     return cursor.rowcount > 0
