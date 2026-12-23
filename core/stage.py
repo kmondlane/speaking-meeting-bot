@@ -121,7 +121,9 @@ CARDS: Dict[str, Card] = {
              tone=WARM, icon="pause", rank=_HIGH, secs=None),
         Card("ending", "Ending the call", "Take care, both of you.",
              tone=WARM, icon="leave", rank=_TOP, secs=None),
-        Card("safety", "Safety first", "In danger? Call your local emergency number. In the US, call or text 988.",
+        # Both people see it: no helpline, only the emergency number.
+        Card("safety", "Safety first",
+             "In immediate danger? Call your local emergency number. It's okay to end this call.",
              tone=WARM, icon="shield", rank=_TOP, secs=None, **_NOTED),
         Card("break", "On a break",
              f"I'll wait {referee.BREAK_WAIT_WORDS}. Carry on once you've both said it.",

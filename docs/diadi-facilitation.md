@@ -59,7 +59,7 @@ all of them.
 | Reframe (step 3) | Third | Spoken, shown | Reframing keeps the point and changes how it is put [2]. The form is Nonviolent Communication's feelings and needs [6]: "it sounds like you ..." then asking the person to say it in their own words |
 | Break (step 4) | Fourth | Spoken, shown with Pause | Gottman: once someone is flooded, talking on doesn't work; take a break and self-soothe, and the break should last at least twenty minutes [5]. So the line also says it is fine to stop for today. It asks them to say "Diadi, take a break", which stops the call's timer, and says it will wait up to twenty-five minutes |
 | Ending the call (step 5) | Fifth | Spoken, shown, then the call ends | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
-| Safety response | Violence, abuse, fear for safety or self-harm is mentioned | Spoken, shown with numbers to call | Model Standards VI.B: on learning of domestic abuse or violence, take appropriate steps including postponing, withdrawing from or terminating the mediation [3]. Resources: 988 Lifeline [8], National Domestic Violence Hotline [9] |
+| Safety response | Violence, abuse, fear for safety or self-harm is mentioned | Spoken without any helpline; numbers on each person's own page | Model Standards VI.B: on learning of domestic abuse or violence, take appropriate steps including postponing, withdrawing from or terminating the mediation [3]. Resources: 988 Lifeline [8], National Domestic Violence Hotline [9] |
 | Tension, offer of a pause | Tension stays high for 30 seconds | Spoken, shown | Gottman's four horsemen as cues, and self-soothing as the antidote to flooding [4][5] |
 | Making room | One person has most of the talk time | Shown, then spoken | Impartiality and each person's free choice in the process [3] |
 | Back to the goal | Off the agreed goal for 2 minutes | Lead: spoken. Background: shown | The agenda both people set is theirs to keep or change (self-determination) [3] |
@@ -82,11 +82,30 @@ about who either of you is", and why no line labels a person.
   escalating out of control" [7], is not yet recognised, so
   the facilitator can't yet protect one from its own prompts. The engine has a
   `repair_in_progress` blocker with nothing setting it.
-- The safety line is the same for every kind of concern and gives US numbers.
-  Speaking about abuse in front of the person accused can itself be a risk;
-  family mediators screen for this in private before a session, which Diadi
-  does not do.
+- The safety response is the same for every kind of concern. Speaking about
+  abuse in front of the person accused can itself be a risk. Family mediators
+  screen each person alone first; Diadi only asks each person privately whether
+  they feel free to speak, saves no answer and acts on none.
 - The model's reading of tone is fallible. See the test results below.
+
+### The safety wording
+
+**Not yet checked by a safeguarding expert. Have it checked before strangers
+use Diadi.** This covers the spoken lines, the video card, the lines on each
+page and the private question before a call.
+
+- Spoken lines (`core/referee.py`: `SAFETY_LINE`, and `SAFETY_LINE_SHORT` when
+  Diadi stays in the background): Diadi stops, it is okay to end the call, and
+  in immediate danger call the local emergency number. No helpline is ever
+  spoken, and nothing says who or what set it off.
+- The facilitator's video, which both see: the emergency number only.
+- Each person's own page (`web/src/lib/safety.ts`): the local emergency number
+  or crisis line first, then two US numbers labelled as US. The same lines are
+  folded under "If you don't feel safe" on the live page and on every call's
+  recap, so showing them says nothing about a call.
+- The facilitator personas are told never to say a helpline aloud. This has not
+  been tested against the model.
+- No country is stored, so there are no numbers by country.
 
 ## How a remark is judged
 

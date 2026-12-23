@@ -11,6 +11,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import { SafetyResources } from '@/components/safety/safety-help';
 import { cn } from '@/lib/utils';
 import {
   useInterventionStore,
@@ -292,13 +293,6 @@ const CONDUCT_TITLES: Record<string, string> = {
   end: 'Ending the call',
 };
 
-/** Shown with a safety note. Diadi is not a crisis service. */
-const SAFETY_RESOURCES = [
-  'In immediate danger: call your local emergency number.',
-  'In the US, call or text 988 (Suicide & Crisis Lifeline), any time.',
-  'National Domestic Violence Hotline (US): 1-800-799-7233, or text START to 88788.',
-];
-
 /**
  * The actual intervention card content
  */
@@ -368,15 +362,7 @@ function InterventionCard({
         {intervention.message}
       </p>
 
-      {intervention.type === 'safety' && (
-        <ul className="mt-4 space-y-1 text-left text-sm leading-relaxed">
-          {SAFETY_RESOURCES.map((line) => (
-            <li key={line} className="rounded-xl bg-white/60 px-4 py-2">
-              {line}
-            </li>
-          ))}
-        </ul>
-      )}
+      {intervention.type === 'safety' && <SafetyResources className="mt-4 text-left" />}
 
       <div className={cn('mt-6 grid gap-3', secondary && !warm && 'grid-cols-2')}>
         <button

@@ -190,12 +190,30 @@ class ConductTest(unittest.TestCase):
         made = engine()
         found = made.on_conduct(referee.SAFETY, "a")
         self.assertEqual(found.type, InterventionType.SAFETY)
-        self.assertIn("emergency number", found.message)
-        self.assertIn("988", found.message)
+        self.assertEqual(found.message, referee.SAFETY_NOTE)
+        self.assertEqual(found.metadata["spoken"], referee.SAFETY_LINE)
         # No call-outs and no other prompts for the rest of the talk.
         self.assertIsNone(made.on_conduct(referee.INSULT, "b"))
         self.assertIsNone(made.evaluate("severe_imbalance", {"quiet_speaker": "b"}))
         self.assertIsNone(made.opening_tick(1.0, False, False))
+
+    def test_a_safety_concern_is_said_shorter_in_the_background(self):
+        made = engine(activity="background")
+        found = made.on_conduct(referee.SAFETY, "a")
+        self.assertEqual(found.metadata["spoken"], referee.SAFETY_LINE_SHORT)
+        self.assertLess(len(referee.SAFETY_LINE_SHORT), len(referee.SAFETY_LINE))
+
+    def test_no_helpline_is_ever_spoken_or_put_on_the_video(self):
+        card = stage.CARDS["safety"]
+        for said in (
+            referee.SAFETY_LINE,
+            referee.SAFETY_LINE_SHORT,
+            referee.SAFETY_NOTE,
+            card.body,
+        ):
+            for number in ("988", "799", "Hotline", "Lifeline"):
+                self.assertNotIn(number, said)
+            self.assertIn("call", said)
 
     def test_the_reframe_reaches_the_bot_with_its_slot(self):
         made = engine()

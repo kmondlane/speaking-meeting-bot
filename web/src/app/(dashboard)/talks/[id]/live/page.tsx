@@ -20,6 +20,7 @@ import { useTalkEvents } from '@/hooks/use-talk-events';
 import { useTalkStore } from '@/stores/talk-store';
 import { useInterventionStore } from '@/stores/intervention-store';
 import { InterventionOverlay } from '@/components/intervention/intervention-overlay';
+import { SafetyFold } from '@/components/safety/safety-help';
 import {
   TalkBalance,
   TalkTimer,
@@ -898,6 +899,8 @@ export default function LiveTalkPage() {
               />
             </div>
           </section>
+          {/* The spoken safety line says there is more here. */}
+          <SafetyFold />
         </div>
       </div>
 
