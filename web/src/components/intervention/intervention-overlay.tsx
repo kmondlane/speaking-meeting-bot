@@ -38,6 +38,8 @@ export interface InterventionOverlayProps {
   onDismiss?: (interventionId: string, acknowledged: boolean) => void;
   /** Optional className for container styling */
   className?: string;
+  /** Show the card in the page instead of over it, so it covers no controls */
+  inline?: boolean;
 }
 
 // =============================================================================
@@ -406,6 +408,7 @@ export function InterventionOverlay({
   onAcknowledge,
   onDismiss,
   className,
+  inline = false,
 }: InterventionOverlayProps) {
   // talkId available for future analytics integration
   void _talkId;
@@ -438,7 +441,7 @@ export function InterventionOverlay({
   // Only allow escape to dismiss non-critical interventions
   const canDismissWithEscape = current?.priority !== 'critical';
   const containerRef = useModalAccessibility<HTMLDivElement>(
-    !!(current && isOverlayVisible),
+    !!(current && isOverlayVisible) && !inline,
     canDismissWithEscape ? handleDismiss : () => {}
   );
 
@@ -467,6 +470,23 @@ export function InterventionOverlay({
   // Don't render if no current intervention or overlay hidden
   if (!current || !isOverlayVisible) {
     return null;
+  }
+
+  if (inline) {
+    return (
+      <div
+        role="region"
+        aria-label="A note from your facilitator"
+        aria-live="polite"
+        className={cn('mx-auto w-full max-w-md', className)}
+      >
+        <InterventionCard
+          intervention={current}
+          onAcknowledge={handleAcknowledge}
+          onDismiss={handleDismiss}
+        />
+      </div>
+    );
   }
 
   return (

@@ -17,6 +17,11 @@ import { ConsentForm } from "@/components/talk/consent-form";
 import { RecordingAgreement } from "@/components/talk/recording-agreement";
 import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
+import { useTalkEvents } from "@/hooks/use-talk-events";
+import { useInterventionStore } from "@/stores/intervention-store";
+import { InterventionOverlay } from "@/components/intervention/intervention-overlay";
+import { SafetyFold } from "@/components/safety/safety-help";
+import type { Intervention } from "@/types/intervention";
 import { Button } from "@/components/ui/button";
 import { KeepOnAccount } from "@/components/account";
 import { TalkPrep } from "@/components/prep/talk-prep";
@@ -49,11 +54,41 @@ export default function InvitePage() {
     enabled: !!token,
     retry: false,
     // While the talk runs, keep its status current for the partner's controls.
+    // The live connection below says when it starts.
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       return status === "in_progress" || status === "paused" ? 10_000 : false;
     },
   });
+
+  // Once they have accepted, follow the call: its state and Diadi's cards.
+  const accepted =
+    consentResult === "accepted" ||
+    !!talk?.participants.some((p) => p.role === "invitee" && p.consented);
+  const running = talk?.status === "in_progress" || talk?.status === "paused";
+  const pushIntervention = useInterventionStore((state) => state.push);
+  const closeIntervention = useInterventionStore((state) => state.close);
+  const clearInterventions = useInterventionStore((state) => state.clear);
+  const { acknowledgeIntervention } = useTalkEvents(
+    talk && accepted && talk.status !== "ended" && talk.status !== "archived" ? talk.id : null,
+    {
+      inviteToken: token,
+      handlers: {
+        onTalkState: () => void refetch(),
+        onIntervention: (data: Intervention) => {
+          // The server sends snake_case fields.
+          const raw = data as Intervention & { created_at?: string };
+          pushIntervention({ ...data, createdAt: raw.created_at ?? new Date().toISOString() });
+        },
+        onInterventionClosed: (data) => closeIntervention(data.interventionId),
+      },
+    },
+  );
+  // A card belongs to the call while it runs.
+  React.useEffect(() => {
+    if (!running) return;
+    return () => clearInterventions();
+  }, [running, clearInterventions]);
 
   // Consent mutation
   const consentMutation = useMutation({
@@ -205,10 +240,12 @@ export default function InvitePage() {
 
   // Accepted, now or on an earlier visit: what's next, and keeping the talk
   const invitee = talk.participants.find((p) => p.role === "invitee");
-  if (consentResult === "accepted" || invitee?.consented) {
+  if (accepted) {
     return (
       <div className="min-h-screen bg-background">
         <div className="page page-narrow space-y-4">
+          {/* In the page, so it never covers Pause or End. */}
+          {running && <InterventionOverlay inline onDismiss={acknowledgeIntervention} />}
           <div className="text-center space-y-4 pb-2">
             <div className="mx-auto w-12 h-12 rounded-full bg-status-active/10 flex items-center justify-center">
               <CheckCircle2 className="h-6 w-6 text-status-active" />
@@ -235,11 +272,11 @@ export default function InvitePage() {
               </Button>
             )}
             <p className="text-sm text-muted-foreground">
-              {talk.status === "in_progress" || talk.status === "paused"
+              {running
                 ? "Your call is under way. Join with the meeting link."
                 : "Come back to this link after the call for what you agreed."}
             </p>
-            {(talk.status === "in_progress" || talk.status === "paused") && (
+            {running && (
               <PartnerControls
                 talkId={talk.id}
                 inviteToken={token}
@@ -260,10 +297,15 @@ export default function InvitePage() {
               onAgreed={() => refetch()}
             />
           )}
-          {talk.status !== "in_progress" && talk.status !== "paused" && (
-            <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
+          {/* Nothing to fill in while the call runs. */}
+          {running ? (
+            <SafetyFold />
+          ) : (
+            <>
+              <TalkPrep talkId={talk.id} partnerName={getCreatorName()} inviteToken={token} />
+              <WhatsAppChat talkId={talk.id} inviteToken={token} />
+            </>
           )}
-          <WhatsAppChat talkId={talk.id} inviteToken={token} />
           <KeepOnAccount talkId={talk.id} inviteToken={token} />
         </div>
       </div>

@@ -1043,6 +1043,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             timeout=WAIT
         )
         await expect(bob.get_by_role("link", name="Open the meeting")).to_be_visible()
+        # Nothing to fill in during a call, and the folded help is there.
+        await expect(bob.get_by_label("Your WhatsApp number")).to_have_count(0)
+        await expect(bob.get_by_text("If you don't feel safe")).to_be_visible()
 
     async def bot_talks():
         await bot.connect(state["client_id"])
@@ -1081,6 +1084,10 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # facilitator offers a quiet prompt on screen.
         dialog = alice.get_by_role("dialog")
         await expect(dialog).to_contain_text("Taking a moment", timeout=40_000)
+        # Bob's page shows the same card, in the page: Pause and End stay usable.
+        card = bob.get_by_role("region", name="A note from your facilitator")
+        await expect(card).to_contain_text("Taking a moment")
+        await expect(bob.get_by_role("button", name="Pause the facilitator")).to_be_enabled()
         await dialog.get_by_role("button", name="Continue").first.click()
         await expect(dialog).to_have_count(0, timeout=WAIT)
 

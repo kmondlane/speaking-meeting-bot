@@ -392,6 +392,102 @@ class TestTalkStateEvents:
         assert call_args["data"]["facilitatorPaused"] is True
 
 
+class TestInviteeView:
+    """The invited person follows with their invite link and gets less."""
+
+    @staticmethod
+    def _talk(talk_id):
+        from datetime import datetime
+
+        from app.diadi_models import (
+            FacilitatorConfig,
+            Participant,
+            Platform,
+            Talk,
+            TalkStatus,
+        )
+        from core.talk_store import create_talk
+
+        talk = Talk(
+            id=talk_id,
+            status=TalkStatus.IN_PROGRESS,
+            goal="A private goal",
+            relationship_context="Test pair",
+            partner_name="Bob",
+            participants=[
+                Participant(id="p1", name="Alice", role="creator", consented=True),
+                Participant(id="p2", name="Bob", role="invitee", consented=True),
+            ],
+            facilitator=FacilitatorConfig(),
+            duration_minutes=30,
+            platform=Platform.DIADI,
+            invite_token="their-token",
+            owner_session_id="owner",
+            client_id="bot-client",
+            bot_id="bot-id",
+            created_at=datetime.utcnow().isoformat(),
+        )
+        create_talk(talk)
+        return talk
+
+    def test_the_invite_link_follows_without_bot_ids_or_names(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.diadi_websockets import diadi_websocket_router
+
+        self._talk("invitee-follows")
+        app = FastAPI()
+        app.include_router(diadi_websocket_router)
+        url = "/talks/invitee-follows/events?invite_token=their-token"
+        with TestClient(app).websocket_connect(url) as socket:
+            first = socket.receive_json()
+        assert first["type"] == "session_state"
+        assert first["data"] == {
+            "status": "in_progress",
+            "facilitatorPaused": False,
+            "aiStatus": "listening",
+        }
+
+    @pytest.mark.asyncio
+    async def test_numbers_and_tone_stay_with_the_creator(self):
+        from unittest.mock import AsyncMock
+
+        from core.talk_store import (
+            broadcast_talk_event,
+            register_event_connection,
+            unregister_event_connection,
+        )
+
+        talk = self._talk("invitee-filtered")
+        creator, invitee = AsyncMock(), AsyncMock()
+        register_event_connection(talk.id, creator)
+        register_event_connection(talk.id, invitee, invitee=True)
+
+        await broadcast_talk_event(talk.id, "balance_update", {"status": "balanced"})
+        await broadcast_talk_event(talk.id, "tone_update", {"level": 0.8})
+        await broadcast_talk_event(
+            talk.id,
+            "intervention",
+            {
+                "id": "i1",
+                "type": "conduct",
+                "message": "Let me pause us there.",
+                "target_participant": "p2",
+                "metadata": {"step": "break", "kind": "insult", "count": 4},
+            },
+        )
+
+        assert creator.send_json.await_count == 3
+        invitee.send_json.assert_awaited_once()
+        got = invitee.send_json.await_args.args[0]["data"]
+        assert got["message"] == "Let me pause us there."
+        assert got["metadata"] == {"step": "break"}
+        assert "target_participant" not in got
+        unregister_event_connection(talk.id, creator)
+        unregister_event_connection(talk.id, invitee)
+
+
 # Run tests if executed directly
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "--asyncio-mode=auto"])
