@@ -250,6 +250,15 @@ async def _next(bot_id: str, when: Optional[str]) -> None:
     await db.commit()
 
 
+async def _count(bot_id: str, column: str) -> None:
+    db = get_db()
+    await db.execute(
+        f"UPDATE call_recordings SET {column} = {column} + 1 WHERE bot_id = ?",
+        (bot_id,),
+    )
+    await db.commit()
+
+
 async def _advance(row: Any) -> None:
     """Do what is due for one row and say when to look again."""
     bot_id, expires = row["bot_id"], row["expires_at"]
@@ -269,12 +278,9 @@ async def _advance(row: Any) -> None:
     # Without the key nothing can be asked for, so that isn't a try.
     counts = age >= NOTHING_LIMIT and bool(os.getenv("MEETING_BAAS_API_KEY"))
     tries = row["tries"] + counts
-    await get_db().execute(
-        "UPDATE call_recordings SET tries = ? WHERE bot_id = ?", (tries, bot_id)
-    )
-
-    def may_wait(limit: timedelta) -> bool:
-        return age < limit or tries < ENOUGH_TRIES
+    if counts:
+        await _count(bot_id, "tries")
+    failing_long = age >= FAILING_LIMIT and tries >= ENOUGH_TRIES
 
     wait = min(max(age / 10, SHORTEST_WAIT), LONGEST_WAIT)
     later = (now + wait).isoformat()
@@ -285,14 +291,18 @@ async def _advance(row: Any) -> None:
         if outcome == COPIED:
             settled = (_now() + SETTLE).isoformat()
             return await _next(bot_id, settled if transcript_only else expires)
-        if may_wait(NOTHING_LIMIT if outcome == NOTHING else FAILING_LIMIT):
-            if outcome == NOTHING and age >= NOTHING_LIMIT:
-                later = min(later, (now + NOTHING_WAIT).isoformat())
+        nothing = False
+        if outcome == NOTHING and counts:
+            # Counted apart: failures say nothing about there being none.
+            await _count(bot_id, "nothing_tries")
+            nothing = row["nothing_tries"] + 1 >= ENOUGH_TRIES
+            later = min(later, (now + NOTHING_WAIT).isoformat())
+        if not (nothing or failing_long):
             return await _next(bot_id, later)
     elif (
         transcript_only
         and _open(row["transcript"]) is None
-        and may_wait(FAILING_LIMIT)
+        and not failing_long
     ):
         # It doesn't read back: MeetingBaas's copy may be the only one.
         return await _next(bot_id, later)
