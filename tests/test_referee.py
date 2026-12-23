@@ -297,6 +297,57 @@ class ActivityTest(unittest.TestCase):
         # Anonymous talks have no names to ask by.
         self.assertIn("Who'd like to start", opening_message("Hello.", "lead", []))
 
+    def test_each_kind_of_call_opens_in_its_own_way(self):
+        from app.services.talk_service import opening_message
+
+        def said(kind, activity="lead", goal="Where we spend Christmas."):
+            return opening_message("Hello.", activity, ["Ben", "Ana"], kind, goal)
+
+        self.assertEqual(said("disagreement"), opening_message("Hello.", "lead", ["Ben", "Ana"]))
+        decide = said("decide")
+        self.assertIn("one of you speaks at a time", decide)
+        self.assertIn("ask for a break", decide)
+        self.assertIn("The goal for this call is: Where we spend Christmas.", decide)
+        self.assertIn("Ben, to start us off: what are you deciding", decide)
+        for absent in ("ground rules", "name-calling", "put-downs"):
+            self.assertNotIn(absent, decide)
+        self.assertNotIn("The goal", said("decide", goal=referee.DEFAULT_GOAL))
+        catch_up = said("catch_up")
+        self.assertEqual(
+            catch_up,
+            "Hello. If you'd like me to join in, just say Diadi. "
+            "Ben, to start us off: what's been on your mind lately?",
+        )
+        for kind in ("catch_up", "decide", "disagreement"):
+            self.assertEqual(said(kind, "background"), said("disagreement", "background"))
+
+    def test_the_opening_rounds_second_question_suits_the_kind(self):
+        for kind, asked, card in (
+            ("catch_up", "what's been on your mind", "opening_catch_up"),
+            ("decide", "what are you deciding", "opening_decide"),
+            ("disagreement", "what do you most want", "opening"),
+        ):
+            made = InterventionEngine(
+                "t", datetime.utcnow(), 30, {"activity": "lead", "kind": kind}
+            )
+            made.set_opening_order(["Ben", "Ana"])
+            made.bot_has_greeted = True
+            self.tick(made, 1)
+            second = self.tick(made, 60)
+            self.assertIn(f"Ana, how about you: {asked}", second.message)
+            self.assertEqual(stage.card_for(second.to_dict()).kind, card)
+
+    def test_hostile_remarks_are_handled_the_same_in_every_kind(self):
+        for kind in ("catch_up", "decide", "disagreement"):
+            made = InterventionEngine(
+                "t", datetime.utcnow(), 30, {"activity": "background", "kind": kind}
+            )
+            self.assertIsNotNone(made.on_conduct(referee.INSULT, "a"))
+        # The reminder states the rules, since they may never have been read out.
+        line = referee.line_for(referee.GROUND_RULES, referee.INSULT)
+        self.assertIn(referee.GROUND_RULES_SPOKEN, line)
+        self.assertNotIn("The ground rules", line)
+
     def test_leading_it_speaks_the_balance_prompt_and_not_twice_in_a_row(self):
         made = engine("lead", started_secs_ago=400)
         made.opening_state = "done"

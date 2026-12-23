@@ -701,6 +701,7 @@ def start_intervention_engine(talk: Talk) -> None:
             "tension_alerts": talk.facilitator.tension_alerts,
             "dialogue_equity": talk.facilitator.dialogue_equity,
             "activity": talk.facilitator.activity,
+            "kind": talk.facilitator.kind,
         },
     )
     engine.set_participant_names(display_names(talk))

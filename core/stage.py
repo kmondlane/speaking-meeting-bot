@@ -89,6 +89,10 @@ CARDS: Dict[str, Card] = {
     for card in (
         Card("opening", "Getting started", "What do you each want from this call?",
              icon="speech", secs=20, **_NOTED_OR_SKIP),
+        Card("opening_catch_up", "Getting started", "What's been on your mind lately?",
+             icon="speech", secs=20, **_NOTED_OR_SKIP),
+        Card("opening_decide", "Getting started", "What are you deciding, and what matters to you?",
+             icon="speech", secs=20, **_NOTED_OR_SKIP),
         Card("opening_done", "Over to you both", "You'll each get your say.",
              icon="speech", secs=10, **_NOTED_OR_SKIP),
         Card("icebreaker", "Who'll go first?", "Say what matters most to you today.",
@@ -162,6 +166,13 @@ _STEP_CARDS = {
 }
 
 
+# The card for the opening question, where the kind of call asks its own.
+_OPENING_CARDS = {
+    referee.CATCH_UP: "opening_catch_up",
+    referee.DECIDE: "opening_decide",
+}
+
+
 def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
     """The card for an intervention, or None if it has none.
 
@@ -175,7 +186,8 @@ def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
         if name == "call_out" and about.get("kind") == referee.THREAT:
             name = "call_out_threat"
     elif kind == "opening":
-        name = "opening_done" if about.get("opening") == "done" else "opening"
+        asked = _OPENING_CARDS.get(str(about.get("call") or ""), "opening")
+        name = "opening_done" if about.get("opening") == "done" else asked
     elif kind == "time_warning":
         name = "time"
     else:
@@ -193,7 +205,7 @@ def card_for(intervention: Dict[str, Any]) -> Optional[Card]:
 
 
 _FROM_INTERVENTIONS = {
-    "opening", "opening_done", "icebreaker", "balance", "time", "silence",
+    "opening", "opening_done", *_OPENING_CARDS.values(), "icebreaker", "balance", "time", "silence",
     "goal_drift", "escalation", "safety", "call_out_threat", *_STEP_CARDS.values(),
 }
 

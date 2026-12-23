@@ -10,8 +10,9 @@ Intervention Policy (from requirements):
 - Respects blockers (mid-sentence, emotional disclosure, etc.)
 
 How active the facilitator is comes from the talk's setup ("activity"):
-- "lead": it opens with the ground rules and asks each person in turn what
-  they want from the call, then speaks its balance, time and drift prompts.
+- "lead": it opens the call and asks each person in turn (what, and whether
+  ground rules come first, depends on the kind of call), then speaks its
+  balance, time and drift prompts.
 - "background": it speaks only when things get hostile, tense or one-sided,
   and keeps silence and drift prompts off for the first 3 minutes.
 
@@ -292,6 +293,8 @@ class InterventionEngine:
         self.dialogue_equity = config.get("dialogue_equity", True)
         activity = config.get("activity", LEAD)
         self.activity = getattr(activity, "value", activity) or LEAD
+        kind = config.get("kind", referee.DISAGREEMENT)
+        self.kind = getattr(kind, "value", kind) or referee.DISAGREEMENT
 
         # Hostile remarks so far, and when the facilitator last answered one.
         self.conduct_count = 0
@@ -795,7 +798,7 @@ class InterventionEngine:
     ) -> Optional[Intervention]:
         """Move the opening round on, called about once a second.
 
-        After the greeting (which carries the ground rules and the first
+        After the greeting (which carries how the call will go and the first
         question) it waits for an answer and a pause, asks the second person,
         waits again, and hands over. It never speaks while someone is.
         """
@@ -831,7 +834,8 @@ class InterventionEngine:
         ):
             return None
 
-        lines = referee.opening_lines(*(self.opening_names + ["", ""])[:2])
+        first, second = (self.opening_names + ["", ""])[:2]
+        lines = referee.opening_lines(first, second, self.kind)
         if self.opening_state == "first":
             self.opening_state, message = "second", lines["second"]
         else:
@@ -842,7 +846,7 @@ class InterventionEngine:
             InterventionModality.VOICE,
             message,
             priority=InterventionPriority.MEDIUM,
-            metadata={"opening": self.opening_state},
+            metadata={"opening": self.opening_state, "call": self.kind},
         )
 
     def _opening_reset(self, now: datetime) -> None:

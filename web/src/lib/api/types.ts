@@ -24,6 +24,8 @@ export interface Participant {
 
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** What the call is for; "disagreement" is the default. */
+  kind?: "catch_up" | "decide" | "disagreement";
   /** How active it is: "lead" (the default) or "background". */
   activity?: "lead" | "background";
   /** The voice chosen for the call; none means the persona's own. */

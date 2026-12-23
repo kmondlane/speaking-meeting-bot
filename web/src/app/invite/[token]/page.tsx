@@ -368,6 +368,7 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            kind={talk.facilitator?.kind}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}
@@ -409,6 +410,7 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            kind={talk.facilitator?.kind}
             onAccept={handleAccept}
             onDecline={handleDecline}
             isSubmitting={consentMutation.isPending}

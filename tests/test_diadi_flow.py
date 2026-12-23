@@ -164,6 +164,8 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     # then the invited person is asked first (tests/test_referee.py).
     entry = persona_data["entry_message"]
     assert "just say Diadi." in entry and "ground rules" in entry
+    # A call is a disagreement unless told otherwise, which adds no guide.
+    assert persona_data["diadi_guide"] == ""
     assert entry.endswith("Bob, to start us off: what do you most want from this call?")
 
     with client.websocket_connect(f"/talks/{talk_id}/events") as feed:
