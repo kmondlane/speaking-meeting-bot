@@ -480,6 +480,22 @@ class BreakTest(unittest.TestCase):
         now[0] += 1000.0
         self.assertFalse(quiet())
 
+    def test_resuming_by_button_starts_the_silence_again(self):
+        from scripts.diadi_pipeline import BreakIdle, FacilitationState
+
+        now = [0.0]
+        state = FacilitationState(paused=True)
+        idle = BreakIdle(state, clock=lambda: now[0])
+
+        def quiet_at(secs):
+            now[0] = secs
+            return idle.should_end(300.0)
+
+        self.assertEqual([quiet_at(t) for t in (300.0, 600.0, 900.0)], [False] * 3)
+        state.resume(1190.0)
+        self.assertFalse(quiet_at(1200.0))
+        self.assertTrue(quiet_at(1500.0))
+
     def test_talking_on_ends_a_break_nobody_took(self):
         from scripts.diadi_pipeline import FacilitationState
 

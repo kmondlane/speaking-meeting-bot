@@ -116,7 +116,7 @@ CARDS: Dict[str, Card] = {
         Card("reframe", "Try it another way", "Say it again, starting with “I”.",
              tone=WARM, icon="again", rank=_HIGH, secs=40, **_NOTED),
         Card("break_step", "Time for a break",
-             f"Step away. I can wait {referee.BREAK_WAIT_WORDS}.",
+             f"Ask for one, and I'll wait {referee.BREAK_WAIT_WORDS}.",
              ("Diadi, take a break", "Diadi, we're ready"), (vc.READY, vc.GOT_IT),
              tone=WARM, icon="pause", rank=_HIGH, secs=None),
         Card("ending", "Ending the call", "Take care, both of you.",

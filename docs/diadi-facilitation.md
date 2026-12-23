@@ -180,7 +180,9 @@ have talked for 30 seconds, the bot waits 25 minutes of silence instead
 (`BREAK_WAIT_SECS` in `core/referee.py`, the one place that sets it). MeetingBaas
 is given the same 25 minutes as its silence timeout for every Diadi call (its
 default is 10, its limit 30, Meet and Teams only). So a call everyone leaves
-while it is paused or on a break also takes up to 25 minutes to end.
+while it is paused or on a break also takes up to 25 minutes to end. Resuming
+starts the usual 5 minutes again, even from the page's button, which makes no
+sound.
 
 ## Testing
 

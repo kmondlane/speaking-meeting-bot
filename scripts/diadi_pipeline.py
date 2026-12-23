@@ -61,6 +61,13 @@ class FacilitationState:
     # talk since, which shows the break is over or was never taken.
     break_asked: bool = False
     talk_on_break: float = 0.0
+    # When the server last resumed. A button press makes no speech frame, so it
+    # doesn't restart the pipeline's idle timer (see BreakIdle).
+    resumed_at: float = float("-inf")
+
+    def resume(self, now: float) -> None:
+        self.paused = self.break_asked = False
+        self.resumed_at = now
 
     @property
     def on_break(self) -> bool:
@@ -77,7 +84,8 @@ class BreakIdle:
 
     Pipecat ends a pipeline after 5 minutes with nobody speaking, which is how
     the bot leaves an empty call. During a break, or while paused, a silence is
-    expected, so it waits referee.BREAK_WAIT_SECS in all.
+    expected, so it waits referee.BREAK_WAIT_SECS in all. Resuming counts as
+    activity, so the usual silence starts again from there.
     """
 
     def __init__(self, state: FacilitationState, clock: Callable[[], float] = time.monotonic):
@@ -87,9 +95,9 @@ class BreakIdle:
 
     def should_end(self, idle_secs: float) -> bool:
         """Asked after each ``idle_secs`` of silence."""
-        if not self._state.on_break:
-            return True
         now = self._clock()
+        if not self._state.on_break:
+            return now - self._state.resumed_at >= idle_secs
         # A longer gap since last asked means someone spoke in between.
         if now - self._last > idle_secs * 1.5:
             self._since = now - idle_secs
@@ -140,8 +148,7 @@ class ControlMessageProcessor(FrameProcessor):
             self._state.paused = True
             logger.info("[DIADI] Facilitation paused by the server")
         elif action == "resume":
-            self._state.paused = False
-            self._state.break_asked = False
+            self._state.resume(time.monotonic())
             logger.info("[DIADI] Facilitation resumed by the server")
         elif action == "speak":
             if data.get("break"):
