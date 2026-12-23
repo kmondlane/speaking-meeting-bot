@@ -397,8 +397,9 @@ async def delete_my_account(client_request: Request, response: Response):
                 # Written down before the call that names it goes, with nobody's
                 # id; the loop does the asking (core/recording_deletion.py).
                 await recording_deletion.ask(bot_id, None, None)
-                await kept_transcripts.drop(bot_id)
             await forget_talk(talk.id)
+            for bot_id in ask:
+                await kept_transcripts.drop(bot_id)
         elif _role_of(talk, None, account_id) == "invitee":
             talk.invitee_account_id = None
             talk.check_ins = [c for c in talk.check_ins if c.role != "invitee"]
