@@ -325,8 +325,6 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
                         "tensionAlerts": talk.facilitator.tension_alerts,
                         "dialogueEquity": talk.facilitator.dialogue_equity,
                     },
-                    "botId": talk.bot_id,
-                    "clientId": talk.client_id,
                     "facilitatorPaused": facilitator_paused,
                     "aiStatus": ai_status,
                 },

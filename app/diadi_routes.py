@@ -87,15 +87,22 @@ from meetingbaas_pipecat.utils.logger import logger
 # Diadi product API for its own frontend; kept out of the public bot API schema.
 router = APIRouter(include_in_schema=False)
 
-def _public_talk(talk: Talk) -> Talk:
-    """A talk as the API shows it to either person.
+def _public_talk(talk: Talk, role: Optional[str]) -> Talk:
+    """A talk as the API shows it to one of its two people (role).
 
     The owner's session id is the creator's session cookie, so it must never
     leave the server (anyone holding it could act as the creator). Check-in
-    answers stay private to each person, as the check-in screen promises."""
+    answers stay private to each person, as the check-in screen promises.
+
+    How the creator described the two of you, and which of their people this
+    is, are the creator's alone: the description can come from Diadi's reading
+    of their chat. Only the creator gets them."""
     from core.talk_store import TALK_PAUSED_BY, TALK_RESUME_ASKS
 
     paused = talk.status == TalkStatus.PAUSED
+    creators_own = (
+        {} if role == "creator" else {"relationship_context": "", "partner_id": None}
+    )
     return talk.model_copy(
         update={
             "paused_by": TALK_PAUSED_BY.get(talk.id) if paused else None,
@@ -111,6 +118,7 @@ def _public_talk(talk: Talk) -> Talk:
             # The bot's ids let whoever holds them join its audio socket.
             "bot_id": None,
             "client_id": None,
+            **creators_own,
         }
     )
 
@@ -326,7 +334,7 @@ async def list_talks(
 
     def shown(t: Talk) -> Talk:
         role = _role_of(t, session_id, account_id)
-        return _as_you_call_them(_public_talk(t), role, yours.get(t.id)).model_copy(
+        return _as_you_call_them(_public_talk(t, role), role, yours.get(t.id)).model_copy(
             update={"viewer_role": role}
         )
 
@@ -372,7 +380,8 @@ async def get_talk_by_invite_token(invite_token: str):
             detail="Call not found for invite token",
         )
 
-    return _public_talk(talk)
+    # Whoever holds the link, the creator included, reads it as the partner does.
+    return _public_talk(talk, "invitee")
 
 
 @router.get(
@@ -412,7 +421,7 @@ async def get_talk(talk_id: str, client_request: Request):
     who = _me(client_request)
     yours = await _renamed_calls(*who)
     role = _role_of(talk, *who)
-    shown = _public_talk(talk).model_copy(update={"viewer_role": role})
+    shown = _public_talk(talk, role).model_copy(update={"viewer_role": role})
     return _as_you_call_them(shown, role, yours.get(talk.id))
 
 
