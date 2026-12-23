@@ -1139,6 +1139,17 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
         for r in found.reasons
     ]
     shown = {c for r in reasons for c in r.cites}
+    # Diadi's guess at the bond waits for the same bar as the rest of the read.
+    if partner.relationship_suggested and not health.enough_to_say(
+        when for when, _ in evidence.times
+    ):
+        partner = partner.model_copy(
+            update=dict(
+                relationship_context=seen.get("own_words", ""),
+                tags=[],
+                relationship_suggested=False,
+            )
+        )
     return partner.model_copy(
         update=dict(
             health=partner.health.model_copy(
@@ -1184,6 +1195,8 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
     # The relationship context is the creator's own framing, so only talks you
     # started supply it.
     started = [t for t in talks if role(t) == "creator"]
+    if seen is not None and started:
+        seen.update(own_words=started[-1].relationship_context)
     fields = dict(
         id=partner_id,
         name=_other_name(latest, role(latest)),

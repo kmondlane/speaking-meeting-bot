@@ -877,6 +877,8 @@ export interface ChatAnalysis {
   current: boolean;
   analysed_at?: string | null;
   messages_read?: number | null;
+  /** Too few messages to say anything about the two of you yet. */
+  early?: boolean;
   insight?: AnalysisPoint | null;
   focus?: AnalysisPoint | null;
   next_steps: AnalysisPoint[];

@@ -238,6 +238,13 @@ def test_sync_again_and_an_export_overlapping_the_phone_counts_once(client, phon
     assert sent.json()["added"] == 1
     assert sent.json()["history"]["messages"] == 5
     assert sent.json()["history"]["oldest_at"].startswith("2026-02-01")
+    # The status counts them once too: the same number the page says are kept.
+    (person,) = [
+        p
+        for p in client.get("/partners").json()["partners"]
+        if p["id"] == ana["partner_id"]
+    ]
+    assert person["health"]["reason"].startswith("Only 5 messages so far")
 
 
 def test_an_export_across_a_clock_change_overlaps_the_phone_once(client, phone):
