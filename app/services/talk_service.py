@@ -3,6 +3,7 @@
 Handles talk lifecycle, state transitions, and business logic.
 """
 
+import asyncio
 import hmac
 import json
 from collections import Counter
@@ -623,13 +624,19 @@ class TalkService:
         store_update_talk(talk_id, talk)
         logger.info(f"Talk {talk_id} started successfully")
         if choice:
-            try:
-                await kept_transcripts.keep(talk_id, meetingbaas_bot_id, choice)
-            except Exception as e:
-                logger.error(
-                    f"Talk {talk_id}: its recording won't be copied or deleted by "
-                    f"itself: {type(e).__name__}"
-                )
+            # Both were promised this, so a busy database gets more than one try.
+            for wait in (0.2, 1.0, None):
+                try:
+                    await kept_transcripts.keep(talk_id, meetingbaas_bot_id, choice)
+                    break
+                except Exception as e:
+                    if wait is None:
+                        logger.error(
+                            f"Talk {talk_id}: its recording won't be copied or "
+                            f"deleted by itself: {type(e).__name__}"
+                        )
+                    else:
+                        await asyncio.sleep(wait)
 
         forget_people(talk_id)
         # Start time tracking and broadcast initial state
