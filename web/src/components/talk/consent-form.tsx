@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { SafetyQuestion } from "@/components/safety/safety-question";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -167,6 +168,10 @@ export function ConsentForm({
                 </p>
               )}
             </div>
+
+            <SafetyQuestion
+              otherSees={`${inviterName} can't see this question or your answer. They can see if you decline: the call shows as archived to them.`}
+            />
 
             {/* Actions */}
             <div className="flex flex-col gap-3">

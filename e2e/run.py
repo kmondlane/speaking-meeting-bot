@@ -842,6 +842,30 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
     await walk.step("Call prep shows the invite link and the meeting link, and both work", its_links)
 
 
+async def answer_safety_question(page: Page, other_sees: str) -> None:
+    """The private question before a call: saying yes shows where to turn, and
+    the answer goes nowhere."""
+    changed = []
+
+    def note_request(request) -> None:
+        if request.method != "GET":
+            changed.append(request.url)
+
+    address = page.url
+    page.on("request", note_request)
+    question = shown(page.get_by_test_id("safety-question"))
+    await question.locator("summary").click()
+    await expect(question).to_contain_text("Your answer isn't saved or shown to anyone.")
+    await question.get_by_role("button", name="Yes").click()
+    await expect(question).to_contain_text("You don't have to have this call.")
+    await expect(question).to_contain_text("1-800-799-7233")
+    await expect(question).to_contain_text(other_sees)
+    await question.locator("summary").click()
+    page.remove_listener("request", note_request)
+    assert not changed, changed
+    assert page.url == address, page.url
+
+
 async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
     async def bob_accepts():
         await bob.goto(state["invite_link"])
@@ -851,6 +875,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("asks each of you what you want")
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
+        await answer_safety_question(bob, "They can see if you decline")
         await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
         # Accepting needs their own agreement to the recording.
         await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("MeetingBaas")
@@ -906,6 +931,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        await answer_safety_question(alice, "They can tell if the call doesn't happen.")
         await alice.get_by_role("button", name="Look for where it could get hard").click()
         point = alice.get_by_role("article", name="Timing")
         await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)

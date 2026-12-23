@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import type { TalkFriction, TalkOpeners, ToneCheck, ToneLevel, ToneLevelWord } from "@/lib/api/types";
 import { Sources } from "@/components/partners/analysis";
+import { SafetyQuestion } from "@/components/safety/safety-question";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,6 +102,15 @@ export function GetReady({
         Only you see this. Nothing here reaches {otherName} or the facilitator, and Diadi doesn&apos;t
         keep it unless you add it to your private notes.
       </p>
+
+      <SafetyQuestion
+        className="mt-2"
+        otherSees={
+          inviteToken
+            ? `${otherName} can't see this question or your answer. They can tell if you don't join the call.`
+            : `${otherName} can't see this question or your answer. They can tell if the call doesn't happen.`
+        }
+      />
 
       <Link
         href={
