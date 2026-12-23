@@ -152,7 +152,7 @@ export function ActionItems({ items, className }: ActionItemsProps) {
         <div className="py-4 text-center">
           <ListTodo className="mx-auto h-8 w-8 text-muted-foreground/50" />
           <p className="mt-2 text-sm text-muted-foreground">
-            No action items from this session.
+            No action items for this call.
           </p>
         </div>
       ) : (

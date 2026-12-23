@@ -72,6 +72,22 @@ RECORDING_NOT_AGREED = (
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 
 
+# A call still "running" after this long was left open, so how long it really
+# ran isn't known.
+MAX_KNOWN_CALL_MINUTES = 240
+
+
+def _minutes_run(talk: Talk) -> Optional[int]:
+    """How long the call ran, from its start to now, or None if unknown."""
+    if not talk.started_at:
+        return None
+    started = datetime.fromisoformat(talk.started_at)
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    minutes = round((datetime.now(timezone.utc) - started).total_seconds() / 60)
+    return minutes if 0 <= minutes <= MAX_KNOWN_CALL_MINUTES else None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -960,14 +976,15 @@ class TalkService:
                 for p in talk.participants
             ]
 
-            # TODO: Wire in live balance metrics when available.
+            # Diadi doesn't keep what was said. Until it has a real source,
+            # the summary states facts only and no model is asked.
             transcript = None
 
             # Generate summary via SummaryService
             summary = await summary_service.generate_summary(
                 talk_id=talk_id,
                 goal=talk.goal,
-                duration_minutes=talk.duration_minutes,
+                duration_minutes=_minutes_run(talk),
                 participants=participants,
                 balance_metrics=balance_metrics,
                 intervention_history=intervention_history,

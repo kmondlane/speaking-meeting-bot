@@ -1156,20 +1156,30 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
     await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
 
 
+# What Alice writes down after the call.
+AGREED = ("Launch on March 3", "Friday check-ins", "Alice drafts the launch plan by Friday")
+
+
 async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
     async def end():
         await alice.get_by_role("button", name="End Call").click()
         await alice.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
-        await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
-        await expect(alice.get_by_text("launch on March 3", exact=False).first).to_be_visible()
-        await expect(alice.get_by_text("KEY AGREEMENTS")).to_be_visible()
-        await expect(alice.get_by_role("heading", name="Launch on March 3").first).to_be_visible()
+        await expect(alice.get_by_text("CALL SUMMARY")).to_be_visible(timeout=60_000)
+        await expect(alice.get_by_text(re.compile(r"A call between .+ and .+ that lasted"))).to_be_visible()
+        # Nothing was kept of what was said, so nothing is claimed as agreed.
+        await expect(alice.get_by_text("Diadi didn't keep what was said")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("KEY AGREEMENTS")).to_have_count(0)
+        await expect(alice.get_by_text("ACTION ITEMS")).to_have_count(0)
         await alice.wait_for_timeout(1500)
         assert alice.url.endswith(f"/talks/{state['talk_id']}"), f"moved on to {alice.url}"
         await bot.close()
 
     async def follow_ups():
         card = alice
+        for agreed in AGREED:
+            await alice.get_by_label("Something you agreed").fill(agreed)
+            await alice.get_by_role("button", name="Add agreement").click()
+            await expect(alice.get_by_text(agreed, exact=True)).to_be_visible(timeout=WAIT)
         await expect(card.get_by_role("button", name="Mark done").first).to_be_visible(timeout=WAIT)
         await card.get_by_role("button", name="Mark done").first.click()
         await expect(card.get_by_role("button", name="Reopen").first).to_be_visible(timeout=WAIT)
@@ -1194,8 +1204,8 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
             timeout=WAIT
         )
 
-    await walk.step("Alice ends the talk and gets the summary and agreements", end, True)
-    await walk.step("Alice marks an agreement done and adds a note", follow_ups)
+    await walk.step("Alice ends the talk and gets a summary that claims nothing", end, True)
+    await walk.step("Alice writes down what they agreed, marks one done and adds a note", follow_ups)
     await walk.step("Alice checks in on how the talk felt", check_in)
     await walk.step("Alice turns on Remember our talks", remember)
 
@@ -2916,7 +2926,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             server.stop()
             server.start()
             await alice.goto(f"{WEB}/talks/{state['talk_id']}")
-            await expect(alice.get_by_text("AI CONSENSUS SUMMARY")).to_be_visible(timeout=60_000)
+            await expect(alice.get_by_text("CALL SUMMARY")).to_be_visible(timeout=60_000)
             await expect(alice.get_by_text("Booked the venue")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("You've both checked in on this call.")).to_be_visible(timeout=WAIT)
             await alice.goto(f"{WEB}/hub")

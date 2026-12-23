@@ -131,6 +131,14 @@ export function listFollowUps(talkId: string, inviteToken?: string): Promise<Fol
   return apiRequest<FollowUpListResponse>(`/talks/${encodeURIComponent(talkId)}/follow-ups${query}`);
 }
 
+/** Write down something the two of you agreed, once the call has ended. */
+export function addFollowUp(talkId: string, title: string, inviteToken?: string): Promise<FollowUp> {
+  return apiRequest<FollowUp>(`/talks/${encodeURIComponent(talkId)}/follow-ups`, {
+    method: "POST",
+    body: { title, invite_token: inviteToken },
+  });
+}
+
 export function postFollowUp(talkId: string, followUpId: string, data: FollowUpPostRequest): Promise<FollowUp> {
   return apiRequest<FollowUp>(
     `/talks/${encodeURIComponent(talkId)}/follow-ups/${encodeURIComponent(followUpId)}`,

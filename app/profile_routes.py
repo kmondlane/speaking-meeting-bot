@@ -76,7 +76,7 @@ async def my_profile(client_request: Request):
     for talk, _role in ended:
         summary = await get_summary_async(talk.id)
         if summary:
-            minutes += summary.duration_minutes
+            minutes += summary.duration_minutes or 0
     follow_ups = [f for t, _r in ended for f in t.follow_ups if f.kind in ("agreement", "action")]
     people = set(await _people(session_id, account_id)) | set(await _stored(session_id, account_id))
 

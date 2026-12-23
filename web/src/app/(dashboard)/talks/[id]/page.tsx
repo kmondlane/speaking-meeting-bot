@@ -89,17 +89,9 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
     durationMinutes: apiSummary.duration_minutes,
     consensusSummary: apiSummary.consensus_summary,
     actionItems: apiSummary.action_items,
-    balance: {
-      participantA: {
-        id: apiSummary.balance.participant_a.id,
-        name: apiSummary.balance.participant_a.name,
-        percentage: apiSummary.balance.participant_a.percentage,
-      },
-      participantB: {
-        id: apiSummary.balance.participant_b.id,
-        name: apiSummary.balance.participant_b.name,
-        percentage: apiSummary.balance.participant_b.percentage,
-      },
+    balance: apiSummary.balance && {
+      participantA: apiSummary.balance.participant_a,
+      participantB: apiSummary.balance.participant_b,
       status: apiSummary.balance.status,
     },
     interventionCount: apiSummary.intervention_count,
@@ -406,7 +398,7 @@ function PostTalkView({
           <CardHeader>
             <CardTitle>Call Summary</CardTitle>
             <CardDescription>
-              Duration: {talk.durationMinutes} minutes
+              Planned for {talk.durationMinutes} minutes
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -434,6 +426,10 @@ function PostTalkView({
     );
   }
 
+  const hasAgreements = summary.keyAgreements.length > 0;
+  const hasActions = summary.actionItems.length > 0;
+  const hasLists = hasAgreements || hasActions;
+
   // Full recap view with summary - wrap in Suspense for lazy-loaded components
   return (
     <Suspense fallback={<RecapSkeleton />}>
@@ -449,18 +445,29 @@ function PostTalkView({
         />
 
         {/* On a laptop: what was agreed on the left, what happens next on the right. */}
-        <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
-          <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
-            {/* Key Agreements Section */}
-            <KeyAgreements agreements={summary.keyAgreements} />
+        {/* With nothing from the summary, what happens next stands alone. */}
+        <div
+          className={cn(
+            hasLists
+              ? 'grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8'
+              : 'mx-auto w-full max-w-2xl'
+          )}
+        >
+          {hasLists && (
+            <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
+              {/* Key Agreements Section */}
+              {hasAgreements && <KeyAgreements agreements={summary.keyAgreements} />}
 
-            {/* Action Items Section */}
-            <Card>
-              <CardContent className="pt-6">
-                <ActionItems items={summary.actionItems} />
-              </CardContent>
-            </Card>
-          </div>
+              {/* Action Items Section */}
+              {hasActions && (
+                <Card>
+                  <CardContent className="pt-6">
+                    <ActionItems items={summary.actionItems} />
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
 
           {/* Follow-ups, check-in and "Remember our talks": feed the Partners page */}
           <div className="min-w-0 space-y-6">

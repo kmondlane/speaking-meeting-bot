@@ -259,7 +259,7 @@ export function RatingPrompt({
             id={`feedback-${talkId}`}
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
-            placeholder="Share your thoughts about the session..."
+            placeholder="Share your thoughts about the call..."
             rows={3}
             disabled={isSubmitting}
             className="resize-none"

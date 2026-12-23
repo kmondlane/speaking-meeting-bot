@@ -190,8 +190,9 @@ class FollowUpMessage(BaseModel):
 
 
 class FollowUp(BaseModel):
-    """An agreement or action item from a talk's summary, followed up between
-    talks. Both people see the same item and the same notes."""
+    """An agreement or action item, from a talk's summary or written down by
+    one of the two, followed up between talks. Both people see the same item
+    and the same notes."""
 
     id: str
     kind: str = Field(
@@ -202,6 +203,11 @@ class FollowUp(BaseModel):
     title: str
     detail: Optional[str] = None
     status: str = Field("open", description="'open', 'done' or 'needs_change'")
+    added_by: Optional[str] = Field(
+        None,
+        description="'creator' or 'invitee' when one of them wrote it down, "
+        "None when it came from the summary",
+    )
     messages: List[FollowUpMessage] = Field(default_factory=list)
 
 
@@ -386,12 +392,19 @@ class TalkSummary(BaseModel):
     """Post-talk summary."""
 
     talk_id: str = Field(..., description="ID of the talk")
-    duration_minutes: int = Field(..., description="Actual talk duration")
-    consensus_summary: str = Field(..., description="AI-generated summary of consensus")
+    duration_minutes: Optional[int] = Field(
+        None, description="How long the call ran, or null if unknown"
+    )
+    consensus_summary: str = Field(
+        ...,
+        description="The summary text. Without a transcript, only known facts",
+    )
     action_items: List[str] = Field(
         default_factory=list, description="List of action items"
     )
-    balance: TalkBalanceMetrics = Field(..., description="Final talk balance metrics")
+    balance: Optional[TalkBalanceMetrics] = Field(
+        None, description="Final talk balance, or null if nothing measured it"
+    )
     intervention_count: int = Field(
         ..., description="Number of interventions during talk"
     )
@@ -401,8 +414,9 @@ class TalkSummary(BaseModel):
     )
     fallback: bool = Field(
         False,
-        description="True when the AI summary failed and this is a stand-in, "
-        "so an empty agreement list means 'unknown', not 'none reached'",
+        description="True when the summary states facts only (no transcript, or "
+        "the AI summary failed), so an empty agreement list means 'unknown', "
+        "not 'none reached'",
     )
 
 
@@ -856,6 +870,13 @@ class PartnerRememberResponse(BaseModel):
     partner_id: str
     remember: bool
     talks_updated: int
+
+
+class FollowUpAddRequest(BaseModel):
+    """Write down something the two of you agreed."""
+
+    invite_token: Optional[str] = None
+    title: str = Field(..., max_length=200)
 
 
 class FollowUpPostRequest(BaseModel):

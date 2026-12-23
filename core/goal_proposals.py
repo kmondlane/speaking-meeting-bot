@@ -64,8 +64,8 @@ def chat_goal_id(point: dict[str, Any]) -> str:
 
 def from_talk(talk: Any, summary: Any) -> Optional[dict[str, Any]]:
     """The goal of a finished talk that noted no agreement, to pick up again.
-    A stand-in summary (AI unavailable) says nothing about agreements, so
-    nothing is proposed from it."""
+    A facts-only summary says nothing about agreements, so nothing is
+    proposed from it."""
     goal = (talk.goal or "").strip()
     if not goal or summary is None or summary.fallback or summary.key_agreements:
         return None
