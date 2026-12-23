@@ -1229,6 +1229,9 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await expect(alice.get_by_text("Diadi didn't keep what was said")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("KEY AGREEMENTS")).to_have_count(0)
         await expect(alice.get_by_text("ACTION ITEMS")).to_have_count(0)
+        # The folded help is on every recap, so it says nothing about this call.
+        await alice.get_by_text("If you don't feel safe").click()
+        await expect(alice.get_by_text("1-800-799-7233")).to_be_visible()
         await alice.wait_for_timeout(1500)
         assert alice.url.endswith(f"/talks/{state['talk_id']}"), f"moved on to {alice.url}"
         await bot.close()
@@ -1361,6 +1364,8 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
         await expect(bob.get_by_text(re.compile(r"\d+ new notes?")).first).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text("Booked the venue")).to_be_visible()
         await expect(bob.get_by_text("Launch on March 3").first).to_be_visible()
+        await bob.get_by_text("If you don't feel safe").click()
+        await expect(bob.get_by_text("1-800-799-7233")).to_be_visible()
 
     async def reply():
         await bob.get_by_role("button", name="Running late").first.click()
