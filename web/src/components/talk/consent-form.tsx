@@ -197,7 +197,7 @@ export function ConsentForm({
               <RecordingDeletion />
               <p>
                 Diadi&apos;s own server doesn&apos;t hold the recording. It keeps the call&apos;s
-                details and an AI summary until the call is deleted.
+                details and a short summary until the call is deleted.
               </p>
               {meetingUrl && /^https?:\/\//i.test(meetingUrl) && (
                 <p>
