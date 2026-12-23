@@ -748,9 +748,15 @@ class InterventionEngine:
             return self._create_intervention(
                 InterventionType.SAFETY,
                 InterventionModality.VOICE,
-                referee.SAFETY_LINE,
+                referee.SAFETY_NOTE,
                 priority=InterventionPriority.CRITICAL,
-                metadata={"kind": kind},
+                metadata={
+                    "kind": kind,
+                    # What the bot says.
+                    "spoken": referee.SAFETY_LINE
+                    if self.leads
+                    else referee.SAFETY_LINE_SHORT,
+                },
             )
         if kind not in referee.HOSTILE:
             return None

@@ -220,14 +220,23 @@ BREAK_WAIT_WORDS = "twenty-five minutes"
 # Seconds of talk that show a suggested break is over, or was never taken.
 BREAK_OVER_SECS = 30.0
 
+# A safety concern. Spoken in front of both people, one of whom may be the
+# danger, so it names no helpline and says nothing of who or what set it off.
+# The numbers are on each person's own page (web/src/lib/safety.ts). The
+# wording has not been checked by a safeguarding expert.
 SAFETY_LINE = (
-    "I'm going to stop facilitating here. What was just said is about someone's "
-    "safety, and that matters more than this conversation. If anyone is in "
-    "immediate danger, please call your local emergency number now. I'm not a "
-    "therapist or a crisis service. In the US you can call or text 988 at any "
-    "time, or reach the National Domestic Violence Hotline at 1-800-799-7233. "
-    "It's okay to end this call."
+    "I'm going to stop facilitating here. It's okay to end this call. If anyone "
+    "is in immediate danger, call your local emergency number. I'm not a "
+    "therapist or a crisis service. If you have Diadi open, there's more on "
+    "your own screen."
 )
+# The shorter one, when the facilitator stays in the background.
+SAFETY_LINE_SHORT = (
+    "I'm stopping here. It's okay to end this call. If anyone is in immediate "
+    "danger, call your local emergency number."
+)
+# Shown on the pages, above the numbers.
+SAFETY_NOTE = "Diadi has stopped facilitating. It's okay to end this call."
 
 
 def line_for(step: str, kind: str, name: str = "", other: str = "") -> str:

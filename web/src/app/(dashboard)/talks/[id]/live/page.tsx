@@ -20,6 +20,7 @@ import { useTalkEvents } from '@/hooks/use-talk-events';
 import { useTalkStore } from '@/stores/talk-store';
 import { useInterventionStore } from '@/stores/intervention-store';
 import { InterventionOverlay } from '@/components/intervention/intervention-overlay';
+import { SafetyFold } from '@/components/safety/safety-help';
 import {
   TalkBalance,
   TalkTimer,
@@ -819,6 +820,16 @@ export default function LiveTalkPage() {
     }
   }, [talkId, facilitatorPaused, setPausing, setFacilitatorPaused, updateTalk]);
 
+  const handleTakeBreak = useCallback(async () => {
+    if (!talkId || facilitatorPaused) return;
+    try {
+      // The live connection brings the paused state back.
+      await pauseTalk(talkId, undefined, true);
+    } catch (err) {
+      console.error("Failed to take a break:", err);
+    }
+  }, [talkId, facilitatorPaused]);
+
   // ---------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------
@@ -898,12 +909,18 @@ export default function LiveTalkPage() {
               />
             </div>
           </section>
+          {/* The spoken safety line says there is more here. */}
+          <SafetyFold />
         </div>
       </div>
 
       {/* Nudges from the facilitator, shown to whoever has this page open */}
       {/* Closing one here also takes it off the facilitator's video. */}
-      <InterventionOverlay talkId={talkId} onDismiss={acknowledgeIntervention} />
+      <InterventionOverlay
+        talkId={talkId}
+        onDismiss={acknowledgeIntervention}
+        onTakeBreak={handleTakeBreak}
+      />
 
       {/* Footer Controls */}
       <TalkControls

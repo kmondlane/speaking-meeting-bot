@@ -6,7 +6,7 @@
  *
  * Visual design:
  * - Horizontal bar split proportionally between participants
- * - Participant names and percentages shown at each end
+ * - Participant names at each end, and the balance in words (never percentages)
  * - Color coding based on balance status (balanced, mild, severe imbalance)
  */
 
@@ -26,8 +26,6 @@ interface TalkBalanceProps {
   compact?: boolean;
   /** Optional className for container styling */
   className?: string;
-  /** Show percentage labels */
-  showPercentages?: boolean;
   /** Show participant names */
   showNames?: boolean;
 }
@@ -76,11 +74,10 @@ function getBalanceColors(status: BalanceStatus): {
 function getStatusLabel(status: BalanceStatus): string {
   switch (status) {
     case 'balanced':
-      return 'Balanced';
+      return 'Even';
     case 'mild_imbalance':
-      return 'Uneven';
     case 'severe_imbalance':
-      return 'Imbalanced';
+      return 'Uneven';
   }
 }
 
@@ -124,7 +121,6 @@ export function TalkBalance({
   balance,
   compact = false,
   className,
-  showPercentages = true,
   showNames = true,
 }: TalkBalanceProps) {
   // Show skeleton while loading
@@ -151,11 +147,6 @@ export function TalkBalance({
               {participantA.name}
             </span>
           )}
-          {showPercentages && (
-            <span className="text-muted-foreground tabular-nums">
-              {Math.round(leftPercent)}%
-            </span>
-          )}
         </div>
 
         {/* Center: Status badge */}
@@ -171,11 +162,6 @@ export function TalkBalance({
 
         {/* Right participant */}
         <div className="flex items-center gap-1.5">
-          {showPercentages && (
-            <span className="text-muted-foreground tabular-nums">
-              {Math.round(rightPercent)}%
-            </span>
-          )}
           {showNames && (
             <span className="font-medium text-foreground truncate max-w-[80px]">
               {participantB.name}
@@ -193,6 +179,7 @@ export function TalkBalance({
         role="progressbar"
         aria-label="Talk balance"
         aria-valuenow={leftPercent}
+        aria-valuetext={statusLabel}
         aria-valuemin={0}
         aria-valuemax={100}
       >
@@ -233,162 +220,6 @@ export function TalkBalance({
           Talk Balance
         </p>
       )}
-    </div>
-  );
-}
-
-// =============================================================================
-// Compact variant for overlay/HUD usage
-// =============================================================================
-
-interface TalkBalanceCompactProps {
-  balance: TalkBalanceMetrics | null;
-  className?: string;
-}
-
-/**
- * Compact Talk Balance for HUD overlays
- * Shows just the bar with minimal percentages, no names
- */
-export function TalkBalanceCompact({
-  balance,
-  className,
-}: TalkBalanceCompactProps) {
-  if (!balance) {
-    return (
-      <div className={cn('w-full', className)}>
-        <div className="h-1.5 w-full animate-pulse rounded-full bg-muted/50" />
-      </div>
-    );
-  }
-
-  const { participantA, participantB, status } = balance;
-  const leftPercent = Math.max(0, Math.min(100, participantA.percentage));
-  const rightPercent = Math.max(0, Math.min(100, participantB.percentage));
-
-  // Color classes for HUD overlay (uses direct colors for visibility on dark backgrounds)
-  const leftBarColor =
-    status === 'balanced'
-      ? 'bg-green-400'
-      : status === 'mild_imbalance'
-        ? 'bg-amber-400'
-        : 'bg-red-400';
-
-  return (
-    <div className={cn('w-full space-y-0.5', className)}>
-      {/* Mini percentages */}
-      <div className="flex justify-between text-[9px] text-white/70 tabular-nums">
-        <span>{Math.round(leftPercent)}%</span>
-        <span>{Math.round(rightPercent)}%</span>
-      </div>
-      {/* Thin balance bar */}
-      <div
-        className="relative h-1.5 w-full overflow-hidden rounded-full bg-black/30"
-        role="progressbar"
-        aria-label="Talk balance"
-        aria-valuenow={leftPercent}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className={cn(
-            'absolute left-0 top-0 h-full transition-all duration-500 ease-out',
-            leftBarColor
-          )}
-          style={{ width: `${leftPercent}%` }}
-        />
-        <div
-          className="absolute right-0 top-0 h-full bg-white/60 transition-all duration-500 ease-out"
-          style={{ width: `${rightPercent}%` }}
-        />
-      </div>
-    </div>
-  );
-}
-
-// =============================================================================
-// Vertical variant for side panels
-// =============================================================================
-
-interface TalkBalanceVerticalProps {
-  balance: TalkBalanceMetrics | null;
-  className?: string;
-}
-
-/**
- * Vertical Talk Balance for side panels
- * Shows participant avatars with vertical bars
- */
-export function TalkBalanceVertical({
-  balance,
-  className,
-}: TalkBalanceVerticalProps) {
-  if (!balance) {
-    return (
-      <div className={cn('flex items-end justify-center gap-4 h-24', className)}>
-        <div className="w-8 h-full animate-pulse rounded-t bg-muted" />
-        <div className="w-8 h-full animate-pulse rounded-t bg-muted" />
-      </div>
-    );
-  }
-
-  const { participantA, participantB, status } = balance;
-  const colors = getBalanceColors(status);
-  const leftPercent = Math.max(0, Math.min(100, participantA.percentage));
-  const rightPercent = Math.max(0, Math.min(100, participantB.percentage));
-
-  return (
-    <div className={cn('flex flex-col items-center gap-2', className)}>
-      {/* Bars container */}
-      <div className="flex items-end justify-center gap-4 h-20">
-        {/* Participant A bar */}
-        <div className="flex flex-col items-center gap-1">
-          <span className="text-[10px] text-muted-foreground tabular-nums">
-            {Math.round(leftPercent)}%
-          </span>
-          <div className="w-6 h-16 bg-muted rounded-t overflow-hidden relative">
-            <div
-              className={cn(
-                'absolute bottom-0 left-0 w-full transition-all duration-500 ease-out rounded-t',
-                colors.left
-              )}
-              style={{ height: `${leftPercent}%` }}
-            />
-          </div>
-          <span className="text-[10px] font-medium truncate max-w-[50px]">
-            {participantA.name.split(' ')[0]}
-          </span>
-        </div>
-
-        {/* Participant B bar */}
-        <div className="flex flex-col items-center gap-1">
-          <span className="text-[10px] text-muted-foreground tabular-nums">
-            {Math.round(rightPercent)}%
-          </span>
-          <div className="w-6 h-16 bg-muted rounded-t overflow-hidden relative">
-            <div
-              className={cn(
-                'absolute bottom-0 left-0 w-full transition-all duration-500 ease-out rounded-t',
-                colors.right
-              )}
-              style={{ height: `${rightPercent}%` }}
-            />
-          </div>
-          <span className="text-[10px] font-medium truncate max-w-[50px]">
-            {participantB.name.split(' ')[0]}
-          </span>
-        </div>
-      </div>
-
-      {/* Status label */}
-      <span
-        className={cn(
-          'text-[10px] font-medium uppercase tracking-wider',
-          colors.statusText
-        )}
-      >
-        {getStatusLabel(status)}
-      </span>
     </div>
   );
 }

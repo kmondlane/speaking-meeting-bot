@@ -22,6 +22,7 @@ from core.talk_store import (
     broadcast_talk_event,
     get_talk_async,
     get_talk_by_client_id,
+    invitee_view,
     record_bot_speaking,
     record_conduct,
     record_meeting_speakers,
@@ -183,32 +184,34 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
     return True
 
 
-async def _may_follow(websocket: WebSocket, talk) -> bool:
-    """The talk's creator (this browser, or their account on any device) or its
-    partner (invite link, or the account they keep the talk on)."""
+async def _follower(websocket: WebSocket, talk) -> str | None:
+    """Who is following: the "creator" (this browser, or their account on any
+    device), the "invitee" (invite link, or the account they keep the talk on),
+    or None for anyone else."""
     from app.middleware import COOKIE_NAME
 
     invite_token = websocket.query_params.get("invite_token")
     if invite_token and talk.invite_token and hmac.compare_digest(
         invite_token.encode(), talk.invite_token.encode()
     ):
-        return True
+        return "invitee"
     session_id = websocket.cookies.get(COOKIE_NAME)
     if not session_id:
-        return False
+        return None
     if session_id == talk.owner_session_id:
-        return True
+        return "creator"
     try:
         from core.database import get_user_session
 
         session = await get_user_session(session_id)
     except Exception:
-        return False
+        return None
     account_id = session.get("account_id") if session else None
-    return bool(account_id) and account_id in (
-        talk.owner_account_id,
-        talk.invitee_account_id,
-    )
+    if account_id and account_id == talk.owner_account_id:
+        return "creator"
+    if account_id and account_id == talk.invitee_account_id:
+        return "invitee"
+    return None
 
 
 def _origin_allowed(origin) -> bool:
@@ -271,7 +274,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
 
     # Only the talk's creator or its partner may follow a talk. Talks made
     # without a session have no owner to check.
-    if talk.owner_session_id is not None and not await _may_follow(websocket, talk):
+    role = await _follower(websocket, talk)
+    if talk.owner_session_id is not None and role is None:
         await websocket.close(code=4003, reason="Not part of this call")
         return
 
@@ -283,7 +287,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         return
 
     # Register this connection for talk events
-    register_event_connection(talk_id, websocket)
+    invitee = role == "invitee"
+    register_event_connection(talk_id, websocket, invitee=invitee)
     logger.info(
         f"Talk events WebSocket connected for talk {talk_id}. "
         f"Total connections: {len(TALK_EVENTS.get(talk_id, []))}"
@@ -299,35 +304,36 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         else:
             ai_status = "idle"
 
+        state = {
+            "status": talk.status.value,
+            "goal": talk.goal,
+            "durationMinutes": talk.duration_minutes,
+            "participants": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "role": p.role,
+                    "consented": p.consented,
+                }
+                for p in talk.participants
+            ],
+            "facilitatorConfig": {
+                "persona": talk.facilitator.persona.value,
+                "interruptAuthority": talk.facilitator.interrupt_authority,
+                "directInquiry": talk.facilitator.direct_inquiry,
+                "silenceDetection": talk.facilitator.silence_detection,
+                "anonymousMode": talk.facilitator.anonymous_mode,
+                "sentimentAnalysis": talk.facilitator.sentiment_analysis,
+                "tensionAlerts": talk.facilitator.tension_alerts,
+                "dialogueEquity": talk.facilitator.dialogue_equity,
+            },
+            "facilitatorPaused": facilitator_paused,
+            "aiStatus": ai_status,
+        }
         await websocket.send_json(
             {
                 "type": "session_state",
-                "data": {
-                    "status": talk.status.value,
-                    "goal": talk.goal,
-                    "durationMinutes": talk.duration_minutes,
-                    "participants": [
-                        {
-                            "id": p.id,
-                            "name": p.name,
-                            "role": p.role,
-                            "consented": p.consented,
-                        }
-                        for p in talk.participants
-                    ],
-                    "facilitatorConfig": {
-                        "persona": talk.facilitator.persona.value,
-                        "interruptAuthority": talk.facilitator.interrupt_authority,
-                        "directInquiry": talk.facilitator.direct_inquiry,
-                        "silenceDetection": talk.facilitator.silence_detection,
-                        "anonymousMode": talk.facilitator.anonymous_mode,
-                        "sentimentAnalysis": talk.facilitator.sentiment_analysis,
-                        "tensionAlerts": talk.facilitator.tension_alerts,
-                        "dialogueEquity": talk.facilitator.dialogue_equity,
-                    },
-                    "facilitatorPaused": facilitator_paused,
-                    "aiStatus": ai_status,
-                },
+                "data": invitee_view("session_state", state) if invitee else state,
                 "timestamp": datetime.utcnow().isoformat(),
             }
         )

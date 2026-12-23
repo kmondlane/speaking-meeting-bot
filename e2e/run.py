@@ -856,6 +856,30 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
     await walk.step("Call prep shows the invite link and the meeting link, and both work", its_links)
 
 
+async def answer_safety_question(page: Page, other_sees: str) -> None:
+    """The private question before a call: saying yes shows where to turn, and
+    the answer goes nowhere."""
+    changed = []
+
+    def note_request(request) -> None:
+        if request.method != "GET":
+            changed.append(request.url)
+
+    address = page.url
+    page.on("request", note_request)
+    question = shown(page.get_by_test_id("safety-question"))
+    await question.locator("summary").click()
+    await expect(question).to_contain_text("Your answer isn't saved or shown to anyone.")
+    await question.get_by_role("button", name="Yes").click()
+    await expect(question).to_contain_text("You don't have to have this call.")
+    await expect(question).to_contain_text("1-800-799-7233")
+    await expect(question).to_contain_text(other_sees)
+    await question.locator("summary").click()
+    page.remove_listener("request", note_request)
+    assert not changed, changed
+    assert page.url == address, page.url
+
+
 async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
     async def bob_accepts():
         await bob.goto(state["invite_link"])
@@ -865,6 +889,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("asks each of you what you want")
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
+        await answer_safety_question(bob, "They can see if you decline")
         await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
         # Accepting needs their own agreement to the recording.
         await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("MeetingBaas")
@@ -920,6 +945,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        await answer_safety_question(alice, "They can tell if the call doesn't happen.")
         await alice.get_by_role("button", name="Look for where it could get hard").click()
         point = alice.get_by_role("article", name="Timing")
         await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)
@@ -1031,6 +1057,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             timeout=WAIT
         )
         await expect(bob.get_by_role("link", name="Open the meeting")).to_be_visible()
+        # Nothing to fill in during a call, and the folded help is there.
+        await expect(bob.get_by_label("Your WhatsApp number")).to_have_count(0)
+        await expect(bob.get_by_text("If you don't feel safe")).to_be_visible()
 
     async def bot_talks():
         await bot.connect(state["client_id"])
@@ -1043,7 +1072,11 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             alice.get_by_role("status", name=re.compile(r"Diadi speaking", re.I))
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("70%").first).to_be_visible()
+        # The balance is in words, for the eye and for a screen reader.
+        bar = alice.get_by_role("progressbar", name="Talk balance").first
+        await expect(bar).to_have_attribute("aria-valuetext", "Uneven", timeout=WAIT)
+        await expect(alice.get_by_text("Uneven", exact=True).first).to_be_visible()
+        await expect(alice.get_by_text(re.compile(r"\d%"))).to_have_count(0)
         await _midshot(alice, walk, "live-room")
         # Speaking timer from the same durations.
         await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
@@ -1069,6 +1102,10 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # facilitator offers a quiet prompt on screen.
         dialog = alice.get_by_role("dialog")
         await expect(dialog).to_contain_text("Taking a moment", timeout=40_000)
+        # Bob's page shows the same card, in the page: Pause and End stay usable.
+        card = bob.get_by_role("region", name="A note from your facilitator")
+        await expect(card).to_contain_text("Taking a moment")
+        await expect(bob.get_by_role("button", name="Pause the facilitator")).to_be_enabled()
         await dialog.get_by_role("button", name="Continue").first.click()
         await expect(dialog).to_have_count(0, timeout=WAIT)
 
@@ -1148,7 +1185,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
     await walk.step("Bob can pause from his invite page, and Alice agrees to resume", bob_pauses_from_invite)
 
 
-async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) -> None:
+async def spoken_nudge(
+    alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot
+) -> None:
     async def run():
         since = len(bot.received)
         deadline = time.time() + 70
@@ -1173,9 +1212,21 @@ async def spoken_nudge(alice: Page, walk: Walk, state: dict, bot: StandinBot) ->
         # The tension card (session_setup_identity_19) offers a breath or "We're okay".
         await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
         await _midshot(alice, walk, "tension-card")
-        await dialog.get_by_role("button", name="We're okay").click()
+        # The breath really pauses Diadi, for both of them.
+        since = len(bot.received)
+        await dialog.get_by_role("button", name="Let's take a breath").click()
+        assert await bot.wait_for(b"pause", since, 10), "the break button didn't pause Diadi"
+        assert await bot.wait_for(b"take a break", since, 10), "Diadi never said it was a break"
+        await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
+        # Both agree to come back, so the rest of the call runs as before.
+        since = len(bot.received)
+        await bob.get_by_role("button", name="Resume the facilitator").click()
+        await alice.get_by_role("button", name="Agree to Resume").click()
+        assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
+        await expect(alice.get_by_text("Diadi is listening")).to_be_visible(timeout=WAIT)
 
-    await walk.step("Rising tension makes the bot speak a nudge, also shown on screen", run)
+    await walk.step("Rising tension makes the bot speak a nudge; its break button pauses Diadi", run)
 
 
 # What Alice writes down after the call.
@@ -1192,6 +1243,9 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await expect(alice.get_by_text("Diadi didn't keep what was said")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("KEY AGREEMENTS")).to_have_count(0)
         await expect(alice.get_by_text("ACTION ITEMS")).to_have_count(0)
+        # The folded help is on every recap, so it says nothing about this call.
+        await alice.get_by_text("If you don't feel safe").click()
+        await expect(alice.get_by_text("1-800-799-7233")).to_be_visible()
         await alice.wait_for_timeout(1500)
         assert alice.url.endswith(f"/talks/{state['talk_id']}"), f"moved on to {alice.url}"
         await bot.close()
@@ -1324,6 +1378,8 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
         await expect(bob.get_by_text(re.compile(r"\d+ new notes?")).first).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text("Booked the venue")).to_be_visible()
         await expect(bob.get_by_text("Launch on March 3").first).to_be_visible()
+        await bob.get_by_text("If you don't feel safe").click()
+        await expect(bob.get_by_text("1-800-799-7233")).to_be_visible()
 
     async def reply():
         await bob.get_by_role("button", name="Running late").first.click()
@@ -2837,7 +2893,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await first_run(alice, walk)
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
-        await spoken_nudge(alice, walk, state, bot)
+        await spoken_nudge(alice, bob, walk, state, bot)
         # Bob's open invite page would read Alice's coming note itself and clear
         # its new-note mark before he comes back to look; park it.
         await bob.goto("about:blank")

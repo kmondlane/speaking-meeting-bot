@@ -84,6 +84,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     talk_record as _talk_record,
 )
 from app.services.talk_service import talk_service
+from core import stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -629,7 +630,10 @@ async def start_talk(
     },
 )
 async def pause_talk(
-    talk_id: str, client_request: Request, invite_token: Optional[str] = None
+    talk_id: str,
+    client_request: Request,
+    invite_token: Optional[str] = None,
+    on_break: bool = False,
 ):
     """
     Pause AI facilitation for a talk (kill switch).
@@ -640,6 +644,8 @@ async def pause_talk(
 
     Args:
         talk_id: The talk identifier.
+        on_break: Pressed on a card that offers a break: Diadi also says so
+            and puts the break card up.
 
     Returns:
         PauseResumeResponse with status "paused".
@@ -650,7 +656,10 @@ async def pause_talk(
     # Either person can stop the facilitator: the partner with their invite link.
     role = await _role_in_talk(talk_id, client_request, invite_token)
     try:
-        talk = await talk_service.pause_facilitation(talk_id, role=role)
+        if on_break:
+            talk = await stage.take_break(talk_id, role)
+        else:
+            talk = await talk_service.pause_facilitation(talk_id, role=role)
         return PauseResumeResponse(status=talk.status)
 
     except ValueError as e:
