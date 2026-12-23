@@ -38,7 +38,7 @@ export function WeeklyNote({ email }: { email: string }) {
         </label>
       </div>
       {on && time_zone && (
-        <p className="mt-2 text-sm">Sent on Monday mornings, {time_zone.replace(/_/g, " ")} time.</p>
+        <p className="mt-2 text-sm">Sent on Mondays, usually in the morning, {time_zone.replace(/_/g, " ")} time.</p>
       )}
       {save.isError && (
         <p role="alert" className="mt-2 text-sm text-status-error">
