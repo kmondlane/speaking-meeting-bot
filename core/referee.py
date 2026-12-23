@@ -8,6 +8,9 @@ Two halves, kept in one place so the bot and the server agree:
 - What the facilitator then says (``line_for``), which goes up in steps when
   hostile remarks repeat: call-out, ground rules, reframe, break, end.
 
+How it opens a call, and the guide it answers by, depend on the kind of call;
+what it does about hostile remarks and safety does not.
+
 The frames behind the wording are in docs/diadi-facilitation.md. Diadi is a
 facilitator: none of these lines diagnose anyone or claim to be therapy.
 """
@@ -41,6 +44,33 @@ STEPS = (CALL_OUT, GROUND_RULES, REFRAME, BREAK, END)
 GROUND_RULES_SPOKEN = (
     "one person speaks at a time, speak for yourself, and no name-calling or put-downs"
 )
+
+# The kinds of call (FacilitatorConfig.kind). A disagreement is what every
+# call was before there were kinds, so it is the default and adds no guide.
+CATCH_UP = "catch_up"
+DECIDE = "decide"
+DISAGREEMENT = "disagreement"
+
+# The goal a call has when nobody wrote one (call-setup.tsx DEFAULT_GOAL).
+DEFAULT_GOAL = "Talk things through together"
+
+# Added to the system prompt the bot answers by when it is called on.
+KIND_GUIDES = {
+    CATCH_UP: (
+        "This call is a catch-up between two people, not a problem to solve. "
+        "There is no agenda. Stay out of the way: answer what you are asked, "
+        "briefly, and if it helps, ask one curious, open question. Don't steer "
+        "them towards a goal, a decision or an issue."
+    ),
+    DECIDE: (
+        "This call is for deciding something together. When you are called on, "
+        "help with the first of these that hasn't happened yet: agree what is "
+        "being decided; hear each person's options and what matters to them "
+        "about them; say what is agreed and what is still open; check that both "
+        "can live with it; then who does what, and by when. The decision is "
+        "theirs: don't choose for them, argue for an option or rush them."
+    ),
+}
 
 PROMPT = """You are checking one line of a live conversation between two people, A and B, \
 for a facilitator who must step in when someone is hostile to the other person.
@@ -226,9 +256,8 @@ def line_for(step: str, kind: str, name: str = "", other: str = "") -> str:
         )
     if step == GROUND_RULES:
         return (
-            f"I need to step in again. {said}. The ground rules are the "
-            f"same for both of you: {GROUND_RULES_SPOKEN}. Please try that again, "
-            "starting with 'I'."
+            f"I need to step in again. {said}. The same goes for both of you: "
+            f"{GROUND_RULES_SPOKEN}. Please try that again, starting with 'I'."
         )
     if step == REFRAME:
         return (
@@ -264,24 +293,49 @@ def fill_need(text: str, need: str) -> str:
     return text.replace("{need}", filled)
 
 
-def opening_lines(first: str = "", second: str = "") -> dict:
-    """What a facilitator who leads says to open: the ground rules, then each
-    person in turn. Without names (anonymous talks) it asks who will start."""
-    rules = (
-        "A few ground rules so this stays fair: "
-        f"{GROUND_RULES_SPOKEN}. If it gets heated I'll step in, and either of "
-        "you can ask for a pause."
-    )
+# The question each person is asked as a call opens.
+_OPENING_QUESTIONS = {
+    CATCH_UP: "what's been on your mind lately?",
+    DECIDE: "what are you deciding, as you see it, and what matters most to you?",
+    DISAGREEMENT: "what do you most want from this call?",
+}
+
+
+def _opening_rules(kind: str, goal: str) -> str:
+    """What is said before the first question; nothing for a catch-up."""
+    if kind == CATCH_UP:
+        return ""
+    if kind != DECIDE:
+        return (
+            "A few ground rules so this stays fair: "
+            f"{GROUND_RULES_SPOKEN}. If it gets heated I'll step in, and either of "
+            "you can ask for a pause."
+        )
+    turns = "To keep this easy: one of you speaks at a time, and either of you can ask for a break."
+    goal = (goal or "").strip().rstrip(".!?")
+    if not goal or goal == DEFAULT_GOAL:
+        return turns
+    return f"{turns} The goal for this call is: {goal}."
+
+
+def opening_lines(
+    first: str = "", second: str = "", kind: str = DISAGREEMENT, goal: str = ""
+) -> dict:
+    """What a facilitator who leads says to open: how the call will go, then
+    each person in turn. Without names (anonymous talks) it asks who will start."""
+    question = _OPENING_QUESTIONS.get(kind, _OPENING_QUESTIONS[DISAGREEMENT])
+    rules = _opening_rules(kind, goal)
+    close = "Thank you both. Go ahead, and I'll make sure you each get your say."
     if first and second:
         return {
             "rules": rules,
-            "first": f"{first}, to start us off: what do you most want from this call?",
-            "second": f"Thank you, {first}. {second}, how about you: what do you most want from this call?",
-            "close": "Thank you both. Go ahead, and I'll make sure you each get your say.",
+            "first": f"{first}, to start us off: {question}",
+            "second": f"Thank you, {first}. {second}, how about you: {question}",
+            "close": close,
         }
     return {
         "rules": rules,
-        "first": "Who'd like to start: what do you most want from this call?",
-        "second": "Thank you. And for the other one of you: what do you most want from this call?",
-        "close": "Thank you both. Go ahead, and I'll make sure you each get your say.",
+        "first": f"Who'd like to start: {question}",
+        "second": f"Thank you. And for the other one of you: {question}",
+        "close": close,
     }

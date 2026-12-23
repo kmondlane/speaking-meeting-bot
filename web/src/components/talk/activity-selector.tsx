@@ -2,7 +2,7 @@
 
 import { Info, Megaphone, Moon, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { FacilitatorActivity } from "@/types/talk";
+import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 /**
  * How active the facilitator is in a call.
@@ -20,6 +20,8 @@ interface ActivityOption {
   note: string;
   /** The same, as the invited person reads it on the invite. */
   invitee: string;
+  /** Where the kind of call changes what it does (core/referee.py opening_lines). */
+  byKind?: Partial<Record<CallKind, { note: string; invitee: string }>>;
 }
 
 export const ACTIVITY_OPTIONS: ActivityOption[] = [
@@ -31,6 +33,17 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     note: "It sets the ground rules, asks each of you in turn what you want from the call, keeps turns fair, helps after a long pause and steps in when needed.",
     invitee:
       "It opens with the ground rules, asks each of you what you want from the call, and steps in when needed.",
+    byKind: {
+      catch_up: {
+        note: "It asks each of you in turn what's been on your mind, keeps turns fair, helps after a long pause and steps in when needed.",
+        invitee: "It asks each of you what's been on your mind, and steps in when needed.",
+      },
+      decide: {
+        note: "It asks you to take turns, asks each of you what you're deciding and what matters to you, keeps turns fair, helps after a long pause and steps in when needed.",
+        invitee:
+          "It asks you to take turns, asks each of you what you're deciding and what matters to you, and steps in when needed.",
+      },
+    },
   },
   {
     id: "background",
@@ -45,8 +58,13 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
 
 export const DEFAULT_ACTIVITY: FacilitatorActivity = "lead";
 
-export function inviteeActivity(activity?: FacilitatorActivity): string {
-  return (ACTIVITY_OPTIONS.find((o) => o.id === activity) ?? ACTIVITY_OPTIONS[0]!).invitee;
+function wording(option: ActivityOption, kind?: CallKind) {
+  return (kind && option.byKind?.[kind]) || option;
+}
+
+export function inviteeActivity(activity?: FacilitatorActivity, kind?: CallKind): string {
+  const option = ACTIVITY_OPTIONS.find((o) => o.id === activity) ?? ACTIVITY_OPTIONS[0]!;
+  return wording(option, kind).invitee;
 }
 
 export function activityName(activity?: FacilitatorActivity): string {
@@ -55,11 +73,18 @@ export function activityName(activity?: FacilitatorActivity): string {
 
 export interface ActivitySelectorProps {
   value?: FacilitatorActivity;
+  /** The kind of call, which changes what leading does. */
+  kind?: CallKind;
   onChange: (value: FacilitatorActivity) => void;
   disabled?: boolean;
 }
 
-export function ActivitySelector({ value, onChange, disabled = false }: ActivitySelectorProps) {
+export function ActivitySelector({
+  value,
+  kind,
+  onChange,
+  disabled = false,
+}: ActivitySelectorProps) {
   const current = ACTIVITY_OPTIONS.find((o) => o.id === value) ?? ACTIVITY_OPTIONS[0]!;
 
   return (
@@ -122,7 +147,7 @@ export function ActivitySelector({ value, onChange, disabled = false }: Activity
       >
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
         <span>
-          {current.note} Either way, name-calling, insults or threats get a short, calm call-out
+          {wording(current, kind).note} Either way, name-calling, insults or threats get a short, calm call-out
           once that person has finished speaking.
         </span>
       </p>

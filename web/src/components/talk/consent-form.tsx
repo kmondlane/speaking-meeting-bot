@@ -16,7 +16,7 @@ import { inviteeActivity } from "./activity-selector";
 import { RecordingCheckbox, RecordingDeletion, RecordingFacts } from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
-import type { FacilitatorActivity } from "@/types/talk";
+import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 interface ConsentFormProps {
   inviterName: string;
@@ -26,6 +26,8 @@ interface ConsentFormProps {
   meetingUrl?: string;
   /** How active Diadi is in this call. */
   activity?: FacilitatorActivity;
+  /** What the call is for. */
+  kind?: CallKind;
   onAccept: (inviteeName: string) => Promise<void>;
   onDecline: () => Promise<void>;
   isSubmitting?: boolean;
@@ -43,6 +45,7 @@ export function ConsentForm({
   durationMinutes,
   meetingUrl,
   activity,
+  kind,
   onAccept,
   onDecline,
   isSubmitting = false,
@@ -119,7 +122,7 @@ export function ConsentForm({
           {/* What Diadi does, for someone who has never had it on a call */}
           <div className="space-y-2 text-sm leading-relaxed" data-testid="what-facilitated-means">
             <p>Diadi, an AI, joins the two of you on the call. It doesn&apos;t take sides.</p>
-            <p>{inviteeActivity(activity)}</p>
+            <p>{inviteeActivity(activity, kind)}</p>
             <p>
               Either of you can pause Diadi or end the call. Pausing doesn&apos;t stop the recording;
               ending the call in Diadi does.

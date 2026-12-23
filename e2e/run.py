@@ -769,6 +769,16 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await page.locator("#goal").fill(GOAL)
         await open_setting(page, "When")
         await page.get_by_role("button", name="15 min").click()
+        # The kind of call only presets the rows, and the default is what they show.
+        disagreement = page.get_by_role("button", name="Working through a disagreement")
+        await expect(disagreement).to_have_attribute("aria-pressed", "true")
+        await page.get_by_role("button", name="Catching up").click()
+        await expect(page.get_by_role("button", name="How active it is: Stay in the background")).to_be_visible()
+        await page.get_by_role("button", name="Deciding something").click()
+        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
+        await expect(page.get_by_role("button", name="Facilitator: Decision Catalyst")).to_be_visible()
+        await disagreement.click()
+        await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
         await open_setting(page, "How active it is")
         # How active it is: it leads unless you choose otherwise, for each call.
         lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
@@ -810,6 +820,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
         assert facilitator["activity"] == "lead", facilitator
+        assert facilitator["kind"] == "disagreement", facilitator
         assert facilitator["voice"] == "ailsa", facilitator
         sent = (await created.value).request.post_data_json
         assert (sent["platform"], sent["meeting_url"]) == ("meet", MEETING), sent
