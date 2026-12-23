@@ -187,6 +187,25 @@ On the person's page (and under "Why" beside the message being written):
 Only the person who marks it ever sees that they did. The marks are deleted
 with the chat. Nobody at Diadi has a screen for them.
 
+## A chat in a language Diadi can't check
+
+The filters cover seven languages: English, and the commonest words in
+Spanish, Portuguese, French, German, Italian and Dutch. When most of a chat is
+in another, Diadi gives no status and says why, and holds back the insight,
+summary, next steps, goal and moments, as for a chat below the bar. The
+at-risk handling is as for any chat.
+
+- **Another script** (Cyrillic, Arabic, Chinese and so on): checked in code
+  whenever the chat is shown, over the latest 400 messages, those with words.
+- **Another language in the Latin alphabet:** only the AI's own yes or no from
+  its read. No answer counts as covered. Chats already read are not read again
+  for this, so they count as covered until they next change.
+
+Not checked in practice: no paid run was made, so whether the AI marks such
+chats correctly, or marks a covered one by mistake, is not known. Mixed chats
+near half and half may fall either way. Sign-offs, labels and suggested goals
+are still checked in English only.
+
 ## Who sees what
 
 - **You:** the status above, for each person you added.

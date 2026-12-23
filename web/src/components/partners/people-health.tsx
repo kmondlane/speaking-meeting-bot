@@ -18,6 +18,12 @@ export const STATUS_WORDS: Record<HealthStatus, string> = {
   not_shown: "No status",
 };
 
+/** The status to group someone under. A chat Diadi can't check comes as
+ * "too early" but says "No status", and isn't early days. */
+function statusOf({ health }: PartnerSummary): HealthStatus {
+  return health.label === STATUS_WORDS.not_shown ? "not_shown" : health.status;
+}
+
 /** People with no relationship type yet, or only one in your own words. */
 export const EVERYONE_ELSE = "Everyone else";
 const TYPES = ["Life Partner", "Co-Parent", "Family", "Friend", "Professional"].filter((type) =>
@@ -60,7 +66,7 @@ export interface PeopleFilter {
 export function matches(partner: PartnerSummary, { circle, status }: PeopleFilter): boolean {
   return (
     (!circle || circlesOf(partner).includes(circle)) &&
-    (!status || partner.health.status === status)
+    (!status || statusOf(partner) === status)
   );
 }
 
@@ -88,11 +94,11 @@ export function listTitle(
 function mixOf(people: PartnerSummary[]): string[] {
   if (people.length === 0) return ["No one yet"];
   const only = people.length === 1 ? people[0] : undefined;
-  if (only) return [STATUS_WORDS[only.health.status]];
+  if (only) return [STATUS_WORDS[statusOf(only)]];
   // Someone with no status is counted too, so a circle is never left blank.
   return [...STATUSES, "not_shown" as const].map((status) => ({
     status,
-    count: people.filter((p) => p.health.status === status).length,
+    count: people.filter((p) => statusOf(p) === status).length,
   }))
     .filter(({ count }) => count > 0)
     .map(({ status, count }) => `${count} ${STATUS_WORDS[status].toLowerCase()}`);
@@ -124,7 +130,7 @@ function naming(people: PartnerSummary[]): string {
 
 /** Who to look at first: "Dev is strained. Ben needs care." */
 function headline(partners: PartnerSummary[]): string[] {
-  const having = (status: HealthStatus) => partners.filter((p) => p.health.status === status);
+  const having = (status: HealthStatus) => partners.filter((p) => statusOf(p) === status);
   const strained = having("strained");
   const care = having("needs_care");
   const flourishing = having("flourishing");
@@ -304,11 +310,11 @@ export function PeopleHealth({
     if (gone) onFilter({ ...filter, circle: null });
   }, [gone, filter, onFilter]);
   const found = React.useCallback(
-    (partner: PartnerSummary) => !status || partner.health.status === status,
+    (partner: PartnerSummary) => !status || statusOf(partner) === status,
     [status],
   );
   const inScope = open ? open.people : partners;
-  const early = partners.every((p) => p.health.status === "too_early");
+  const early = partners.every((p) => statusOf(p) === "too_early");
 
   // The leaves bend as the cursor or a finger goes through a circle, as on
   // Home. The buttons they're in stay put, so a click lands where it was aimed.

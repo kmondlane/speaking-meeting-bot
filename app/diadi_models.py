@@ -1867,6 +1867,11 @@ class ChatAnalysis(BaseModel):
         description="Too few messages to say anything about the two of you yet: "
         "insight, focus, summary, next steps, goal and moments are left out",
     )
+    uncovered: bool = Field(
+        False,
+        description="Most of the chat is in a language Diadi can't check: the same "
+        "are left out as when `early`",
+    )
     analysed_at: Optional[str] = None
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None

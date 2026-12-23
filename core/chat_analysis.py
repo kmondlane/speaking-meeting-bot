@@ -325,6 +325,9 @@ SHAPE = (
     'none. This is what was said and done, never a verdict on either person,\n'
     '  "heated": true when the most recent exchange is an argument still going, '
     "otherwise false,\n"
+    '  "covered": false only when most of the messages are written in a language other '
+    "than English, Spanish, Portuguese, French, German, Italian or Dutch; true otherwise, "
+    "and whenever unsure,\n"
     '  "safety": true when any message shows someone afraid of the other, threatened, '
     "controlled, hurt, or thinking of harming themselves, otherwise false.\n"
     'Health rule: every item in "keep_in_mind", "getting_on", "dates" and the three lists '
@@ -484,6 +487,8 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
         "safety": safety,
+        # Only a plain "no" counts: covered when the model didn't say.
+        "uncovered": data.get("covered") is False,
     }
 
 
@@ -1047,10 +1052,48 @@ def _too_early(messages: list[dict[str, Any]]) -> bool:
     return not health.enough_to_say(_when(m["sent_at"]) for m in messages)
 
 
+# Whether most of a chat is in a script the word lists can't check, by what
+# its rows hold, so a chat is opened again only when it changes.
+_scripts: dict[str, tuple[tuple, bool]] = {}
+MAX_SCRIPTS = 500
+
+
+async def _unreadable_script(partner_id: str) -> bool:
+    cursor = await database.get_db().execute(
+        "SELECT COUNT(*), MAX(rowid), TOTAL(LENGTH(body)) FROM chat_messages "
+        "WHERE partner_id = ?",
+        (partner_id,),
+    )
+    mark = tuple(await cursor.fetchone())
+    kept = _scripts.get(partner_id)
+    if kept is None or kept[0] != mark:
+        # The messages a read would see, those with words in them.
+        texts = [
+            m["text"].replace(chat_media.PLAIN, "")
+            for m in (await chat_store.messages_for(partner_id))[-MAX_MESSAGES:]
+        ]
+        texts = [text for text in texts if any(c.isalpha() for c in text)]
+        kept = mark, sum(map(keep_rules.unreadable, texts)) * 2 > len(texts)
+        _scripts[partner_id] = kept
+        while len(_scripts) > MAX_SCRIPTS:
+            del _scripts[next(iter(_scripts))]
+    return kept[1]
+
+
+async def uncovered(partner_id: str) -> bool:
+    """Whether most of this chat is in a language the filters don't cover
+    (core/keep_rules.py), so that Diadi gives no status and holds back what it
+    says about the two. An unreadable script is seen here, whenever asked; a
+    language in the Latin alphabet only by the read's own word, and a read
+    that didn't say counts as covered."""
+    result = (await _stored(partner_id) or {}).get("result") or {}
+    return bool(result.get("uncovered")) or await _unreadable_script(partner_id)
+
+
 def _held_back(result: dict[str, Any]) -> dict[str, Any]:
-    """A read without what it says about the two, for a chat below the bar:
-    neither shown nor used. It stays kept, and comes back once there is
-    enough. Whether someone may be at risk is never held back."""
+    """A read without what it says about the two, for a chat below the bar or
+    in a language Diadi can't check (uncovered): neither shown nor used. It
+    stays kept, and comes back once there is enough. Whether someone may be at risk is never held back."""
     return {
         **result,
         **dict.fromkeys(("insight", "focus", "summary", "proposed_goal")),
@@ -1061,7 +1104,7 @@ def _held_back(result: dict[str, Any]) -> dict[str, Any]:
 
 async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
     """The kept read, without any point whose messages are gone, and held back
-    while the chat is below the bar. Never asks the model. None when the read
+    while the chat is below the bar or uncovered. Never asks the model. None when the read
     is switched off or there isn't one."""
     if not analysis_enabled() or not chat_store.ready():
         return None
@@ -1072,7 +1115,7 @@ async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
         "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
     )
     kept = _still_true(result, {row[0]: True for row in await cursor.fetchall()})
-    if _too_early(await health.message_times(partner_id)):
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
         return _held_back(kept)
     return kept
 
@@ -1118,7 +1161,7 @@ async def glance(
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
     out["safety"] = bool(kept.get("safety"))
-    if _too_early(await health.message_times(partner_id)):
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
         kept = _held_back(kept)
     opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
     insight = _insight_to_show(kept, opened, await _hidden(partner_id))
@@ -1178,13 +1221,15 @@ async def read(
     ]
     shown.update(await _shown_keep(partner_id, shown, by_id))
     early = _too_early(messages)
-    if early:
+    foreign = await uncovered(partner_id)
+    if early or foreign:
         shown = _held_back(shown)
     return {
         "status": "ready",
         "updating": running(partner_id),
         "current": not changed,
         "early": early,
+        "uncovered": foreign,
         "analysed_at": stored["analysed_at"],
         "result": shown,
         "quotes": _quotes(shown, by_id),
@@ -1432,7 +1477,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     out["heated"], out["safety"] = kept["heated"], kept["safety"]
     if out["safety"]:
         return out
-    if _too_early(await health.message_times(partner_id)):
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
         kept = _held_back(kept)
     cited = {c for point in kept["dates"] for c in point["cites"]}
     cited.update((kept["insight"] or {}).get("cites") or [])
@@ -1626,6 +1671,8 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out["standing"]["left_out"] = bool(standing.get("left_out"))
     # The guess at the bond lives on the partner once filled in, not here.
     out.pop("relationship", None)
+    # Whether it's covered is worked out when asked (uncovered), not read off here.
+    out.pop("uncovered", None)
     return out
 
 

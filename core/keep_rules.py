@@ -246,7 +246,7 @@ def _private(*texts: str) -> bool:
     )
 
 
-def _unreadable(*texts: str) -> bool:
+def unreadable(*texts: str) -> bool:
     """Whether a message has words in a script no list here covers, so that
     what it touches on can't be checked."""
     return any(
@@ -360,7 +360,7 @@ def may_show(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
     words = _apostrophes(point.get("text") or point.get("title") or "")
     cited = [by_id[c] for c in point["cites"] if c in by_id]
     said = [_apostrophes(m["text"]) for m in cited]
-    if _unreadable(*said) or about_health(words, *said) or _LABEL.search(words) or _LINK.search(words):
+    if unreadable(*said) or about_health(words, *said) or _LABEL.search(words) or _LINK.search(words):
         return False
     if _private(words, *said):
         return False
@@ -412,7 +412,7 @@ def sensitive(point: dict[str, Any], by_id: dict[str, Any]) -> bool:
     words = _apostrophes(point.get("text") or point.get("what") or point.get("title") or "")
     cites = [*point["cites"], *(point.get("after") or [])]
     said = [_apostrophes(by_id[c]["text"]) for c in cites if c in by_id]
-    return _unreadable(*said) or about_health(words, *said) or _private(words, *said)
+    return unreadable(*said) or about_health(words, *said) or _private(words, *said)
 
 
 def _teasing(point: dict[str, Any], window: list[dict[str, Any]]) -> bool:

@@ -152,6 +152,15 @@ export function AnalysisState({ partner, analysis }: { partner: PartnerDetail; a
       </div>
     );
   }
+  if (analysis.uncovered && !analysis.safety) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="uncovered">
+        Most of your chat with {partner.name} is in a language Diadi can&apos;t check yet, so it
+        gives no status, insight or next steps. It can check English, Spanish, Portuguese,
+        French, German, Italian and Dutch.
+      </p>
+    );
+  }
   if (analysis.early && !analysis.safety) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="too-early">

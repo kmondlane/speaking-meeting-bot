@@ -889,6 +889,8 @@ export interface ChatAnalysis {
   messages_read?: number | null;
   /** Too few messages to say anything about the two of you yet. */
   early?: boolean;
+  /** Most of the chat is in a language Diadi can't check: held back as when early. */
+  uncovered?: boolean;
   insight?: AnalysisPoint | null;
   focus?: AnalysisPoint | null;
   next_steps: AnalysisPoint[];
