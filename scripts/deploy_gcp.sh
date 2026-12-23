@@ -69,6 +69,7 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   # Same production settings as .github/workflows/deploy-gcp.yml; see
   # docs/diadi-deploy.md for each one.
   ENV_VARS="PORT=7014,DIADI_ENV=production,BOT_API_ENABLED=false,DIADI_COOKIE_SAMESITE=lax,DIADI_TRUSTED_PROXY_HOPS=2"
+  ENV_VARS="${ENV_VARS},DIADI_DELETE_OLD_RECORDINGS=on"
   ENV_VARS="${ENV_VARS},DIADI_MAX_ACTIVE_TALKS=${DIADI_MAX_ACTIVE_TALKS:-10}"
   BACKUP_FLAGS=()
   if [ -n "${DIADI_BACKUP_BUCKET:-}" ] || [ -n "${WAHA_URL:-}" ]; then

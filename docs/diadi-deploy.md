@@ -52,6 +52,11 @@ Set by the deploy (no action needed): `DIADI_ENV=production`,
 `DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
 `DIADI_APP_URL` (the web app's address unless you set your own).
 
+Production's deploy also sets `DIADI_DELETE_OLD_RECORDINGS=on`: deleting an
+account then asks MeetingBaas to delete the recordings of that person's older
+calls too. It can't be undone. Never set it on staging or anywhere running a
+copy of production's database ([diadi-recording.md](diadi-recording.md)).
+
 Secrets in Secret Manager:
 
 | Secret | Required | Without it |

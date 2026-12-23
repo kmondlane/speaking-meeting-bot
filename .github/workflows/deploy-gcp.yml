@@ -76,6 +76,9 @@ jobs:
           # /api to this service, so the cookie is first-party (lax) and two
           # Google front ends sit in front of each request.
           ENV_VARS="DIADI_ENV=production,BOT_API_ENABLED=false,DIADI_COOKIE_SAMESITE=lax,DIADI_TRUSTED_PROXY_HOPS=2"
+          # Deleting an account also deletes older calls' recordings. Production
+          # only: never set it on a copy of this database (docs/diadi-recording.md).
+          ENV_VARS="$ENV_VARS,DIADI_DELETE_OLD_RECORDINGS=on"
           ENV_VARS="$ENV_VARS,DIADI_MAX_ACTIVE_TALKS=${DIADI_MAX_ACTIVE_TALKS:-10}"
           if [ -n "$DIADI_BACKUP_BUCKET" ]; then
             ENV_VARS="$ENV_VARS,DIADI_DB_BACKUP_PATH=/mnt/diadi/diadi.db"

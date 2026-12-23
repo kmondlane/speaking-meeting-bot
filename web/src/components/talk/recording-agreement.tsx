@@ -59,7 +59,7 @@ export function RecordingDeletion() {
   return (
     <p>
       If the person who set up this call deletes it in Diadi, Diadi has MeetingBaas delete them too.
-      Otherwise MeetingBaas deletes them on its own schedule.
+      Deleting their account may do the same. Otherwise MeetingBaas deletes them on its own schedule.
     </p>
   );
 }

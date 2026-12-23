@@ -504,6 +504,11 @@ export interface AccountResponse {
   email_changed?: boolean;
 }
 
+/** What deleting the account would leave at MeetingBaas. */
+export interface AccountRecordingsResponse {
+  not_asked: number;
+}
+
 export interface LinkPreviewResponse {
   email: string;
   kind: "sign_in" | "email_change";

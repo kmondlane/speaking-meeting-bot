@@ -3342,7 +3342,13 @@ async def phone(pw, report: Report) -> None:
         await expect(member.get_by_text(f"Signed in as {PHONE_ALICE}")).to_be_visible(timeout=WAIT)
         row = member.get_by_role("group", name="WhatsApp")
         await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
+        await expect(
+            member.get_by_text("to delete the recordings and transcripts of calls you started")
+        ).to_be_visible(timeout=WAIT)
         await member.get_by_role("button", name="Delete my account").click()
+        await expect(
+            member.get_by_text("Recordings and transcripts of calls you started will be deleted")
+        ).to_be_visible()
         await member.get_by_role("button", name="Delete everything").click()
         await member.wait_for_url("**/hub", timeout=WAIT)
         await expect(member.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible(

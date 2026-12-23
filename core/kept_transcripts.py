@@ -123,6 +123,42 @@ async def already_gone(bot_id: str) -> bool:
     return await cursor.fetchone() is not None
 
 
+async def recordings_of(
+    talk_id: str, bot_id: Optional[str]
+) -> tuple[list[str], list[str]]:
+    """For deleting the account of whoever started a call: the bots whose
+    recordings MeetingBaas is asked to delete, and those it isn't asked for.
+    Confirmed deleted ones are in neither.
+
+    This can't be undone, and staging holds a copy of production's database
+    with the same MeetingBaas key. So a bot with a row is asked for only by the
+    deployment that made it, and one without a row (an older call) only where
+    DIADI_DELETE_OLD_RECORDINGS=on, which only production sets. One already
+    being asked for stays asked for.
+    """
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT bot_id, made_by FROM call_recordings WHERE talk_id = ? OR bot_id = ?",
+        (talk_id, bot_id),
+    )
+    made_by = {row["bot_id"]: row["made_by"] for row in await cursor.fetchall()}
+    if bot_id:
+        made_by.setdefault(bot_id, None)
+    old_too = os.getenv("DIADI_DELETE_OLD_RECORDINGS", "").strip().lower() == "on"
+    ask: list[str] = []
+    left: list[str] = []
+    for bot, maker in made_by.items():
+        if await already_gone(bot):
+            continue
+        cursor = await db.execute(
+            "SELECT 1 FROM recording_deletions WHERE bot_id = ?", (bot,)
+        )
+        waiting = await cursor.fetchone() is not None
+        mine = old_too if maker is None else maker == deployment()
+        (ask if waiting or mine else left).append(bot)
+    return ask, left
+
+
 def open_transcript(blob: Optional[bytes]) -> Optional[list[dict[str, str]]]:
     fernet = chat_store._fernet()
     if not blob or fernet is None:
