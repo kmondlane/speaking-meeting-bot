@@ -15,6 +15,7 @@ import {
 import type { GoalItem, GoalProposal, PartnerDetail } from "@/lib/api/types";
 import { PersonPicture } from "@/components/partners";
 import { AddGoal } from "@/components/goals/add-goal";
+import { GrowthSteps } from "@/components/partners/dashboard";
 import { usePartnerAnalysis } from "@/components/partners/analysis";
 import { WRITE_ABOUT_KEY, firstNameOf, writePath } from "@/components/write/suggestions";
 
@@ -281,8 +282,8 @@ const IN_A_CALL: ReadonlySet<GoalItem["stage"]> = new Set<GoalItem["stage"]>(["a
 
 /**
  * On someone's page, always: the goals you kept with them, the ones in a call
- * you're planning together, one Diadi proposes when you have none open, and
- * "Add goal" to keep one of your own. It never disappears for want of a goal:
+ * you're planning together, one Diadi proposes when you have none open, the
+ * growth path folded under them, and "Add goal" to keep one of your own. It never disappears for want of a goal:
  * with none, it says so and offers to add one.
  *
  * Fetched again with everyone's statuses (hooks/use-people-changes.ts), so a
@@ -377,6 +378,15 @@ export function PartnerGoals({ partner }: { partner: PartnerDetail }) {
       )}
 
       {proposal && <GoalProposalCard proposal={proposal} />}
+
+      {/* The growth path belongs to the goals. It waits for them, so that a
+          goal shown above is never repeated as a step. */}
+      {data && (
+        <GrowthSteps
+          partner={partner}
+          shown={[...saved, ...planned, ...(proposal ? [proposal] : [])].map((g) => g.goal)}
+        />
+      )}
 
       {none && !adding && (
         <p className="flex items-start gap-1.5 text-sm text-muted-foreground" data-testid="partner-goals-none">

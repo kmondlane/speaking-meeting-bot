@@ -17,17 +17,20 @@ export const START_ACTIONS = [
 ] as const;
 
 interface StartMenuProps {
-  /** Where the two choices open: beside the thin rail, or above the phone's bar. */
-  side: "right" | "top";
+  /** Where the two choices open: beside the thin rail, above the phone's bar,
+   * or under the button in Home's header. */
+  side: "right" | "top" | "below";
+  /** The button's name, where the page already has another of these. */
+  label?: string;
   className?: string;
 }
 
 /**
- * One button for both, where there isn't room for two: the phone's bottom bar
- * and the thin rail. It opens the two choices; Escape, a click elsewhere or
+ * One button for both, where there isn't room for two: the phone's bottom bar,
+ * the thin rail and Home's header. It opens the two choices; Escape, a click elsewhere or
  * tabbing past them closes it.
  */
-export function StartMenu({ side, className }: StartMenuProps) {
+export function StartMenu({ side, label = "New message or call", className }: StartMenuProps) {
   const pathname = usePathname();
   const id = React.useId();
   const root = React.useRef<HTMLDivElement>(null);
@@ -84,18 +87,20 @@ export function StartMenu({ side, className }: StartMenuProps) {
         onClick={toggle}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-label="New message or call"
-        data-tip={open ? undefined : "New message or call"}
+        aria-label={label}
+        data-tip={open || side === "below" ? undefined : label}
         className={cn(
           "group flex flex-col items-center gap-0.5 rounded-2xl text-xs font-semibold text-foreground",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card",
-          side === "right" && "rounded-full",
+          side !== "top" && "rounded-full",
         )}
       >
         <span
           className={cn(
             "flex items-center justify-center rounded-full bg-secondary text-secondary-foreground transition-colors group-hover:bg-secondary/90",
-            side === "right" ? "h-11 w-11" : "h-12 w-12 shadow-elevated",
+            side === "right" && "h-11 w-11",
+            side === "top" && "h-12 w-12 shadow-elevated",
+            side === "below" && "h-12 w-12 shadow-sm",
           )}
         >
           <Plus
@@ -115,9 +120,10 @@ export function StartMenu({ side, className }: StartMenuProps) {
           className={cn(
             "z-50 w-64 rounded-3xl border border-border/60 bg-card p-2 text-card-foreground shadow-elevated",
             "animate-in fade-in-0 duration-150 motion-reduce:animate-none",
-            side === "right"
-              ? "fixed slide-in-from-left-1"
-              : "absolute bottom-full left-1/2 mb-3 -translate-x-1/2",
+            side === "right" && "fixed slide-in-from-left-1",
+            side === "top" && "absolute bottom-full left-1/2 mb-3 -translate-x-1/2",
+            // Its button stands one in from the right edge, by the avatar.
+            side === "below" && "absolute -right-14 top-full mt-3",
           )}
         >
           {START_ACTIONS.map(({ href, icon: Icon, label, hint }) => (

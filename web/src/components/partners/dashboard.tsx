@@ -3,17 +3,18 @@
 import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, Compass, Loader2, MessageCircle, RefreshCw } from "lucide-react";
+import { ArrowRight, CalendarClock, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError, parseError, syncChatHistory } from "@/lib/api";
 import type { ChatAnalysis, PartnerDetail, PartnerTalk } from "@/lib/api/types";
+import { Fold } from "@/components/ui/fold";
 import { OnlyYou, usePartnerAnalysis } from "./analysis";
-import { lastContact, since, usePartnerHistory } from "./profile";
+import { since, usePartnerHistory } from "./profile";
 
 /**
- * The partner profile as a dashboard: what used to sit one or two taps away
+ * Parts of the partner profile: what used to sit one or two taps away
  * (growth path, chat history, the next talk's preparation) shows here in
- * short, each panel opening onto its full page. Everything is read
+ * short, each opening onto its full page. Everything is read
  * from the app's own APIs; health stays in words, and anything made from
  * your chat comes from the analysis endpoint, which answers only the person
  * who brought the chat in.
@@ -29,7 +30,11 @@ function longDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** A dashboard card: a small heading, its summary, and the way to the full page. */
+/** The way from a card or a fold to the full page. */
+const MORE =
+  "inline-flex min-h-11 items-center gap-1 self-start text-sm font-bold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+/** A card: a small heading, its summary, and the way to the full page. */
 function Panel({
   id,
   title,
@@ -58,24 +63,13 @@ function Panel({
       {more && (
         <Link
           href={more.href}
-          className="-mb-2 mt-3 inline-flex min-h-11 items-center gap-1 self-start text-sm font-bold text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn("-mb-2 mt-3", MORE)}
         >
           {more.label}
           <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </Link>
       )}
     </section>
-  );
-}
-
-/** A panel's place while its answer is on the way, so the page doesn't jump. */
-function PanelLoading({ label }: { label: string }) {
-  return (
-    <div
-      role="status"
-      aria-label={label}
-      className="h-48 animate-pulse rounded-[1.5rem] bg-muted motion-reduce:animate-none"
-    />
   );
 }
 
@@ -109,71 +103,6 @@ function firstNameOf(name: string): string {
   return name.trim().split(/\s+/)[0] || name;
 }
 
-/** Counts at a glance, each from the partner or chat history APIs. */
-export function AtAGlance({ partner }: { partner: PartnerDetail }) {
-  const historyQuery = usePartnerHistory(partner);
-  const history = historyQuery.data;
-  const openFollowUps = partner.talks.reduce((sum, t) => sum + t.open_follow_ups, 0);
-  const contact = lastContact(partner.last_talk_at, history?.latest_at);
-  const items: { label: string; value: string; note?: string }[] = [
-    {
-      label: "Last contact",
-      value: contact ? since(contact.at) : historyQuery.isLoading ? "…" : "None yet",
-      note: contact?.by,
-    },
-    {
-      label: "To follow up",
-      value: String(openFollowUps),
-      note: partner.unread_follow_ups > 0 ? `${partner.unread_follow_ups} new` : undefined,
-    },
-  ];
-  items.push({ label: "Calls together", value: String(partner.talk_count) });
-  if (history?.enabled && history.messages > 0) {
-    items.push({ label: "WhatsApp messages", value: history.messages.toLocaleString() });
-  }
-  // Hold the fourth tile's place while the chat history is on its way.
-  const waiting = historyQuery.isLoading;
-  const four = items.length === 4 || waiting;
-  return (
-    <section aria-labelledby="glance-heading">
-      <h2 id="glance-heading" className="sr-only">
-        At a glance
-      </h2>
-      {/* The laptop's right column is narrow until the screen is wide:
-          two tiles a row there, as on a phone. */}
-      <dl
-        className={cn(
-          "grid grid-cols-2 gap-3",
-          four ? "sm:grid-cols-4 lg:grid-cols-2" : "sm:grid-cols-3",
-        )}
-      >
-        {items.map((item) => (
-          <div key={item.label} className="min-w-0 rounded-[1.25rem] bg-card p-4 shadow-sm">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{item.label}</dt>
-            <dd
-              className="mt-1 font-serif text-xl font-semibold leading-tight [overflow-wrap:anywhere]"
-              data-testid={`glance-${item.label}`}
-            >
-              {item.value}
-              {item.note && (
-                <span className="ml-2 whitespace-nowrap font-sans text-sm font-semibold text-secondary">
-                  {item.note}
-                </span>
-              )}
-            </dd>
-          </div>
-        ))}
-        {waiting && (
-          <div
-            aria-hidden="true"
-            className="min-h-[5.25rem] animate-pulse rounded-[1.25rem] bg-muted motion-reduce:animate-none"
-          />
-        )}
-      </dl>
-    </section>
-  );
-}
-
 /** The next talk not yet held, with its preparation (and tone check) one tap away. */
 export function ComingUpPanel({ partner }: { partner: PartnerDetail }) {
   const next = [...partner.talks]
@@ -188,7 +117,10 @@ export function ComingUpPanel({ partner }: { partner: PartnerDetail }) {
       icon={<CalendarClock className="h-4 w-4" aria-hidden="true" />}
       more={{ href: open, label: "Open the call" }}
     >
-      <p className="font-serif text-lg font-semibold leading-snug">{next.goal || next.title}</p>
+      {/* Its goal is listed with the goals above; don't say it twice. */}
+      <p className="font-serif text-lg font-semibold leading-snug">
+        {next.title || `A call with ${firstNameOf(partner.name)}`}
+      </p>
       <p className="text-sm text-muted-foreground">{upcomingLine(next, partner.name)}</p>
       <Link
         href={`${open}/prepare`}
@@ -212,36 +144,41 @@ function upcomingLine(talk: PartnerTalk, name: string): string {
   return `Not sent yet · set up ${dayOf(talk.created_at)}`;
 }
 
-/** The growth path in short: the focus and the first steps. Yours alone. */
-export function GrowthPanel({ partner }: { partner: PartnerDetail }) {
+/** How two goals are told apart: the words, not the spacing or the case. */
+function same(goal: string): string {
+  return goal.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * The growth path in short, folded under the goals: the focus and the first
+ * steps. A step whose goal is already shown above (`shown`) isn't said again.
+ * Yours alone.
+ */
+export function GrowthSteps({ partner, shown }: { partner: PartnerDetail; shown: string[] }) {
   const query = usePartnerAnalysis(partner);
   const analysis = query.data;
-  if (query.isLoading) return <PanelLoading label="Loading the growth path" />;
   if (!analysis && failed(query.error)) {
-    return (
-      <Panel id="growth-heading" title="Growth path" icon={<Compass className="h-4 w-4" aria-hidden="true" />}>
-        <PanelError what="the growth path" onRetry={() => query.refetch()} retrying={query.isFetching} />
-      </Panel>
-    );
+    return <PanelError what="the growth path" onRetry={() => query.refetch()} retrying={query.isFetching} />;
   }
   if (analysis?.status !== "ready") return null;
-  const steps = analysis.next_steps.filter((s) => s.title).slice(0, 2);
-  if (!analysis.focus && steps.length === 0 && !analysis.proposed_goal) return null;
-  const more = analysis.next_steps.length + (analysis.proposed_goal ? 1 : 0);
+  if (!analysis.focus && analysis.next_steps.length === 0 && !analysis.proposed_goal) return null;
+  const taken = new Set(shown.map(same));
+  const isNew = (goal?: string | null) => !goal || !taken.has(same(goal));
+  const steps = analysis.next_steps.filter((s) => s.title && isNew(s.goal)).slice(0, 2);
+  const proposed = analysis.proposed_goal?.goal;
   return (
-    <Panel
-      id="growth-heading"
+    <Fold
+      headingId="growth-heading"
       title="Growth path"
-      icon={<Compass className="h-4 w-4" aria-hidden="true" />}
-      more={{ href: `/partners/${partner.id}/growth`, label: more > 0 ? "Steps and sources" : "See it all" }}
+      level="h3"
+      summary={analysis.focus?.title ?? "Steps from your chat"}
+      bodyClassName="space-y-3 rounded-[1.5rem] bg-card p-5 shadow-sm"
     >
       {analysis.focus && (
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Focus for now</p>
           <p className="mt-1 font-serif text-lg font-semibold leading-snug">{analysis.focus.title}</p>
-          {analysis.focus.text && (
-            <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{analysis.focus.text}</p>
-          )}
+          {analysis.focus.text && <p className="mt-1 text-sm text-muted-foreground">{analysis.focus.text}</p>}
         </div>
       )}
       {steps.length > 0 && (
@@ -257,13 +194,17 @@ export function GrowthPanel({ partner }: { partner: PartnerDetail }) {
           </ol>
         </div>
       )}
-      {!analysis.focus && steps.length === 0 && analysis.proposed_goal?.goal && (
+      {!analysis.focus && steps.length === 0 && proposed && isNew(proposed) && (
         <p className="text-sm">
-          A goal for you two: <span className="font-semibold">{analysis.proposed_goal.goal}</span>
+          A goal for you two: <span className="font-semibold">{proposed}</span>
         </p>
       )}
       <OnlyYou name={partner.name} analysis={analysis} />
-    </Panel>
+      <Link href={`/partners/${partner.id}/growth`} className={MORE}>
+        Steps and sources
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
+    </Fold>
   );
 }
 
@@ -303,26 +244,30 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
     wasReading.current = reading;
   }, [reading, partner.id, queryClient]);
   if (partner.source === "talk") return null;
-  if (historyQuery.isLoading) return <PanelLoading label="Loading your WhatsApp history" />;
+  if (historyQuery.isLoading) return <Fold headingId="chat-heading" title="WhatsApp history" summary="Loading…" />;
   if (!history && failed(historyQuery.error)) {
     return (
-      <Panel id="chat-heading" title="WhatsApp history" icon={<MessageCircle className="h-4 w-4" aria-hidden="true" />}>
+      <Fold headingId="chat-heading" title="WhatsApp history" summary="Couldn't load" attention>
         <PanelError
           what="your WhatsApp history"
           onRetry={() => historyQuery.refetch()}
           retrying={historyQuery.isFetching}
         />
-      </Panel>
+      </Fold>
     );
   }
   if (!history || !history.enabled) return null;
   const counts = analysis?.status === "ready" ? analysis.counts : null;
+  const stopped = history.status === "failed";
+  const kept = `${history.messages.toLocaleString()} ${history.messages === 1 ? "message" : "messages"} kept`;
   return (
-    <Panel
-      id="chat-heading"
+    <Fold
+      headingId="chat-heading"
       title="WhatsApp history"
-      icon={<MessageCircle className="h-4 w-4" aria-hidden="true" />}
-      more={{ href: `/partners/${partner.id}/history`, label: "Chat history and exports" }}
+      summary={stopped ? `The last sync didn't work · ${kept}` : kept}
+      // A chat that stopped syncing is not left folded away.
+      attention={stopped || sync.isError}
+      bodyClassName="space-y-3 rounded-[1.5rem] bg-card p-5 shadow-sm"
     >
       {history.messages > 0 ? (
         <>
@@ -386,7 +331,14 @@ export function ChatPanel({ partner }: { partner: PartnerDetail }) {
           {parseError(sync.error).message}
         </p>
       )}
-    </Panel>
+      <Link
+        href={`/partners/${partner.id}/history`}
+        className={MORE}
+      >
+        Chat history and exports
+        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
+    </Fold>
   );
 }
 
