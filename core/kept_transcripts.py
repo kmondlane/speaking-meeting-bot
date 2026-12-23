@@ -13,6 +13,7 @@ For each row:
   (core/recording_deletion.py, which asks until it is confirmed). With no
   transcript to copy it is asked after NOTHING_LIMIT; when copying keeps
   failing, after FAILING_LIMIT, because the sound was promised not to be kept.
+  Both also need ENOUGH_TRIES.
 - When the days are up, the copy here is deleted and MeetingBaas is asked.
 
 Staging shares production's MeetingBaas account and runs on a copy of its
@@ -38,6 +39,13 @@ from core.diadi_env import deployment
 
 NOTHING_LIMIT = timedelta(hours=24)
 FAILING_LIMIT = timedelta(days=7)
+# Nothing is tried while the server is asleep, so the time alone isn't enough
+# to give up on what may be the only copy. Counted from NOTHING_LIMIT on: looks
+# during the call and soon after couldn't have found it.
+ENOUGH_TRIES = 5
+# Between those, when MeetingBaas answers that there is nothing: people read
+# "after about a day" (core/recording_choice.py).
+NOTHING_WAIT = timedelta(minutes=10)
 # The database is copied to lasting storage every minute or so (core/db_backup.py):
 # the only other copy of a transcript isn't deleted before that has happened.
 SETTLE = timedelta(minutes=5)
@@ -239,7 +247,7 @@ async def _copy(bot_id: str) -> str:
     db = get_db()
     # No row any more (the call was deleted meanwhile) means nothing is stored.
     await db.execute(
-        "UPDATE call_recordings SET transcript = ?, copied_at = ? "
+        "UPDATE call_recordings SET transcript = ?, copied_at = ?, tries = 0 "
         "WHERE bot_id = ? AND talk_id IS NOT NULL",
         (
             chat_store._fernet().encrypt(json.dumps(lines).encode()),
@@ -287,6 +295,16 @@ async def _advance(row: Any) -> None:
             await _ask_to_delete(bot_id)
         return await _next(bot_id, expires)
     age = now - datetime.fromisoformat(row["created_at"])
+    # Without the key nothing can be asked for, so that isn't a try.
+    counts = age >= NOTHING_LIMIT and bool(os.getenv("MEETING_BAAS_API_KEY"))
+    tries = row["tries"] + counts
+    await get_db().execute(
+        "UPDATE call_recordings SET tries = ? WHERE bot_id = ?", (tries, bot_id)
+    )
+
+    def may_wait(limit: timedelta) -> bool:
+        return age < limit or tries < ENOUGH_TRIES
+
     wait = min(max(age / 10, SHORTEST_WAIT), LONGEST_WAIT)
     later = (now + wait).isoformat()
     if expires:
@@ -296,9 +314,15 @@ async def _advance(row: Any) -> None:
         if outcome == COPIED:
             settled = (_now() + SETTLE).isoformat()
             return await _next(bot_id, settled if transcript_only else expires)
-        if age < (NOTHING_LIMIT if outcome == NOTHING else FAILING_LIMIT):
+        if may_wait(NOTHING_LIMIT if outcome == NOTHING else FAILING_LIMIT):
+            if outcome == NOTHING and age >= NOTHING_LIMIT:
+                later = min(later, (now + NOTHING_WAIT).isoformat())
             return await _next(bot_id, later)
-    elif transcript_only and open_transcript(row["transcript"]) is None and age < FAILING_LIMIT:
+    elif (
+        transcript_only
+        and open_transcript(row["transcript"]) is None
+        and may_wait(FAILING_LIMIT)
+    ):
         # It doesn't read back: MeetingBaas's copy may be the only one.
         return await _next(bot_id, later)
     if transcript_only:
