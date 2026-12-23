@@ -116,9 +116,9 @@ async def already_gone(bot_id: str) -> bool:
 async def recordings_of(
     talk_id: str, bot_id: Optional[str]
 ) -> tuple[list[str], list[str]]:
-    """For deleting the account of whoever started a call: the bots whose
-    recordings MeetingBaas is asked to delete, and those it isn't asked for.
-    Confirmed deleted ones are in neither.
+    """For deleting a call, or the account of whoever started it: the bots
+    whose recordings MeetingBaas is asked to delete, and those it isn't asked
+    for. Confirmed deleted ones are in neither.
 
     Only this deployment's own are asked for, by the one rule in
     core/recording_deletion.py.

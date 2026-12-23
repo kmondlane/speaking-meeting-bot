@@ -2,6 +2,7 @@
 it, Diadi's copy of the transcript, and deleting what was kept only for a
 while. MeetingBaas is always a stand-in."""
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -11,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 from loguru import logger
 
 from app.diadi_models import Participant, RecordingChoice
+from app.services import talk_service
 from core import database, kept_transcripts, recording_choice, recording_deletion
 from scripts import meetingbaas_api
 
@@ -152,6 +154,33 @@ async def _start(browser, talk):
         json={},
         headers={"x-meeting-baas-api-key": "test-api-key"},
     )
+
+
+# --- one bot for each call ---
+
+
+@pytest.mark.asyncio
+async def test_two_starts_at_once_send_one_bot(app, create_bot):
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = await _set_up(alice)
+        await _agree_both(alice, bob, talk)
+        answers = await asyncio.gather(_start(alice, talk), _start(alice, talk))
+    assert sorted(a.status_code for a in answers) == [200, 400]
+    (refused,) = [a for a in answers if a.status_code == 400]
+    assert refused.json()["detail"] == talk_service.ALREADY_STARTING
+    create_bot.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [None, RuntimeError("out of reach")])
+async def test_a_failed_start_can_be_tried_again(app, create_bot, failure):
+    create_bot.side_effect = [failure, BOT]
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = await _set_up(alice)
+        await _agree_both(alice, bob, talk)
+        assert (await _start(alice, talk)).status_code == 500
+        again = await _start(alice, talk)
+    assert again.status_code == 200, again.text
 
 
 # --- what is never touched ---

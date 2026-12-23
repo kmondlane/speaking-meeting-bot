@@ -82,7 +82,9 @@ RECORDING_CHANGED = (
     "What this call records has changed, or this page is old. Reload it, read "
     "what's kept and agree again"
 )
-# Calls being started: their recording choice can no longer change.
+ALREADY_STARTING = "This call is already starting. Give it a moment"
+# Calls being started: no second start, and their recording choice can no
+# longer change.
 _STARTING: set = set()
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 
@@ -505,24 +507,28 @@ class TalkService:
             ValueError: If talk not found or not ready.
             RuntimeError: If bot creation fails.
         """
-        talk = await store_get_talk_async(talk_id)
-        if not talk:
-            raise ValueError("Call not found")
-        if talk.status != TalkStatus.READY:
-            raise ValueError(
-                f"Call not ready to start (current status: {talk.status.value})"
-            )
-        if talk.platform == Platform.DIADI:
-            raise ValueError("Diadi platform is coming soon")
-        if not all(
-            recording_choice.agreed(talk.recording, p) for p in talk.participants
-        ):
-            raise ValueError(RECORDING_NOT_AGREED)
-
-        meeting_url = meeting_url or talk.meeting_url
-        meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
+        # Each start sends a bot, so one at a time. Taken before the call is
+        # read, with no await between the check and the add.
+        if talk_id in _STARTING:
+            raise ValueError(ALREADY_STARTING)
         _STARTING.add(talk_id)
         try:
+            talk = await store_get_talk_async(talk_id)
+            if not talk:
+                raise ValueError("Call not found")
+            if talk.status != TalkStatus.READY:
+                raise ValueError(
+                    f"Call not ready to start (current status: {talk.status.value})"
+                )
+            if talk.platform == Platform.DIADI:
+                raise ValueError("Diadi platform is coming soon")
+            if not all(
+                recording_choice.agreed(talk.recording, p) for p in talk.participants
+            ):
+                raise ValueError(RECORDING_NOT_AGREED)
+
+            meeting_url = meeting_url or talk.meeting_url
+            meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
             return await self._send_bot(talk, meeting_url, api_key, client_request)
         finally:
             _STARTING.discard(talk_id)
