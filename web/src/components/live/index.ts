@@ -5,11 +5,7 @@
  * including real-time indicators and overlays.
  */
 
-export {
-  TalkBalance,
-  TalkBalanceCompact,
-  TalkBalanceVertical,
-} from './talk-balance';
+export { TalkBalance } from './talk-balance';
 
 export {
   AIStatusIndicator,

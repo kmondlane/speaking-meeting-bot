@@ -1058,7 +1058,11 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             alice.get_by_role("status", name=re.compile(r"Diadi speaking", re.I))
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("70%").first).to_be_visible()
+        # The balance is in words, for the eye and for a screen reader.
+        bar = alice.get_by_role("progressbar", name="Talk balance").first
+        await expect(bar).to_have_attribute("aria-valuetext", "Uneven", timeout=WAIT)
+        await expect(alice.get_by_text("Uneven", exact=True).first).to_be_visible()
+        await expect(alice.get_by_text(re.compile(r"\d%"))).to_have_count(0)
         await _midshot(alice, walk, "live-room")
         # Speaking timer from the same durations.
         await expect(alice.get_by_test_id("speaking-timer")).to_contain_text("0:42 speaking", timeout=WAIT)
