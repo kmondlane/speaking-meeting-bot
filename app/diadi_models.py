@@ -598,6 +598,13 @@ class ConsentRequest(BaseModel):
         max_length=64,
         description="The key of the recording terms they read (recording_terms.key)",
     )
+    remember: bool = Field(
+        False,
+        description=(
+            "Whether the invitee also chose 'Remember our calls' for this call. "
+            "Optional; false changes nothing"
+        ),
+    )
 
 
 class RecordingAgreementRequest(BaseModel):
@@ -611,6 +618,13 @@ class RecordingAgreementRequest(BaseModel):
         None,
         max_length=64,
         description="The key of the recording terms you read (recording_terms.key)",
+    )
+    remember: bool = Field(
+        False,
+        description=(
+            "Whether you also chose 'Remember our calls' for this call. "
+            "Optional; false changes nothing"
+        ),
     )
 
 

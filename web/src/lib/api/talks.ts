@@ -50,10 +50,11 @@ export function agreeToRecording(
   talkId: string,
   inviteToken?: string,
   agreedTo?: string,
+  remember?: boolean,
 ): Promise<void> {
   return apiRequest<void>(talkPath(talkId, "/recording-agreement"), {
     method: "POST",
-    body: { agreed: true, invite_token: inviteToken, agreed_to: agreedTo },
+    body: { agreed: true, invite_token: inviteToken, agreed_to: agreedTo, remember },
   });
 }
 

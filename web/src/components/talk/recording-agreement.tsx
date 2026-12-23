@@ -64,18 +64,42 @@ export function RecordingDeletion() {
   );
 }
 
-/** The box you tick yourself: it never starts ticked. */
-export function RecordingCheckbox({
-  checked,
-  onChange,
-  disabled,
-  describedBy,
-}: {
+interface TickBoxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   describedBy?: string;
-}) {
+}
+
+/** The box you tick yourself: it never starts ticked. */
+export function RecordingCheckbox(props: TickBoxProps) {
+  return (
+    <TickBox {...props}>
+      I agree that this call is recorded and transcribed. If anyone else will join, I&apos;ll tell them
+      first.
+    </TickBox>
+  );
+}
+
+/** "Remember our calls": a choice of its own, never needed for the recording one. */
+export function RememberCheckbox(props: TickBoxProps) {
+  return (
+    <TickBox {...props}>
+      <span className="font-medium">Remember our calls (optional)</span>
+      <span className="block text-muted-foreground">
+        Diadi counts this call towards how things are going between you, only if you both tick it.
+      </span>
+    </TickBox>
+  );
+}
+
+function TickBox({
+  checked,
+  onChange,
+  disabled,
+  describedBy,
+  children,
+}: TickBoxProps & { children: React.ReactNode }) {
   const id = React.useId();
   return (
     // The real checkbox is a 44x44 tap target laid, unseen, over the 20px box drawn beside it.
@@ -99,8 +123,7 @@ export function RecordingCheckbox({
         {checked && <Check className="h-3.5 w-3.5" strokeWidth={3} />}
       </span>
       <label htmlFor={id} className="cursor-pointer text-sm">
-        I agree that this call is recorded and transcribed. If anyone else will join, I&apos;ll tell them
-        first.
+        {children}
       </label>
     </div>
   );
@@ -109,6 +132,7 @@ export function RecordingCheckbox({
 /**
  * One person's agreement to the recording, before the call can start: the
  * person who set the call up, or a partner who accepted before Diadi asked.
+ * "Remember our calls" is asked beside it, and shown as it stands once on.
  */
 export function RecordingAgreement({
   talkId,
@@ -116,10 +140,13 @@ export function RecordingAgreement({
   agreed,
   onAgreed,
   terms,
+  remembered = false,
 }: {
   talkId: string;
   inviteToken?: string;
   agreed: boolean;
+  /** "Remember our calls" is already on for your side of this call. */
+  remembered?: boolean;
   /** Called after agreeing, and when what was read may be out of date. */
   onAgreed: () => void;
   terms?: RecordingTerms | null;
@@ -128,12 +155,21 @@ export function RecordingAgreement({
   const key = terms?.key ?? "";
   const [tickedFor, setTickedFor] = React.useState<string | null>(null);
   const ticked = tickedFor === key;
+  const [remember, setRemember] = React.useState(false);
   const agree = useMutation({
-    mutationFn: (read: string) => agreeToRecording(talkId, inviteToken, read || undefined),
+    mutationFn: (read: string) =>
+      agreeToRecording(talkId, inviteToken, read || undefined, remember),
     onSuccess: onAgreed,
     onError: onAgreed,
   });
   const done = agreed || (agree.isSuccess && agree.variables === key);
+  const rememberOn = remembered || (agree.isSuccess && remember);
+  const rememberLine = (
+    <p className="text-sm" data-testid="remember-on">
+      &ldquo;Remember our calls&rdquo; is on for you. This call counts towards how things are going
+      between you only if you both choose it.
+    </p>
+  );
 
   return (
     <section
@@ -143,10 +179,13 @@ export function RecordingAgreement({
     >
       {terms ? <RecordingTermsFacts terms={terms} /> : <RecordingFacts />}
       {done ? (
-        <p className="flex items-center gap-2 text-sm" role="status">
-          <Check className="h-4 w-4 text-status-active" aria-hidden="true" />
-          You&apos;ve agreed to this.
-        </p>
+        <>
+          <p className="flex items-center gap-2 text-sm" role="status">
+            <Check className="h-4 w-4 text-status-active" aria-hidden="true" />
+            You&apos;ve agreed to this.
+          </p>
+          {rememberOn && rememberLine}
+        </>
       ) : (
         <>
           <RecordingCheckbox
@@ -154,6 +193,11 @@ export function RecordingAgreement({
             onChange={(checked) => setTickedFor(checked ? key : null)}
             disabled={agree.isPending}
           />
+          {remembered ? (
+            rememberLine
+          ) : (
+            <RememberCheckbox checked={remember} onChange={setRemember} disabled={agree.isPending} />
+          )}
           <Button
             type="button"
             variant="outline"

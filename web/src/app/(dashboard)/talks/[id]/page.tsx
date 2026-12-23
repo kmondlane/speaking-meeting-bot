@@ -228,6 +228,7 @@ function PreTalkView({
   const agreed = (yours: boolean) =>
     talk.participants.some((p) => (p.role === yourRole) === yours && p.recordingAgreed);
   const youAgreed = agreed(true);
+  const youRemember = talk.rememberedBy?.includes(yourRole);
   const readinessItems = createReadinessItems(
     partner.name,
     partner.hasConsented,
@@ -273,7 +274,7 @@ function PreTalkView({
         <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
         {steps && <h2 className={stepClass}>1. Agree to the recording</h2>}
         {!youAgreed && (
-          <RecordingAgreement key="agree" talkId={talk.id} agreed={false} onAgreed={onAgreed} terms={terms} />
+          <RecordingAgreement key="agree" talkId={talk.id} agreed={false} remembered={youRemember} onAgreed={onAgreed} terms={terms} />
         )}
         {steps && <h2 className={stepClass}>2. Send the invite</h2>}
         {!partner.hasConsented && links}
@@ -297,7 +298,7 @@ function PreTalkView({
         />
         {partner.hasConsented && links}
         {youAgreed && (
-          <RecordingAgreement talkId={talk.id} agreed onAgreed={onAgreed} terms={terms} />
+          <RecordingAgreement talkId={talk.id} agreed remembered={youRemember} onAgreed={onAgreed} terms={terms} />
         )}
         </div>
 
