@@ -483,6 +483,14 @@ class TestTalkLifecycle:
         assert "bot_id" not in data
         assert "client_id" not in data
         assert "event_url" in data
+        # Only whoever made the bot may delete its recording.
+        from core.database import get_db
+        from core.diadi_env import deployment
+
+        cursor = await get_db().execute("SELECT bot_id, made_by FROM bots_made")
+        assert [tuple(r) for r in await cursor.fetchall()] == [
+            ("mock-bot-id", deployment())
+        ]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

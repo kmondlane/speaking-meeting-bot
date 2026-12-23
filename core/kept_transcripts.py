@@ -27,7 +27,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import platform
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -35,6 +34,7 @@ from loguru import logger
 
 from core import chat_store, recording_deletion
 from core.database import get_db
+from core.diadi_env import deployment
 
 NOTHING_LIMIT = timedelta(hours=24)
 FAILING_LIMIT = timedelta(days=7)
@@ -52,16 +52,6 @@ _loop_task: Optional[asyncio.Task] = None
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def deployment() -> str:
-    """Which running Diadi this is. Cloud Run sets K_SERVICE, which differs
-    between production and staging and stays the same across deploys."""
-    return (
-        os.getenv("DIADI_DEPLOYMENT")
-        or os.getenv("K_SERVICE")
-        or f"local:{platform.node()}"
-    )
 
 
 def available() -> bool:
@@ -130,32 +120,22 @@ async def recordings_of(
     recordings MeetingBaas is asked to delete, and those it isn't asked for.
     Confirmed deleted ones are in neither.
 
-    This can't be undone, and staging holds a copy of production's database
-    with the same MeetingBaas key. So a bot with a row is asked for only by the
-    deployment that made it, and one without a row (an older call) only where
-    DIADI_DELETE_OLD_RECORDINGS=on, which only production sets. One already
-    being asked for stays asked for.
+    Only this deployment's own are asked for, by the one rule in
+    core/recording_deletion.py.
     """
     db = get_db()
     cursor = await db.execute(
-        "SELECT bot_id, made_by FROM call_recordings WHERE talk_id = ? OR bot_id = ?",
-        (talk_id, bot_id),
+        "SELECT bot_id FROM call_recordings WHERE talk_id = ?", (talk_id,)
     )
-    made_by = {row["bot_id"]: row["made_by"] for row in await cursor.fetchall()}
+    bots = {row["bot_id"] for row in await cursor.fetchall()}
     if bot_id:
-        made_by.setdefault(bot_id, None)
-    old_too = os.getenv("DIADI_DELETE_OLD_RECORDINGS", "").strip().lower() == "on"
+        bots.add(bot_id)
     ask: list[str] = []
     left: list[str] = []
-    for bot, maker in made_by.items():
-        if await already_gone(bot):
-            continue
-        cursor = await db.execute(
-            "SELECT 1 FROM recording_deletions WHERE bot_id = ?", (bot,)
-        )
-        waiting = await cursor.fetchone() is not None
-        mine = old_too if maker is None else maker == deployment()
-        (ask if waiting or mine else left).append(bot)
+    for bot in sorted(bots):
+        if not await already_gone(bot):
+            mine = await recording_deletion.may_ask_for(bot)
+            (ask if mine else left).append(bot)
     return ask, left
 
 
