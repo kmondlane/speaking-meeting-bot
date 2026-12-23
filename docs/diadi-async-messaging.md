@@ -93,8 +93,8 @@ Follow-ups on agreements, from Dec 12:
   thread itself; help with wording is on the Write screen (below).
 - Diadi does not read notes for the health status.
 - With no transcript there is no model call: the summary states only who,
-  how long and the goal, and lists nothing agreed (also when the model
-  fails). Summaries stored before Dec 23 were written from the call's details
+  the goal and, when both were heard speaking, how long from the first words,
+  and lists nothing agreed (also when the model fails). Summaries stored before Dec 23 were written from the call's details
   alone, so their wording, agreements and action items weren't said by
   anyone; any summary with agreements or action items dated before then is
   one of them.

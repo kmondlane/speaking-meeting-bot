@@ -5,7 +5,7 @@ model writes it. Either person can write down what they agreed.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,6 +14,13 @@ from fastapi.testclient import TestClient
 
 from app.services.summary_service import SummaryService
 from app.services.talk_service import _minutes_run
+from core.talk_store import (
+    end_talk_after_call_ended,
+    get_balance_snapshot,
+    get_talk_async,
+    record_meeting_speakers,
+    record_speaker_durations,
+)
 from tests.test_diadi_flow import MEETING_URL, _create_talk, client  # noqa: F401
 
 PEOPLE = [{"id": "a", "name": "Alice"}, {"id": "b", "name": "Bob"}]
@@ -62,7 +69,7 @@ async def test_with_no_transcript_no_model_is_asked_and_nothing_is_invented():
 async def test_an_unknown_length_is_left_out_and_measured_balance_is_kept():
     service, _create = _service()
     summary = await service.generate_summary("t1", "", None, PEOPLE, METRICS)
-    assert summary.consensus_summary == "A call between Alice and Bob."
+    assert summary.consensus_summary == "A call set up for Alice and Bob."
     assert summary.duration_minutes is None
     assert summary.balance.status == "mild_imbalance"
 
@@ -107,13 +114,58 @@ async def test_when_the_model_fails_only_the_facts_are_left():
 
 
 def test_how_long_a_call_ran_is_only_said_when_known():
-    def started(**ago):
-        at = datetime.now(timezone.utc) - timedelta(**ago)
-        return SimpleNamespace(started_at=at.isoformat())
+    def heard(**ago):
+        return datetime.utcnow() - timedelta(**ago)
 
-    assert _minutes_run(started(minutes=17)) == 17
-    assert _minutes_run(started(days=2)) is None  # left open
-    assert _minutes_run(SimpleNamespace(started_at=None)) is None
+    assert _minutes_run(heard(minutes=17)) == 17
+    assert _minutes_run(heard(days=2)) is None  # left open
+    assert _minutes_run(None) is None
+
+
+@pytest.mark.parametrize("both_placed", [False, True])
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_a_call_nobody_was_heard_in_has_no_length_or_balance(
+    _create_bot, start_process, _terminate, _leave_bot, client, both_placed  # noqa: F811
+):
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    if both_placed:
+        # Both are in the meeting's speaker list, and neither has spoken.
+        names = [p["name"] for p in client.get(f"/talks/{talk_id}").json()["participants"]]
+        record_meeting_speakers(talk_id, dict.fromkeys(names, False))
+        assert get_balance_snapshot(talk_id)["status"] == "balanced"
+    # The bot was never let in, or left: ended as the webhook ends it.
+    client.portal.call(end_talk_after_call_ended, talk_id, "failed")
+
+    summary = client.get(f"/talks/{talk_id}/summary").json()
+    assert summary["consensus_summary"].startswith("A call set up for ")
+    assert "lasted" not in summary["consensus_summary"]
+    assert summary["duration_minutes"] is None
+    assert summary["balance"] is None
+    assert client.portal.call(get_talk_async, talk_id).balance_status is None
+
+
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+def test_a_call_is_timed_from_the_first_words(
+    _create_bot, start_process, _terminate, _leave_bot, client  # noqa: F811
+):
+    start_process.return_value = MagicMock()
+    talk_id = _create_talk(client)
+    client.post(f"/talks/{talk_id}/start", json={"meeting_url": MEETING_URL})
+    record_speaker_durations(talk_id, {"0": 120_000, "1": 60_000})
+    client.post(f"/talks/{talk_id}/end")
+
+    summary = client.get(f"/talks/{talk_id}/summary").json()
+    assert "that lasted 2 minutes." in summary["consensus_summary"]
+    assert summary["duration_minutes"] == 2
+    assert summary["balance"]["participant_a"]["percentage"] == 66
 
 
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
@@ -136,7 +188,7 @@ def test_either_person_writes_down_what_they_agreed(
     summary = client.get(f"/talks/{talk_id}/summary").json()
     assert (summary["key_agreements"], summary["action_items"]) == ([], [])
     assert summary["balance"] is None
-    assert summary["duration_minutes"] == 0
+    assert summary["duration_minutes"] is None
     empty = client.get(url).json()
     assert (empty["ready"], empty["follow_ups"]) == (False, [])
 

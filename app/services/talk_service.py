@@ -33,6 +33,7 @@ from core.talk_store import (
     get_summary,
     list_talks as store_list_talks,
     get_balance_snapshot,
+    get_balance_tracker,
     get_intervention_history,
     TALK_PAUSED_BY,
     TALK_RESUME_ASKS,
@@ -77,13 +78,13 @@ HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 MAX_KNOWN_CALL_MINUTES = 240
 
 
-def _minutes_run(talk: Talk) -> Optional[int]:
-    """How long the call ran, from its start to now, or None if unknown."""
-    if not talk.started_at:
+def _minutes_run(first_heard_at: Optional[datetime]) -> Optional[int]:
+    """How long the call ran, from the first words heard to now, or None if
+    unknown. Not from talk.started_at: that is when the bot was asked for, and
+    it may never have been let in."""
+    if not first_heard_at:
         return None
-    started = datetime.fromisoformat(talk.started_at)
-    if started.tzinfo is None:
-        started = started.replace(tzinfo=timezone.utc)
+    started = first_heard_at.replace(tzinfo=timezone.utc)  # the tracker's UTC
     minutes = round((datetime.now(timezone.utc) - started).total_seconds() / 60)
     return minutes if 0 <= minutes <= MAX_KNOWN_CALL_MINUTES else None
 
@@ -661,8 +662,16 @@ class TalkService:
         intervention_history = get_intervention_history(talk_id)
 
         balance_metrics = None
+        duration_minutes = None
         balance_snapshot = get_balance_snapshot(talk_id)
-        if balance_snapshot and balance_snapshot.get("status") != "waiting_for_speakers":
+        tracker = get_balance_tracker(talk_id)
+        # With no talk time the tracker still reports 50/50, and nothing shows
+        # that a call took place.
+        measured = tracker is not None and any(
+            tracker.get_current_speaking_time(p.id) > 0 for p in talk.participants
+        )
+        if measured and balance_snapshot.get("status") != "waiting_for_speakers":
+            duration_minutes = _minutes_run(tracker.first_heard_at)
             balance_metrics = {
                 "participant_a": {
                     "id": balance_snapshot["participantA"]["id"],
@@ -810,6 +819,7 @@ class TalkService:
             talk_id,
             balance_metrics=balance_metrics,
             intervention_history=intervention_history,
+            duration_minutes=duration_minutes,
         )
 
         return {
@@ -945,6 +955,7 @@ class TalkService:
         talk_id: str,
         balance_metrics: Optional[Dict[str, Any]] = None,
         intervention_history: Optional[List[Dict[str, Any]]] = None,
+        duration_minutes: Optional[int] = None,
     ) -> bool:
         """Generate post-talk summary using OpenAI.
 
@@ -952,6 +963,7 @@ class TalkService:
             talk_id: The talk identifier.
             balance_metrics: Optional talk balance metrics to include.
             intervention_history: Optional intervention history to include.
+            duration_minutes: How long the call ran, or None if unknown.
 
         Returns:
             True if summary was generated and stored, False otherwise.
@@ -984,7 +996,7 @@ class TalkService:
             summary = await summary_service.generate_summary(
                 talk_id=talk_id,
                 goal=talk.goal,
-                duration_minutes=_minutes_run(talk),
+                duration_minutes=duration_minutes,
                 participants=participants,
                 balance_metrics=balance_metrics,
                 intervention_history=intervention_history,

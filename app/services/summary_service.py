@@ -235,18 +235,17 @@ Guidelines:
         """The summary that states only known facts: nothing about how the call
         went and no agreements, which only its words could tell."""
         names = [p["name"].strip() for p in participants if (p.get("name") or "").strip()]
-        text = "A call"
-        if len(names) > 1:
-            text += f" between {' and '.join(names)}"
-        elif names:
-            text += f" with {names[0]}"
-        if duration_minutes is not None:
+        who = " and ".join(names)
+        if duration_minutes is None:
+            # Nothing shows the call took place, only that it was set up.
+            text = f"A call set up for {who}." if who else "A call."
+        else:
+            text = f"A call between {who}" if who else "A call"
             if duration_minutes < 1:
-                text += " that lasted less than a minute"
+                text += " that lasted less than a minute."
             else:
                 unit = "minute" if duration_minutes == 1 else "minutes"
-                text += f" that lasted {duration_minutes} {unit}"
-        text += "."
+                text += f" that lasted {duration_minutes} {unit}."
         goal = goal.strip()
         if goal:
             end = "" if goal.endswith((".", "!", "?")) else "."

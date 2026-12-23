@@ -168,8 +168,9 @@ FastAPI Server (app/main.py:7014)
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
-│       agreements, action items or invented balance: it states who, how long
-│       and the goal (`fallback` true). Either person writes down what they
+│       agreements, action items or invented balance: it states who, the goal
+│       and, only when both were heard, how long from the first words
+│       (`fallback` true). Otherwise no length and no balance. Either person writes down what they
 │       agreed (POST /talks/{id}/follow-ups). generate_summary with a
 │       transcript still asks the model, for when there is a real source
 ├── Writing to someone (app/write_routes.py, core/message_drafts.py)
