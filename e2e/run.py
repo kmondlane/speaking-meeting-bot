@@ -392,6 +392,17 @@ async def assert_readable(locator) -> None:
     )
 
 
+async def unfold(page: Page, name: str):
+    """Open a folded section of a person's page, if it isn't already open."""
+    region = page.get_by_role("region", name=name, exact=True)
+    fold = region.locator("details").first
+    await expect(fold).to_be_visible(timeout=WAIT)
+    if await fold.get_attribute("open") is None:
+        await region.locator("summary").first.click()
+    await expect(fold).to_have_attribute("open", "")
+    return region
+
+
 class Walk:
     def __init__(self, name: str, report: Report):
         self.name = name
@@ -856,6 +867,11 @@ async def make_talk(
         try:
             await tab.goto(state["invite_link"])
             await expect(shown(tab.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
+            # A call that is only set up isn't counted on Bob's page.
+            await tab.goto(f"{WEB}/partners")
+            await open_person(tab, "Bob")
+            calls = tab.get_by_role("region", name="Calls together", exact=True)
+            await expect(calls.locator("summary").first).to_contain_text("None held yet", timeout=WAIT)
         finally:
             await tab.close()
 
@@ -1322,9 +1338,9 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
 
 async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
     async def profile_and_artifacts():
-        # The partner profile as a dashboard: health in words inside the
-        # ring, facts only in the insight card, counts at a glance, the
-        # talk's files, and the whole journey open at the bottom.
+        # Bob's page: health in words inside the ring, the status and why,
+        # one next thing, the goals, and the rest folded to a heading and a
+        # short line each.
         await alice.goto(f"{WEB}/partners")
         await open_person(alice, "Bob")
         await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
@@ -1335,27 +1351,22 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(standing).to_contain_text(re.compile(r"You had a call today|since your last call"))
         await expect(standing.get_by_role("link", name="Write to Bob")).to_be_visible()
         await expect(standing.get_by_role("link", name="Plan a call with Bob")).to_be_visible()
-        await expect(alice.get_by_test_id("glance-Calls together")).to_have_text("1")
-        await expect(alice.get_by_test_id("glance-Last contact")).to_have_text(
-            re.compile(r"^(just now|\d+ min ago)\s*call$"), timeout=WAIT
+        await expect(alice.get_by_test_id("last-contact")).to_have_text(
+            re.compile(r"^Last contact: (just now|\d+ min ago) \(call\)$"), timeout=WAIT
         )
+        calls = alice.get_by_role("region", name="Calls together", exact=True)
+        await expect(calls.locator("summary").first).to_contain_text("1 call")
+        # A fold opens and shuts from the keyboard, and keeps its heading.
         journey = alice.get_by_role("region", name="Journey")
-        await expect(journey).to_be_visible(timeout=WAIT)
-        await expect(journey.get_by_role("heading", name="What happened")).to_be_visible(timeout=WAIT)
+        await expect(journey.get_by_role("heading", name="Journey")).to_be_visible(timeout=WAIT)
+        happened = journey.get_by_role("heading", name="What happened")
+        await expect(happened).to_be_hidden()
+        await journey.locator("summary").focus()
+        await alice.keyboard.press("Enter")
+        await expect(happened).to_be_visible(timeout=WAIT)
+        await alice.keyboard.press("Enter")
+        await expect(happened).to_be_hidden()
         await expect(alice.get_by_role("link", name="The whole journey")).to_have_count(0)
-        below = await alice.evaluate(
-            """() => {
-              const journey = document.getElementById('journey');
-              return Array.from(document.querySelectorAll('main section')).filter((s) =>
-                !s.contains(journey) && !journey.contains(s) &&
-                s.getBoundingClientRect().bottom > journey.getBoundingClientRect().top).length;
-            }"""
-        )
-        assert below == 0, f"{below} sections reach below the top of the journey"
-        await journey.get_by_role("button", name="Hide the journey").click()
-        await expect(journey.get_by_role("heading", name="What happened")).to_be_hidden()
-        await journey.get_by_role("button", name="Show the journey").click()
-        await expect(journey.get_by_role("heading", name="What happened")).to_be_visible()
         # Alice changes what she calls him, and it shows wherever she sees
         # him (Home names only who needs her now), but not on his side; then
         # she changes it back.
@@ -1382,7 +1393,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(alice.get_by_role("region", name="WhatsApp history")).to_contain_text("No messages with Bob kept yet")
         await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
 
-        artifacts = alice.get_by_role("region", name="Files")
+        artifacts = await unfold(alice, "Files")
         files = artifacts.get_by_role("list", name="Files")
         await expect(files.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
         await expect(files.get_by_role("listitem").filter(has_text="WhatsApp Chat.txt")).to_contain_text("Visible to both")
@@ -1658,15 +1669,19 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
     async def alice_sees_the_next_talk():
         await alice.get_by_role("link", name="Home", exact=True).locator("visible=true").click()
         await alice.wait_for_url("**/hub", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=WAIT)
         later = alice.get_by_role("region", name="Later")
         card = later.get_by_role("article", name=f"{NEXT_GOAL}, Bob")
         await expect(card.get_by_test_id("coming-up-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
         await expect(card.get_by_role("link", name="Open the call with Bob")).to_be_visible()
 
     async def alice_schedules_a_talk():
-        await alice.get_by_role("link", name="Schedule a call").click()
-        await alice.wait_for_url("**/talks/new?when=later", timeout=WAIT)
+        # The "+" offers a message first, or a call.
+        await alice.get_by_role("button", name="Start a message or a call").click()
+        start = alice.get_by_role("group", name="Start something")
+        await expect(start.get_by_role("link", name="Write")).to_have_attribute("href", "/write")
+        await start.get_by_role("link", name="Call").click()
+        await alice.wait_for_url("**/talks/new", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Set up a call")).to_be_visible(timeout=WAIT)
         # The short form's old address is the same screen, with the time open.
         await alice.goto(f"{WEB}/events/new")
@@ -1982,6 +1997,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # The profile shows the history in short before the full page.
         chat = alice.get_by_role("region", name="WhatsApp history")
         await expect(chat.get_by_test_id("chat-kept")).to_have_text("12", timeout=WAIT)
+        await unfold(alice, "WhatsApp history")
         await expect(chat.get_by_role("button", name="Sync again")).to_be_visible()
         await chat.get_by_role("link", name=re.compile("Chat history")).click()
         await alice.wait_for_url("**/history", timeout=WAIT)
@@ -2273,9 +2289,34 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(said).to_contain_text("1 strained, 1 steady")
         await _midshot(alice, walk, "home-graph-tone")
         await alice.unroute("**/api/activity?*", set_answer)
+
+        # What needs you comes before the graph, and a new insight isn't
+        # "waiting for you" (a set answer, so both kinds are there).
+        item = {
+            "partner_id": "p_set", "partner_name": "Dana", "has_photo": False, "can_write": True,
+            "at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "yearly": False,
+        }
+        items = [
+            {**item, "id": "message", "type": "open_thread", "kind": "message", "title": "See you at 11?"},
+            {**item, "id": "insight", "type": "insight", "title": "You plan Sundays together."},
+        ]
+
+        async def set_list(route):
+            await route.fulfill(json={"items": items})
+
+        await alice.route("**/api/coming-up", set_list)
+        await alice.reload()
+        waiting = alice.get_by_role("region", name="Waiting for you", exact=True)
+        await expect(waiting).to_contain_text("See you at 11?", timeout=WAIT)
+        await expect(waiting).not_to_contain_text("You plan Sundays together.")
+        fresh = alice.get_by_role("region", name="New from your chats", exact=True)
+        await expect(fresh).to_contain_text("You plan Sundays together.")
+        await expect(graph).to_be_visible(timeout=WAIT)
+        assert (await waiting.bounding_box())["y"] < (await graph.bounding_box())["y"]
+        await alice.unroute("**/api/coming-up", set_list)
         # The wreaths moved to People; Coming up is here, and has no tab.
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
-        await expect(alice.get_by_role("heading", name="Coming up", exact=True)).to_be_visible()
+        await expect(alice.get_by_role("heading", name="Home", exact=True)).to_be_visible()
         await expect(alice.get_by_role("link", name="Coming up")).to_have_count(0)
 
     async def reads_danas_chat_for_alice_alone():
@@ -2337,13 +2378,36 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         assert suggested is False, suggested
 
-        # The dashboard shows the growth path and chat counts in short, and
-        # the whole journey, from the same read, for Alice alone.
-        growth = alice.get_by_role("region", name="Growth path")
+        # On a phone: the status, the next thing and the goals, then the
+        # rest folded, with nothing wider than the screen.
+        size = alice.viewport_size
+        await alice.set_viewport_size({"width": 360, "height": 780})
+        keep = alice.get_by_role("region", name="Keep in mind", exact=True)
+        tops = []
+        for part in (
+            alice.get_by_role("heading", name="How you two are doing"),
+            insight,
+            alice.get_by_test_id("partner-goals"),
+            keep,
+        ):
+            await expect(part).to_be_visible(timeout=WAIT)
+            tops.append((await part.bounding_box())["y"])
+        assert tops == sorted(tops), tops
+        assert await keep.locator("details").first.get_attribute("open") is None
+        assert await alice.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        await alice.set_viewport_size(size)
+
+        # The growth path is folded under the goals, the chat counts and the
+        # journey in their own folds, from the same read, for Alice alone.
+        # The step's goal is the one suggested above, so it isn't said twice.
+        await expect(alice.get_by_role("article", name="Suggested goal with Dana")).to_contain_text(
+            "Agree on a regular Sunday together", timeout=WAIT
+        )
+        growth = await unfold(alice, "Growth path")
         await expect(growth).to_contain_text("Sunday plans", timeout=WAIT)
-        await expect(growth.get_by_role("list", name="Next steps")).to_contain_text("Fix a regular Sunday")
+        await expect(growth.get_by_role("list", name="Next steps")).to_have_count(0)
         await expect(growth).to_contain_text("Only you see this")
-        journey = alice.get_by_role("region", name="Journey")
+        journey = await unfold(alice, "Journey")
         await expect(journey.get_by_text("Once you and Dana have calls")).to_be_visible()
         await expect(journey.get_by_test_id("moment")).to_contain_text("Sunday plans")
         await expect(journey).to_contain_text("Only you see this")
@@ -2441,6 +2505,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         walk.pages.pop("alice-home", None)
         await home.close()
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
+        await unfold(alice, "WhatsApp history")
         await chat.get_by_role("link", name=re.compile("Chat history")).click()
         await alice.wait_for_url("**/history", timeout=WAIT)
         whatsapp = alice.get_by_role("region", name="WhatsApp")
@@ -2633,7 +2698,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 break
             await asyncio.sleep(1)
         await alice.reload()
-        keep = alice.get_by_role("region", name="Keep in mind")
+        keep = await unfold(alice, "Keep in mind")
         await expect(keep).to_contain_text("Only you see this", timeout=WAIT)
         dates = keep.get_by_role("list", name="Dates")
         await expect(dates).to_contain_text("Maya's recital", timeout=WAIT)
@@ -2698,6 +2763,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(call).to_contain_text("Dana called you")
         await expect(call).to_contain_text("Video call")
         await expect(journey).to_contain_text("Only you see the WhatsApp calls")
+        await unfold(alice, "Journey")
         await call.scroll_into_view_if_needed()
         await _midshot(alice, walk, "whatsapp-call")
 
@@ -3059,7 +3125,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await bob.goto(f"{WEB}/hub")
             # Home is what's coming up: a greeting, the days he was in touch
             # (his call with Alice today), and what needs him.
-            await expect(bob.get_by_role("heading", name="Coming up", exact=True)).to_be_visible(timeout=WAIT)
+            await expect(bob.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
             graph = bob.get_by_test_id("activity-graph")
             called = graph.locator('button[data-day]:not([data-level="0"])')
@@ -3104,6 +3170,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await expect(alice.get_by_role("heading", name="Bob", exact=True)).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("How you two are doing")).to_be_visible()
             await expect(alice.get_by_role("heading", name="Calls together")).to_be_visible()
+            await unfold(alice, "Calls together")
             await expect(alice.get_by_text(re.compile("you both checked in"))).to_be_visible()
 
         async def redeploy():

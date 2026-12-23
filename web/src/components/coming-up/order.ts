@@ -25,18 +25,18 @@ export function daysBetween(from: Date, to: Date): number {
   return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000);
 }
 
-/** Among what's waiting: someone is waiting on you, then what you meant to do,
- * then what's only good to know. */
-function rank({ type, kind }: ComingUpItem): number {
-  if (type === "insight") return 2;
-  return type === "open_thread" && kind !== "goal" ? 0 : 1;
+/** Someone is waiting on you: a message to answer, or a call they asked for.
+ * A goal you meant to do, a quiet stretch and a new insight are not that. */
+function waitsOnYou({ type, kind }: ComingUpItem): boolean {
+  return type === "open_thread" && kind !== "goal";
 }
 
 function time(iso?: string | null): number {
   return iso ? new Date(iso).getTime() : 0;
 }
 
-/** The whole list, soonest first: today, what's waiting, then what's ahead. */
+/** The whole list: today, what's waiting and the days just ahead, then what's
+ * new or worth a look, then what's further off. */
 export function inOrder(items: ComingUpItem[], now: Date): Section[] {
   const today = startOfDay(now);
   const dated: Placed[] = [];
@@ -55,7 +55,9 @@ export function inOrder(items: ComingUpItem[], now: Date): Section[] {
   }
   const live = ({ item }: Placed) => Number(item.stage === "live");
   dated.sort((a, b) => live(b) - live(a) || (a.when?.getTime() ?? 0) - (b.when?.getTime() ?? 0));
-  waiting.sort((a, b) => rank(a.item) - rank(b.item) || time(b.item.at) - time(a.item.at));
+  waiting.sort((a, b) => time(b.item.at) - time(a.item.at));
+  const insights = waiting.filter(({ item }) => item.type === "insight");
+  const others = waiting.filter(({ item }) => item.type !== "insight" && !waitsOnYou(item));
   const within = (from: number, to: number) =>
     dated.filter(({ when }) => {
       const days = when ? daysBetween(today, when) : 0;
@@ -63,8 +65,10 @@ export function inOrder(items: ComingUpItem[], now: Date): Section[] {
     });
   return [
     { title: "Today", items: within(0, 0) },
-    { title: "Waiting for you", items: waiting },
+    { title: "Waiting for you", items: waiting.filter(({ item }) => waitsOnYou(item)) },
     { title: "Next 7 days", items: within(1, 7) },
+    { title: "New from your chats", items: insights },
+    { title: "Worth a look", items: others },
     { title: "Later", items: within(8, Infinity) },
   ].filter((section) => section.items.length > 0);
 }

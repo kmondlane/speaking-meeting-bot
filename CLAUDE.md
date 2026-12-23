@@ -144,8 +144,10 @@ FastAPI Server (app/main.py:7014)
 ├── Coming up (app/coming_up_routes.py, core/coming_up.py)
 │   └── one private list across everyone: dates, planned calls, drifting (against
 │       the pair's own rhythm, never a fixed number of days), open threads and
-│       new insights. The web page orders it, by the reader's own calendar.
-│       It is on Home (/hub); /coming-up and /events redirect there
+│       new insights. The web page orders it, by the reader's own calendar
+│       ("Waiting for you" is only replies and call requests; insights have their
+│       own section). It is on Home (/hub), above the graph; /coming-up and
+│       /events redirect there
 ├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
 │   └── messages and calls per day for the past 90 days, across everyone, in
 │       the reader's time zone. Counts only what is kept; at-risk people are left
@@ -162,9 +164,17 @@ FastAPI Server (app/main.py:7014)
 │       analysis, journey, coming-up, activity and goals together when it
 │       moves. Never reads a chat
 ├── Goals on a person's page (web/src/components/goals/proposals.tsx PartnerGoals)
-│   └── always under the lead card, with "Add goal": kept goals (private until
-│       brought into a call), goals in a planned call, Diadi's suggestion.
-│       e2e/run.py checks it; don't make it conditional on having a goal
+│   └── always under the lead card, never folded, with "Add goal": kept goals
+│       (private until brought into a call), goals in a planned call, Diadi's
+│       suggestion, and the growth path folded under them (a step whose goal is
+│       already shown is left out). e2e/run.py checks it; don't make it
+│       conditional on having a goal
+├── A person's page (web/src/app/(dashboard)/partners/[id]/page.tsx)
+│   └── header, status and why, the one next thing, goals; everything else is
+│       folded (web/src/components/ui/fold.tsx, native details) with a short line
+│       from what is already loaded. #journey and #talks open their fold, and
+│       unread notes or a failed sync open theirs: don't fold away what needs
+│       attention
 ├── One bar for "enough" (core/health.py:enough_to_say, 12 messages on 3 days)
 │   └── below it no status from the chat, and the read's insight, focus,
 │       summary, next steps, goal, moments and relationship guess are held back
@@ -226,7 +236,7 @@ Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui
 web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
-│   │   ├── hub/page.tsx       # Home: active talk, the activity graph, Coming up
+│   │   ├── hub/page.tsx       # Home: active talk, Coming up, the activity graph
 │   │   ├── account/page.tsx   # Settings, the one page; /settings and /you redirect
 │   │   ├── partners/page.tsx  # People: the wreaths and your people
 │   │   ├── talks/new/         # Set up a call: one screen, then talks/[id]
