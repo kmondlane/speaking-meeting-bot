@@ -2,6 +2,7 @@
 it is gone until MeetingBaas confirms. MeetingBaas is always a stand-in."""
 
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -10,6 +11,7 @@ import requests
 from httpx import ASGITransport, AsyncClient
 
 from core import database, recording_deletion
+from core.diadi_env import deployment
 from scripts.meetingbaas_api import delete_recording
 
 BOT = "0b7c1c1e-3f0e-4a56-9d43-1d2f7a3b4c5d"
@@ -19,6 +21,8 @@ KEY = "test-api-key"
 @pytest_asyncio.fixture(autouse=True)
 async def diadi_db(tmp_path, monkeypatch):
     monkeypatch.setenv("MEETING_BAAS_API_KEY", KEY)
+    monkeypatch.setenv("DIADI_DEPLOYMENT", "live")
+    monkeypatch.delenv("DIADI_DELETE_OLD_RECORDINGS", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
     await database.init_db()
     yield
@@ -49,8 +53,9 @@ def _browser(app) -> AsyncClient:
     return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
 
 
-async def _call(browser, bot_id=BOT) -> str:
-    """A finished call, made by this browser."""
+async def _call(browser, bot_id=BOT, noted=True) -> str:
+    """A finished call, made by this browser. noted=False is one from before
+    Diadi wrote down who made each bot."""
     from app.diadi_models import TalkStatus
     from core.talk_store import get_talk_async, update_talk
 
@@ -69,6 +74,8 @@ async def _call(browser, bot_id=BOT) -> str:
         talk.bot_id = bot_id
         talk.status = TalkStatus.ENDED
         update_talk(talk.id, talk)
+        if noted:
+            await recording_deletion.note_made(bot_id)
     return talk.id
 
 
@@ -220,3 +227,170 @@ async def test_deleting_an_account_leaves_recordings_alone(app, meetingbaas):
     await _due()
     await recording_deletion.try_due()
     assert await _rows() == []
+
+
+NOTHING_PENDING = {"waiting": 0, "not_found": 0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("setting", [None, "on"])
+async def test_a_copy_never_asks_for_the_originals_recording(
+    app, meetingbaas, monkeypatch, setting
+):
+    """The setting is only about bots whose maker isn't written down."""
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        monkeypatch.setenv("DIADI_DEPLOYMENT", "copy")
+        if setting:
+            monkeypatch.setenv("DIADI_DELETE_OLD_RECORDINGS", setting)
+        gone = await alice.delete(f"/talks/{talk_id}")
+        assert (gone.status_code, gone.json()) == (200, {"recording": "not_asked"})
+        assert (await alice.get(f"/talks/{talk_id}")).status_code == 404
+        assert (await alice.get("/me/recording-deletions")).json() == NOTHING_PENDING
+    assert await _rows() == []
+    meetingbaas.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before_this_change", [False, True])
+async def test_a_copied_waiting_row_is_left_alone(
+    app, meetingbaas, monkeypatch, before_this_change
+):
+    meetingbaas.return_value = _answer(409)
+    async with _browser(app) as alice:
+        await alice.delete(f"/talks/{await _call(alice)}")
+        if before_this_change:
+            await database.get_db().execute(
+                "UPDATE recording_deletions SET made_by = NULL"
+            )
+        monkeypatch.setenv("DIADI_DEPLOYMENT", "copy")
+        meetingbaas.reset_mock()
+        await _due()
+        await recording_deletion.try_due()
+        assert await recording_deletion.attempt(BOT) == "not_asked"
+        assert (await alice.get("/me/recording-deletions")).json() == NOTHING_PENDING
+    meetingbaas.assert_not_called()
+    (row,) = await _rows()
+    assert row["tries"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_copy_deletes_the_recordings_of_its_own_calls(
+    app, meetingbaas, monkeypatch
+):
+    monkeypatch.setenv("DIADI_DEPLOYMENT", "copy")
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        assert (await alice.delete(f"/talks/{talk_id}")).json() == {
+            "recording": "deleted"
+        }
+    meetingbaas.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "setting, said", [(None, "not_asked"), ("off", "not_asked"), ("on", "deleted")]
+)
+async def test_an_unknown_maker_needs_the_setting(
+    app, meetingbaas, monkeypatch, setting, said
+):
+    if setting:
+        monkeypatch.setenv("DIADI_DELETE_OLD_RECORDINGS", setting)
+    async with _browser(app) as alice:
+        talk_id = await _call(alice, noted=False)
+        assert (await alice.delete(f"/talks/{talk_id}")).json() == {"recording": said}
+    assert meetingbaas.call_count == (said == "deleted")
+    assert await _rows() == []
+
+
+@pytest.mark.asyncio
+async def test_a_row_from_before_is_asked_for_with_the_setting(
+    app, meetingbaas, monkeypatch
+):
+    """A database from before this change gains the column, and production
+    goes on asking for what was already waiting."""
+    db = database.get_db()
+    await db.execute("ALTER TABLE recording_deletions DROP COLUMN made_by")
+    await db.execute(
+        "INSERT INTO recording_deletions (bot_id, asked_at, next_try_at) "
+        "VALUES (?, '2000-01-01', '2000-01-01')",
+        (BOT,),
+    )
+    await db.commit()
+    await database.close_db()
+    await database.init_db()
+    (row,) = await _rows()
+    assert row["made_by"] is None
+
+    await recording_deletion.try_due()
+    meetingbaas.assert_not_called()
+    monkeypatch.setenv("DIADI_DELETE_OLD_RECORDINGS", "on")
+    await recording_deletion.try_due()
+    meetingbaas.assert_called_once()
+    assert await _rows() == []
+
+
+@pytest.mark.asyncio
+async def test_a_maker_that_cannot_be_written_down_is_not_known(monkeypatch):
+    monkeypatch.setattr(recording_deletion, "NOTE_WAIT_SECONDS", 0)
+    broken = Mock(side_effect=RuntimeError("no database"))
+    monkeypatch.setattr(recording_deletion, "get_db", broken)
+    await recording_deletion.note_made(BOT)
+    assert broken.call_count == recording_deletion.NOTE_TRIES
+
+
+def test_the_deployments_name(monkeypatch):
+    monkeypatch.setenv("K_SERVICE", "a-service")
+    assert deployment() == "live"
+    monkeypatch.delenv("DIADI_DEPLOYMENT")
+    assert deployment() == "a-service"
+    monkeypatch.delenv("K_SERVICE")
+    assert deployment().startswith("local:")
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_only_production_asks_for_recordings_of_unknown_makers():
+    production = {".github/workflows/deploy-gcp.yml", "scripts/deploy_gcp.sh"}
+    deploys = [*(ROOT / ".github" / "workflows").glob("*.yml")]
+    deploys += (ROOT / "scripts").glob("*.sh")
+    setting = {
+        path.relative_to(ROOT).as_posix()
+        for path in deploys
+        if "DIADI_DELETE_OLD_RECORDINGS" in path.read_text(encoding="utf-8")
+    }
+    assert setting == production
+    for name in production:
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "DIADI_DELETE_OLD_RECORDINGS=on" in text
+
+
+def test_there_is_one_way_to_meetingbaas_delete():
+    sources = [
+        path
+        for folder in ("app", "core", "scripts", "utils", "config")
+        for path in (ROOT / folder).rglob("*.py")
+    ]
+    users = {
+        path.relative_to(ROOT).as_posix()
+        for path in sources
+        if "delete_recording" in path.read_text(encoding="utf-8")
+    }
+    assert users == {"core/recording_deletion.py", "scripts/meetingbaas_api.py"}
+
+
+@pytest.mark.asyncio
+async def test_a_calls_recording_choice_also_says_who_made_it(meetingbaas):
+    """Writing down the maker failed at the start, but the row kept for the
+    call's recording choice has it: the sound promised not to be kept goes."""
+    db = database.get_db()
+    for bot, maker in (("bot-here", deployment()), ("bot-copied", "another-service")):
+        await db.execute(
+            "INSERT INTO call_recordings (bot_id, talk_id, made_by, keep, created_at) "
+            "VALUES (?, ?, ?, 'transcript', '2026-01-01T00:00:00+00:00')",
+            (bot, bot, maker),
+        )
+        await recording_deletion.ask(bot, None, None)
+    assert await recording_deletion.attempt("bot-here") == recording_deletion.DELETED
+    assert await recording_deletion.attempt("bot-copied") == recording_deletion.NOT_ASKED
