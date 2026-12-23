@@ -1823,7 +1823,7 @@ async def not_the_owner(browser, size: dict, walk: Walk) -> None:
         await expect(whatsapp).to_contain_text(dated, timeout=WAIT)
         await expect(page.get_by_role("link", name=re.compile("Add a newer export"))).to_be_visible()
         await page.goto(page.url.removesuffix("/history"))
-        panel = page.get_by_role("region", name="WhatsApp history")
+        panel = await unfold(page, "WhatsApp history")
         await expect(panel).to_contain_text(dated, timeout=WAIT)
         await expect(panel.get_by_role("link", name="Add a newer export")).to_be_visible()
         # The chat is kept, so there's a way to delete it.
