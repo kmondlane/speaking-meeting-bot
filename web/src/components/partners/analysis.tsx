@@ -170,7 +170,6 @@ export function AnalysisInsightCard({
 }) {
   const insight = analysis.insight;
   if (!insight?.text) return null;
-  const goal = analysis.proposed_goal?.goal ?? analysis.next_steps[0]?.goal ?? null;
   return (
     <section
       aria-label="Insight"
@@ -182,11 +181,6 @@ export function AnalysisInsightCard({
       </p>
       <p className="mt-3 font-serif text-xl font-semibold leading-snug">{insight.text}</p>
       <Sources point={insight} analysis={analysis} name={partner.name} className="mt-2" />
-      {goal && (
-        <p className="mt-3 text-sm text-muted-foreground">
-          A goal to start from: <span className="font-semibold text-foreground">{goal}</span>
-        </p>
-      )}
       {children && <div className="mt-5">{children}</div>}
       <div className="mt-4">
         <OnlyYou name={partner.name} analysis={analysis} />

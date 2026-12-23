@@ -3,21 +3,22 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActivityGraph } from "@/components/activity/activity-graph";
 import { ComingUpList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
+import { StartMenu } from "@/components/navigation/start-menu";
 import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
 
 /**
- * HubPage is home: a call that is live or ready first, then the past 90
- * days a day at a time, then Coming up, what needs you across everyone in time
- * order. How things stand with each person is on People. A new account with
+ * HubPage is home: a call that is live or ready first, then what needs you
+ * across everyone, in time order, then the past 90 days a day at a time. How
+ * things stand with each person is on People. A new account with
  * nobody and no talks gets the welcome instead.
  *
  * The graph and the list stay current by themselves as messages arrive
@@ -108,11 +109,13 @@ export default function HubPage() {
             <ActiveTalkCard talk={primaryActiveTalk} />
           </section>
         )}
+        <div className="mt-8">
+          <ComingUpList shownAbove={primaryActiveTalk?.id} />
+        </div>
       </div>
       {/* Right across the screen, past the page's own width. */}
       <ActivityGraph />
-      <div className="page page-wide space-y-10">
-        <ComingUpList shownAbove={primaryActiveTalk?.id} />
+      <div className="page page-wide">
         {talks.length > 0 && (
           <Link
             href="/talks"
@@ -138,8 +141,8 @@ function useDayPart(): string | null {
 }
 
 /**
- * HubHeader: what this is and a greeting, with scheduling a call and an
- * avatar that opens your account beside them. Signed out, there is a sign-in
+ * HubHeader: what this is and a greeting, with a message or a call to start and
+ * an avatar that opens your account beside them. Signed out, there is a sign-in
  * link too.
  */
 function HubHeader() {
@@ -152,15 +155,9 @@ function HubHeader() {
     <header>
       <div className="flex items-center gap-3">
         <h1 className="mr-auto font-serif text-[42px] font-bold leading-[0.95] tracking-tight md:text-5xl">
-          Coming up
+          Home
         </h1>
-        <Link
-          href="/talks/new?when=later"
-          aria-label="Schedule a call"
-          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-card shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Plus className="h-6 w-6" aria-hidden="true" />
-        </Link>
+        <StartMenu side="below" label="Start a message or a call" className="shrink-0" />
         <AccountAvatar />
       </div>
       <p className="mt-2 text-sm font-medium text-muted-foreground">
