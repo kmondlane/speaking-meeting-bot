@@ -261,8 +261,8 @@ async def test_a_copy_that_does_not_read_back_keeps_meetingbaas_copy(meetingbaas
     await _due()
     await _due(transcript=b"damaged")
     meetingbaas.delete.assert_not_called()
-    # Two looks so far, and the time alone isn't enough to give up on it.
-    for _ in range(2):
+    # The time alone isn't enough to give up on it.
+    for _ in range(kept_transcripts.ENOUGH_TRIES - 1):
         await _due(created_at=_ago(days=8))
         meetingbaas.delete.assert_not_called()
     await _due()
@@ -293,7 +293,8 @@ async def test_transcript_only_is_deleted_after_a_limit(meetingbaas, bot, data, 
     meetingbaas.delete.assert_not_called()
     assert (await kept_transcripts.transcript_for("t-1"))["status"] == "waiting"
 
-    await _due(created_at=(kept_transcripts._now() - limit).isoformat())
+    for _ in range(kept_transcripts.ENOUGH_TRIES):
+        await _due(created_at=(kept_transcripts._now() - limit).isoformat())
     meetingbaas.delete.assert_called_once()
     assert (await kept_transcripts.transcript_for("t-1"))["status"] == "none"
 
@@ -306,6 +307,8 @@ async def test_a_server_that_slept_past_the_limit_tries_again(meetingbaas, answe
     found = meetingbaas.get.return_value
     meetingbaas.get.return_value = answer
     await _keep()
+    for minutes in range(1, 31):  # looks while the call goes on, and just after
+        await _due(created_at=_ago(minutes=minutes))
     for _ in range(kept_transcripts.ENOUGH_TRIES - 1):
         await _due(created_at=_ago(days=9))
         meetingbaas.delete.assert_not_called()
@@ -317,6 +320,27 @@ async def test_a_server_that_slept_past_the_limit_tries_again(meetingbaas, answe
     await _due()
     meetingbaas.delete.assert_called_once()
     assert (await kept_transcripts.transcript_for("t-1"))["status"] == "kept"
+
+
+@pytest.mark.asyncio
+async def test_nothing_to_copy_is_settled_about_a_day_after(meetingbaas):
+    """What people read before they agree says so."""
+    meetingbaas.get.return_value = (200, {"status": "completed"})
+    await _keep()
+    await _due(created_at=_ago(hours=24))
+    soon = (kept_transcripts._now() + timedelta(minutes=11)).isoformat()
+    assert (await _row())["next_try_at"] < soon
+
+
+@pytest.mark.asyncio
+async def test_without_meetingbaas_key_nothing_counts_as_a_try(
+    meetingbaas, monkeypatch
+):
+    monkeypatch.delenv("MEETING_BAAS_API_KEY", raising=False)
+    await _keep()
+    for _ in range(kept_transcripts.ENOUGH_TRIES + 1):
+        await _due(created_at=_ago(days=9))
+    assert (await _row())["tries"] == 0 and (await _row())["asked_at"] is None
 
 
 @pytest.mark.asyncio
