@@ -4,17 +4,23 @@ import * as React from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, Lock, MessageCircle, RefreshCw } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { fetchWhatsAppQr, getWhatsAppLink, startWhatsAppLink, parseError } from "@/lib/api";
+import {
+  fetchWhatsAppQr,
+  getManageSync,
+  getWhatsAppLink,
+  startWhatsAppLink,
+  parseError,
+} from "@/lib/api";
 import type { WhatsAppLink } from "@/lib/api/types";
 
 /**
  * The account page's Integrations card for WhatsApp (docs/diadi-first-run.md,
  * step 2). This Diadi's owner links a phone here: the connect card
  * (Stitch partner_profile_david_6), the code to scan (no design: same style),
- * then the linked state (partner_profile_david_12). Anyone else sees one line.
+ * then the linked state (partner_profile_david_12). Anyone else sees only the
+ * way to Manage sync, and only while Diadi keeps chats for them.
  */
-export function WhatsAppIntegration() {
+export function WhatsAppIntegration({ signedIn = false }: { signedIn?: boolean }) {
   const { data } = useQuery({
     queryKey: ["whatsapp-link"],
     queryFn: getWhatsAppLink,
@@ -25,7 +31,9 @@ export function WhatsAppIntegration() {
       return state === "scan_qr" || state === "starting" ? 3000 : false;
     },
   });
-  if (!data || data.state === "off") return null;
+  if (!data) return null;
+  if (!data.can_link) return signedIn ? <KeptChats /> : null;
+  if (data.state === "off") return null;
 
   return (
     <section id="whatsapp" aria-labelledby="integrations-heading" className="scroll-mt-24 space-y-3">
@@ -35,44 +43,38 @@ export function WhatsAppIntegration() {
       >
         Integrations
       </h2>
-      {data.can_link ? <OwnerCard link={data} /> : <StateLine link={data} />}
+      <OwnerCard link={data} />
     </section>
   );
 }
 
-const STATE_WORDS: Record<WhatsAppLink["state"], string> = {
-  off: "off",
-  linked: "linked",
-  scan_qr: "not linked",
-  starting: "not linked",
-  stopped: "not linked",
-  failed: "not linked",
-  unreachable: "can't be reached right now",
-};
-
-/** Not this Diadi's owner: whether WhatsApp is linked, nothing more. */
-function StateLine({ link }: { link: WhatsAppLink }) {
+/** For an account that can't link: where chats they added are forgotten, or
+ * words left out. */
+function KeptChats() {
+  const { data } = useQuery({
+    queryKey: ["whatsapp-manage"],
+    queryFn: getManageSync,
+    retry: false,
+  });
+  if (!data || (data.people.length === 0 && data.words.length === 0)) return null;
   return (
-    <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "h-2 w-2 shrink-0 rounded-full",
-          link.state === "linked"
-            ? "bg-status-active"
-            : link.state === "unreachable"
-              ? "bg-status-warning"
-              : "bg-muted-foreground/50",
-        )}
-      />
-      WhatsApp: {STATE_WORDS[link.state]}
+    <section id="whatsapp" aria-labelledby="chats-heading" className="scroll-mt-24 space-y-1">
+      <h2
+        id="chats-heading"
+        className="text-xs font-bold uppercase tracking-widest text-muted-foreground"
+      >
+        Your chats
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        Delete the chats Diadi keeps for you, or leave words out.
+      </p>
       <Link
         href="/account/whatsapp"
-        className="ml-auto font-bold text-foreground underline underline-offset-4"
+        className="inline-flex min-h-11 items-center text-sm font-bold text-foreground underline underline-offset-4"
       >
         Manage sync
       </Link>
-    </p>
+    </section>
   );
 }
 

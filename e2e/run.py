@@ -1510,10 +1510,10 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         row = alice.get_by_role("group", name="WhatsApp")
         await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
         await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
-        # Bob doesn't: one line, no number, and no way to link.
+        # Bob doesn't own it and keeps no chats: nothing about WhatsApp.
         await bob.goto(f"{WEB}/account")
-        await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
-        await assert_readable(bob.get_by_role("link", name="Manage sync"))
+        await expect(bob.get_by_role("button", name="Delete my account")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("link", name="Manage sync")).to_have_count(0)
         await expect(bob.get_by_text("0009")).to_have_count(0)
         await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
@@ -1521,7 +1521,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob opts in from his invite page and Diadi makes one group of the two", bob_joins)
     await walk.step("Alice's note in Diadi reaches the WhatsApp group", alice_writes)
     await walk.step("Bob's WhatsApp message shows up in Alice's follow-ups", bob_writes_on_whatsapp)
-    await walk.step("The account page shows the linked number to its owner and only the state to Bob", account_shows_link)
+    await walk.step("The account page shows the linked number to its owner and nothing of it to Bob", account_shows_link)
 
 
 NEXT_GOAL = "Plan the March launch week together"
@@ -1744,6 +1744,30 @@ async def _midshot(page: Page, walk: Walk, label: str) -> None:
     await page.screenshot(
         path=str(OUT / walk.name / f"{walk.n:02d}-mid-{label}.png"), full_page=True
     )
+
+
+async def not_the_owner(browser, size: dict, walk: Walk) -> None:
+    """Someone who can't link WhatsApp: the welcome leads with adding a
+    person by hand, and offers no WhatsApp button that goes nowhere."""
+    context = await browser.new_context(**size)
+    page = await context.new_page()
+    walk.watch("guest", page)
+
+    async def welcome_leads_with_add_someone():
+        await page.goto(f"{WEB}/")
+        await page.get_by_role("link", name="Sign in to keep this on any device").click()
+        await expect(page.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
+        await sign_in_from(page, f"guest-{RUN}@example.com", "Gail")
+        await page.wait_for_url("**/hub", timeout=WAIT)
+        main = page.get_by_role("main")
+        await expect(main.get_by_role("link", name=re.compile("^Add someone"))).to_be_visible(timeout=WAIT)
+        await expect(main.get_by_role("link", name=re.compile("WhatsApp"))).to_have_count(0)
+
+    try:
+        await walk.step("Someone who can't link WhatsApp is led to add a person", welcome_leads_with_add_someone)
+    finally:
+        walk.pages.pop("guest", None)
+        await context.close()
 
 
 async def first_run(alice: Page, walk: Walk) -> None:
@@ -3106,6 +3130,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Alice changes her email from her account page", email_change)
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
+        await not_the_owner(browser, size, walk)
     except Abort:
         pass
     finally:

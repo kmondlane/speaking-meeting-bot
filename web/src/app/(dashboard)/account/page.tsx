@@ -164,7 +164,7 @@ function SignedIn({ email, name }: { email: string; name: string }) {
 
       {/* Integrations before the delete card, which stays last. */}
       <div className="min-w-0 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-7">
-        <WhatsAppIntegration />
+        <WhatsAppIntegration signedIn />
       </div>
 
       <Card>
