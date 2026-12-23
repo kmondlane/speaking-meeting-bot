@@ -27,11 +27,11 @@ opens already knowing something useful about each of them.
    mail tools analyse other people's messages all the time (Gmail sorts,
    summarises and suggests replies to mail from people who never signed
    up), and this is the same: the analysis serves the person who owns the
-   inbox and is never shown to the other person. The in-app wording that
-   says Diadi "doesn't use the messages to score or profile anyone" (the
-   WhatsApp card on the talk, partner and invite pages) has to change to
-   say what does happen. A privacy notice in the app covers the rest; a
-   legal read is worth having before others use it.
+   inbox and is never shown to the other person. The WhatsApp card on the
+   call, partner and invite pages now claims only that messages in the
+   shared chat aren't used for your status. Whether the invited person is
+   told about the analysis is still open; a privacy notice and a legal
+   read are worth having before others use it.
 2. **A personal number on WAHA.** Kris links his own number and will send
    very few messages and never bulk ones, which keeps it close to normal
    use. Reading history is quiet. The groups and synced messages Diadi

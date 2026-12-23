@@ -218,7 +218,7 @@ web/src/
 │   └── invite/[token]/        # Partner consent/invite page
 ├── components/
 │   ├── live/                  # Talk balance, timer, AI status, goal snippet
-│   ├── intervention/          # Balance prompt, escalation alert, goal resync
+│   ├── intervention/          # The intervention overlay in the live room
 │   ├── talk/                  # Talk cards, call setup (setup/), call links
 │   ├── hub/                   # Dashboard hub components
 │   ├── recap/                 # Post-talk summary components

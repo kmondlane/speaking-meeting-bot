@@ -193,7 +193,7 @@ function getConnectionConfig(state: WebSocketConnectionState) {
       return {
         icon: LoadingSpinner,
         title: 'Connecting...',
-        message: 'Establishing connection to the session.',
+        message: 'Establishing connection to the call.',
         bgColor: 'bg-status-info/10',
         textColor: 'text-status-info',
         borderColor: 'border-status-info/20',
@@ -213,7 +213,7 @@ function getConnectionConfig(state: WebSocketConnectionState) {
       return {
         icon: WifiOffIcon,
         title: 'Disconnected',
-        message: 'You have been disconnected from the session.',
+        message: 'You have been disconnected from the call.',
         bgColor: 'bg-status-error/10',
         textColor: 'text-status-error',
         borderColor: 'border-status-error/20',
@@ -234,7 +234,7 @@ function getConnectionConfig(state: WebSocketConnectionState) {
       return {
         icon: WifiIcon,
         title: 'Connected',
-        message: 'You are connected to the session.',
+        message: 'You are connected to the call.',
         bgColor: 'bg-status-active/10',
         textColor: 'text-status-active',
         borderColor: 'border-status-active/20',
@@ -331,7 +331,7 @@ export function WebSocketDisconnectFallback({
                 onClick={onReturnToHub}
               >
                 <HomeIcon className="w-4 h-4 mr-2" />
-                Return to Hub
+                Back to Home
               </Button>
             )}
           </div>

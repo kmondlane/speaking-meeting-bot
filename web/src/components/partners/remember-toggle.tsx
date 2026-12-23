@@ -8,7 +8,7 @@ import { parseError, setPartnerMemory, setTalkMemory } from "@/lib/api";
 import type { ParticipantRole } from "@/types/talk";
 
 const EXPLAINER =
-  "Diadi links this call with your other calls together, so you can both see how things are going over time. " +
+  "This call counts towards your status, with your other calls, so you can both see how things are going over time. " +
   "It only does this when you both turn it on, and either of you can turn it off at any time.";
 
 interface RememberToggleProps {

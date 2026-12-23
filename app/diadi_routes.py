@@ -58,6 +58,7 @@ from app.diadi_models import (
 )
 from app.diadi_access import (  # noqa: F401  (old names, kept for other modules)
     BOTH_ROLES,
+    UNNAMED,
     app_url_for as _app_url,
     as_you_call_them as _as_you_call_them,
     creator_name as _creator_name,
@@ -193,14 +194,14 @@ async def create_talk(
     if request.skip_consent and not is_development():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Your partner has to accept the invite before the call can start",
+            detail="They have to accept the invite before the call can start",
         )
     _limit(client_request, "create_talk", 20, "You've made a lot of calls in the last hour. Try again later.")
     # Before anything is saved: without a web address there's no invite link.
     link_base = _app_url(client_request).rstrip("/")
     try:
         # The partner sees this name on their invite.
-        creator_name = (request.creator_name or "").strip() or "Your partner"
+        creator_name = (request.creator_name or "").strip() or UNNAMED
 
         # Link talk to anonymous user session, and the account if signed in
         owner_session_id, account_id = _me(client_request)
@@ -1783,7 +1784,7 @@ async def _tell_the_other_person(talk: Talk, from_role: str, app_url: str) -> No
         return
     if from_role == "creator":
         creator = next((p for p in talk.participants if p.role == "creator"), None)
-        from_name = creator.name if creator else "Your partner"
+        from_name = creator.name if creator else UNNAMED
     else:
         invitee = next((p for p in talk.participants if p.role == "invitee"), None)
         yours = await _renamed_calls(talk.owner_session_id, talk.owner_account_id)

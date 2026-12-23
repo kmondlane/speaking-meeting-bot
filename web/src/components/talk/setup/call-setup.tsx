@@ -51,7 +51,7 @@ const DEFAULT_FACILITATOR: FacilitatorConfig = {
 const LIVE_ANALYSIS = [
   {
     key: "sentimentAnalysis",
-    label: "Sentiment Analysis",
+    label: "Room tone",
     description: "Shows the room's tone, calm to tense, during the call.",
   },
   {
@@ -61,7 +61,7 @@ const LIVE_ANALYSIS = [
   },
   {
     key: "dialogueEquity",
-    label: "Dialogue Equity",
+    label: "Talking time",
     description: "A speaking timer for each of you, and a nudge when one voice dominates.",
   },
 ] as const;
@@ -636,18 +636,18 @@ export function CallSetup({
               className={FIELD}
             />
             <p id="creatorName-hint" className="mt-2 text-sm text-muted-foreground">
-              Who the invite says it&apos;s from. Without it, it says &ldquo;Your
-              partner&rdquo;.
+              Who the invite says it&apos;s from. Without it, it says &ldquo;The other
+              person&rdquo;.
             </p>
           </SettingRow>
 
           <SettingRow
             label="Privacy and behaviour"
-            value={facilitator.anonymousMode ? "Anonymous Mode on" : "Diadi uses your names"}
+            value={facilitator.anonymousMode ? "Names not used" : "Diadi uses your names"}
             {...rowProps("privacy")}
           >
             <SettingSwitch
-              label="Anonymous Mode"
+              label="Don't use our names"
               description="The facilitator and the summary call you Person A and Person B, and your names aren't sent to the AI. Names you type in the goal or in files stay as written."
               checked={!!facilitator.anonymousMode}
               onChange={(anonymousMode) => change({ anonymousMode })}

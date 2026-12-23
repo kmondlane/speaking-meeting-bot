@@ -38,6 +38,9 @@ function toLocalInput(iso: string): string {
   )}:${pad(date.getMinutes())}`;
 }
 
+/** What the server calls a creator who gave no name (app/diadi_access.py UNNAMED), now and before. */
+const UNNAMED = ["The other person", "Your partner"];
+
 async function fromRequest(talkId: string, requestId: string): Promise<CallStartState> {
   const [talk, list] = await Promise.all([getTalk(talkId), listTalkRequests(talkId)]);
   const asked = list.requests.find((r) => r.id === requestId);
@@ -50,7 +53,8 @@ async function fromRequest(talkId: string, requestId: string): Promise<CallStart
     from: { talkId, requestId },
     start: {
       // The name they already know you by, unless none was given.
-      creatorName: creator?.name === "Your partner" ? undefined : creator?.name,
+      creatorName:
+        creator && !UNNAMED.includes(creator.name) ? creator.name : undefined,
       partnerId: talk.partner_id || undefined,
       partnerName: talk.partner_name,
       relationshipContext: talk.relationship_context,

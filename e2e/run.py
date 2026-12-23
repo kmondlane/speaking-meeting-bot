@@ -738,7 +738,7 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_role("button", name="Goal: Talk things through together")).to_be_visible(
             timeout=WAIT
         )
-        await expect(page.get_by_role("button", name="Facilitator: Neutral Mediator")).to_be_visible()
+        await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
         await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
         await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
         # There is no call yet, so there is no invite link to copy.
@@ -783,11 +783,11 @@ async def make_talk(page: Page, walk: Walk, state: dict, anonymous: bool = False
         await expect(page.get_by_role("radiogroup", name="Which voice should it have?")).to_have_count(0)
         await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
         await open_setting(page, "Privacy and behaviour")
-        # Privacy and live analysis switches: Anonymous Mode starts off, the
+        # Privacy and live analysis switches: "Don't use our names" starts off, the
         # three live analysis switches start on.
-        anon = page.get_by_role("switch", name="Anonymous Mode")
+        anon = page.get_by_role("switch", name="Don't use our names")
         await expect(anon).to_have_attribute("aria-checked", "false")
-        for name in ("Sentiment Analysis", "Tension Alerts", "Dialogue Equity"):
+        for name in ("Room tone", "Tension Alerts", "Talking time"):
             await expect(page.get_by_role("switch", name=name)).to_have_attribute("aria-checked", "true")
         await anon.click()
         await expect(anon).to_have_attribute("aria-checked", "true")
@@ -847,11 +847,19 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.goto(state["invite_link"])
         await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("Diadi, an AI, joins the two of you")
+        # The call leads, and the invite says so.
+        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("asks each of you what you want")
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
         await shown(bob.get_by_placeholder("Enter your name")).fill("Bob")
         # Accepting needs their own agreement to the recording.
         await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("MeetingBaas")
+        # Who processes it is in view too; only the rest is under "More".
+        await expect(shown(bob.get_by_test_id("recording-facts"))).to_contain_text("AI services")
+        kept = shown(bob.get_by_text("keeps the call's details"))
+        await expect(bob.get_by_text("keeps the call's details").locator("visible=true")).to_have_count(0)
+        await shown(bob.get_by_text("More", exact=True)).click()
+        await expect(kept).to_be_visible()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(shown(bob.get_by_role("alert").filter(has_text="agree to the recording"))).to_be_visible()
         await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
@@ -1001,7 +1009,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.wait_for_url(f"**/talks/{state['talk_id']}/live", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Call with Bob")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text(re.compile(r"This call (hasn't started|has ended)"))).to_have_count(0)
-        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
+        await expect(alice.get_by_text("Diadi is listening")).to_be_visible()
 
     async def bob_during():
         await bob.reload()
@@ -1018,7 +1026,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
             {"type": "speaker_durations", "data": {"durations_ms": {"0": 42000, "1": 18000}}, "session_id": talk_id},
         )
         await expect(
-            alice.get_by_role("status", name=re.compile(r"AI facilitator speaking", re.I))
+            alice.get_by_role("status", name=re.compile(r"Diadi speaking", re.I))
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("progressbar", name="Talk balance").first).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("70%").first).to_be_visible()
@@ -1034,12 +1042,12 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # A status the screen doesn't know (this broke the whole page before).
         await bot.send({"type": "ai_status", "data": {"status": "thinking"}, "session_id": talk_id})
         await expect(
-            alice.get_by_role("status", name=re.compile(r"AI facilitator ready", re.I))
+            alice.get_by_role("status", name=re.compile(r"Diadi ready", re.I))
         ).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Call with Bob")).to_be_visible()
         await bot.send({"type": "ai_status", "data": {"status": "listening"}, "session_id": talk_id})
         await expect(
-            alice.get_by_role("status", name=re.compile(r"AI facilitator listening", re.I))
+            alice.get_by_role("status", name=re.compile(r"Diadi listening", re.I))
         ).to_be_visible(timeout=WAIT)
 
     async def nudge_on_silence():
@@ -1055,26 +1063,26 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         # both agree (PRD 7.6). Alice pauses and asks; Bob agrees.
         since = len(bot.received)
         # Pausing asks first (session_setup_identity_21); Cancel leaves it on.
-        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await alice.get_by_role("button", name="Pause Diadi").click()
         confirm = alice.get_by_role("alertdialog", name="Pause the facilitator?")
         await expect(confirm).to_contain_text("both agree", timeout=WAIT)
         await _midshot(alice, walk, "pause-confirm")
         await confirm.get_by_role("button", name="Cancel").click()
         await expect(confirm).to_have_count(0)
-        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible()
-        await alice.get_by_role("button", name="Pause Facilitation").click()
+        await expect(alice.get_by_text("Diadi is listening")).to_be_visible()
+        await alice.get_by_role("button", name="Pause Diadi").click()
         await confirm.get_by_role("button", name="Pause it").click()
-        await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
         assert await bot.wait_for(b"pause", since, 10), "the bot never got the pause"
         since = len(bot.received)
-        await alice.get_by_role("button", name="Resume Facilitation").click()
+        await alice.get_by_role("button", name="Resume Diadi").click()
         await expect(alice.get_by_role("button", name="Waiting for agreement")).to_be_visible(timeout=WAIT)
         assert not await bot.wait_for(b"resume", since, 2), "the bot resumed on one person's say-so"
         await bob.goto(f"{WEB}/invite/{state['token']}")
         await expect(bob.get_by_text(re.compile(r"wants to bring the facilitator back"))).to_be_visible(timeout=WAIT)
         await bob.get_by_role("button", name="Agree to resume").click()
         assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
-        await expect(alice.get_by_text("AI Facilitation Active")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Diadi is listening")).to_be_visible(timeout=WAIT)
 
     async def bob_pauses_from_invite():
         # The invited partner can stop the facilitator too, from the invite
@@ -1103,7 +1111,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
                 await pause.click()
         assert await bot.wait_for(b"pause", since, 10), "the bot never got Bob's pause"
         await expect(bob.get_by_role("button", name="Resume the facilitator")).to_be_visible(timeout=WAIT)
-        await expect(alice.get_by_text("Facilitation Paused")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text(re.compile(r"paused the facilitator"))).to_be_visible(timeout=WAIT)
         since = len(bot.received)
         await bob.get_by_role("button", name="Resume the facilitator").click()
@@ -1263,7 +1271,7 @@ async def alice_sees_bobs_profile(alice: Page, walk: Walk, state: dict) -> None:
         await expect(alice.get_by_role("region", name="WhatsApp history")).to_contain_text("No messages with Bob kept yet")
         await expect(alice.get_by_role("region", name="Growth path")).to_have_count(0)
 
-        artifacts = alice.get_by_role("region", name="Artifacts")
+        artifacts = alice.get_by_role("region", name="Files")
         files = artifacts.get_by_role("list", name="Files")
         await expect(files.get_by_role("listitem")).to_have_count(2, timeout=WAIT)
         await expect(files.get_by_role("listitem").filter(has_text="WhatsApp Chat.txt")).to_contain_text("Visible to both")
@@ -2794,7 +2802,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
     async def alice_signs_in():
         await alice.goto(f"{WEB}/")
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await alice.get_by_role("link", name="Sign in to keep your calls on any device").click()
+        await alice.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(alice.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(alice, alice_email, "Alice")
         await alice.wait_for_url("**/hub", timeout=WAIT)
@@ -2960,7 +2968,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await bob.get_by_role("button", name="Delete my account").click()
             await bob.get_by_role("button", name="Delete everything").click()
             await bob.wait_for_url("**/hub", timeout=WAIT)
-            await expect(bob.get_by_role("link", name="Sign in to keep your calls on any device")).to_be_visible(
+            await expect(bob.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible(
                 timeout=WAIT
             )
 
@@ -3006,7 +3014,7 @@ async def phone(pw, report: Report) -> None:
     async def signs_in():
         await member.goto(f"{WEB}/")
         await expect(member.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await member.get_by_role("link", name="Sign in to keep your calls on any device").click()
+        await member.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(member, PHONE_ALICE, "Alice")
         await member.wait_for_url("**/hub", timeout=WAIT)
@@ -3020,7 +3028,7 @@ async def phone(pw, report: Report) -> None:
         await member.get_by_role("button", name="Delete my account").click()
         await member.get_by_role("button", name="Delete everything").click()
         await member.wait_for_url("**/hub", timeout=WAIT)
-        await expect(member.get_by_role("link", name="Sign in to keep your calls on any device")).to_be_visible(
+        await expect(member.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible(
             timeout=WAIT
         )
 

@@ -59,7 +59,7 @@ function talkFacts(talk: PartnerTalk): string {
   if (talk.open_follow_ups > 0) {
     facts.push(`${talk.open_follow_ups} open ${talk.open_follow_ups === 1 ? "follow-up" : "follow-ups"}`);
   }
-  if (!talk.remembered) facts.push("not linked");
+  if (!talk.remembered) facts.push("not counted towards your status");
   return facts.join(" · ");
 }
 
@@ -116,7 +116,7 @@ export default function PartnerPage() {
               {data.source === "whatsapp_import" && (
                 <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-status-active">
                   <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
-                  Connected
+                  From your phone
                 </span>
               )}
               <Relationship partner={data} />
@@ -176,13 +176,13 @@ export default function PartnerPage() {
                       From your messages with {data.name}: how warm they are, whether you both
                       write, how often against your usual, plans you kept, and what&apos;s still
                       open
-                      {data.health.basis === "chat_and_calls" ? ", and from your linked calls." : "."}
+                      {data.health.basis === "chat_and_calls" ? ", and from calls that count towards your status." : "."}
                     </>
                   ) : data.remembered_talks > 0 ? (
                     <>
                       From your last {data.health.talks_considered}{" "}
-                      {data.health.talks_considered === 1 ? "linked call" : "linked calls"}: how
-                      you each felt afterwards, how evenly you shared the talking, and whether you
+                      {data.health.talks_considered === 1 ? "call that counts" : "calls that count"}{" "}
+                      towards your status: how you each felt afterwards, how evenly you shared the talking, and whether you
                       reached agreements.
                     </>
                   ) : (

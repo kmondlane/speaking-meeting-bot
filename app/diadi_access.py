@@ -27,6 +27,9 @@ from meetingbaas_pipecat.utils.logger import logger
 
 BOTH_ROLES = {"creator", "invitee"}
 
+# What someone who gave no name is called.
+UNNAMED = "The other person"
+
 # A talk took place once it has started. One being set up, waiting for an
 # answer, ready or declined is only a plan.
 HELD = {TalkStatus.IN_PROGRESS, TalkStatus.PAUSED, TalkStatus.ENDING, TalkStatus.ENDED}
@@ -168,7 +171,7 @@ def partner_id_of(talk) -> str:
 
 def creator_name(talk: Talk) -> str:
     creator = next((p for p in talk.participants if p.role == "creator"), None)
-    return creator.name if creator else "Your partner"
+    return creator.name if creator else UNNAMED
 
 
 def other_name(talk: Talk, role: str) -> str:

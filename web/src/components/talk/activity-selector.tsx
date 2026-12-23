@@ -18,6 +18,8 @@ interface ActivityOption {
   icon: LucideIcon;
   description: string;
   note: string;
+  /** The same, as the invited person reads it on the invite. */
+  invitee: string;
 }
 
 export const ACTIVITY_OPTIONS: ActivityOption[] = [
@@ -27,6 +29,8 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     icon: Megaphone,
     description: "Opens the call and keeps it fair.",
     note: "It sets the ground rules, asks each of you in turn what you want from the call, keeps turns fair, helps after a long pause and steps in when needed.",
+    invitee:
+      "It opens with the ground rules, asks each of you what you want from the call, and steps in when needed.",
   },
   {
     id: "background",
@@ -34,10 +38,16 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     icon: Moon,
     description: "Quiet unless it's needed.",
     note: "It greets you, then speaks only when things get hostile, tense or one-sided, or now and then after a long pause.",
+    invitee:
+      "It says hello, then stays mostly quiet. It speaks when you ask it, or if things get heated or one-sided.",
   },
 ];
 
 export const DEFAULT_ACTIVITY: FacilitatorActivity = "lead";
+
+export function inviteeActivity(activity?: FacilitatorActivity): string {
+  return (ACTIVITY_OPTIONS.find((o) => o.id === activity) ?? ACTIVITY_OPTIONS[0]!).invitee;
+}
 
 export function activityName(activity?: FacilitatorActivity): string {
   return (ACTIVITY_OPTIONS.find((o) => o.id === activity) ?? ACTIVITY_OPTIONS[0]!).name;
