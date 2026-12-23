@@ -101,6 +101,8 @@ needed), and survives restarts.
 - **Transcript only, copying keeps failing** (MeetingBaas out of reach, a file
   Diadi can't read, a lost key): asked after **7 days**, without a copy,
   because people were promised the sound isn't kept.
+- Both limits also need **5 tries**: a server that slept through the time
+  hasn't tried, and MeetingBaas may hold the only copy.
 - Deletion goes through `core/recording_deletion.py`, which asks until
   MeetingBaas confirms.
 - **Without `DIADI_CHAT_KEY`** no choice is offered: the row is hidden on the
