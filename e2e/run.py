@@ -1524,10 +1524,10 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         row = alice.get_by_role("group", name="WhatsApp")
         await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
         await expect(row.get_by_text(re.compile("number ending 0009 \\(Diadi\\)"))).to_be_visible()
-        # Bob doesn't: one line, no number, and no way to link.
+        # Bob doesn't own it and keeps no chats: nothing about WhatsApp.
         await bob.goto(f"{WEB}/account")
-        await expect(bob.get_by_text("WhatsApp: linked")).to_be_visible(timeout=WAIT)
-        await assert_readable(bob.get_by_role("link", name="Manage sync"))
+        await expect(bob.get_by_role("button", name="Delete my account")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_role("link", name="Manage sync")).to_have_count(0)
         await expect(bob.get_by_text("0009")).to_have_count(0)
         await expect(bob.get_by_role("button", name="Connect phone number")).to_have_count(0)
 
@@ -1535,7 +1535,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
     await walk.step("Bob opts in from his invite page and Diadi makes one group of the two", bob_joins)
     await walk.step("Alice's note in Diadi reaches the WhatsApp group", alice_writes)
     await walk.step("Bob's WhatsApp message shows up in Alice's follow-ups", bob_writes_on_whatsapp)
-    await walk.step("The account page shows the linked number to its owner and only the state to Bob", account_shows_link)
+    await walk.step("The account page shows the linked number to its owner and nothing of it to Bob", account_shows_link)
 
 
 NEXT_GOAL = "Plan the March launch week together"
@@ -1601,19 +1601,22 @@ async def profile(alice: Page, walk: Walk) -> None:
 
     async def counts_what_happened():
         await alice.goto(f"{WEB}/account")
-        await alice.get_by_role("link", name="Your profile").click()
-        await alice.wait_for_url("**/you", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_test_id("count-Calls held")).to_have_text("1", timeout=WAIT)
         await expect(alice.get_by_test_id("count-People")).to_have_text("1")
-        await expect(alice.get_by_role("region", name="Coming up")).to_contain_text(NEXT_GOAL)
-        await expect(alice.get_by_role("region", name="Recent calls")).to_contain_text("with Bob")
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "profile")
+        # Her calls are a link away.
+        await alice.get_by_role("link", name="All your calls").click()
+        await alice.wait_for_url("**/talks", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Your calls")).to_be_visible(timeout=WAIT)
 
     async def keeps_the_facilitator_role():
-        await alice.get_by_role("link", name="Settings").click()
-        await alice.wait_for_url("**/settings", timeout=WAIT)
-        await expect(alice.get_by_role("heading", name="Settings")).to_be_visible(timeout=WAIT)
+        # The old addresses lead to Settings.
+        for old in ("you", "settings"):
+            await alice.goto(f"{WEB}/{old}")
+            await alice.wait_for_url("**/account", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=WAIT)
         await alice.get_by_role("radio", name=re.compile("Empathetic")).click()
         await expect(alice.get_by_text("Saved", exact=True)).to_be_visible(timeout=WAIT)
         await alice.reload()
@@ -1625,7 +1628,7 @@ async def profile(alice: Page, walk: Walk) -> None:
         )
         await _midshot(alice, walk, "settings")
 
-    await walk.step("Alice's profile counts what happened between her and Bob", counts_what_happened)
+    await walk.step("Settings counts what happened between Alice and Bob", counts_what_happened)
     await walk.step("Alice picks the facilitator role her new talks start with", keeps_the_facilitator_role)
 
 
@@ -1764,6 +1767,70 @@ async def _midshot(page: Page, walk: Walk, label: str) -> None:
     )
 
 
+async def not_the_owner(browser, size: dict, walk: Walk) -> None:
+    """Someone who can't link WhatsApp: the welcome leads with adding a
+    person by hand, and offers no WhatsApp button that goes nowhere."""
+    context = await browser.new_context(**size)
+    page = await context.new_page()
+    walk.watch("guest", page)
+
+    async def welcome_leads_with_add_someone():
+        await page.goto(f"{WEB}/")
+        await page.get_by_role("link", name="Sign in to keep this on any device").click()
+        await expect(page.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
+        await sign_in_from(page, f"guest-{RUN}@example.com", "Gail")
+        await page.wait_for_url("**/hub", timeout=WAIT)
+        main = page.get_by_role("main")
+        await expect(main.get_by_role("link", name=re.compile("^Add someone"))).to_be_visible(timeout=WAIT)
+        # The card's own text may mention a WhatsApp export; no button leads to
+        # linking or importing from a phone.
+        await expect(main.get_by_role("link", name=re.compile("from WhatsApp"))).to_have_count(0)
+        await expect(main.locator('a[href^="/account#whatsapp"], a[href="/partners/import"]')).to_have_count(0)
+
+    async def adds_someone_with_their_export():
+        await page.get_by_role("main").get_by_role("link", name=re.compile("^Add someone")).click()
+        await page.get_by_label("Their name").fill("Hana")
+        await page.get_by_role("button", name="Next").click()
+        await page.get_by_role("button", name="Add Hana and their chat export").click()
+        await page.wait_for_url("**/history/export", timeout=WAIT)
+        await expect(page.get_by_text("We suggest you tell Hana yourself")).to_be_visible(timeout=WAIT)
+        export = (
+            "13/03/2025, 09:41 - Hana: Are we still on for Sunday?\n"
+            "14/03/2025, 10:02 - Gail: Yes, see you then.\n"
+        )
+        await page.get_by_label("Your WhatsApp chat export").set_input_files(
+            {"name": "WhatsApp Chat with Hana.txt", "mimeType": "text/plain", "buffer": export.encode()}
+        )
+        await expect(page.get_by_role("status")).to_contain_text("2 messages added", timeout=WAIT)
+        await page.get_by_role("button", name="Back to Hana's history").click()
+        await page.wait_for_url("**/history", timeout=WAIT)
+        dated = re.compile(r"Export added .+\. Messages up to .*2025")
+        whatsapp = page.get_by_role("region", name="WhatsApp", exact=True)
+        await expect(whatsapp).to_contain_text(dated, timeout=WAIT)
+        await expect(page.get_by_role("link", name=re.compile("Add a newer export"))).to_be_visible()
+        await page.goto(page.url.removesuffix("/history"))
+        panel = await unfold(page, "WhatsApp history")
+        await expect(panel).to_contain_text(dated, timeout=WAIT)
+        await expect(panel.get_by_role("link", name="Add a newer export")).to_be_visible()
+        # The chat is kept, so there's a way to delete it.
+        await page.goto(f"{WEB}/account")
+        await page.get_by_role("link", name="Manage sync").click()
+        await expect(
+            page.get_by_role("list", name="Chats Diadi keeps").get_by_role("listitem")
+        ).to_contain_text("from an export", timeout=WAIT)
+        # Nothing about the owner's phone, and nothing claims to be live.
+        await expect(page.get_by_role("region", name="How chats are kept")).to_contain_text("Kept encrypted")
+        await expect(page.get_by_role("main")).not_to_contain_text("WhatsApp linked")
+        await expect(page.get_by_test_id("sync-live")).to_have_count(0)
+
+    try:
+        await walk.step("Someone who can't link WhatsApp is led to add a person", welcome_leads_with_add_someone)
+        await walk.step("They add someone by hand with a chat export, and see how old it is", adds_someone_with_their_export)
+    finally:
+        walk.pages.pop("guest", None)
+        await context.close()
+
+
 async def first_run(alice: Page, walk: Walk) -> None:
     """A new account opens on the welcome; Alice adds someone by hand, before
     any talk (docs/diadi-first-run.md, step 1), and removes them again."""
@@ -1792,7 +1859,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_label("Your bond with Carol").fill("My sister. We keep putting off the talk about Mum's care.")
         await alice.get_by_role("button", name="Family").click()
         await expect(alice.get_by_role("button", name="Family")).to_have_attribute("aria-pressed", "true")
-        await alice.get_by_role("button", name="Add Carol").click()
+        await alice.get_by_role("button", name="Add Carol", exact=True).click()
         await alice.wait_for_url(re.compile(r".*/partners/p_[0-9a-f]+$"), timeout=WAIT)
         carol["id"] = alice.url.rsplit("/", 1)[-1]
         await expect(alice.get_by_role("heading", name="Carol", exact=True)).to_be_visible(timeout=WAIT)
@@ -1834,7 +1901,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.goto(f"{WEB}/hub")
             await alice.get_by_role("link", name=re.compile("Bring in my people from WhatsApp")).click()
             await alice.wait_for_url(re.compile(r".*/account#whatsapp$"), timeout=WAIT)
-            await expect(alice.get_by_role("heading", name="Integrations")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="WhatsApp", exact=True)).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_role("heading", name="Link WhatsApp")).to_be_visible(timeout=WAIT)
             await expect(alice.get_by_text("What linking means")).to_be_visible()
             # Integrations come before the delete card, which stays last.
@@ -3176,6 +3243,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Alice changes her email from her account page", email_change)
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
+        await not_the_owner(browser, size, walk)
     except Abort:
         pass
     finally:

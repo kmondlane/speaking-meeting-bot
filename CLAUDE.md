@@ -237,6 +237,7 @@ web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
 │   │   ├── hub/page.tsx       # Home: active talk, Coming up, the activity graph
+│   │   ├── account/page.tsx   # Settings, the one page; /settings and /you redirect
 │   │   ├── partners/page.tsx  # People: the wreaths and your people
 │   │   ├── talks/new/         # Set up a call: one screen, then talks/[id]
 │   │   └── talks/[id]/        # Talk detail & live room

@@ -189,7 +189,10 @@ and the goal proposal. It is shown only to the person who imported the chat.
   belongs to an imported partner is stored too. Messages from anyone not
   imported are dropped without being stored.
 - **The welcome check.** `/hub` asks `/partners`; an empty list and no
-  talks shows the welcome instead of the empty dashboard.
+  talks shows the welcome instead of the empty dashboard. Its main card is
+  WhatsApp only for an account that may link it; for anyone else it is
+  "Add someone". Adding someone by hand offers their chat export straight
+  away, and an exported chat shows when it was added and how far it goes.
 
 ## Build order
 
@@ -207,7 +210,8 @@ no design, are built in the same style as the screens named. Each step adds to t
    deployment, so whoever scans the code owns it: only accounts listed in
    `DIADI_WHATSAPP_OWNERS` (emails) can start linking or see the code.
    When that's unset, any signed-in account can outside production, and
-   none can in production. Others see one line ("WhatsApp: linked"). Once
+   none can in production. Others see nothing of the link, only "Manage
+   sync" while Diadi keeps chats for them. Once
    the owner clicks Done on the linked card, a linked number shows as one
    "Active" row like `integration_settings`, above "Delete your account". Left
    out for now: `_6`'s "Or manually upload a chat export" (the fallback

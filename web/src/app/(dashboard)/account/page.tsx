@@ -4,8 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut, Mail, Trash2 } from "lucide-react";
+import { Disc, Lock, LogOut, Mail, Trash2 } from "lucide-react";
 import { SignInForm, WhatsAppIntegration, devPath } from "@/components/account";
+import { FacilitatorRole } from "@/components/account/facilitator-role";
+import { SoFar } from "@/components/account/so-far";
+import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,62 +16,97 @@ import { Label } from "@/components/ui/label";
 import { parseError } from "@/lib/api";
 import { changeEmail, deleteAccount, getAccount, renameAccount, signOut } from "@/lib/api/auth";
 
-/** Your account: who you're signed in as, your name, signing out, and deleting it all. */
-export default function AccountPage() {
+/**
+ * Settings, the one page for you and your account, after the Stitch "User HQ"
+ * screens (user_hq_profile_1, _2). /settings and /you redirect here.
+ *
+ * Left out of the designs: Security (sign-in is by emailed link, so there's
+ * no password to manage), Global privacy filters and Default tones (Diadi
+ * has neither), Data export (not built yet), pronouns, a bio, scores and a
+ * journal.
+ */
+export default function SettingsPage() {
   return (
     <React.Suspense fallback={null}>
-      <Account />
+      <Settings />
     </React.Suspense>
   );
 }
 
-function Account() {
+function Settings() {
   const emailChanged = useSearchParams().get("email") === "changed";
   const { data, isLoading } = useQuery({ queryKey: ["account"], queryFn: getAccount });
 
   return (
-    <div className="page page-wide space-y-6">
-      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Your account</h1>
-      <nav aria-label="You" className="-my-2 -ml-1 flex gap-2 text-sm">
-        <Link href="/you" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
-          Your profile
-        </Link>
-        <Link href="/settings" className="inline-flex min-h-11 items-center px-1 font-medium text-foreground underline underline-offset-4 hover:text-secondary">
-          Settings
-        </Link>
-      </nav>
+    <div className="page page-wide space-y-5">
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Settings</h1>
       {emailChanged && data?.signed_in && (
         <p role="status" className="text-sm">
           Your email is now {data.email}. Sign in with it from now on.
         </p>
       )}
-      {isLoading || !data ? null : data.signed_in ? (
-        <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
-      ) : (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
-        <Card>
-          <CardHeader>
-            <CardTitle className="font-serif text-xl">Sign in</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              Right now your calls live in this browser. Sign in with your email to keep them,
-              your people and your check-ins on any device. If you lose this device, signing in
-              again gets everything back.
-            </p>
-            {data.sign_in_available ? (
-              <SignInForm next="/account" askName />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className="min-w-0 space-y-5">
+          <section aria-label="Account" className="space-y-3">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Account</h2>
+            {isLoading || !data ? null : data.signed_in ? (
+              <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
             ) : (
-              <SignInUnavailable />
+              <Card>
+                <CardHeader>
+                  <CardTitle className="font-serif text-xl">Sign in</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">
+                    Right now your calls live in this browser. Sign in with your email to keep them,
+                    your people and your check-ins on any device. If you lose this device, signing in
+                    again gets everything back.
+                  </p>
+                  {data.sign_in_available ? (
+                    <SignInForm next="/account" askName />
+                  ) : (
+                    <SignInUnavailable />
+                  )}
+                </CardContent>
+              </Card>
             )}
-          </CardContent>
-        </Card>
-        {/* Its heading sits above, so the two cards line up. */}
-        <div className="min-w-0 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-7">
-          <WhatsAppIntegration />
+          </section>
+          {data && <WhatsAppIntegration signedIn={data.signed_in} />}
+          <SoFar />
         </div>
+
+        <div className="min-w-0 space-y-5">
+          <FacilitatorRole />
+          <section aria-label="Data and privacy" className="rounded-3xl bg-card p-5 shadow-sm">
+            <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+              Data and privacy
+            </h2>
+            <div className="mt-2 divide-y divide-border">
+              <div className="flex gap-3 py-3 text-sm">
+                <Lock className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <p>
+                  Diadi keeps the messages of the people you bring in, encrypted on its server, and analyses
+                  them for you. Only you see the analysis. It also keeps when they call you on WhatsApp,
+                  and the notes and links you add about them, which it doesn&apos;t read. Remove someone and Diadi deletes all of it.
+                </p>
+              </div>
+              <div className="flex gap-3 py-3 text-sm">
+                <Disc className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <p>
+                  Calls with Diadi are recorded and transcribed by MeetingBaas, the service that brings Diadi
+                  into your meeting. You both agree before a call starts, to what the call&apos;s page says is
+                  kept and for how long. Delete a call you set up and Diadi deletes any transcript it keeps
+                  and has MeetingBaas delete the rest.
+                </p>
+              </div>
+              <RecordingDeletions className="mt-3" />
+            </div>
+          </section>
         </div>
-      )}
+      </div>
+
+      {/* Deleting stays last, apart from everything else. */}
+      {data?.signed_in && <DeleteAccount />}
     </div>
   );
 }
@@ -95,120 +133,115 @@ function SignInUnavailable() {
   );
 }
 
-function SignedIn({ email, name }: { email: string; name: string }) {
+/** Nothing the account could see stays in this tab's memory for whoever uses
+ * the browser next (partners, chat panels, calls). */
+function useLeaving() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [newName, setNewName] = React.useState(name);
-  const [confirming, setConfirming] = React.useState(false);
-
-  const afterChange = () => {
-    queryClient.invalidateQueries();
-  };
-  // Leaving: nothing the account could see stays in this tab's memory for
-  // whoever uses the browser next (partners, chat panels, talks).
-  const afterLeaving = () => {
+  return () => {
     queryClient.removeQueries({ type: "inactive" });
-    afterChange();
+    queryClient.invalidateQueries();
+    router.push("/hub");
   };
-  const rename = useMutation({ mutationFn: () => renameAccount(newName.trim()), onSuccess: afterChange });
-  const leave = useMutation({
-    mutationFn: signOut,
-    onSuccess: () => {
-      afterLeaving();
-      router.push("/hub");
-    },
+}
+
+function SignedIn({ email, name }: { email: string; name: string }) {
+  const queryClient = useQueryClient();
+  const [newName, setNewName] = React.useState(name);
+  const rename = useMutation({
+    mutationFn: () => renameAccount(newName.trim()),
+    onSuccess: () => queryClient.invalidateQueries(),
   });
-  const remove = useMutation({
-    mutationFn: deleteAccount,
-    onSuccess: () => {
-      afterLeaving();
-      router.push("/hub");
-    },
-  });
+  const afterLeaving = useLeaving();
+  const leave = useMutation({ mutationFn: signOut, onSuccess: afterLeaving });
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-8">
-      <Card>
-        <CardContent className="space-y-4 pt-6">
-          <p className="text-sm">
-            Signed in as <span className="font-medium">{email}</span>
+    <Card>
+      <CardContent className="space-y-4 pt-6">
+        <p className="text-sm">
+          Signed in as <span className="font-medium">{email}</span>
+        </p>
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (newName.trim()) rename.mutate();
+          }}
+        >
+          <Label htmlFor="account-name">Your name</Label>
+          <div className="flex gap-2">
+            <Input
+              id="account-name"
+              maxLength={100}
+              value={newName}
+              onChange={(event) => setNewName(event.target.value)}
+            />
+            <Button type="submit" variant="outline" disabled={rename.isPending || !newName.trim()}>
+              Save
+            </Button>
+          </div>
+          {rename.isSuccess && <p className="text-sm text-muted-foreground">Saved.</p>}
+        </form>
+        <ChangeEmail current={email} />
+        <Button variant="outline" disabled={leave.isPending} onClick={() => leave.mutate()}>
+          <LogOut className="mr-1 h-4 w-4" aria-hidden="true" />
+          Sign out of this device
+        </Button>
+        {leave.isError && (
+          <p role="alert" className="text-sm text-status-error">
+            {parseError(leave.error).message}
           </p>
-          <form
-            className="space-y-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (newName.trim()) rename.mutate();
-            }}
-          >
-            <Label htmlFor="account-name">Your name</Label>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function DeleteAccount() {
+  const [confirming, setConfirming] = React.useState(false);
+  const afterLeaving = useLeaving();
+  const remove = useMutation({ mutationFn: deleteAccount, onSuccess: afterLeaving });
+
+  return (
+    <Card className="lg:max-w-[calc(50%-1rem)]">
+      <CardHeader>
+        <CardTitle className="font-serif text-xl">Delete your account</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p className="text-muted-foreground">
+          This deletes every call you started, with its summary, notes and check-ins, and their
+          invite links stop working. On calls you were invited to, it removes your check-ins,
+          your email address and your choice to remember them. The other person keeps their side and
+          the notes you both wrote. Diadi&apos;s copies of those calls&apos; transcripts go too. It
+          doesn&apos;t always delete what MeetingBaas holds: that can stay until the days chosen for a
+          call are up, or on MeetingBaas&apos;s own schedule. To have it deleted now, delete each call
+          you started first.
+        </p>
+        {!confirming ? (
+          <Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>
+            <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
+            Delete my account
+          </Button>
+        ) : (
+          <div className="space-y-2">
+            <p>You can&apos;t undo this.</p>
             <div className="flex gap-2">
-              <Input
-                id="account-name"
-                maxLength={100}
-                value={newName}
-                onChange={(event) => setNewName(event.target.value)}
-              />
-              <Button type="submit" variant="outline" disabled={rename.isPending || !newName.trim()}>
-                Save
+              <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                Delete everything
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>
+                Keep my account
               </Button>
             </div>
-            {rename.isSuccess && <p className="text-sm text-muted-foreground">Saved.</p>}
-          </form>
-          <ChangeEmail current={email} />
-          <Button variant="outline" disabled={leave.isPending} onClick={() => leave.mutate()}>
-            <LogOut className="mr-1 h-4 w-4" aria-hidden="true" />
-            Sign out of this device
-          </Button>
-        </CardContent>
-      </Card>
-
-      {/* Integrations before the delete card, which stays last. */}
-      <div className="min-w-0 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mt-7">
-        <WhatsAppIntegration />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-serif text-xl">Delete your account</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p className="text-muted-foreground">
-            This deletes every call you started, with its summary, notes and check-ins, and their
-            invite links stop working. On calls you were invited to, it removes your check-ins,
-            your email address and your choice to remember them. The other person keeps their side and
-            the notes you both wrote. Diadi&apos;s copies of those calls&apos; transcripts go too. It
-            doesn&apos;t always delete what MeetingBaas holds: that can stay until the days chosen for a
-            call are up, or on MeetingBaas&apos;s own schedule. To have it deleted now, delete each call
-            you started first.
+          </div>
+        )}
+        {remove.isError && (
+          <p role="alert" className="text-status-error">
+            {parseError(remove.error).message}
           </p>
-          {!confirming ? (
-            <Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>
-              <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
-              Delete my account
-            </Button>
-          ) : (
-            <div className="space-y-2">
-              <p>You can&apos;t undo this.</p>
-              <div className="flex gap-2">
-                <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                  Delete everything
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>
-                  Keep my account
-                </Button>
-              </div>
-            </div>
-          )}
-          {[leave, remove].map((m, i) =>
-            m.isError ? (
-              <p key={i} role="alert" className="text-status-error">
-                {parseError(m.error).message}
-              </p>
-            ) : null,
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

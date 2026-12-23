@@ -143,6 +143,31 @@ def test_an_export_fills_in_someone_you_added(client, phone):
     )
 
 
+def test_an_export_keeps_the_day_it_was_added(client, phone):
+    from core import chat_store
+
+    _sign_in(client, "ana@example.com")
+    dana = _add_dana(client)
+    assert client.get(f"/partners/{dana}/history").json()["exported_at"] is None
+    # Offered wherever chats can be brought in, linked phone or not.
+    assert client.get("/whatsapp/link").json()["can_export"] is True
+
+    sent = client.post(
+        f"/partners/{dana}/history/export",
+        json={"name": "c.txt", "data_base64": _b64(ANDROID)},
+    )
+    added = sent.json()["history"]["exported_at"]
+    assert added
+
+    # Leaving a word out changes what's kept, not when the export was added.
+    client.put("/whatsapp/manage/words", json={"words": ["sunday"]})
+    after = client.get(f"/partners/{dana}/history").json()
+    assert after["messages"] == 2
+    assert after["exported_at"] == added
+    (record,) = client.portal.call(chat_store.get_imports, [dana])
+    assert record["finished_at"] > added
+
+
 def test_when_diadi_cant_tell_who_you_are_it_asks(client, phone):
     _sign_in(client, "ana@example.com")
     dana = client.post("/partners", json={"name": "My sister"}).json()["id"]

@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, CheckCircle2, Loader2, MessageSquare, MoreVertical, Smartphone, StickyNote } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, MessageSquare, MoreVertical, ShieldCheck, Smartphone, StickyNote } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { addChatExport, ApiError, getPartner, parseError } from "@/lib/api";
 
@@ -169,6 +169,17 @@ export default function ExportGuidePage() {
         </p>
       )}
 
+      {added === null && (
+        <p className="mt-8 flex gap-3 px-1 text-sm leading-relaxed text-muted-foreground">
+          <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+          <span>
+            Diadi keeps these messages encrypted on its server and analyses them for you. Only you
+            see the analysis. {name === "them" ? "They aren't" : `${name} isn't`} told. We suggest
+            you tell {name} yourself. Remove {name} and Diadi deletes the messages.
+          </span>
+        </p>
+      )}
+
       {added !== null ? (
         <div role="status" className="mt-8 rounded-[2rem] bg-primary/10 p-6 text-center">
           <CheckCircle2 className="mx-auto h-8 w-8 text-primary" aria-hidden="true" />
@@ -191,7 +202,7 @@ export default function ExportGuidePage() {
           disabled={sending}
           onClick={() => fileInput.current?.click()}
           className={cn(
-            "mt-10 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            "mt-6 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-foreground px-6 py-4 text-lg font-bold text-background shadow-xl transition-transform hover:scale-[1.01] active:scale-[0.99] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
           )}
         >
           {sending ? (

@@ -576,6 +576,8 @@ export interface WhatsAppLink {
   state: "off" | "linked" | "scan_qr" | "starting" | "stopped" | "failed" | "unreachable";
   /** Whether this account may link a phone (this Diadi's owner). */
   can_link: boolean;
+  /** Whether chat exports can be added here. */
+  can_export: boolean;
   /** Last 4 digits of the linked number, owner only. */
   phone_ending: string | null;
   /** The linked account's WhatsApp name, owner only. */
@@ -652,6 +654,8 @@ export interface ChatHistory {
   newest_at: string | null;
   /** When it last finished. */
   synced_at: string | null;
+  /** When a chat export was last added. */
+  exported_at: string | null;
   /** The latest kept message, shortened; only you see it. */
   latest_text: string | null;
   latest_from_me: boolean | null;
@@ -1116,6 +1120,9 @@ export interface ManagedPerson {
 /** Everything kept from WhatsApp for this account, and how. */
 export interface ManageSync {
   enabled: boolean;
+  /** This account may link the phone. */
+  can_link: boolean;
+  /** Always false for an account that may not link. */
   linked: boolean;
   /** This account may read the linked phone. */
   can_sync: boolean;

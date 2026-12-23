@@ -1262,6 +1262,9 @@ class WhatsAppLink(BaseModel):
         description="'off', 'linked', 'scan_qr', 'starting', 'stopped', 'failed' or 'unreachable'",
     )
     can_link: bool = Field(..., description="Whether this account may link a phone")
+    can_export: bool = Field(
+        False, description="Whether chat exports can be added: chat import is on, with a key"
+    )
     phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
     name: Optional[str] = Field(None, description="WhatsApp name, owner only")
 
@@ -1356,6 +1359,7 @@ class ChatHistory(BaseModel):
     oldest_at: Optional[str] = None
     newest_at: Optional[str] = None
     synced_at: Optional[str] = Field(None, description="When it last finished")
+    exported_at: Optional[str] = Field(None, description="When an export was last added")
     latest_text: Optional[str] = Field(
         None, description="The latest kept message, shortened; only you see it"
     )
@@ -1434,7 +1438,10 @@ class ManageSync(BaseModel):
     """Everything kept from WhatsApp for this account, and how."""
 
     enabled: bool = Field(..., description="Bringing chats in is on and has a key")
-    linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
+    can_link: bool = Field(..., description="This account may link the phone")
+    linked: bool = Field(
+        ..., description="This Diadi's WhatsApp is linked, told only if you may link"
+    )
     can_sync: bool = Field(..., description="This account may read the linked phone")
     live: bool = Field(
         False, description="Chats from the linked phone are kept current by themselves"

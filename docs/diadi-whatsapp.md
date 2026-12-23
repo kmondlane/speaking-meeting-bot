@@ -107,7 +107,7 @@ WhatsApp for the number Diadi will use.
    Settings > Linked devices > Link a device). The session shows `WORKING`
    when it's linked.
 4. Start (or restart) the backend so it reads the new settings. Your account
-   page now says "WhatsApp: linked".
+   page now shows WhatsApp as Active.
 5. Make a talk, open it, and join the WhatsApp chat with your own number;
    accept as the partner from the invite link in another browser and join
    with a second number. The group appears on both phones.
