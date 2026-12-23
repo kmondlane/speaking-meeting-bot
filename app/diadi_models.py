@@ -1437,7 +1437,10 @@ class ManageSync(BaseModel):
     """Everything kept from WhatsApp for this account, and how."""
 
     enabled: bool = Field(..., description="Bringing chats in is on and has a key")
-    linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
+    can_link: bool = Field(..., description="This account may link the phone")
+    linked: bool = Field(
+        ..., description="This Diadi's WhatsApp is linked, told only if you may link"
+    )
     can_sync: bool = Field(..., description="This account may read the linked phone")
     live: bool = Field(
         False, description="Chats from the linked phone are kept current by themselves"

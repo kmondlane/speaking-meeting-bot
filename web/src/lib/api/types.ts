@@ -1120,6 +1120,9 @@ export interface ManagedPerson {
 /** Everything kept from WhatsApp for this account, and how. */
 export interface ManageSync {
   enabled: boolean;
+  /** This account may link the phone. */
+  can_link: boolean;
+  /** Always false for an account that may not link. */
   linked: boolean;
   /** This account may read the linked phone. */
   can_sync: boolean;

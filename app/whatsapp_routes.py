@@ -734,13 +734,14 @@ async def manage_sync(client_request: Request):
     account_id = _signed_in(client_request)
     rows = {r["id"]: r for r in await database.partners_for(None, account_id)}
     imports = await chat_store.get_imports(list(rows))
-    can_sync = await _may_sync(client_request)
+    # The linked phone is the whole deployment's: nothing about it is said to
+    # an account that may not link it.
+    can_link = await _may_sync(client_request)
     linked, phone_ending = False, None
-    gateway = whatsapp_gateway.get_gateway()
-    if gateway is not None:
-        link = await gateway.link_state()
+    if can_link:
+        link = await whatsapp_gateway.get_gateway().link_state()
         linked = link.state == "linked"
-        if can_sync and link.phone:
+        if link.phone:
             phone_ending = link.phone[-4:]
     people = [
         ManagedPerson(
@@ -757,9 +758,10 @@ async def manage_sync(client_request: Request):
     people.sort(key=lambda p: p.name.lower())
     return ManageSync(
         enabled=chat_store.import_enabled() and chat_store.ready(),
+        can_link=can_link,
         linked=linked,
-        can_sync=can_sync and linked,
-        live=linked and live_sync.enabled(),
+        can_sync=linked,
+        live=linked and live_sync.enabled() and any(p.from_phone for p in people),
         phone_ending=phone_ending,
         people=people,
         words=await chat_store.words_left_out(account_id),

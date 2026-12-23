@@ -1764,7 +1764,10 @@ async def not_the_owner(browser, size: dict, walk: Walk) -> None:
         await page.wait_for_url("**/hub", timeout=WAIT)
         main = page.get_by_role("main")
         await expect(main.get_by_role("link", name=re.compile("^Add someone"))).to_be_visible(timeout=WAIT)
-        await expect(main.get_by_role("link", name=re.compile("WhatsApp"))).to_have_count(0)
+        # The card's own text may mention a WhatsApp export; no button leads to
+        # linking or importing from a phone.
+        await expect(main.get_by_role("link", name=re.compile("from WhatsApp"))).to_have_count(0)
+        await expect(main.locator('a[href^="/account#whatsapp"], a[href="/partners/import"]')).to_have_count(0)
 
     async def adds_someone_with_their_export():
         await page.get_by_role("main").get_by_role("link", name=re.compile("^Add someone")).click()
@@ -1797,6 +1800,10 @@ async def not_the_owner(browser, size: dict, walk: Walk) -> None:
         await expect(
             page.get_by_role("list", name="Chats Diadi keeps").get_by_role("listitem")
         ).to_contain_text("from an export", timeout=WAIT)
+        # Nothing about the owner's phone, and nothing claims to be live.
+        await expect(page.get_by_role("region", name="How chats are kept")).to_contain_text("Kept encrypted")
+        await expect(page.get_by_role("main")).not_to_contain_text("WhatsApp linked")
+        await expect(page.get_by_test_id("sync-live")).to_have_count(0)
 
     try:
         await walk.step("Someone who can't link WhatsApp is led to add a person", welcome_leads_with_add_someone)
