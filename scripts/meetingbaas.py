@@ -1392,6 +1392,8 @@ async def main(
     if keyterms:
         log_and_flush(logging.INFO, f"[STT] Boosting key terms: {keyterms}")
     wake_phrases = wake_phrases_for(bot_display_name, persona.get("wake_phrases"))
+    # mip_opt_out, on both services: Deepgram keeps audio to improve its models
+    # unless each request says no.
     if speculative_turns_enabled():
         # Flux is the Deepgram service that emits eager end-of-turn
         # predictions; the Eager turn strategies below depend on them.
@@ -1407,6 +1409,7 @@ async def main(
             # Without this Flux emits no eager end-of-turn predictions and the
             # Eager strategies below never speculate.
             enable_eager_end_of_turn=True,
+            mip_opt_out=True,
             **flux_kwargs,
         )
     else:
@@ -1428,6 +1431,7 @@ async def main(
             encoding="linear16" if streaming_audio_frequency == "16khz" else "linear24",
             sample_rate=output_sample_rate,
             settings=DeepgramSTTService.Settings(**stt_settings_kwargs),
+            mip_opt_out=True,
         )
 
     # stt = GladiaSTTService(
