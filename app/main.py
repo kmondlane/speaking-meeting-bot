@@ -33,6 +33,7 @@ from app.middleware import (
     is_diadi_path,
 )
 from app.routes import router as app_router
+from app.weekly_note_routes import router as weekly_note_router
 from app.websockets import websocket_router
 from meetingbaas_pipecat.utils.logger import configure_logger
 from utils.runtime import build_public_base_url, get_state_dir, parse_cors_origins
@@ -125,6 +126,11 @@ async def api_key_middleware(request: Request, call_next):
     # The page that is the facilitator's camera (app/stage_routes.py): opened by
     # MeetingBaas, with a token for its one call.
     if request.url.path == "/stage":
+        return await call_next(request)
+
+    # The weekly note (app/weekly_note_routes.py): the scheduler's call carries
+    # its own token, and a note's stop link works signed out.
+    if request.url.path in ("/weekly-note/send", "/weekly-note/stop"):
         return await call_next(request)
 
     # Diadi: /talks, /partners and /auth routes are authenticated by the anonymous
@@ -456,6 +462,7 @@ def create_app() -> FastAPI:
     app.include_router(write_router)
     app.include_router(notes_router)
     app.include_router(stage_router)
+    app.include_router(weekly_note_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 

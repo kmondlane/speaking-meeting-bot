@@ -87,6 +87,57 @@ Variables):
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 
+## The weekly note
+
+People signed in can turn on a Monday email in Settings. It says how many
+dates are coming up in the next 7 days, how many people it has been quiet
+with, and how many messages and requests for a call are waiting, with a link
+to Home. No names, message words or statuses; muted people and anyone who may
+be at risk are left out; a week with nothing sends nothing. Every note has a
+stop link that works signed out, and one-click unsubscribe headers.
+
+It is **off**, and Settings doesn't offer it, until all of these exist. No
+deploy file sets them yet, so this is the owner's to do:
+
+1. A sending domain verified in Resend, with `RESEND_API_KEY` and
+   `DIADI_EMAIL_FROM` set as above. Without it mail only reaches the Resend
+   account's own address.
+2. A secret, `DIADI_REMINDERS_TOKEN`, readable by the backend's service
+   account: a long random string, made without it touching your screen:
+   `python -c "import secrets,sys; sys.stdout.write(secrets.token_urlsafe(32))" | gcloud secrets create DIADI_REMINDERS_TOKEN --data-file=- --project=diadi-486721`
+3. On the **production** backend only, `DIADI_REMINDERS=on` and that secret.
+   The deploy replaces the service's settings every time, so add both to
+   `.github/workflows/deploy-gcp.yml` (and `scripts/deploy_gcp.sh`), not by
+   hand in Cloud Run.
+4. An hourly Cloud Scheduler job (enable the Cloud Scheduler API first) that
+   posts to the backend with the token in the `x-reminders-token` header:
+
+   ```bash
+   gcloud scheduler jobs create http diadi-weekly-note \
+     --project=diadi-486721 --location=us-central1 \
+     --schedule="7 * * * *" --http-method=POST \
+     --uri="https://<backend address>/weekly-note/send" \
+     --headers="x-reminders-token=$(gcloud secrets versions access latest \
+       --secret=DIADI_REMINDERS_TOKEN --project=diadi-486721)" \
+     --attempt-deadline=10m
+   ```
+
+   The job keeps the header, so whoever can view Scheduler jobs in the project
+   can read the token. All it can do is run the send.
+
+**Never set `DIADI_REMINDERS=on` on staging, and never give staging a job.**
+Staging holds a copy of production's accounts and sends through the same
+Resend account: it would email real people.
+
+The caller runs every hour; a note goes to someone on Monday between 08:00 and
+20:00 in their own time zone, the later hours catching up after a missed or
+failed run. A week is taken before sending and given back if sending fails.
+The database copy can lag by a minute, so each send also carries an
+idempotency key, which stops Resend sending it twice.
+
+The stop link is the web app's `/api/weekly-note/stop`, so it needs the web
+app to forward `/api`, as both deploys do.
+
 On every start the backend logs one warning per missing setting
 (`Production setting missing: ...`), so the Cloud Run logs show what's left.
 

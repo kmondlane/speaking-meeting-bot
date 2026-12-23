@@ -148,6 +148,11 @@ FastAPI Server (app/main.py:7014)
 │       ("Waiting for you" is only replies and call requests; insights have their
 │       own section). It is on Home (/hub), above the graph; /coming-up and
 │       /events redirect there
+├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
+│   └── opt-in per account in Settings, Mondays: counts by kind and a link to
+│       Home, never a name, message or status; muted and at-risk people left
+│       out. Sends only with DIADI_REMINDERS=on, never set on staging (a copy
+│       of production's accounts). docs/diadi-deploy.md, "The weekly note"
 ├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
 │   └── messages and calls per day for the past 90 days, across everyone, in
 │       the reader's time zone. Counts only what is kept; at-risk people are left
@@ -376,6 +381,7 @@ Optional:
 - `DIADI_DB_PATH` - SQLite database path (default: `diadi.db`)
 - `DIADI_ENV` - Environment mode (default: `development`). Controls cookie security and log format: `development` = colored text logs, `production` = JSON structured logs for Cloud Run.
 - `DIADI_DEPLOYMENT` - Names this deployment on call recordings it made (default: Cloud Run's `K_SERVICE`, else the host name). Only the maker copies or deletes them by itself.
+- `DIADI_REMINDERS` - `on` lets people turn on the weekly note and sends it; also needs `DIADI_REMINDERS_TOKEN`, email and `DIADI_APP_URL`. Default off. Never on staging.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)

@@ -1,5 +1,5 @@
-"""Emails Diadi sends: sign-in links, and telling one of a talk's two people
-that the other added a follow-up note.
+"""Emails Diadi sends: sign-in links, telling one of a talk's two people
+that the other added a follow-up note, and the weekly note (core/weekly_note.py).
 
 A person who wants to hear about new notes leaves an email address on that
 talk (opt-in, either person, removable), whether or not they have an account. The email
@@ -58,7 +58,13 @@ def message_for(from_name: str, link: str) -> dict:
     return {"subject": subject, "text": text}
 
 
-async def _send(to_email: str, subject: str, text: str) -> bool:
+async def _send(
+    to_email: str,
+    subject: str,
+    text: str,
+    mail_headers: Optional[dict] = None,
+    idempotency_key: Optional[str] = None,
+) -> bool:
     import aiohttp
 
     payload = {
@@ -67,7 +73,12 @@ async def _send(to_email: str, subject: str, text: str) -> bool:
         "subject": subject,
         "text": text,
     }
+    if mail_headers:
+        payload["headers"] = mail_headers
     headers = {"Authorization": f"Bearer {os.environ['RESEND_API_KEY']}"}
+    if idempotency_key:
+        # Resend sends once for a key, however often it is asked.
+        headers["Idempotency-Key"] = idempotency_key
     try:
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -138,3 +149,22 @@ async def send_sign_in_link(to_email: str, link: str) -> bool:
         return False
     message = sign_in_message(link)
     return await _send(to_email, message["subject"], message["text"])
+
+
+async def send_weekly_note(
+    to_email: str, message: dict, stop_link: str, idempotency_key: str
+) -> bool:
+    """The weekly note, with the headers a mail program needs to offer its own
+    one-click unsubscribe (RFC 8058)."""
+    if not email_configured():
+        return False
+    return await _send(
+        to_email,
+        message["subject"],
+        message["text"],
+        mail_headers={
+            "List-Unsubscribe": f"<{stop_link}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+        idempotency_key=idempotency_key,
+    )

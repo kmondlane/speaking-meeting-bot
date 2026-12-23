@@ -8,6 +8,7 @@ import { Disc, Lock, LogOut, Mail, Trash2 } from "lucide-react";
 import { SignInForm, WhatsAppIntegration, devPath } from "@/components/account";
 import { FacilitatorRole } from "@/components/account/facilitator-role";
 import { SoFar } from "@/components/account/so-far";
+import { WeeklyNote } from "@/components/account/weekly-note";
 import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -77,6 +78,7 @@ function Settings() {
 
         <div className="min-w-0 space-y-5">
           <FacilitatorRole />
+          {data?.signed_in && <WeeklyNote email={data.email ?? ""} />}
           <section aria-label="Data and privacy" className="rounded-3xl bg-card p-5 shadow-sm">
             <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
               Data and privacy

@@ -1531,6 +1531,31 @@ class Preferences(BaseModel):
     facilitator: Optional[FacilitatorPersona] = None
 
 
+class WeeklyNoteExample(BaseModel):
+    subject: str
+    text: str
+
+
+class WeeklyNote(BaseModel):
+    """The weekly note's switch. `available` is false where this server can't
+    send it, or nobody is signed in."""
+
+    available: bool
+    on: bool
+    time_zone: Optional[str] = None
+    example: WeeklyNoteExample
+
+
+class WeeklyNoteUpdate(BaseModel):
+    on: bool
+    time_zone: str = Field(..., max_length=64)
+
+
+class WeeklyNoteSent(BaseModel):
+    sent: int
+    failed: int
+
+
 # ---------------------------------------------------------------------------
 # Goals: what each of your talks set out to do, and what came of it
 # ---------------------------------------------------------------------------

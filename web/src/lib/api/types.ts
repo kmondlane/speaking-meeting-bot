@@ -730,6 +730,14 @@ export interface Preferences {
   facilitator: "neutral_mediator" | "deep_empath" | "decision_catalyst" | null;
 }
 
+export interface WeeklyNote {
+  /** False where this server can't send it, or nobody is signed in. */
+  available: boolean;
+  on: boolean;
+  time_zone: string | null;
+  example: { subject: string; text: string };
+}
+
 // ---------------------------------------------------------------------------
 // Goals: every talk's goal, and what came of it
 // ---------------------------------------------------------------------------

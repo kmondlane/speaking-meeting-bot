@@ -60,7 +60,15 @@ async def coming_up_items(
     """What GET /coming-up lists, and who Diadi must recommend nothing for
     (someone may be at risk). `only`: one person's, for writing to them
     (app/write_routes.py)."""
-    who = me(client_request)
+    return await coming_up_for(*me(client_request), only=only)
+
+
+async def coming_up_for(
+    session_id: Optional[str], account_id: Optional[str], only: Optional[str] = None
+) -> tuple[list[ComingUpItem], set[str]]:
+    """coming_up_items for a person known without a request: the weekly note
+    (app/weekly_note_routes.py) has only their account."""
+    who = (session_id, account_id)
     known = await people(*who)
     stored = await stored_partners(*who)
     names = names_of(known, stored)

@@ -68,6 +68,21 @@ async def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            -- The weekly note (core/weekly_note.py): who turned it on, and the
+            -- last week taken for them.
+            CREATE TABLE IF NOT EXISTS weekly_notes (
+                account_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL,
+                time_zone TEXT NOT NULL,
+                week TEXT
+            );
+
+            -- The stop links sent in those notes, by their hash.
+            CREATE TABLE IF NOT EXISTS weekly_note_stops (
+                token_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS sign_in_tokens (
                 token_hash TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
@@ -657,6 +672,8 @@ async def delete_account(account_id: str) -> None:
         (account_id,),
     )
     await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
+    await db.execute("DELETE FROM weekly_notes WHERE account_id = ?", (account_id,))
+    await db.execute("DELETE FROM weekly_note_stops WHERE account_id = ?", (account_id,))
     await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
     await db.execute("DELETE FROM preferences WHERE owner = ?", (f"account:{account_id}",))
     await db.commit()
