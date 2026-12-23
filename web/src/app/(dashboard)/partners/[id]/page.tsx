@@ -164,7 +164,7 @@ function Standing({ partner }: { partner: PartnerDetail }) {
     <Card>
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-3 font-serif text-xl">
-          How you two are doing
+          <h2 className="font-serif text-xl">How you two are doing</h2>
           <HealthBadge health={partner.health} />
         </CardTitle>
         <CardDescription>
