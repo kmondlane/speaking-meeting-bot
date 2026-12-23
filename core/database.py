@@ -326,6 +326,18 @@ async def init_db() -> None:
         columns = {row[1] for row in await cursor.fetchall()}
         if "account_id" not in columns:
             await _db.execute("ALTER TABLE user_sessions ADD COLUMN account_id TEXT")
+        # Where the summary from the transcript stands (core/call_summary.py).
+        cursor = await _db.execute("PRAGMA table_info(call_recordings)")
+        columns = {row[1] for row in await cursor.fetchall()}
+        for column in (
+            "summary TEXT",
+            "summary_since TEXT",
+            "summary_at TEXT",
+            "summary_tries INTEGER NOT NULL DEFAULT 0",
+            "safety INTEGER NOT NULL DEFAULT 0",
+        ):
+            if column.split()[0] not in columns:
+                await _db.execute(f"ALTER TABLE call_recordings ADD COLUMN {column}")
         # Links made before they were tied to the browser that asked for them.
         cursor = await _db.execute("PRAGMA table_info(sign_in_tokens)")
         columns = {row[1] for row in await cursor.fetchall()}
@@ -770,8 +782,17 @@ async def get_talk_owner(talk_id: str) -> Optional[str]:
 # =========================================================================
 
 
+# Marks a summary stored encrypted; ones from before are plain JSON.
+_SEALED = "enc:"
+
+
 async def persist_talk_summary(talk_id: str, data_json: str) -> None:
-    """Insert or update a talk summary in the database."""
+    """Insert or update a talk summary in the database, encrypted with the chat
+    key when there is one."""
+    from core import chat_store
+
+    if fernet := chat_store._fernet():
+        data_json = _SEALED + fernet.encrypt(data_json.encode()).decode()
     db = get_db()
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
@@ -792,7 +813,14 @@ async def load_talk_summary(talk_id: str) -> Optional[str]:
         "SELECT data FROM talk_summaries WHERE talk_id = ?", (talk_id,)
     )
     row = await cursor.fetchone()
-    return row[0] if row else None
+    if not row or not row[0].startswith(_SEALED):
+        return row[0] if row else None
+    from core import chat_store
+
+    fernet = chat_store._fernet()
+    if fernet is None:
+        return None
+    return fernet.decrypt(row[0][len(_SEALED) :].encode()).decode()
 
 
 # =============================================================================

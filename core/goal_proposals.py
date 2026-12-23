@@ -69,6 +69,9 @@ def from_talk(talk: Any, summary: Any) -> Optional[dict[str, Any]]:
     goal = (talk.goal or "").strip()
     if not goal or summary is None or summary.fallback or summary.key_agreements:
         return None
+    # Something they wrote down, or a list emptied of what was wrong.
+    if summary.agreements_unsure or any(f.kind == "agreement" for f in talk.follow_ups):
+        return None
     return {
         "id": _id(TALK, [talk.id]),
         "source": "talk",

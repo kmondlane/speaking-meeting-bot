@@ -862,6 +862,17 @@ async def make_talk(
         invite = links.get_by_role("textbox", name="Invite link")
         await expect(invite).to_have_value(f"{WEB}/invite/{state['token']}")
         await expect(links.get_by_role("textbox", name="Meeting link")).to_have_value(MEETING)
+        # Agreeing to the recording comes first, then sending the invite.
+        await expect(page.get_by_role("heading", name="1. Agree to the recording")).to_be_visible()
+        await expect(page.get_by_role("heading", name="2. Send the invite")).to_be_visible()
+        # The message is theirs to change and send: a name and the link.
+        message = links.get_by_role("textbox", name="Message to Bob")
+        await expect(message).to_have_value(
+            f"Hi Bob, I've set up a call for us on Diadi: {WEB}/invite/{state['token']}"
+        )
+        send = links.get_by_role("link", name="Send on WhatsApp")
+        href = await send.get_attribute("href")
+        assert href.startswith("https://wa.me/") and state["token"] in urllib.parse.unquote(href), href
         await expect(links.get_by_role("link", name="Open meeting")).to_have_attribute("href", MEETING)
         await expect(links).to_contain_text("Let Diadi in only when everyone there knows.")
         state["invite_link"] = await invite.input_value()
@@ -1273,11 +1284,15 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await alice.get_by_role("button", name="End Call").click()
         await alice.wait_for_url(f"**/talks/{state['talk_id']}", timeout=WAIT)
         await expect(alice.get_by_text("CALL SUMMARY")).to_be_visible(timeout=60_000)
-        await expect(alice.get_by_text(re.compile(r"A call between .+ and .+ that lasted"))).to_be_visible()
-        # No summary is written from the transcript, so nothing is claimed as agreed.
-        await expect(
-            alice.get_by_text("Diadi hasn't made a list of agreements from this call.")
-        ).to_be_visible(timeout=WAIT)
+        # Both agreed to it, so the summary is written from the transcript and
+        # says AI wrote it. What it lists was said; what nobody said is dropped.
+        await expect(alice.get_by_text("You talked about which weekend to go for.")).to_be_visible(
+            timeout=WAIT * 2
+        )
+        await expect(alice.get_by_text("AI wrote this from the call's transcript.")).to_be_visible()
+        await expect(alice.get_by_text("Settle on the second weekend").first).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_text("Bob books the room").first).to_be_visible()
+        await expect(alice.get_by_text("Bob pays for the flights")).to_have_count(0)
         transcript = alice.get_by_test_id("transcript")
         await expect(transcript).to_contain_text("let's settle the second weekend", timeout=WAIT * 2)
         await expect(transcript).to_contain_text("Diadi deletes it on")
@@ -1293,8 +1308,6 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
                 await alice.wait_for_timeout(500)
             else:
                 raise AssertionError("MeetingBaas wasn't asked to delete the recording")
-        await expect(alice.get_by_text("KEY AGREEMENTS")).to_have_count(0)
-        await expect(alice.get_by_text("ACTION ITEMS")).to_have_count(0)
         # The folded help is on every recap, so it says nothing about this call.
         await alice.get_by_text("If you don't feel safe").click()
         await expect(alice.get_by_text("1-800-799-7233")).to_be_visible()
@@ -1332,7 +1345,7 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
             timeout=WAIT
         )
 
-    await walk.step("Alice ends the talk and gets a summary that claims nothing", end, True)
+    await walk.step("Alice ends the talk and gets a summary of what was said", end, True)
     await walk.step("Alice writes down what they agreed, marks one done and adds a note", follow_ups)
     await walk.step("Alice checks in on how the talk felt", check_in)
     await walk.step("Alice turns on Remember our talks", remember)
@@ -1425,6 +1438,10 @@ async def bob_after(bob: Page, walk: Walk, state: dict) -> None:
         await expect(bob.get_by_text(re.compile(r"\d+ new notes?")).first).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_text("Booked the venue")).to_be_visible()
         await expect(bob.get_by_text("Launch on March 3").first).to_be_visible()
+        # The same summary Alice reads, saying who wrote it.
+        summary = bob.get_by_role("region", name="Call summary")
+        await expect(summary).to_contain_text("You talked about which weekend to go for.")
+        await expect(summary).to_contain_text("It can be wrong.")
         await bob.get_by_text("If you don't feel safe").click()
         await expect(bob.get_by_text("1-800-799-7233")).to_be_visible()
 
@@ -1644,7 +1661,7 @@ async def goals(alice: Page, walk: Walk, state: dict) -> None:
         card = alice.get_by_role("article", name=GOAL)
         await expect(card).to_contain_text("With Bob", timeout=WAIT)
         progress = card.get_by_test_id("goal-progress")
-        await expect(progress).to_have_text(re.compile(r"^[0-3] of 3 done$|^All 3 done$"))
+        await expect(progress).to_have_text(re.compile(r"^[0-5] of 5 done$|^All 5 done$"))
         before = await progress.inner_text()
         step = card.get_by_role("checkbox", name="Friday check-ins")
         was = await step.get_attribute("aria-checked")

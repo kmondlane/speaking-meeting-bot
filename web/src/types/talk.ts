@@ -158,6 +158,8 @@ export interface TalkSummary {
   balance: TalkBalanceMetrics | null;
   interventionCount: number;
   keyAgreements: KeyAgreement[];
+  fromTranscript: boolean;
+  writing: boolean;
 }
 
 // =============================================================================

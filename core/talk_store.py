@@ -7,6 +7,7 @@ WebSocket connections) and SQLite for persistent talk/summary data.
 import asyncio
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -521,6 +522,15 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
     words. The call-out is spoken at once instead of waiting for the timer,
     and the last step ends the talk after the facilitator's closing words.
     """
+    if kind == referee.SAFETY:
+        # Noted even when Diadi says nothing (paused, say): the call's words
+        # are never sent on. A line first spoken during a pause isn't checked.
+        from core import call_summary
+
+        try:
+            await call_summary.note_safety(talk_id)
+        except Exception as e:
+            logger.warning(f"Talk {talk_id}: safety not noted: {type(e).__name__}")
     engine = TALK_INTERVENTION_ENGINES.get(talk_id)
     talk = get_talk(talk_id)
     if not engine or not talk:
@@ -802,6 +812,13 @@ def record_speaker_activity(
     return tracker
 
 
+def unaccented(text: str) -> str:
+    """The text without accents: transcribers and meetings often drop them."""
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)
+    )
+
+
 def match_meeting_names(
     participants: List[Any], names: List[str]
 ) -> Dict[str, Optional[str]]:
@@ -813,7 +830,8 @@ def match_meeting_names(
     """
 
     def words(name: str) -> Set[str]:
-        return {w for w in re.findall(r"\w+", name.lower()) if len(w) > 1}
+        plain = unaccented(name).lower()
+        return {w for w in re.findall(r"\w+", plain) if len(w) > 1}
 
     found: Dict[str, Optional[str]] = {name: None for name in names}
     for name in names:

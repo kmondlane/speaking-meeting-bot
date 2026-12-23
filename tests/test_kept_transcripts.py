@@ -34,6 +34,11 @@ async def diadi_db(tmp_path, monkeypatch):
     monkeypatch.setenv("DIADI_DEPLOYMENT", "production-here")
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
     await database.init_db()
+    # Calls other test files left running have timers on loops now closed.
+    from core import talk_store
+
+    talk_store.TALK_STORE.clear()
+    talk_store.TALK_TIMER_TASKS.clear()
     yield
     from core.connection import MEETING_DETAILS
     from core.process import PIPECAT_PROCESSES
@@ -467,14 +472,14 @@ async def test_changing_the_choice_asks_both_again(app, create_bot):
 
 
 @pytest.mark.asyncio
-async def test_the_summary_sentence_is_off_until_the_summary_is_built(
+async def test_adding_the_summary_sentence_asks_both_again(
     app, create_bot, monkeypatch
 ):
+    monkeypatch.setattr(recording_choice, "SUMMARY_FROM_TRANSCRIPT", False)
     person = Participant(id="p", name="A", role="creator", consented=True)
     async with _browser(app) as alice, _browser(app) as bob:
         talk = await _set_up(alice)
         await _agree_both(alice, bob, talk)
-        assert recording_choice.SUMMARY_FROM_TRANSCRIPT is False
         sentence = recording_choice.SUMMARY_SENTENCE
         assert sentence not in talk["recording_terms"]["facts"]
 

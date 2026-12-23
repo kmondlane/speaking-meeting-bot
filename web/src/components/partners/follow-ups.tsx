@@ -14,6 +14,7 @@ import {
   markFollowUpsSeen,
   parseError,
   postFollowUp,
+  removeSummaryItem,
   setNoteEmails,
 } from "@/lib/api";
 import type { FollowUp, FollowUpMessage, FollowUpPostRequest } from "@/lib/api/types";
@@ -143,6 +144,7 @@ function FollowUpItem({
   const viewer: ParticipantRole = inviteToken ? "invitee" : "creator";
   const [note, setNote] = React.useState("");
   const [writing, setWriting] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
   const mutation = useMutation({
     mutationFn: (data: Omit<FollowUpPostRequest, "invite_token">) =>
       postFollowUp(talkId, item.id, { ...data, invite_token: inviteToken }),
@@ -154,6 +156,15 @@ function FollowUpItem({
     },
   });
   const done = item.status === "done";
+  const removal = useMutation({
+    mutationFn: () => removeSummaryItem(talkId, item.id, inviteToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["talk-summary", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["partners"] });
+    },
+  });
+  const failed = mutation.error ?? removal.error;
 
   return (
     <li className="rounded-card border p-4 space-y-3">
@@ -225,7 +236,38 @@ function FollowUpItem({
           <MessageSquare className="mr-1 h-4 w-4" aria-hidden="true" />
           Add a note
         </Button>
+        {/* What the summary listed can be wrong; either of you can take it out. */}
+        {!item.added_by && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={removal.isPending}
+            onClick={() =>
+              // Notes and a done mark go with it, for both, so ask first.
+              item.messages.length > 0 || item.status !== "open" ? setConfirming(true) : removal.mutate()
+            }
+          >
+            Not right? Remove it
+          </Button>
+        )}
       </div>
+
+      {confirming && (
+        <div className="space-y-2 rounded-card border p-4 text-sm">
+          <p>
+            Removing this also removes its notes and done mark, for you and {partnerName}. You can&apos;t undo
+            it.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+              Remove for both
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
 
       {writing && (
         <form
@@ -255,9 +297,9 @@ function FollowUpItem({
         </form>
       )}
 
-      {mutation.isError && (
+      {failed && (
         <p role="alert" className="text-sm text-status-error">
-          {parseError(mutation.error).message}
+          {parseError(failed).message}
         </p>
       )}
     </li>
@@ -448,7 +490,7 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
         {data && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
           <p className="text-sm text-muted-foreground">
             {data.ready
-              ? "This call didn't end with anything to follow up."
+              ? `There's nothing on the list for this call. Write down what you agreed, and you and ${partnerName} will both see it.`
               : `${
                   data.words_kept
                     ? "Diadi hasn't made a list of agreements from this call."

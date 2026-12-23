@@ -266,7 +266,7 @@ web/src/
 ```
 
 **Key frontend patterns:**
-- **Setting up a call**: one screen (`components/talk/setup/call-setup.tsx`) asks for the person and the meeting link; everything else has a default and opens in place. Call prep is `/talks/{id}`. A call has no invite link until it exists: make it only with `lib/call-links.ts`, and show both links with `CallLinks`.
+- **Setting up a call**: one screen (`components/talk/setup/call-setup.tsx`) asks for the person and the meeting link; everything else has a default and opens in place. Call prep is `/talks/{id}`. A call has no invite link until it exists: make it only with `lib/call-links.ts`, and show both links with `CallLinks`. On call prep, agreeing to the recording comes first, then the invite, with a message for WhatsApp the person sends: a first name and the link only, nothing from the chat.
 - **snake_case ↔ camelCase**: Backend uses snake_case, frontend uses camelCase. Transformation happens in `live/page.tsx:transformTalk()` and API response types live in `lib/api/types.ts` (snake_case) vs `types/talk.ts` (camelCase).
 - **State management**: Zustand stores for talk state and interventions, React Query for API data fetching.
 - **Real-time events**: `use-talk-events` hook connects to `/talks/{id}/events` WebSocket, dispatches typed events to Zustand stores. The invited person's page follows with their invite token and shows the cards in the page (never over Pause or End); the server sends them only the call's state and the cards, without balance, tone or an intervention's names and numbers (`core/talk_store.py:invitee_view`).
@@ -295,7 +295,7 @@ web/src/
 **SQLite (persistent, via core/database.py):**
 - `user_sessions` table - Anonymous browser sessions (cookie → session ID)
 - `talks` table - Talk data (JSON blob), linked to owner session via `owner_session_id`
-- `talk_summaries` table - Call summaries
+- `talk_summaries` table - Call summaries, encrypted with `DIADI_CHAT_KEY`
 - `call_recordings` table - a call's encrypted transcript copy and when to delete it
 
 Hybrid storage: `create_talk()` / `update_talk()` write to both in-memory and SQLite. `get_talk()` checks in-memory first, falls back to SQLite. `list_talks()` reads from SQLite filtered by owner.
@@ -309,7 +309,7 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 4. Both parties consent → status changes to "ready". MeetingBaas records and transcribes every call, so both must also agree to that (`recording_agreed_at`) or `/start` is refused; never write that calls aren't recorded (`docs/diadi-recording.md`). What is kept and for how long is chosen at setup (`Talk.recording`, wording in `core/recording_choice.py`; each agreement is for that choice and wording version). Calls without it are older ones and must stay as they were: never copy or auto-delete theirs. Diadi copies the transcript, encrypted, and deletes at MeetingBaas and here on time (`core/kept_transcripts.py`), only for calls this deployment made. Deleting a call also deletes its copy and its recording there, retried until confirmed (`core/recording_deletion.py`); deleting an account doesn't delete recordings at once. Only the deployment that made a bot (`core/diadi_env.py:deployment()`) asks for its recording to be deleted, because a copied database runs elsewhere on the same MeetingBaas key; `DIADI_DELETE_OLD_RECORDINGS=on`, for bots with no maker written down, is set in the production deploy files only
 5. Talk starts → bot joins meeting, timer/balance tracker/intervention engine start
 6. Pause/Resume available during talk (kill switch)
-7. End talk → captures metrics → cleanup (bot leave, WS close, process kill) → generates summary
+7. End talk → captures metrics → cleanup (bot leave, WS close, process kill) → stores a facts-only summary. When both agreed to it before the call, one written from the kept transcript replaces it (`core/call_summary.py`; never after a safety concern; each agreement and action needs a quote that was said). Don't change who is covered or add a sentence to what is sent without bumping `recording_choice.WORDING` (`docs/diadi-recording.md`)
 
 ### Intervention Engine Policy
 The intervention engine (`core/intervention_engine.py`) follows a minimal intervention philosophy:

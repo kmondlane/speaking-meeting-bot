@@ -201,6 +201,14 @@ async def talk_record(talk):
     from core.talk_store import get_summary_async
 
     summary = await get_summary_async(talk.id)
+    # A facts-only summary says nothing about agreements, and neither does a
+    # list left empty by dropping or taking out what was wrong.
+    listed = None
+    if summary and not summary.fallback:
+        listed = len(summary.key_agreements)
+        if not listed and summary.agreements_unsure:
+            listed = None
+    added = sum(1 for f in talk.follow_ups if f.kind == "agreement" and f.added_by)
     return TalkRecord(
         talk_id=talk.id,
         created_at=talk.created_at,
@@ -211,10 +219,7 @@ async def talk_record(talk):
         balance_status=talk.balance_status
         or (summary.balance.status if summary and summary.balance else None),
         escalations=talk.intervention_counts.get("escalation", 0),
-        # A facts-only summary says nothing about agreements.
-        agreements=len(summary.key_agreements)
-        if summary and not summary.fallback
-        else None,
+        agreements=(listed or 0) + added if added else listed,
     )
 
 

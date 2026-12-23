@@ -68,15 +68,17 @@ def available() -> bool:
     return chat_store._fernet() is not None
 
 
-async def keep(talk_id: str, bot_id: str, choice: Any) -> None:
-    """Note a bot Diadi just sent to a call with a recording choice."""
+async def keep(talk_id: str, bot_id: str, choice: Any, summary: bool = False) -> None:
+    """Note a bot Diadi just sent to a call with a recording choice. summary:
+    both had agreed by now that the transcript is sent to write the summary;
+    nothing agreed later counts for this call."""
     now = _now()
     expires = now + timedelta(days=choice.days) if choice.days else None
     db = get_db()
     await db.execute(
         "INSERT OR IGNORE INTO call_recordings "
-        "(bot_id, talk_id, made_by, keep, created_at, expires_at, next_try_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "(bot_id, talk_id, made_by, keep, created_at, expires_at, next_try_at, summary) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (
             bot_id,
             talk_id,
@@ -85,6 +87,7 @@ async def keep(talk_id: str, bot_id: str, choice: Any) -> None:
             now.isoformat(),
             expires.isoformat() if expires else None,
             (now + SHORTEST_WAIT).isoformat(),
+            "allowed" if summary else None,
         ),
     )
     await db.commit()
@@ -118,7 +121,7 @@ async def already_gone(bot_id: str) -> bool:
     return await cursor.fetchone() is not None
 
 
-def _open(blob: Optional[bytes]) -> Optional[list[dict[str, str]]]:
+def open_transcript(blob: Optional[bytes]) -> Optional[list[dict[str, str]]]:
     fernet = chat_store._fernet()
     if not blob or fernet is None:
         return None
@@ -143,7 +146,7 @@ async def transcript_for(talk_id: str) -> dict[str, Any]:
     out["delete_on"] = row["expires_at"]
     if row["expires_at"] and row["expires_at"] <= _now().isoformat():
         out["status"] = "deleted"
-    elif (lines := _open(row["transcript"])) is not None:
+    elif (lines := open_transcript(row["transcript"])) is not None:
         out.update(status="kept", lines=lines)
     elif (
         row["transcript"] is None
@@ -301,7 +304,7 @@ async def _advance(row: Any) -> None:
             return await _next(bot_id, later)
     elif (
         transcript_only
-        and _open(row["transcript"]) is None
+        and open_transcript(row["transcript"]) is None
         and not failing_long
     ):
         # It doesn't read back: MeetingBaas's copy may be the only one.
@@ -334,6 +337,9 @@ async def try_due() -> None:
             logger.warning(
                 f"Bot {row['bot_id']}: recording step failed: {type(e).__name__}"
             )
+    from core import call_summary
+
+    await call_summary.try_due()
 
 
 async def _run_loop() -> None:

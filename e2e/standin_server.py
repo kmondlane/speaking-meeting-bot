@@ -9,6 +9,9 @@ engine. Only the calls that leave the server are replaced:
   the bot afterwards, the transcript file, and deleting a recording.
 - The Pipecat bot process (speech-to-text, the voice, the model that
   talks). The browser test plays the bot over the real /pipecat websocket.
+- OpenAI, for the summary written from a call's transcript
+  (app/services/summary_service.py): one agreement and one action quoting the
+  stand-in transcript, and one agreement nobody said, which must be dropped.
 - OpenAI, for reading an imported chat (core/chat_analysis.py): an answer that
   cites the messages it was given, by the ids in the prompt. And for
   drafting and checking a message (core/message_drafts.py).
@@ -262,6 +265,34 @@ class _Coach:
                     "why": "It talks about how you feel, not what Bob thinks.",
                 },
             }
+        content = json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
+class _Summary:
+    """Stands in for the model writing a call's summary."""
+
+    async def create(self, **kwargs):
+        answer = {
+            "summary": "You talked about which weekend to go for.",
+            "agreements": [
+                {
+                    "title": "Settle on the second weekend",
+                    "description": "The second weekend is the one.",
+                    "quote": "let's settle the second weekend",
+                },
+                # Nobody said this: it must never show.
+                {
+                    "title": "Bob pays for the flights",
+                    "description": "Bob covers both flights.",
+                    "quote": "I will pay for the flights",
+                },
+            ],
+            "actions": [
+                {"text": "Bob books the room", "quote": "I will book the room tonight"}
+            ],
+            "safety": False,
+        }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
@@ -655,6 +686,16 @@ def main() -> None:
             "utterances": [
                 {"speaker": "Alice", "text": "Could we pick the date today?"},
                 {"speaker": "Bob", "text": "Yes, let's settle the second weekend."},
+                {
+                    "speaker": "Alice",
+                    "text": "The second weekend works for me, as long as we know by "
+                    "Friday who is booking what.",
+                },
+                {
+                    "speaker": "Bob",
+                    "text": "Fine by me. I will book the room tonight and send you "
+                    "the price in the morning.",
+                },
             ]
         }
     }
@@ -719,6 +760,10 @@ def main() -> None:
 
     kept_transcripts.SHORTEST_WAIT = kept_transcripts.SETTLE = timedelta(seconds=2)
     kept_transcripts.CHECK_SECONDS = 1.0
+
+    from app.services.summary_service import summary_service
+
+    summary_service.client = SimpleNamespace(chat=SimpleNamespace(completions=_Summary()))
 
     from core import talk_coach
 

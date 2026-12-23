@@ -23,7 +23,13 @@ from app.diadi_models import (
     Talk,
     TalkStatus,
 )
-from core import kept_transcripts, recording_choice, recording_deletion, referee
+from core import (
+    call_summary,
+    kept_transcripts,
+    recording_choice,
+    recording_deletion,
+    referee,
+)
 from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
     close_event_connections,
@@ -596,6 +602,8 @@ class TalkService:
             # Says in the meeting that it records; "Diadi" still calls on it.
             bot_name=recording_choice.bot_name(choice) if choice else "",
         )
+        # What both had agreed to as the bot goes is what counts for the summary.
+        summary = recording_choice.summary_allowed(talk)
         # The talk's state lives in this process, so the bot must too.
         result = await launch_bot(
             bot_request,
@@ -647,7 +655,9 @@ class TalkService:
             # Both were promised this, so a busy database gets more than one try.
             for wait in (0.2, 1.0, None):
                 try:
-                    await kept_transcripts.keep(talk_id, meetingbaas_bot_id, choice)
+                    await kept_transcripts.keep(
+                        talk_id, meetingbaas_bot_id, choice, summary
+                    )
                     break
                 except Exception as e:
                     if wait is None:
@@ -1076,7 +1086,7 @@ class TalkService:
         intervention_history: Optional[List[Dict[str, Any]]] = None,
         duration_minutes: Optional[int] = None,
     ) -> bool:
-        """Generate post-talk summary using OpenAI.
+        """Store the post-talk summary.
 
         Args:
             talk_id: The talk identifier.
@@ -1107,10 +1117,8 @@ class TalkService:
                 for p in talk.participants
             ]
 
-            # Diadi doesn't keep what was said. Until it has a real source,
-            # the summary states facts only and no model is asked.
-            transcript = None
-
+            # The facts first. When both agreed, the summary from the kept
+            # transcript replaces them later (core/call_summary.py).
             # Generate summary via SummaryService
             summary = await summary_service.generate_summary(
                 talk_id=talk_id,
@@ -1119,16 +1127,26 @@ class TalkService:
                 participants=participants,
                 balance_metrics=balance_metrics,
                 intervention_history=intervention_history,
-                transcript=transcript,
             )
 
             if summary:
+                later = False
+                try:
+                    later = await call_summary.mark_due(talk)
+                except Exception as e:
+                    logger.warning(
+                        f"Talk {talk_id}: left at its facts: {type(e).__name__}"
+                    )
                 # Store the summary
                 store_summary(talk_id, summary)
                 logger.info(f"Generated and stored summary for talk {talk_id}")
                 from app.services import whatsapp_service
 
-                await whatsapp_service.safely(whatsapp_service.on_summary_ready(talk))
+                # Otherwise it is told once the summary is settled.
+                if not later:
+                    await whatsapp_service.safely(
+                        whatsapp_service.on_summary_ready(talk)
+                    )
                 return True
             else:
                 logger.warning(
