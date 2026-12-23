@@ -317,7 +317,8 @@ async def init_db() -> None:
                 next_try_at TEXT,
                 transcript BLOB,
                 copied_at TEXT,
-                asked_at TEXT
+                asked_at TEXT,
+                tries INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_call_recordings_talk
                 ON call_recordings(talk_id);
