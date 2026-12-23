@@ -69,9 +69,9 @@ async def _ready_talk(client: AsyncClient) -> dict:
     created = (await client.post("/talks", json=TALK)).json()
     await client.post(
         f"/talks/{created['id']}/consent",
-        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:1"},
+        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
-    await client.post(f"/talks/{created['id']}/recording-agreement", json={"agreed": True, "agreed_to": "transcript:30:1"})
+    await client.post(f"/talks/{created['id']}/recording-agreement", json={"agreed": True, "agreed_to": "transcript:30:2"})
     return created
 
 

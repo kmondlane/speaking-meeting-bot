@@ -107,8 +107,10 @@ export function endTalk(talkId: string, inviteToken?: string): Promise<EndTalkRe
   });
 }
 
-export function getTalkSummary(talkId: string): Promise<TalkSummary> {
-  return apiRequest<TalkSummary>(talkPath(talkId, "/summary"));
+export function getTalkSummary(talkId: string, inviteToken?: string): Promise<TalkSummary> {
+  return apiRequest<TalkSummary>(talkPath(talkId, "/summary"), {
+    query: { invite_token: inviteToken },
+  });
 }
 
 /**

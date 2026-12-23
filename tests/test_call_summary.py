@@ -76,20 +76,27 @@ async def test_an_unknown_length_is_left_out_and_measured_balance_is_kept():
 
 @pytest.mark.asyncio
 async def test_a_transcript_is_summarised_by_the_model():
+    quote = "shall we say Friday"
     reply = json.dumps(
         {
-            "consensus_summary": "You settled on Friday.",
-            "action_items": ["Bob books the room"],
-            "key_agreements": [{"title": "Friday", "description": "At noon"}],
+            "summary": "You settled on Friday.",
+            "actions": [{"text": "Bob books the room", "quote": quote}],
+            "agreements": [
+                {"title": "Friday", "description": "At noon", "quote": quote}
+            ],
         }
     )
     service, create = _service(reply=reply)
     summary = await service.generate_summary(
-        "t1", "Agree a date", 12, PEOPLE, transcript="Alice: Friday? Bob: Yes."
+        "t1",
+        "Agree a date",
+        12,
+        PEOPLE,
+        transcript=[{"speaker": "Alice", "text": "So shall we say Friday?"}],
     )
     create.assert_awaited_once()
     asked = create.await_args.kwargs["messages"][1]["content"]
-    assert "Alice: Friday? Bob: Yes." in asked
+    assert "Alice: So shall we say Friday?" in asked
     assert "Talk Balance" not in asked  # nothing measured it
     assert summary.consensus_summary == "You settled on Friday."
     assert summary.action_items == ["Bob books the room"]
@@ -102,7 +109,11 @@ async def test_a_transcript_is_summarised_by_the_model():
 async def test_when_the_model_fails_only_the_facts_are_left():
     service, _create = _service(error=RuntimeError("down"))
     summary = await service.generate_summary(
-        "t1", "Agree a date", 1, PEOPLE, transcript="Alice: Friday?"
+        "t1",
+        "Agree a date",
+        1,
+        PEOPLE,
+        transcript=[{"speaker": "Alice", "text": "Friday?"}],
     )
     assert summary.consensus_summary.startswith(
         "A call between Alice and Bob that lasted 1 minute."

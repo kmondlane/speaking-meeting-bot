@@ -84,7 +84,7 @@ async def _accepted_talk(client: AsyncClient, **extra) -> dict:
     created = (await client.post("/talks", json={**TALK, **extra})).json()
     consent = await client.post(
         f"/talks/{created['id']}/consent",
-        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:1"},
+        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert consent.status_code == 200, consent.text
     return created

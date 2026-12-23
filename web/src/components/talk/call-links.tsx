@@ -1,8 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Copy, ExternalLink, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { getWriteContext } from "@/lib/api/write";
 import { inviteLink, PLATFORM_NAMES } from "@/lib/call-links";
 import type { Platform } from "@/types/talk";
 
@@ -13,6 +16,7 @@ function LinkField({
   hint,
   url,
   also,
+  quiet,
   children,
 }: {
   label: string;
@@ -20,6 +24,8 @@ function LinkField({
   url: string;
   /** A line copied after the link. */
   also?: string;
+  /** Copying isn't the main thing to do here. */
+  quiet?: boolean;
   children?: React.ReactNode;
 }) {
   const id = React.useId();
@@ -60,7 +66,7 @@ function LinkField({
       <div className="flex gap-2">
         <Button
           type="button"
-          variant={children ? "outline" : "default"}
+          variant={children || quiet ? "outline" : "default"}
           onClick={copy}
           aria-label={`Copy the ${label.toLowerCase()}`}
           className={ACTION}
@@ -84,11 +90,70 @@ function LinkField({
 }
 
 /**
+ * The invite in a short message of your own, opened in WhatsApp for you to
+ * send. It holds their first name and the link, nothing from your chat.
+ */
+function SendInvite({
+  partnerName,
+  partnerId,
+  url,
+}: {
+  partnerName: string;
+  partnerId?: string;
+  url: string;
+}) {
+  const id = React.useId();
+  const first = partnerName.trim().split(/\s+/)[0];
+  const [message, setMessage] = React.useState(
+    `Hi ${first}, I've set up a call for us on Diadi: ${url}`,
+  );
+  // Their number, when you brought your WhatsApp chat in. Without it WhatsApp
+  // asks who to send to.
+  const { data } = useQuery({
+    queryKey: ["write-context", partnerId],
+    queryFn: () => getWriteContext(partnerId!),
+    enabled: !!partnerId,
+    retry: false,
+  });
+  const number = data?.whatsapp_number ?? "";
+  return (
+    <div className="space-y-3">
+      <div>
+        <label htmlFor={id} className="text-sm font-medium">
+          Message to {first}
+        </label>
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          Change it if you like. It opens in WhatsApp, and you press send.
+        </p>
+      </div>
+      <Textarea
+        id={id}
+        value={message}
+        onChange={(event) => setMessage(event.target.value)}
+        aria-describedby={`${id}-hint`}
+        className="min-h-[88px]"
+      />
+      <Button asChild className={ACTION}>
+        <a
+          href={`https://wa.me/${number}?text=${encodeURIComponent(message)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <MessageCircle aria-hidden="true" />
+          Send on WhatsApp
+        </a>
+      </Button>
+    </div>
+  );
+}
+
+/**
  * The call's two links, named by what each is for: the invite is for the other
  * person to say yes, the meeting is where you both talk.
  */
 export function CallLinks({
   partnerName,
+  partnerId,
   partnerAccepted,
   inviteToken,
   meetingUrl,
@@ -96,6 +161,8 @@ export function CallLinks({
   linkLine,
 }: {
   partnerName: string;
+  /** Them among your people, for their WhatsApp number. */
+  partnerId?: string;
   partnerAccepted: boolean;
   /** Left out for the invited person, who has nobody to invite. */
   inviteToken?: string;
@@ -113,6 +180,7 @@ export function CallLinks({
     >
       {inviteToken && (
         <LinkField
+          quiet={!partnerAccepted}
           label="Invite link"
           hint={
             partnerAccepted
@@ -121,6 +189,9 @@ export function CallLinks({
           }
           url={inviteLink(inviteToken)}
         />
+      )}
+      {inviteToken && !partnerAccepted && (
+        <SendInvite partnerName={partnerName} partnerId={partnerId} url={inviteLink(inviteToken)} />
       )}
       {meeting && (
         <LinkField

@@ -89,7 +89,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     talk_record as _talk_record,
 )
 from app.services.talk_service import talk_service
-from core import kept_transcripts, recording_choice, stage
+from core import call_summary, kept_transcripts, recording_choice, stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -958,7 +958,7 @@ async def get_talk_summary(
             detail="Summary not available",
         )
 
-    return summary
+    return summary.model_copy(update={"writing": await call_summary.writing(talk_id)})
 
 
 
@@ -1931,6 +1931,67 @@ async def add_follow_up(
     talk.follow_ups.append(item)
     update_talk(talk.id, talk)
     return item
+
+
+@router.delete(
+    "/talks/{talk_id}/follow-ups/{follow_up_id}",
+    tags=["talks"],
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk or summary item not found"},
+    },
+)
+async def remove_summary_item(
+    talk_id: str,
+    follow_up_id: str,
+    client_request: Request,
+    invite_token: Optional[str] = None,
+):
+    """Either person takes out an agreement or action item that the summary
+    got wrong. It goes from the list and from the summary, for both, along
+    with its notes and done mark. What either of them added as an item of
+    their own stays."""
+    from core.talk_store import (
+        get_summary_async,
+        get_talk_async,
+        store_summary,
+        update_talk,
+    )
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    _role_for(talk, invite_token, client_request)
+    item = next(
+        (
+            f
+            for f in talk.follow_ups
+            if f.id == follow_up_id and not f.added_by and f.kind != "whatsapp"
+        ),
+        None,
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    talk.follow_ups.remove(item)
+    update_talk(talk.id, talk)
+    summary = await get_summary_async(talk.id)
+    if summary:
+        if item.kind == "agreement":
+            kept = [
+                a
+                for a in summary.key_agreements
+                if (a.get("title") or a.get("description") or "Agreement")[:200]
+                != item.title
+            ]
+            summary = summary.model_copy(
+                update={"key_agreements": kept, "agreements_unsure": True}
+            )
+        else:
+            kept = [t for t in summary.action_items if t[:200] != item.title]
+            summary = summary.model_copy(update={"action_items": kept})
+        store_summary(talk.id, summary)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

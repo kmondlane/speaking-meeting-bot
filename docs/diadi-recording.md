@@ -32,7 +32,7 @@ the facilitator under either name.
 | Sound or picture chosen: the recording and transcript | MeetingBaas | Until the chosen days are up or the call is deleted in Diadi. MeetingBaas may delete sooner; see below |
 | Diadi's copy of the transcript (speaker names and words), encrypted with `DIADI_CHAT_KEY` | Diadi's database, so also its backup copy | Until the chosen days are up, or the call or the creator's account is deleted |
 | Calls set up before the choice: video, sound, transcript | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them |
-| The call's details, summary and follow-ups; what each agreed to | Diadi's database | Until the call is deleted in Diadi |
+| The call's details, summary and follow-ups; what each agreed to. The summary is encrypted with `DIADI_CHAT_KEY` | Diadi's database | Until the call is deleted in Diadi. The transcript's deletion date doesn't delete them |
 | The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings |
 
 Days are counted from when Diadi was sent to the call.
@@ -42,12 +42,51 @@ Both people read the transcript on the call's page afterwards
 will be deleted. The people who run Diadi can open it. There is no player for
 the sound or picture: they can only be had from MeetingBaas.
 
-The transcript is **not** sent to OpenAI afterwards yet. The call summary from
-it isn't built; `recording_choice.SUMMARY_FROM_TRANSCRIPT` is off. The change
-that builds it turns that on, which adds the sentence saying so to what people
-read and moves the wording version, so both are asked again. It also has to
-leave names out for an anonymous call: the kept transcript has the meeting's
-speaker names.
+## The summary from the transcript (`core/call_summary.py`)
+
+Kris approved on 2026-12-23 sending the transcript to OpenAI after a call, for
+the summary both people see, as long as both are told first.
+
+- **Only when both agreed before the call was recorded** to wording that says so
+  (wording 2 on, `recording_choice.covers_summary`). That is noted on the call's
+  row when Diadi is sent; agreeing later doesn't count, and the stored version
+  of each agreement is checked again before sending. Everyone who had agreed to
+  wording 1 for a call not yet started is asked again.
+- **Never when a third person spoke**: they never agreed to it, so facts only.
+- **Never after a safety concern** the referee heard: facts only, without saying
+  why. The model is also asked, and if it says someone may not be safe, its
+  answer is thrown away. A concern heard just before a pause is still noted.
+  Lines first spoken during a pause are never checked by the referee, so for
+  those only the model's own answer stands between them and a summary.
+- **Not sent** when fewer than 40 words were said by the two of them, or when
+  the transcript hasn't arrived within an hour. Diadi's own lines are left out.
+- **"Don't use our names"**: the two people's names, as the call and the meeting
+  have them, become Person A and Person B before sending, with or without
+  accents. A name that is also an everyday word (Will, May) is taken out only
+  where it has a capital, so one transcribed in lower case stays. A nickname
+  neither has is not caught, nor anyone else's name.
+- **Only what was said is listed**: each agreement and action comes with a quote,
+  and one whose quote isn't in the transcript is dropped (case and spacing
+  aside; three words at least). The quotes aren't kept. The summary's own two or
+  three sentences aren't checked this way, so both are told AI wrote it and it
+  can be wrong.
+- Either person can remove an agreement or action it listed
+  (`DELETE /talks/{id}/follow-ups/{item}`): it goes from the list and the recap
+  for both. Its notes and done mark go too, and the page asks first. A list
+  emptied this way, or by the quote check, is not counted as a call that ended
+  without an agreement, and agreements either person wrote down are counted.
+  The summary's sentences can't be edited.
+- The invite page shows a stored summary only if it is facts only or written
+  from the transcript, so older ones written without one don't appear there.
+- Claimed before the model is asked, tried 3 times, then left as facts. Until
+  then the recap says it is being written. The WhatsApp "summary is ready"
+  message goes once, after that is settled.
+- A transcript longer than 48,000 characters loses its middle.
+
+Stored summaries are encrypted; ones from before are read as they are and aren't
+rewritten. Agreements copied to the follow-ups are kept with the call's other
+details, which are not encrypted. A server running older code can't read an
+encrypted summary.
 
 ### Copying and deleting (`core/kept_transcripts.py`)
 
