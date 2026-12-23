@@ -1030,7 +1030,11 @@ async def _standing(partner, row: dict, imported: Optional[dict], seen: dict, qu
         when for when, _ in evidence.times
     ):
         partner = partner.model_copy(
-            update=dict(relationship_context="", tags=[], relationship_suggested=False)
+            update=dict(
+                relationship_context=seen.get("own_words", ""),
+                tags=[],
+                relationship_suggested=False,
+            )
         )
     return partner.model_copy(
         update=dict(
@@ -1077,6 +1081,8 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
     # The relationship context is the creator's own framing, so only talks you
     # started supply it.
     started = [t for t in talks if role(t) == "creator"]
+    if seen is not None and started:
+        seen.update(own_words=started[-1].relationship_context)
     fields = dict(
         id=partner_id,
         name=_other_name(latest, role(latest)),
