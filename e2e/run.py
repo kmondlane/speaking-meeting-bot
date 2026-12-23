@@ -848,6 +848,17 @@ async def make_talk(
         invite = links.get_by_role("textbox", name="Invite link")
         await expect(invite).to_have_value(f"{WEB}/invite/{state['token']}")
         await expect(links.get_by_role("textbox", name="Meeting link")).to_have_value(MEETING)
+        # Agreeing to the recording comes first, then sending the invite.
+        await expect(page.get_by_role("heading", name="1. Agree to the recording")).to_be_visible()
+        await expect(page.get_by_role("heading", name="2. Send the invite")).to_be_visible()
+        # The message is theirs to change and send: a name and the link.
+        message = links.get_by_role("textbox", name="Message to Bob")
+        await expect(message).to_have_value(
+            f"Hi Bob, I've set up a call for us on Diadi: {WEB}/invite/{state['token']}"
+        )
+        send = links.get_by_role("link", name="Send on WhatsApp")
+        href = await send.get_attribute("href")
+        assert href.startswith("https://wa.me/") and state["token"] in urllib.parse.unquote(href), href
         await expect(links.get_by_role("link", name="Open meeting")).to_have_attribute("href", MEETING)
         await expect(links).to_contain_text("Let Diadi in only when everyone there knows.")
         state["invite_link"] = await invite.input_value()

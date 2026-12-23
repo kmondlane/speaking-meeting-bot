@@ -236,9 +236,14 @@ function PreTalkView({
     youAgreed,
     agreed(false)
   );
-  // First while the invite is what's left to send; below Start once it's accepted.
+  // Until you have agreed, that comes first and the invite second. Then the
+  // invite leads while it's left to send, and goes below Start once accepted.
+  const steps = !youAgreed && !partner.hasConsented && yourRole === 'creator';
+  const stepClass = 'font-serif text-xl font-semibold';
   const links = (
     <CallLinks
+      key="links"
+      partnerId={talk.partnerId}
       partnerName={partner.name}
       partnerAccepted={partner.hasConsented}
       inviteToken={yourRole === 'creator' ? talk.inviteToken : undefined}
@@ -266,6 +271,11 @@ function PreTalkView({
       {/* On a laptop: starting the call stays in view beside getting ready for it. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
         <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
+        {steps && <h2 className={stepClass}>1. Agree to the recording</h2>}
+        {!youAgreed && (
+          <RecordingAgreement key="agree" talkId={talk.id} agreed={false} onAgreed={onAgreed} terms={terms} />
+        )}
+        {steps && <h2 className={stepClass}>2. Send the invite</h2>}
         {!partner.hasConsented && links}
         {recording && yourRole === 'creator' && (
           <RecordingChoiceCard
@@ -274,9 +284,6 @@ function PreTalkView({
             partnerName={partner.name}
             onChanged={onAgreed}
           />
-        )}
-        {!youAgreed && (
-          <RecordingAgreement talkId={talk.id} agreed={false} onAgreed={onAgreed} terms={terms} />
         )}
         <WaitingRoom
           partnerName={partner.name}

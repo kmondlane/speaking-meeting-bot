@@ -255,7 +255,7 @@ web/src/
 ```
 
 **Key frontend patterns:**
-- **Setting up a call**: one screen (`components/talk/setup/call-setup.tsx`) asks for the person and the meeting link; everything else has a default and opens in place. Call prep is `/talks/{id}`. A call has no invite link until it exists: make it only with `lib/call-links.ts`, and show both links with `CallLinks`.
+- **Setting up a call**: one screen (`components/talk/setup/call-setup.tsx`) asks for the person and the meeting link; everything else has a default and opens in place. Call prep is `/talks/{id}`. A call has no invite link until it exists: make it only with `lib/call-links.ts`, and show both links with `CallLinks`. On call prep, agreeing to the recording comes first, then the invite, with a message for WhatsApp the person sends: a first name and the link only, nothing from the chat.
 - **snake_case ↔ camelCase**: Backend uses snake_case, frontend uses camelCase. Transformation happens in `live/page.tsx:transformTalk()` and API response types live in `lib/api/types.ts` (snake_case) vs `types/talk.ts` (camelCase).
 - **State management**: Zustand stores for talk state and interventions, React Query for API data fetching.
 - **Real-time events**: `use-talk-events` hook connects to `/talks/{id}/events` WebSocket, dispatches typed events to Zustand stores. The invited person's page follows with their invite token and shows the cards in the page (never over Pause or End); the server sends them only the call's state and the cards, without balance, tone or an intervention's names and numbers (`core/talk_store.py:invitee_view`).
