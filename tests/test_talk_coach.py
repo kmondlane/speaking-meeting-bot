@@ -156,6 +156,23 @@ def test_the_partner_never_gets_the_creators_chat(client, phone, coach):
     assert body["points"][0]["cites"] == []
 
 
+def test_the_creators_words_about_the_pair_stay_with_the_creator(client, coach):
+    talk_id = _create_talk(client, relationship_context="Sisters since the feud")
+    token = client.get(f"/talks/{talk_id}").json()["invite_token"]
+    invited = _another_browser(client)
+
+    def asked(who, path, **body):
+        coach.calls.clear()
+        who.post(f"/talks/{talk_id}/{path}", json=body)
+        assert coach.calls, path
+        return json.dumps([c["messages"] for c in coach.calls])
+
+    rehearsal = {"style": "open", "mode": "opening", "turns": [{"from": "you", "text": "Hi"}]}
+    for path, body in (("coach/friction", {}), ("coach/openers", {}), ("rehearse", rehearsal)):
+        assert "since the feud" in asked(client, path, **body), path
+        assert "since the feud" not in asked(invited, path, invite_token=token, **body), path
+
+
 def test_a_stranger_gets_nothing(client, coach):
     talk_id = _create_talk(client)
     stranger = _another_browser(client)
