@@ -13,7 +13,9 @@
 import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getTalk, startTalk, getTalkSummary } from '@/lib/api/talks';
+import { getTalk, startTalk } from '@/lib/api/talks';
+import { SummaryNote } from '@/components/recap/summary-note';
+import { useCallSummary } from '@/components/recap/use-call-summary';
 import { TalkPrep } from '@/components/prep/talk-prep';
 import { CallLinks } from '@/components/talk/call-links';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
@@ -97,6 +99,8 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
     },
     interventionCount: apiSummary.intervention_count,
     keyAgreements: apiSummary.key_agreements,
+    fromTranscript: apiSummary.from_transcript,
+    writing: apiSummary.writing,
   };
 }
 
@@ -329,6 +333,7 @@ function PostTalkView({
       `Call with ${partner.name}`,
       summary?.consensusSummary,
       ...(summary?.keyAgreements ?? []).map((a) => `Agreed: ${a.title}`),
+      summary?.fromTranscript && "AI wrote this from the call's transcript. It can be wrong.",
     ]
       .filter(Boolean)
       .join('\n');
@@ -337,7 +342,7 @@ function PostTalkView({
     } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => undefined);
     }
-  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements]);
+  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements, summary?.fromTranscript]);
 
   // The browser's print dialog also saves as PDF.
   const handleDownload = useCallback(() => {
@@ -463,6 +468,7 @@ function PostTalkView({
           onShare={handleShare}
           onDownload={handleDownload}
         />
+        <SummaryNote writing={summary.writing} fromTranscript={summary.fromTranscript} />
 
         {/* On a laptop: what was agreed on the left, what happens next on the right. */}
         {/* With nothing from the summary, what happens next stands alone. */}
@@ -602,15 +608,7 @@ export default function TalkDetailPage() {
     isLoading: summaryLoading,
     error: summaryError,
     refetch: refetchSummary,
-  } = useQuery({
-    queryKey: ['talk-summary', talkId],
-    queryFn: () => getTalkSummary(talkId),
-    enabled: !!talkId && talk?.status === 'ended',
-    // The summary is written a few seconds after the talk ends; keep asking
-    // for up to a minute instead of showing an error straight away.
-    retry: 20,
-    retryDelay: 3000,
-  });
+  } = useCallSummary(talkId, !!talkId && talk?.status === 'ended');
 
   const summary = apiSummary ? transformSummary(apiSummary) : null;
 

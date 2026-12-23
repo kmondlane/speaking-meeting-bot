@@ -735,7 +735,7 @@ def test_what_the_creator_wrote_about_the_two_of_you_stays_theirs(client, many_l
     hidden(bob.get(f"/talks/invite/{token}").json())
     consent = bob.post(
         f"/talks/{talk_id}/consent",
-        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:1"},
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert consent.status_code == 200, consent.text
     hidden(bob.get(f"/talks/invite/{token}").json())
@@ -845,7 +845,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     assert bob.post(f"/talks/{talk_id}/claim", json={"invite_token": "wrong"}).status_code == 403
     consent = bob.post(
         f"/talks/{talk_id}/consent",
-        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:1"},
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert consent.status_code == 200, consent.text
 

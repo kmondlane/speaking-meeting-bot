@@ -118,6 +118,10 @@ export interface TalkSummary {
   balance: TalkBalanceMetrics | null;
   intervention_count: number;
   key_agreements: KeyAgreement[];
+  /** AI wrote it from the call's transcript. */
+  from_transcript: boolean;
+  /** The summary from the transcript isn't ready yet; this one is facts only. */
+  writing: boolean;
 }
 
 export interface CreateTalkRequest {

@@ -13,16 +13,17 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-# The call summary written from the kept transcript isn't built yet. Turn this
-# on in the same change that builds it: it adds the sentence that says so, and
-# the wording version moves, so both people are asked again.
-SUMMARY_FROM_TRANSCRIPT = False
+# The call summary written from the kept transcript (core/call_summary.py). On,
+# it adds the sentence that says so and moves the wording version, so both
+# people are asked again.
+SUMMARY_FROM_TRANSCRIPT = True
 WORDING = 1
 WORDING_WITH_SUMMARY = 2
 
 SUMMARY_SENTENCE = (
     "After the call, the transcript is sent to OpenAI to write the call summary "
-    "you both see."
+    "you both see. The summary stays after the transcript is deleted, until the "
+    "person who set up this call deletes the call."
 )
 
 
@@ -40,6 +41,29 @@ def agreed(choice: Optional[Any], person: Any) -> bool:
     if not person.recording_agreed_at:
         return False
     return choice is None or person.recording_agreed_to == key(choice)
+
+
+def covers_summary(choice: Optional[Any], person: Any) -> bool:
+    """Whether what this person agreed to, for this choice, had the sentence
+    about the summary (SUMMARY_SENTENCE)."""
+    if not SUMMARY_FROM_TRANSCRIPT or not choice or not person.recording_agreed_at:
+        return False
+    start = f"{choice.keep}:{choice.days or 'until-deleted'}:"
+    agreed_to = person.recording_agreed_to or ""
+    version = agreed_to.removeprefix(start)
+    return (
+        agreed_to.startswith(start)
+        and version.isdigit()
+        and int(version) >= WORDING_WITH_SUMMARY
+    )
+
+
+def summary_allowed(talk: Any) -> bool:
+    """Whether both people agreed that this call's transcript is sent to write
+    its summary."""
+    return {"creator", "invitee"} <= {p.role for p in talk.participants} and all(
+        covers_summary(talk.recording, p) for p in talk.participants
+    )
 
 
 def recording_mode(choice: Any) -> str:

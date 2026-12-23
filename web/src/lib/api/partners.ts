@@ -146,6 +146,15 @@ export function postFollowUp(talkId: string, followUpId: string, data: FollowUpP
   );
 }
 
+/** Take out an agreement or action item the summary got wrong, for both. */
+export function removeSummaryItem(talkId: string, followUpId: string, inviteToken?: string): Promise<void> {
+  const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : "";
+  return apiRequest<void>(
+    `/talks/${encodeURIComponent(talkId)}/follow-ups/${encodeURIComponent(followUpId)}${query}`,
+    { method: "DELETE" },
+  );
+}
+
 /** The reader has seen the follow-ups, so nothing in them is new for them. */
 export function markFollowUpsSeen(talkId: string, inviteToken?: string): Promise<FollowUpListResponse> {
   return apiRequest<FollowUpListResponse>(`/talks/${encodeURIComponent(talkId)}/follow-ups/seen`, {

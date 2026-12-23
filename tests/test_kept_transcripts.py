@@ -402,14 +402,14 @@ async def test_changing_the_choice_asks_both_again(app, create_bot):
 
 
 @pytest.mark.asyncio
-async def test_the_summary_sentence_is_off_until_the_summary_is_built(
+async def test_adding_the_summary_sentence_asks_both_again(
     app, create_bot, monkeypatch
 ):
+    monkeypatch.setattr(recording_choice, "SUMMARY_FROM_TRANSCRIPT", False)
     person = Participant(id="p", name="A", role="creator", consented=True)
     async with _browser(app) as alice, _browser(app) as bob:
         talk = await _set_up(alice)
         await _agree_both(alice, bob, talk)
-        assert recording_choice.SUMMARY_FROM_TRANSCRIPT is False
         sentence = recording_choice.SUMMARY_SENTENCE
         assert sentence not in talk["recording_terms"]["facts"]
 

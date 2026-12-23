@@ -521,6 +521,14 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
     words. The call-out is spoken at once instead of waiting for the timer,
     and the last step ends the talk after the facilitator's closing words.
     """
+    if kind == referee.SAFETY:
+        # Noted even when Diadi says nothing: these words are never sent on.
+        from core import call_summary
+
+        try:
+            await call_summary.note_safety(talk_id)
+        except Exception as e:
+            logger.warning(f"Talk {talk_id}: safety not noted: {type(e).__name__}")
     engine = TALK_INTERVENTION_ENGINES.get(talk_id)
     talk = get_talk(talk_id)
     if not engine or not talk:

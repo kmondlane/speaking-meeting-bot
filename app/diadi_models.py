@@ -469,6 +469,14 @@ class TalkSummary(BaseModel):
         "the AI summary failed), so an empty agreement list means 'unknown', "
         "not 'none reached'",
     )
+    from_transcript: bool = Field(
+        False, description="True when AI wrote this from the call's transcript"
+    )
+    writing: bool = Field(
+        False,
+        description="True while the summary from the transcript is still being "
+        "written. Worked out when read, never stored",
+    )
 
 
 # =============================================================================

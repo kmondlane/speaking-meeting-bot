@@ -14,6 +14,7 @@ import {
   markFollowUpsSeen,
   parseError,
   postFollowUp,
+  removeSummaryItem,
   setNoteEmails,
 } from "@/lib/api";
 import type { FollowUp, FollowUpMessage, FollowUpPostRequest } from "@/lib/api/types";
@@ -154,6 +155,15 @@ function FollowUpItem({
     },
   });
   const done = item.status === "done";
+  const removal = useMutation({
+    mutationFn: () => removeSummaryItem(talkId, item.id, inviteToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["talk-summary", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["partners"] });
+    },
+  });
+  const failed = mutation.error ?? removal.error;
 
   return (
     <li className="rounded-card border p-4 space-y-3">
@@ -225,6 +235,12 @@ function FollowUpItem({
           <MessageSquare className="mr-1 h-4 w-4" aria-hidden="true" />
           Add a note
         </Button>
+        {/* What the summary listed can be wrong; either of you can take it out. */}
+        {!item.added_by && (
+          <Button size="sm" variant="ghost" disabled={removal.isPending} onClick={() => removal.mutate()}>
+            Not right? Remove it
+          </Button>
+        )}
       </div>
 
       {writing && (
@@ -255,9 +271,9 @@ function FollowUpItem({
         </form>
       )}
 
-      {mutation.isError && (
+      {failed && (
         <p role="alert" className="text-sm text-status-error">
-          {parseError(mutation.error).message}
+          {parseError(failed).message}
         </p>
       )}
     </li>
@@ -448,7 +464,7 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
         {data && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
           <p className="text-sm text-muted-foreground">
             {data.ready
-              ? "This call didn't end with anything to follow up."
+              ? `There's nothing on the list for this call. Write down what you agreed, and you and ${partnerName} will both see it.`
               : `${
                   data.words_kept
                     ? "Diadi hasn't made a list of agreements from this call."

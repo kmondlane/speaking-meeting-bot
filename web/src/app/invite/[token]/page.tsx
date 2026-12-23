@@ -21,6 +21,8 @@ import { useTalkEvents } from "@/hooks/use-talk-events";
 import { useInterventionStore } from "@/stores/intervention-store";
 import { InterventionOverlay } from "@/components/intervention/intervention-overlay";
 import { SafetyFold } from "@/components/safety/safety-help";
+import { SummaryNote } from "@/components/recap/summary-note";
+import { useCallSummary } from "@/components/recap/use-call-summary";
 import type { Intervention } from "@/types/intervention";
 import { Button } from "@/components/ui/button";
 import { KeepOnAccount } from "@/components/account";
@@ -203,6 +205,7 @@ export default function InvitePage() {
             </h1>
             {talk.goal && <p className="mt-1 text-muted-foreground">{talk.goal}</p>}
           </header>
+          <SharedSummary talkId={talk.id} inviteToken={token} />
           <AfterTalk
             talkId={talk.id}
             partnerName={givenName(creator?.name) ?? "the other person"}
@@ -430,6 +433,19 @@ export default function InvitePage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The same summary the person who set up the call reads. */
+function SharedSummary({ talkId, inviteToken }: { talkId: string; inviteToken: string }) {
+  const { data } = useCallSummary(talkId, true, inviteToken);
+  if (!data) return null;
+  return (
+    <section aria-label="Call summary" className="rounded-card border p-4 space-y-2">
+      <h2 className="font-serif text-lg font-semibold">Call summary</h2>
+      <p className="text-sm">{data.consensus_summary}</p>
+      <SummaryNote writing={data.writing} fromTranscript={data.from_transcript} />
+    </section>
   );
 }
 
