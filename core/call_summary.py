@@ -9,8 +9,8 @@ where it stands, in ``summary``:
   recap has the facts-only summary and says so.
 - 'done', or 'off' (facts only, for good).
 
-Nothing is sent when the referee heard a safety concern, when almost nothing
-was said, or once the transcript is gone. For a call set up with "Don't use our
+Nothing is sent when the referee heard a safety concern, when a third person
+spoke, when almost nothing was said, or once the transcript is gone. For a call set up with "Don't use our
 names", names are taken out first. Nothing here logs what was said or a name.
 """
 
@@ -207,7 +207,8 @@ async def _advance(row: Any) -> None:
         return await _finish(bot_id, "off", talk)
     # Diadi's own words are not something either of them said or agreed.
     lines = [line for line in lines if not line["speaker"].startswith("Diadi")]
-    if not enough(lines):
+    # A third voice belongs to someone who never agreed to this.
+    if len({line["speaker"] for line in lines}) > 2 or not enough(lines):
         return await _finish(bot_id, "off", talk)
 
     # Claimed before the model is asked, so one call is written once.

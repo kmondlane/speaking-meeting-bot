@@ -52,6 +52,7 @@ the summary both people see, as long as both are told first.
   row when Diadi is sent; agreeing later doesn't count, and the stored version
   of each agreement is checked again before sending. Everyone who had agreed to
   wording 1 for a call not yet started is asked again.
+- **Never when a third person spoke**: they never agreed to it, so facts only.
 - **Never after a safety concern** the referee heard: facts only, without saying
   why. The model is also asked, and if it says someone may not be safe, its
   answer is thrown away. A concern heard just before a pause is still noted.

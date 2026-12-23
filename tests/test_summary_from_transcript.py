@@ -412,6 +412,20 @@ async def test_a_claim_is_not_taken_twice(app, create_bot, model, ready):  # noq
 
 
 @pytest.mark.asyncio
+async def test_a_third_person_speaking_means_facts_only(
+    app, create_bot, model, ready, meetingbaas  # noqa: F811
+):
+    meetingbaas.fetch.return_value = _transcript([*SAID, ("Carol", "Hi, I just joined.")])
+    async with _browser(app) as alice, _browser(app) as bob:
+        talk = await _under_way(alice, bob)
+        await _end(alice, talk)
+        await _retry_now()
+        _facts_only(await _summary(alice, talk))
+        model.assert_not_awaited()
+        ready.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_too_little_said_is_not_sent(
     app, create_bot, meetingbaas, model, ready  # noqa: F811
 ):
