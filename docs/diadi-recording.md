@@ -29,9 +29,9 @@ the facilitator under either name.
 | What | Where | How long |
 |---|---|---|
 | Transcript only: the sound and MeetingBaas's transcript | MeetingBaas | Until Diadi's copy is stored and reads back, then asked to be deleted (about 5 minutes later). Limits below |
-| Sound or picture chosen: the recording and transcript | MeetingBaas | Until the chosen days are up or the call is deleted in Diadi. MeetingBaas may delete sooner; see below |
+| Sound or picture chosen: the recording and transcript | MeetingBaas | Until the chosen days are up, or the call or the creator's account is deleted in Diadi. MeetingBaas may delete sooner; see below |
 | Diadi's copy of the transcript (speaker names and words), encrypted with `DIADI_CHAT_KEY` | Diadi's database, so also its backup copy | Until the chosen days are up, or the call or the creator's account is deleted |
-| Calls set up before the choice: video, sound, transcript | MeetingBaas | Until the call is deleted in Diadi, or MeetingBaas deletes them |
+| Calls set up before the choice: video, sound, transcript | MeetingBaas | Until the call, or on production the creator's account, is deleted in Diadi, or MeetingBaas deletes them |
 | The call's details, summary and follow-ups; what each agreed to. The summary is encrypted with `DIADI_CHAT_KEY` | Diadi's database | Until the call is deleted in Diadi. The transcript's deletion date doesn't delete them |
 | The sound, while the call runs | Deepgram (speech to text). OpenAI gets text and Cartesia the words Diadi says | Not confirmed: check each account's settings. Diadi opts every call out of Deepgram's Model Improvement Program (`mip_opt_out` in `scripts/meetingbaas.py`) |
 
@@ -122,7 +122,7 @@ when the days are up. Renaming a Cloud Run service would orphan its rows: set
 
 **By hand it still can.** Deleting a call on staging that was copied from
 production asks MeetingBaas to delete production's recording, as it did before
-this choice existed.
+this choice existed. Deleting an account on staging doesn't (below).
 
 ### Not confirmed until a real call
 
@@ -169,15 +169,32 @@ service's copy (`DELETE /v2/bots/{bot_id}/delete-data?delete_from_provider=true`
 - If MeetingBaas says it has no such bot (404), Diadi doesn't call that
   deleted: the server's key may be for another account. It says it can't
   confirm it, and keeps asking.
-- **Deleting an account doesn't delete its calls' recordings at once**, and the
-  Account page says so. Diadi's transcript copies go with the calls. For calls
-  with a choice, MeetingBaas is still asked at once ("Transcript only") or when
-  the days are up; for older calls and "until I delete it" it isn't. Deleting
-  each call first does.
 - Deleting a call also drops Diadi's copy of its transcript.
 - The retries need the row, which is in Diadi's database. If the server is lost
   before its next backup copy, a recording still waiting then is not asked for
   again.
+
+## Deleting an account deletes its calls' recordings
+
+Deleting an account asks the same for every call that person **started**, never
+for one they were only invited to. The request only writes the bot ids down,
+with no account or session, before the calls are deleted; the loop above then
+asks MeetingBaas, starting about 2 minutes later, until it confirms. Nobody is
+left to tell, so a recording MeetingBaas keeps refusing or can't find is asked
+for with nothing on screen.
+
+It can't be undone, and staging holds a copy of production's database with the
+same MeetingBaas key, so (`kept_transcripts.recordings_of`):
+
+| The call | Asked for |
+|---|---|
+| Has a `call_recordings` row | Only by the deployment that made it (`made_by`) |
+| Has none (set up before the choice, or without `DIADI_CHAT_KEY`) | Only with `DIADI_DELETE_OLD_RECORDINGS=on`, which production's deploy sets. Off by default; never set it on staging or on any copy of the database |
+| Already being asked for | Stays asked for |
+
+The Account page says this before the person confirms, with how many of their
+calls it won't ask for (`GET /auth/me/recordings`). Deleting such a call first
+does ask.
 
 `transcription_enabled` defaults to true in `app/models.py`, and MeetingBaas
 records video (`speaker_view`) unless told otherwise.

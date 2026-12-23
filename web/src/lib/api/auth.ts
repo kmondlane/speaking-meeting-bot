@@ -4,6 +4,7 @@
  */
 import { apiRequest } from "./client";
 import type {
+  AccountRecordingsResponse,
   AccountResponse,
   ClaimResponse,
   LinkPreviewResponse,
@@ -26,6 +27,10 @@ export function verifySignIn(token: string): Promise<AccountResponse> {
 
 export function getAccount(): Promise<AccountResponse> {
   return apiRequest<AccountResponse>("/auth/me");
+}
+
+export function getAccountRecordings(): Promise<AccountRecordingsResponse> {
+  return apiRequest<AccountRecordingsResponse>("/auth/me/recordings");
 }
 
 export function renameAccount(name: string): Promise<AccountResponse> {

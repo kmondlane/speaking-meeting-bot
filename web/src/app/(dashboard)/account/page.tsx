@@ -14,7 +14,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseError } from "@/lib/api";
-import { changeEmail, deleteAccount, getAccount, renameAccount, signOut } from "@/lib/api/auth";
+import {
+  changeEmail,
+  deleteAccount,
+  getAccount,
+  getAccountRecordings,
+  renameAccount,
+  signOut,
+} from "@/lib/api/auth";
 
 /**
  * Settings, the one page for you and your account, after the Stitch "User HQ"
@@ -201,6 +208,13 @@ function DeleteAccount() {
   const [confirming, setConfirming] = React.useState(false);
   const afterLeaving = useLeaving();
   const remove = useMutation({ mutationFn: deleteAccount, onSuccess: afterLeaving });
+  // Nothing is said about recordings, or deleted, until Diadi knows which it will ask for.
+  const recordings = useQuery({
+    queryKey: ["account-recordings"],
+    queryFn: getAccountRecordings,
+    staleTime: 0,
+  });
+  const notAsked = recordings.data?.not_asked ?? 0;
 
   return (
     <Card className="lg:max-w-[calc(50%-1rem)]">
@@ -209,14 +223,26 @@ function DeleteAccount() {
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         <p className="text-muted-foreground">
-          This deletes every call you started, with its summary, notes and check-ins, and their
-          invite links stop working. On calls you were invited to, it removes your check-ins,
-          your email address and your choice to remember them. The other person keeps their side and
-          the notes you both wrote. Diadi&apos;s copies of those calls&apos; transcripts go too. It
-          doesn&apos;t always delete what MeetingBaas holds: that can stay until the days chosen for a
-          call are up, or on MeetingBaas&apos;s own schedule. To have it deleted now, delete each call
-          you started first.
+          This deletes every call you started, with its summary, notes, check-ins and Diadi&apos;s copy
+          of its transcript, and their invite links stop working. On calls you were invited to, it
+          removes your check-ins, your email address and your choice to remember them. The other person
+          keeps their side and the notes you both wrote, and this doesn&apos;t delete those calls&apos; recordings.
         </p>
+        {recordings.data && (
+          <p className="text-muted-foreground">
+            Diadi also asks MeetingBaas, which holds them, to delete the recordings and transcripts of
+            calls you started, for the other person too, and keeps asking until MeetingBaas confirms.
+            {notAsked > 0 &&
+              ` It won’t ask for ${notAsked === 1 ? "1 of your calls" : `${notAsked} of your calls`}. To have ${
+                notAsked === 1 ? "that one" : "those"
+              } deleted too, delete each call you started before your account.`}
+          </p>
+        )}
+        {recordings.isError && (
+          <p role="alert" className="text-status-error">
+            Diadi couldn&apos;t check your recordings just now. Reload the page to delete your account.
+          </p>
+        )}
         {!confirming ? (
           <Button variant="ghost" className="text-muted-foreground" onClick={() => setConfirming(true)}>
             <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
@@ -224,9 +250,20 @@ function DeleteAccount() {
           </Button>
         ) : (
           <div className="space-y-2">
-            <p>You can&apos;t undo this.</p>
+            <p>
+              You can&apos;t undo this.
+              {recordings.data &&
+                ` Recordings and transcripts of calls you started will be deleted, for the other person too${
+                  notAsked > 0 ? `, except for ${notAsked === 1 ? "1 call" : `${notAsked} calls`}` : ""
+                }.`}
+            </p>
             <div className="flex gap-2">
-              <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => remove.mutate()}>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={remove.isPending || !recordings.data}
+                onClick={() => remove.mutate()}
+              >
                 Delete everything
               </Button>
               <Button variant="outline" size="sm" onClick={() => setConfirming(false)}>
