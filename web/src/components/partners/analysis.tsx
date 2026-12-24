@@ -56,25 +56,43 @@ function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** "From 2 messages", opening onto those messages. */
+function shortTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** "From 2 messages", opening onto those messages. A suggested message also
+ * carries `around`: the stretch of conversation it comes from, both sides, so
+ * you see what you wrote too. The cited messages stand out in it; one Diadi
+ * keeps out of what it shows (health and the like) is there without its
+ * words. */
 export function Sources({
   point,
   analysis,
   name,
   className,
 }: {
-  point: { cites: string[] };
+  point: { cites: string[]; around?: string[] };
   analysis: { quotes: Record<string, CitedMessage> };
   name: string;
   className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const id = React.useId();
-  const quotes = point.cites.flatMap((c) => {
-    const quote = analysis.quotes[c];
-    return quote ? [{ id: c, ...quote }] : [];
-  });
+  const pick = (ids: string[]) =>
+    ids.flatMap((c) => {
+      const quote = analysis.quotes[c];
+      return quote ? [{ id: c, ...quote, cited: point.cites.includes(c) }] : [];
+    });
+  const quotes = pick(point.cites);
   if (quotes.length === 0) return null;
+  const stretch = pick(point.around ?? []);
+  const conversation = stretch.length > quotes.length && stretch.some((q) => q.cited);
+  const shown = conversation ? stretch : quotes;
   return (
     <div className={className}>
       <button
@@ -88,13 +106,30 @@ export function Sources({
         <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
       </button>
       {open && (
-        <ul id={id} aria-label="Where this comes from" className="mt-2 space-y-2">
-          {quotes.map((q) => (
-            <li key={q.id} className="rounded-2xl bg-muted/60 px-4 py-3 text-sm">
+        <ul
+          id={id}
+          aria-label={conversation ? "Where this comes from, with the conversation around it" : "Where this comes from"}
+          className="mt-2 space-y-2"
+        >
+          {shown.map((q) => (
+            <li
+              key={q.id}
+              className={cn(
+                "rounded-2xl px-4 py-3 text-sm",
+                q.cited ? "bg-muted/60" : "border border-border/60 text-muted-foreground",
+                conversation && q.from_me && "ml-6",
+                conversation && !q.from_me && "mr-6",
+              )}
+            >
               <span className="block text-xs font-semibold text-muted-foreground">
-                {q.from_me ? "You" : name} · {shortDate(q.sent_at)}
+                {q.from_me ? "You" : name} · {conversation ? shortTime(q.sent_at) : shortDate(q.sent_at)}
+                {conversation && q.cited && <span className="sr-only"> (this is what it comes from)</span>}
               </span>
-              <span className="block">&ldquo;{q.text}&rdquo;</span>
+              {q.text === null ? (
+                <span className="block italic">Not shown here</span>
+              ) : (
+                <span className="block">&ldquo;{q.text}&rdquo;</span>
+              )}
             </li>
           ))}
         </ul>
