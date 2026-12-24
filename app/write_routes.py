@@ -19,7 +19,9 @@ and send it from your own WhatsApp.
 - GET /partners/{id}/write/context: what helps beside the message: the last
   messages of your kept chat, what is coming up with them, your open goals
   with them, and their WhatsApp number so the button opens your chat with
-  them. The status and what to keep in mind come with the person and the
+  them. When it's been quiet or tense, and Diadi has their number, it says a
+  phone call is worth suggesting: an ordinary one, with no invite, recording
+  or facilitator. The status and what to keep in mind come with the person and the
   read. Never asks the model.
 - POST /partners/{id}/write/ideas: a few things you could say, from your
   chat, each citing the messages it comes from. None where someone may be at
@@ -194,10 +196,12 @@ async def write_context(partner_id: str, client_request: Request):
     at_risk = row["id"] in say_nothing
     messages = await chat_store.messages_for(row["id"]) if chat_store.ready() else []
     goals = await _open_goals(row["id"], client_request)
+    number = await _whatsapp_number(row)
     return WriteContext(
         chat="kept" if messages else "none",
-        whatsapp_number=await _whatsapp_number(row),
+        whatsapp_number=number,
         at_risk=at_risk,
+        ring=await _ring(row, client_request) if number and not at_risk else None,
         messages=message_drafts.latest(messages),
         coming_up=items,
         goals=goals,
@@ -249,6 +253,18 @@ async def write_ideas(partner_id: str, client_request: Request):
     if found["safety"]:
         return WriteIdeas(status="not_shown")
     return WriteIdeas(status="ready", heated=heated, ideas=found["ideas"], quotes=found["quotes"])
+
+
+async def _ring(row: dict, client_request: Request) -> Optional[str]:
+    """Why a phone call might help now (core/health.py:ring), from the same
+    status as their page. None while their suggestions are muted."""
+    from app.diadi_routes import page_standing
+    from core import health
+
+    if message_drafts.MUTED in await message_drafts.marks_for(row["id"]):
+        return None
+    imported = next(iter(await chat_store.get_imports([row["id"]])), None)
+    return health.ring(await page_standing(row, imported, client_request))
 
 
 async def _standing_reason(row: dict) -> Optional[str]:

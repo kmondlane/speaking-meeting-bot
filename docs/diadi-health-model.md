@@ -10,7 +10,9 @@ first; calls are rare and add evidence when they happen. The code is
 - **A status**, in words, never a percentage.
 - **One plain reason**, such as "It's been 3 weeks since you were in touch;
   you usually are every few days."
-- **The signs behind it**, each with the messages it rests on.
+- **The signs behind it**, each with the messages it rests on: what's off
+  first, then what's going well, whatever the status. A tense exchange not
+  settled doesn't hide "Warm words both ways lately".
 - **Drifting**, when the silence is unusual for the two of you. Coming up
   uses the same answer.
 
@@ -42,6 +44,18 @@ Signs that mean **Needs care**:
 
 Where the chat suggests someone may not be safe, Diadi gives **no status**
 and suggests nothing, as it already does for messages and insights.
+
+Good signs are listed under any status, after the concerns, and decide
+nothing. One of them, "You disagreed, then sorted it out.", is a tense
+exchange the read saw settled later in the chat (lately, all of it, citing
+its messages). It is credit only: Flourishing never asks for one, and it lifts
+no status. Marking it as not right stops that tense moment counting.
+
+**A phone call.** When it's been quieter than usual for the two of you, or a
+tense exchange wasn't settled, Write offers "Give them a ring" beside "Open
+in WhatsApp" (`health.ring`): an ordinary phone call from your own phone,
+with no invite, recording or Diadi. Only when Diadi has their number, and
+never where someone may be at risk or suggestions are muted.
 
 ## What goes in
 
@@ -171,7 +185,7 @@ doesn't contain, and two statuses differed between the reads. Decided
 
 On the person's page (and under "Why" beside the message being written):
 
-- **A reason that cites messages** (tone, plans) stops counting. The status is
+- **A reason that cites messages** (tone, a disagreement sorted out, plans) stops counting. The status is
   worked out again without those moments, and the page says so, with Undo. It
   is kept per message cited: a later read resting on the same messages stays
   uncounted, one that finds newer messages counts again.

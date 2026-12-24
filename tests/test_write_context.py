@@ -304,3 +304,65 @@ def test_an_invented_day_or_name_is_dropped_however_it_is_written(client, phone,
          "why": "Ana asked about the cake.", "uses": ids[-1:]},
     ]
     assert [i["title"] for i in _ideas(client, ana)["ideas"]] == ["Cake on Sunday"]
+
+
+# --- "Give them a ring": an ordinary phone call, beside Open in WhatsApp -------
+
+
+def _standing(signs, status="needs_care"):
+    from core import health
+    from core.relationship_health import HealthStatus
+
+    return health.Standing(HealthStatus(status), "", [], signs=signs)
+
+
+@pytest.fixture
+def standing(monkeypatch):
+    """Sets the status the person's page works out, whatever the chat."""
+    from core import health
+
+    found = {"standing": _standing({})}
+    monkeypatch.setattr(health, "assess", lambda evidence, now=None: found["standing"])
+    return found
+
+
+def _ring(client, partner_id):
+    return client.get(f"/partners/{partner_id}/write/context").json()["ring"]
+
+
+def test_a_ring_is_offered_when_quiet_or_tense(client, phone, model, ideas, standing):
+    ana = _ana(client)
+    assert _ring(client, ana) is None
+    standing["standing"] = _standing({"rhythm": "drifting", "tone": "warm"})
+    assert _ring(client, ana) == "quiet"
+    standing["standing"] = _standing({"rhythm": "regular", "tone": "tense"})
+    assert _ring(client, ana) == "tense"
+    standing["standing"] = _standing({"rhythm": "regular", "tone": "warm"}, "flourishing")
+    assert _ring(client, ana) is None
+    # Diadi rings nobody: nothing goes through WhatsApp.
+    assert not [c for c in phone.calls if c["op"] == "send_text"]
+
+
+def test_no_ring_without_their_number(client, ideas, standing):
+    _sign_in(client, OWNER)
+    added = client.post("/partners", json={"name": "Sam"}).json()
+    standing["standing"] = _standing({"rhythm": "drifting", "tone": "tense"})
+    assert _ring(client, added["id"]) is None
+
+
+def test_no_ring_while_suggestions_are_muted(client, phone, model, ideas, standing):
+    ana = _ana(client)
+    standing["standing"] = _standing({"rhythm": "drifting", "tone": "tense"})
+    assert _ring(client, ana) == "tense"
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
+    assert _ring(client, ana) is None
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": False})
+    assert _ring(client, ana) == "tense"
+
+
+def test_no_ring_where_someone_may_be_at_risk(client, phone, model, ideas):
+    model.safety = True
+    ana = _ana(client)
+    _ready(client, ana)
+    context = client.get(f"/partners/{ana}/write/context").json()
+    assert context["at_risk"] is True and context["ring"] is None
