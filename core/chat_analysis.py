@@ -1248,7 +1248,9 @@ async def read(
     # A quiet chat isn't read again by itself, so a suggestion whose moment
     # is over would stay up for good: that counts as a change too.
     over = bool(stored and stored["result"]) and bool(
-        _expired(_still_true(stored["result"], by_id), by_id, stored["analysed_at"])
+        await _put_away(
+            partner_id, _still_true(stored["result"], by_id), by_id, stored["analysed_at"]
+        )
     )
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if wanted and not running(partner_id):
@@ -1703,6 +1705,28 @@ def _expired(
     ]
 
 
+async def _put_away(
+    partner_id: str,
+    kept: dict[str, Any],
+    opened: dict[str, dict[str, Any]],
+    made_at: Optional[str],
+) -> list[str]:
+    """The suggestions that were on show until their moment ended, so a new
+    read has something to replace. One the reader dismissed, or any while
+    suggestions are muted, wasn't: reading again for it would cost a read a
+    day and show nothing."""
+    from core import message_drafts
+
+    marks = await message_drafts.marks_for(partner_id)
+    if message_drafts.MUTED in marks:
+        return []
+    return [
+        i
+        for i in _expired(kept, opened, made_at)
+        if marks.get(i, {}).get("action") != "dismissed"
+    ]
+
+
 async def _shown_suggestions(
     partner_id: str,
     kept: dict[str, Any],
@@ -1734,7 +1758,7 @@ async def _shown_suggestions(
         "wrote_since": wrote and bool(kept.get("suggestions")),
         "muted": muted,
         "drafts": drafts_enabled(),
-        "expired": bool(over) and not wrote and not muted,
+        "expired": not wrote and bool(await _put_away(partner_id, kept, opened, made_at)),
     }
 
 
