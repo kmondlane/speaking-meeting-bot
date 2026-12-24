@@ -37,7 +37,14 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.diadi_access import limit, me, my_partner_row, people, stored_partners
+from app.diadi_access import (
+    limit,
+    limit_model_calls,
+    me,
+    my_partner_row,
+    people,
+    stored_partners,
+)
 from app.diadi_models import (
     DraftAsk,
     MessageCheckAsk,
@@ -80,6 +87,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
     """Put what you want to say into a message you could send."""
     row = await my_partner_row(partner_id, client_request)
     limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
+    limit_model_calls(row["id"])
     if not talk_coach.model_available():
         return MessageDrafts(status="no_model")
     messages = await _kept_chat(row)
@@ -114,6 +122,7 @@ async def check_message(partner_id: str, body: MessageCheckAsk, client_request: 
     """How a message you wrote might land, in words."""
     row = await my_partner_row(partner_id, client_request)
     limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
+    limit_model_calls(row["id"])
     if not talk_coach.model_available():
         return ToneCheck(status="no_model")
     try:
@@ -230,6 +239,7 @@ async def write_ideas(partner_id: str, client_request: Request):
     if not talk_coach.model_available():
         return WriteIdeas(status="no_model", heated=heated)
     limit(client_request, "write_ideas", 40, "Diadi has suggested a lot just now. Try again in an hour.")
+    limit_model_calls(row["id"])
     standing = await _standing_reason(row)
     if standing is None:
         return WriteIdeas(status="not_shown")

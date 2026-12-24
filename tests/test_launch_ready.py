@@ -252,6 +252,41 @@ async def test_sign_in_links_are_rate_limited_per_browser(app, monkeypatch):
     assert codes == [202, 202, 429]
 
 
+async def _openers(app, talk: dict) -> int:
+    """Asked from a browser never seen before, at an address never seen before."""
+    import uuid
+
+    async with _client(app) as fresh:
+        return (
+            await fresh.post(
+                f"/talks/{talk['id']}/coach/openers",
+                json={"invite_token": talk["invite_token"]},
+                headers={"x-forwarded-for": f"{uuid.uuid4()}, 203.0.113.9"},
+            )
+        ).status_code
+
+
+@pytest.mark.asyncio
+async def test_model_calls_are_limited_whoever_asks(app, monkeypatch):
+    monkeypatch.setenv("DIADI_TRUSTED_PROXY_HOPS", "2")
+    monkeypatch.setenv("DIADI_LIMIT_MODEL_CALLS_EACH", "2")
+    monkeypatch.setenv("DIADI_LIMIT_MODEL_CALLS_TOTAL", "3")
+    lines = AsyncMock(return_value={"lines": []})
+    monkeypatch.setattr("core.talk_coach.openers", lines)
+    async with _client(app) as client:
+        first, second, third = [await _ready_talk(client) for _ in range(3)]
+        assert [await _openers(app, first) for _ in range(3)] == [200, 200, 429]
+        assert [await _openers(app, second), await _openers(app, third)] == [200, 429]
+        # Rehearsing and writing to someone draw on the same total.
+        rehearsed = await client.post(
+            f"/talks/{third['id']}/rehearse", json={"turns": [{"from": "you", "text": "Hi"}]}
+        )
+        ana = (await client.post("/partners", json={"name": "Ana"})).json()["id"]
+        drafted = await client.post(f"/partners/{ana}/write/draft", json={"about": "Thanks"})
+    assert [rehearsed.status_code, drafted.status_code] == [429, 429]
+    assert lines.await_count == 3
+
+
 @pytest.mark.asyncio
 async def test_oversized_bodies_are_refused(app):
     async with _client(app) as client:

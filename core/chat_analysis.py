@@ -100,6 +100,10 @@ LLM_TIMEOUT_SECS = 90.0
 SEED = 20261220
 # Model calls running at the same time; the rest wait their turn.
 READS_AT_ONCE = 3
+# And how many an hour, for everyone together (DIADI_LIMIT_CHAT_READS_TOTAL).
+# Past it a read waits, looking again this often, and never fails for it.
+READS_AN_HOUR = 300
+WAIT_FOR_READ_SECS = 60.0
 
 # The OpenAI client; tests and the e2e stand-in replace it.
 client: Any = None
@@ -903,7 +907,11 @@ async def forget(partner_id: str) -> None:
 
 
 async def _run(partner_id: str, name: str, context: str) -> None:
+    from core import rate_limit
+
     try:
+        while not rate_limit.under_total("chat_reads_total", READS_AN_HOUR):
+            await asyncio.sleep(WAIT_FOR_READ_SECS)
         await _save(partner_id, attempted_at=_now())
         messages = await chat_store.messages_for(partner_id)
         window = _window(messages)
