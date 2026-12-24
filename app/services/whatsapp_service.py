@@ -160,7 +160,9 @@ def _one_line(text: str, most: int = 200) -> str:
     hidden characters or WhatsApp formatting."""
     whole = unicodedata.normalize("NFC", text or "")
     seen = "".join(c for c in " ".join(whole.split()) if unicodedata.category(c) != "Cf")
-    return re.sub(r"[*_~`]", "", seen).strip()[:most].strip()
+    plain = re.sub(r"[*_~`]", "", seen).strip()[:most].strip()
+    # Again: what was taken out can leave a letter and its accent side by side.
+    return unicodedata.normalize("NFC", plain)
 
 
 def _called(talk: Talk, role: str) -> str:

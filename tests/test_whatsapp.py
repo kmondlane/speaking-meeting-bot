@@ -692,12 +692,14 @@ async def test_the_number_that_sent_the_code_is_the_one_used_and_once(app, fake)
 
 
 @pytest.mark.asyncio
-async def test_a_name_s_accents_don_t_stop_a_code(app, fake):
-    """The same letter can be written two ways; phones may change which."""
+@pytest.mark.parametrize("name", ["Jose\u0301", "Jose*\u0301", "Jose\u200d\u0301"])
+async def test_a_name_s_accents_don_t_stop_a_code(app, fake, name):
+    """The same letter can be written two ways; phones may change which. The
+    same when a mark Diadi takes out stood between the letter and its accent."""
     import unicodedata
 
     async with _client(app) as client:
-        talk = await _accepted_talk(client, partner_name="Jose\u0301")
+        talk = await _accepted_talk(client, partner_name=name)
         text = (await _ask(client, talk, ALICE)).json()["proof"]["text"]
         assert "José" in text
         event = _direct(ALICE_DIGITS, unicodedata.normalize("NFD", text))
