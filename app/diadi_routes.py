@@ -2148,9 +2148,10 @@ async def post_follow_up(
     from core.rate_limit import enforce
 
     # By call, not by browser: a note can go on to the pair's WhatsApp chat.
+    # Each person has their own, so one can't use up the other's.
     enforce(
         "follow_up",
-        [("talk", talk.id)],
+        [("talk", f"{talk.id}:{role}")],
         default_per_hour=60,
         message="That's a lot of notes in an hour. Try again later.",
     )

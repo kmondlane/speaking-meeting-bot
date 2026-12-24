@@ -278,7 +278,12 @@ async def _confirm_new_email(used: dict, client_request: Request) -> AccountResp
     if not await get_account(account_id):
         raise HTTPException(status_code=400, detail="That account no longer exists")
     owner = await get_account_by_email(used["email"])
-    if owner and owner["id"] != account_id:
+    # An address that may use this Diadi's WhatsApp isn't taken on by another
+    # account, even when its owner opens the link: they'd hand over their chats.
+    from app.services.whatsapp_service import owner_emails, owns_whatsapp
+
+    reserved = used["email"].lower() in owner_emails() and not await owns_whatsapp(account_id)
+    if reserved or (owner and owner["id"] != account_id):
         raise HTTPException(status_code=409, detail="Another account already uses that email")
     old_email = await change_account_email(account_id, used["email"])
     if old_email and old_email != used["email"]:

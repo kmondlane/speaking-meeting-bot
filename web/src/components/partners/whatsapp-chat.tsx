@@ -124,7 +124,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
           <div className="space-y-3 rounded-card border p-3 text-sm">
             <p>
               Show us the number is yours: send this message from it to Diadi&apos;s WhatsApp,{" "}
-              <span className="whitespace-nowrap">{data.proof.number}</span>. The code works for an hour.
+              <span className="whitespace-nowrap">{data.proof.number}</span>. The chat is made with the number
+              it comes from. The code works for an hour.
             </p>
             <p data-testid="whatsapp-proof" className="select-all break-words rounded-sm bg-muted p-2">
               {data.proof.text}
@@ -153,7 +154,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
           </div>
         ) : !data.can_join ? (
           <p className="text-sm text-muted-foreground">
-            Once you&apos;ve accepted the invitation, you can join a WhatsApp chat with {other} here.
+            You can join a WhatsApp chat with {other} here once you&apos;ve accepted the invitation and{" "}
+            {other} has joined.
           </p>
         ) : (
           <form

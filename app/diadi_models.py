@@ -1272,9 +1272,9 @@ class PrepNoteUpdate(BaseModel):
 
 
 class WhatsAppPending(BaseModel):
-    """Someone asked to join and hasn't yet shown the number is theirs."""
+    """Someone asked to join and hasn't yet shown a number is theirs. The
+    number they typed isn't kept."""
 
-    phone: str
     code: str
     asked_at: str
     talk_id: str
@@ -1355,7 +1355,8 @@ class WhatsAppStatus(BaseModel):
         "or 'trouble' (WhatsApp couldn't be reached; Diadi tries again)",
     )
     can_join: bool = Field(
-        False, description="You can opt in: the invited person must accept the talk first"
+        False, description="You can opt in: the invited person must accept the talk first, "
+        "and the creator must be in"
     )
     proof: Optional[WhatsAppProof] = Field(
         None, description="Set while your own number waits to be confirmed"

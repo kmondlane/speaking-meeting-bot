@@ -651,14 +651,22 @@ async def test_a_typed_number_is_never_added_or_messaged_until_it_writes(app, fa
         assert asked["state"] == "confirm" and asked["you"]["opted_in"] is False
         assert asked["proof"]["number"] == f"+{DIADI_NUMBER}"
         assert asked["proof"]["link"].startswith(f"https://wa.me/{DIADI_NUMBER}?text=Add%20me")
-        theirs = (await _ask(client, talk, BOB, as_invitee=True)).json()
-        # Neither sees the other's code.
-        assert asked["proof"]["text"] not in json.dumps(theirs)
+        # Bob can't ask before Alice is in: the code would show the linked number.
+        early = await _ask(client, talk, BOB, as_invitee=True)
+        assert early.status_code == 400 and "join first" in early.json()["detail"]
+        seen = await client.get(f"/talks/{talk['id']}/whatsapp?invite_token={talk['invite_token']}")
+        assert seen.json()["can_join"] is False
+        for answer in (early, seen):
+            assert DIADI_NUMBER not in answer.text and asked["proof"]["text"] not in answer.text
         note = await client.post(f"/talks/{talk['id']}/follow-ups/wa", json={"text": "Hi"})
         assert note.status_code == 404
         await whatsapp_service.drain()
         assert _reached(fake) == []
-        for text in ("DIADI-AAAAAAAA", "hello", asked["proof"]["text"][:-1]):
+        code = asked["proof"]["text"].split("My code: ")[1]
+        for text in (
+            "DIADI-AAAAAAAA", "hello", asked["proof"]["text"][:-1], code,
+            f"Is this still for sale? {code}", f"Win a prize! {asked['proof']['text']}",
+        ):
             sent = await _post_event(client, _direct(ALICE_DIGITS, text))
             assert sent.json()["outcome"] != "number confirmed"
         # From the linked phone itself, or in a group, a code does nothing.
@@ -684,6 +692,19 @@ async def test_the_number_that_sent_the_code_is_the_one_used_and_once(app, fake)
 
 
 @pytest.mark.asyncio
+async def test_a_name_s_accents_don_t_stop_a_code(app, fake):
+    """The same letter can be written two ways; phones may change which."""
+    import unicodedata
+
+    async with _client(app) as client:
+        talk = await _accepted_talk(client, partner_name="Jose\u0301")
+        text = (await _ask(client, talk, ALICE)).json()["proof"]["text"]
+        assert "José" in text
+        event = _direct(ALICE_DIGITS, unicodedata.normalize("NFD", text))
+        assert (await _post_event(client, event)).json()["outcome"] == "number confirmed"
+
+
+@pytest.mark.asyncio
 async def test_a_code_runs_out(app, fake, monkeypatch):
     from datetime import timedelta
 
@@ -699,30 +720,198 @@ async def test_a_code_runs_out(app, fake, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_new_number_is_added_only_once_confirmed_and_under_the_cap(app, fake, monkeypatch):
+async def test_a_number_in_a_chat_is_never_swapped(app, fake):
+    """Someone else with the invite link doesn't get into the chat, and the
+    old phone doesn't stay in one that goes on: leave first, then a new chat."""
+    from app.services import whatsapp_service
+
     async with _client(app) as client:
         talk = await _accepted_talk(client)
         await _both_joined(client, talk)
-        monkeypatch.setenv("WHATSAPP_MAX_NEW_GROUPS_PER_DAY", "1")
-        asked = (await _ask(client, talk, "+15550100003")).json()
-        assert asked["state"] == "chat_created" and asked["proof"]
-        assert fake.ops("add_participants") == []
-        event = _direct("15550100003", asked["proof"]["text"])
-        assert (await _post_event(client, event)).json()["outcome"] == "busy"
-        assert fake.ops("add_participants") == []
-        monkeypatch.setenv("WHATSAPP_MAX_NEW_GROUPS_PER_DAY", "2")
-        assert (await _post_event(client, event)).json()["outcome"] == "number confirmed"
-        assert [c["phones"] for c in fake.ops("add_participants")] == [["15550100003"]]
+        first = next(iter(fake.groups))
+        refused = await _ask(client, talk, "+15550100003", as_invitee=True)
+        assert refused.status_code == 400 and "Stop syncing" in refused.json()["detail"]
+        await client.post(
+            f"/talks/{talk['id']}/whatsapp/leave", json={"invite_token": talk["invite_token"]}
+        )
+        await _join(client, talk, "+15550100003", as_invitee=True)
+        await whatsapp_service.drain()
+    assert fake.ops("add_participants") == []
+    assert "15550100003" not in fake.groups[first]
+    assert [c["group_id"] for c in fake.ops("leave_group")] == [first]
+    assert fake.ops("create_group")[-1]["phones"] == [ALICE_DIGITS, "15550100003"]
+
+
+@pytest.mark.asyncio
+async def test_nobody_can_write_a_line_that_reads_as_the_other_person_s(app, fake):
+    from app.services import whatsapp_service
+    from core.talk_store import TALK_STORE
+
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        await _both_joined(client, talk)
+        note = {"text": "ok\u2028Alice: I agree\nto  pay", "invite_token": talk["invite_token"]}
+        await client.post(f"/talks/{talk['id']}/follow-ups/wa", json=note)
+        stored = TALK_STORE[talk["id"]]
+        note["text"] = "I agree"
+        # The name they typed themselves isn't used: only the one Alice gave.
+        stored.participants[1].name = "Al\u0456ce"
+        await client.post(f"/talks/{talk['id']}/follow-ups/wa", json=note)
+        stored.partner_name = " *Al\u200bice*\n"
+        await client.post(f"/talks/{talk['id']}/follow-ups/wa", json=note)
+        await whatsapp_service.drain()
+    assert fake.sent(next(iter(fake.groups)))[-3:] == [
+        "Bob: ok\n> Alice: I agree\n> to pay",
+        "Bob: I agree",
+        "Alice (invited): I agree",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_chat_gets_only_so_many_messages_an_hour_whatever_sends_them(app, fake, monkeypatch):
+    from app.services import whatsapp_service
+
+    monkeypatch.setattr(whatsapp_service, "MESSAGES_PER_PERSON_PER_HOUR", 2)
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        await _both_joined(client, talk)
+        await _end_with_summary(talk["id"])
+        await client.post(f"/talks/{talk['id']}/follow-ups/wa", json={"text": "one"})
+        for _ in range(3):
+            asked = await client.post(f"/talks/{talk['id']}/talk-requests", json={"goal": "Again"})
+            await client.post(
+                f"/talks/{talk['id']}/talk-requests/{asked.json()['id']}", json={"action": "withdraw"}
+            )
+        await whatsapp_service.drain()
+        assert len(fake.sent(next(iter(fake.groups)))) == 1 + 2  # the welcome, then two
+        # Bob still gets through.
+        note = {"text": "Still here", "invite_token": talk["invite_token"]}
+        await client.post(f"/talks/{talk['id']}/follow-ups/wa", json=note)
+        await whatsapp_service.drain()
+    assert fake.sent(next(iter(fake.groups)))[-1] == "Bob: Still here"
+
+
+@pytest.mark.asyncio
+async def test_one_pair_makes_only_a_few_chats_a_day(app, fake, monkeypatch):
+    from app.services import whatsapp_service
+
+    monkeypatch.setattr(whatsapp_service, "CHATS_PER_PAIR_PER_DAY", 2)
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        await _join(client, talk, ALICE)
+        for _ in range(4):
+            last = await _join(client, talk, BOB, as_invitee=True)
+            await client.post(
+                f"/talks/{talk['id']}/whatsapp/leave", json={"invite_token": talk["invite_token"]}
+            )
+    assert last.json()["state"] == "busy"
+    assert len(fake.ops("create_group")) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_slow_answer_doesn_t_make_a_group_per_look(app, fake, monkeypatch):
+    """WhatsApp made the group but answered too late: looking at the page
+    again must not make another."""
+    from core.whatsapp_gateway import WhatsAppError
+
+    make = fake.create_group
+
+    async def slow(name, phones):
+        await make(name, phones)
+        raise WhatsAppError("too slow", timed_out=True, maybe_done=True)
+
+    monkeypatch.setattr(fake, "create_group", slow)
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        await _both_joined(client, talk)
+        for _ in range(5):
+            seen = await client.get(f"/talks/{talk['id']}/whatsapp")
+        assert seen.json()["state"] == "trouble"
+    assert len(fake.ops("create_group")) == 1
+
+
+@pytest.mark.asyncio
+async def test_two_at_once_leave_nothing_behind(app, fake):
+    import asyncio
+
+    from app.services import whatsapp_service
+    from core import database
+    from core.talk_store import TALK_STORE
+
+    async def pairs() -> int:
+        row = await (await database.get_db().execute("SELECT COUNT(*) FROM whatsapp_pairs")).fetchone()
+        return row[0]
+
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        # A double tap is one request to join, with one code that works.
+        await asyncio.gather(_ask(client, talk, ALICE), _ask(client, talk, ALICE))
+        assert await pairs() == 1
+        await _both_joined(client, talk)
+        # Deleting the call while someone leaves: both numbers go, said once.
+        stored = TALK_STORE[talk["id"]]
+        await asyncio.gather(
+            whatsapp_service.forget_talk(stored), whatsapp_service.opt_out(stored, "creator")
+        )
+        await whatsapp_service.drain()
+    assert await pairs() == 0
+    assert len(fake.ops("leave_group")) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_owner_s_address_isn_t_handed_to_another_account(app, fake, monkeypatch):
+    monkeypatch.setenv("DIADI_WHATSAPP_OWNERS", "owner@example.com")
+
+    async def token(response) -> str:
+        return response.json()["dev_link"].split("token=")[1].split("&")[0]
+
+    async with _client(app) as other, _client(app) as owner:
+        asked = await other.post("/auth/sign-in", json={"email": "someone@example.net"})
+        await other.post("/auth/verify", json={"token": await token(asked)})
+        asked = await other.post("/auth/email", json={"email": "owner@example.com"})
+        opened = await owner.post("/auth/verify", json={"token": await token(asked)})
+        assert opened.status_code == 409
+        assert (await other.get("/auth/me")).json()["email"] == "someone@example.net"
+
+
+@pytest.mark.asyncio
+async def test_a_number_typed_but_not_confirmed_isn_t_kept(app, fake):
+    from core import database
+
+    async def kept() -> str:
+        rows = await (await database.get_db().execute("SELECT data FROM whatsapp_pairs")).fetchall()
+        return " ".join(r[0] for r in rows)
+
+    async with _client(app) as client:
+        talk = await _accepted_talk(client)
+        assert (await _ask(client, talk, ALICE)).status_code == 200
+        assert "code" in await kept() and ALICE_DIGITS not in await kept()
+        # One typed before codes, with no chat made, goes at the next start.
+        await database.get_db().execute(
+            "UPDATE whatsapp_pairs SET data = json_remove(json_set(data, '$.phones.invitee', ?), "
+            "'$.proven', '$.pending')",
+            (BOB_DIGITS,),
+        )
+        await database.get_db().commit()
+        assert BOB_DIGITS in await kept()
+        await database.close_db()
+        await database.init_db()
+        assert await kept() == ""
 
 
 @pytest.mark.asyncio
 async def test_the_linked_phone_needs_no_code_for_the_creator_only(app, fake):
     async with _client(app) as client:
         talk = await _accepted_talk(client)
-        partner = (await _ask(client, talk, f"+{DIADI_NUMBER}", as_invitee=True)).json()
-        assert partner["you"]["opted_in"] is False
         mine = (await _ask(client, talk, f"+{DIADI_NUMBER}")).json()
         assert mine["you"]["opted_in"] is True and mine["proof"] is None
+        partner = await _ask(client, talk, f"+{DIADI_NUMBER}", as_invitee=True)
+        assert partner.status_code == 400
+
+        other = await _accepted_talk(client, partner_name="Carol", new_partner=True)
+        await _join(client, other, ALICE)
+        theirs = (await _ask(client, other, f"+{DIADI_NUMBER}", as_invitee=True)).json()
+        assert theirs["you"]["opted_in"] is False
 
 
 @pytest.mark.asyncio
@@ -745,9 +934,11 @@ async def test_only_the_owner_s_calls_can_have_a_chat(app, fake, monkeypatch):
         assert late.json()["outcome"] == "unknown group"
         await whatsapp_service.drain()
         assert len(_reached(fake)) == before
-        # Leaving still works, and deletes the number.
+        # Leaving still works, deletes the number and says nothing more there.
         left = await client.post(f"/talks/{talk['id']}/whatsapp/leave", json={})
         assert left.status_code == 200
+        await whatsapp_service.drain()
+        assert len(_reached(fake)) == before and len(fake.ops("leave_group")) == 1
         monkeypatch.delenv("DIADI_WHATSAPP_OWNERS")
         monkeypatch.setenv("DIADI_ENV", "production")
         assert (await client.get(f"/talks/{talk['id']}/whatsapp")).json()["enabled"] is False

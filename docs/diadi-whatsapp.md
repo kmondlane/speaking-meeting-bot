@@ -19,8 +19,14 @@ WhatsApp card is hidden and no WhatsApp call is ever made.
   code, and a button that opens WhatsApp with it written. Sending it to
   Diadi's number shows the number is theirs; until then Diadi doesn't add or
   message it. If it comes from another number than the one typed, that number
-  is used. Changing your number works the same way. The linked phone's own
-  number needs no message on its owner's calls.
+  is used, and the one typed isn't kept. The linked phone's own number needs no
+  message on its owner's calls. The code shows whose phone it is, not who is
+  holding it: whoever has the invite link counts as the invited person.
+- **The creator goes first.** The code goes to the linked number, so asking for
+  one shows that number. The invited person can join only once the creator has.
+- **Changing a number** means Stop syncing, then joining again: Diadi says so in
+  the old chat, leaves it, and makes a new one. A number is never swapped in a
+  chat that goes on.
 - **Owner's calls only.** Everything goes out from the linked phone, so the
   card shows only on calls made by an account in `DIADI_WHATSAPP_OWNERS`.
   Unset, no call has it in production, and every call does in development.
@@ -73,11 +79,15 @@ Diadi keeps the number's behaviour close to a person's (see WAHA's
 [How to avoid blocking](https://waha.devlike.pro/docs/overview/how-to-avoid-blocking/)):
 
 - Groups only ever have the two people who asked, and only after both asked.
-- A daily cap on new groups and changed numbers: `WHATSAPP_MAX_NEW_GROUPS_PER_DAY`
-  (default 20, over a rolling 24 hours). Past it, the card says the chat starts soon, and
+- A daily cap on new groups: `WHATSAPP_MAX_NEW_GROUPS_PER_DAY`
+  (default 20, over a rolling 24 hours), and five of them for one pair. A group
+  WhatsApp was too slow to confirm counts too. Past it, the card says the chat starts soon, and
   Diadi tries again the next time either person opens the page.
 - A minimum gap between messages to one group:
-  `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` (default 3).
+  `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` (default 3), and 30 an hour from each person at most.
+  This and the five per pair are kept in memory, so they start over with the server.
+- Names and notes people typed can't add a line that reads as someone else's, and
+  the invited person goes by the name the creator gave them.
 - No broadcasts and no messages to anyone who hasn't opted in. The only
   direct message is the invite link to someone who asked to join.
 
