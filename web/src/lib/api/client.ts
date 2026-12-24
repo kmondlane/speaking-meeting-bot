@@ -78,6 +78,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
 }
 
+function readerTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Call the backend and return its JSON, or throw an ApiError. */
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const url = absoluteApiUrl(path);
@@ -87,6 +95,10 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  // Your days, not the server's: a suggested message for "tonight" is over
+  // when your night is (core/moments.py).
+  const zone = readerTimeZone();
+  if (zone) headers["X-Diadi-Time-Zone"] = zone;
 
   let response: Response;
   try {

@@ -1271,6 +1271,15 @@ class PrepNoteUpdate(BaseModel):
 # =============================================================================
 
 
+class WhatsAppPending(BaseModel):
+    """Someone asked to join and hasn't yet shown a number is theirs. The
+    number they typed isn't kept."""
+
+    code: str
+    asked_at: str
+    talk_id: str
+
+
 class WhatsAppPair(BaseModel):
     """What Diadi keeps to sync one pair with a WhatsApp group. Stored apart
     from talks (core/database.py whatsapp_pairs); never sent to a browser."""
@@ -1282,6 +1291,13 @@ class WhatsAppPair(BaseModel):
     phones: Dict[str, str] = Field(
         default_factory=dict,
         description="Role -> number (digits), only for people who opted in",
+    )
+    proven: List[str] = Field(
+        default_factory=list,
+        description="Roles whose number wrote to Diadi with the code they were shown",
+    )
+    pending: Dict[str, WhatsAppPending] = Field(
+        default_factory=dict, description="Role -> a number still to be shown to be theirs"
     )
     consented_at: Dict[str, str] = Field(default_factory=dict)
     group_id: Optional[str] = None
@@ -1319,18 +1335,31 @@ class WhatsAppPerson(BaseModel):
     )
 
 
+class WhatsAppProof(BaseModel):
+    """How to show a number is yours: send this from it, on WhatsApp."""
+
+    text: str
+    link: str = Field(..., description="Opens WhatsApp with the message written")
+    number: str = Field(..., description="Diadi's own WhatsApp number, to send it to")
+
+
 class WhatsAppStatus(BaseModel):
     enabled: bool = Field(..., description="This Diadi syncs with WhatsApp")
     talk_id: str
     role: str
     state: str = Field(
         ...,
-        description="'off', 'not_joined' (you haven't opted in), 'waiting' (for the "
+        description="'off', 'not_joined' (you haven't opted in), 'confirm' (send the "
+        "message in `proof` from your WhatsApp), 'waiting' (for the "
         "other person), 'chat_created', 'busy' (Diadi can't start new chats today) "
         "or 'trouble' (WhatsApp couldn't be reached; Diadi tries again)",
     )
     can_join: bool = Field(
-        False, description="You can opt in: the invited person must accept the talk first"
+        False, description="You can opt in: the invited person must accept the talk first, "
+        "and the creator must be in"
+    )
+    proof: Optional[WhatsAppProof] = Field(
+        None, description="Set while your own number waits to be confirmed"
     )
     you: WhatsAppPerson
     other: WhatsAppPerson
@@ -1719,11 +1748,13 @@ class Activity(BaseModel):
 
 
 class CitedMessage(BaseModel):
-    """A message a point comes from, as kept now, shortened."""
+    """A message a point comes from, as kept now, shortened. Around a
+    suggested message, `text` is None for one that touches on health or
+    anything else Diadi keeps out of what it shows: who wrote then, not what."""
 
     from_me: bool
     sent_at: str
-    text: str
+    text: Optional[str] = None
 
 
 class GoalProposal(BaseModel):
@@ -1920,6 +1951,11 @@ class MessageSuggestion(BaseModel):
     reply_to: Optional[str] = Field(
         None, description="Id of the message it answers (its text is in `quotes`), to send as a reply"
     )
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class ChatGlance(BaseModel):
@@ -2029,6 +2065,11 @@ class MessageDraft(BaseModel):
     cites: List[str] = Field(
         default_factory=list, description="Ids of the messages it was made from"
     )
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class BetterLive(BaseModel):
@@ -2094,6 +2135,11 @@ class WriteIdea(BaseModel):
     why: str
     cites: List[str]
     reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class WriteIdeas(BaseModel):

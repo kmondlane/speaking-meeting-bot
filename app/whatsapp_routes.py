@@ -22,7 +22,6 @@
 
 import asyncio
 import json
-import os
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
@@ -52,7 +51,7 @@ from app.diadi_models import (
 )
 from app.services import whatsapp_service
 from core import database, whatsapp_gateway
-from core.diadi_env import client_ip, is_development
+from core.diadi_env import client_ip
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -97,7 +96,8 @@ async def get_whatsapp(talk_id: str, client_request: Request, invite_token: Opti
 )
 async def join_whatsapp(talk_id: str, body: WhatsAppJoinRequest, client_request: Request):
     """You ask to be added to a WhatsApp chat with the other person, with
-    your own number. Once you've both asked, Diadi makes the chat."""
+    your own number. The answer holds a message to send from that number, to
+    show it's yours. Once you've both done that, Diadi makes the chat."""
     from app.diadi_routes import _limit
 
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
@@ -108,6 +108,8 @@ async def join_whatsapp(talk_id: str, body: WhatsAppJoinRequest, client_request:
     _limit(client_request, "whatsapp", 10, "Too many changes to WhatsApp. Try again later.")
     try:
         return await whatsapp_service.opt_in(talk, role, body.phone)
+    except whatsapp_service.WhatsAppOff:
+        raise HTTPException(status_code=404, detail="WhatsApp isn't on for this call") from None
     except whatsapp_service.JoinRefused as exc:
         code = 409 if "Accept" in str(exc) or "cancelled" in str(exc) else 400
         raise HTTPException(status_code=code, detail=str(exc))
@@ -202,18 +204,9 @@ async def whatsapp_webhook(request: Request):
 
 
 async def _may_link(client_request: Request) -> bool:
-    account_id = getattr(client_request.state, "account_id", None)
-    if not account_id:
-        return False
-    owners = {
-        e.strip().lower()
-        for e in os.getenv("DIADI_WHATSAPP_OWNERS", "").split(",")
-        if e.strip()
-    }
-    if not owners:
-        return is_development()
-    account = await database.get_account(account_id)
-    return bool(account) and str(account.get("email") or "").lower() in owners
+    return await whatsapp_service.owns_whatsapp(
+        getattr(client_request.state, "account_id", None)
+    )
 
 
 async def _owner_gateway(client_request: Request) -> whatsapp_gateway.WhatsAppGateway:
