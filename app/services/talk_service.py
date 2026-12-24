@@ -472,7 +472,13 @@ class TalkService:
                     consented=True,
                     recording_agreed_at=_now(),
                     recording_agreed_to=agreed_to if talk.recording else None,
-                    step_in=step_in_choice.clean(step_in),
+                    # A call set up before the choice stays as it was: the
+                    # creator never answered, and that is never a yes.
+                    step_in=(
+                        step_in_choice.clean(step_in)
+                        if step_in_choice.chosen(talk)
+                        else None
+                    ),
                 )
             )
             if remember:
@@ -541,6 +547,8 @@ class TalkService:
         talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Call not found")
+        if not step_in_choice.chosen(talk):
+            raise ValueError("This call was set up before there was a choice")
         before_start = (TalkStatus.PENDING_CONSENT, TalkStatus.READY)
         if talk_id in _STARTING or talk.status not in before_start:
             raise ValueError("This can only be changed before the call starts")

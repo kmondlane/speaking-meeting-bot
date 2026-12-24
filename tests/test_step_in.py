@@ -615,3 +615,29 @@ async def test_the_server_marks_safety_and_the_late_notice_to_be_kept():
         call_out = engine().on_conduct(referee.INSULT, "a")
         await speak_intervention(talk, call_out)
         assert "keep" not in sent.await_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_an_older_call_is_never_turned_into_one_with_a_choice(app):
+    from core.talk_store import TALK_STORE
+
+    async with _browser(app) as ana, _browser(app) as ben:
+        talk = (await ana.post("/talks", json=TALK)).json()
+        # As if set up before the choice: the creator never answered.
+        for person in TALK_STORE[talk["id"]].participants:
+            person.step_in = None
+        accepted = await _accept(ben, talk, step_in=["insults", "silence"])
+        assert accepted.status_code == 200
+        # Ben's answer can't stand in for Ana's missing one.
+        assert step_in.agreed(TALK_STORE[talk["id"]]) is None
+        theirs = (await ben.get(f"/talks/invite/{talk['invite_token']}")).json()
+        assert theirs["step_in_view"] is None
+        for browser, extra in (
+            (ana, {}),
+            (ben, {"invite_token": talk["invite_token"]}),
+        ):
+            changed = await browser.put(
+                f"/talks/{talk['id']}/step-in", json={"choices": ["lead"], **extra}
+            )
+            assert changed.status_code == 400
+        assert step_in.agreed(TALK_STORE[talk["id"]]) is None
