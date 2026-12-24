@@ -444,8 +444,9 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
         "wait": True,
     }
     if intervention.type == InterventionType.SAFETY:
-        # Heard to the end, even if someone talks over it.
-        message["keep"] = True
+        # Heard to the end, even if someone talks over it, and as soon as
+        # nobody is mid-sentence.
+        message["keep"] = message["urgent"] = True
     if intervention.metadata.get("step") == referee.BREAK:
         # The bot waits longer through a silence it asked for.
         message["break"] = True

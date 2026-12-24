@@ -284,7 +284,14 @@ async def test_someone_who_joins_later_is_told_once(meeting):
 
     await meeting.there("Ann", "Bob", "Zed", "Diadi Bot")
     meeting.said.assert_awaited_once_with(
-        "c", {"action": "speak", "text": notice.JOINED_LATER_NOTICE, "keep": True}
+        "c",
+        {
+            "action": "speak",
+            "text": notice.JOINED_LATER_NOTICE,
+            # In a gap, never over someone or over the greeting.
+            "wait": True,
+            "keep": True,
+        },
     )
     assert meeting.posted.call_args.args[:2] == ("bot-1", notice.JOINED_LATER_NOTICE)
 

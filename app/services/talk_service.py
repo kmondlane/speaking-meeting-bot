@@ -441,7 +441,7 @@ class TalkService:
             agreed_to: The key of the recording terms they read.
             remember: Whether they also chose "Remember our calls". Optional.
             step_in: When they let Diadi step in without being asked. None
-                (an older page) counts as the defaults.
+                (an older page) is no answer: they have agreed to nothing.
 
         Returns:
             The updated Talk object.

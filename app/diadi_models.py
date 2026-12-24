@@ -231,7 +231,7 @@ class StepInView(BaseModel):
     )
     agreed: List[StepInChoice] = Field(
         default_factory=list,
-        description="What both picked (someone who hasn't answered counts as the defaults)",
+        description="What both picked; nothing until both have answered",
     )
     both_answered: bool = Field(
         False, description="Whether both of you have answered for yourselves"
@@ -618,7 +618,7 @@ class CreateTalkRequest(BaseModel):
         None,
         max_length=6,
         description="When you let Diadi step in without being asked; none means "
-        "the defaults",
+        "no answer yet, never the defaults",
     )
     from_talk_id: Optional[str] = Field(
         None,

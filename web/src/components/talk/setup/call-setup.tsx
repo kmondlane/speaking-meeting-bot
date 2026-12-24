@@ -347,8 +347,8 @@ export function CallSetup({
         facilitator: {
           kind: facilitator.kind,
           persona: facilitator.persona,
-          // Kept in step with your answer; what both pick is what counts.
-          activity: stepIn.includes("lead") ? "lead" : "background",
+          // For older calls only: here what you both pick is what counts.
+          activity: facilitator.activity,
           voice: facilitator.voice,
           interrupt_authority: facilitator.interruptAuthority,
           direct_inquiry: facilitator.directInquiry,

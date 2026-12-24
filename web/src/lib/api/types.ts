@@ -65,7 +65,7 @@ export type StepInChoice = "insults" | "time" | "silence" | "balance" | "drift" 
 export interface StepInView {
   /** Your answer; null until you give one. */
   mine: StepInChoice[] | null;
-  /** What you both picked. Someone who hasn't answered counts as the defaults. */
+  /** What you both picked; nothing until you have both answered. */
   agreed: StepInChoice[];
   both_answered: boolean;
 }
@@ -166,7 +166,7 @@ export interface CreateTalkRequest {
   from_goal_id?: string;
   /** What the call keeps; the server's default when left out. */
   recording?: RecordingChoice;
-  /** When you let Diadi step in without being asked; the defaults when left out. */
+  /** When you let Diadi step in without being asked; no answer when left out. */
   step_in?: StepInChoice[];
 }
 

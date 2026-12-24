@@ -107,8 +107,9 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     )
     try:
         await talk_service._notify_pipecat(
-            # Heard to the end, even if someone talks over it.
-            client_id, {"action": "speak", "text": text, "keep": True}
+            # In a gap, after whatever Diadi is saying, and heard to the end
+            # even if someone talks over it.
+            client_id, {"action": "speak", "text": text, "wait": True, "keep": True}
         )
     except Exception as e:
         logger.warning(f"Talk {talk_id}: could not say the recording notice: {e}")

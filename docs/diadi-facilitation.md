@@ -76,16 +76,22 @@ for 1.5 seconds (`FacilitationGate.GAP_SECS`), so it doesn't land on a breath
 or in a pause meant for the other person. An ordinary line that has waited 15
 seconds (`STALE_SECS`) is out of date and dropped, and a newer one replaces it.
 The greeting and kept lines are never replaced or dropped; after 20 seconds
-with no real gap they take a short one (0.4 seconds).
+with no real gap they take a short one (0.4 seconds). The safety line takes the
+first short one: in fast talk a real gap may not come. Diadi's own voice ending
+starts the gap too, so nothing lands on the answer to a question it just asked.
 
 **Talking over Diadi stops it**, whatever it is saying: the greeting, a
 call-out, a prompt, or an answer when called on (`FacilitationGate`). Someone
 talking for 0.4 seconds over it stops it; a cough doesn't. Only the safety line
-and the recording notice for someone who joins late are said to the end, and
-a line that is speaking when one of those is due stops for it. A greeting that
-is cut is said again in full at the next gap (who it is, what was agreed, how
-to call on it, the notice); cut a second time, its recording notice is said on
-its own, to the end.
+and the recording notice for someone who joins late are said to the end, even
+when someone says "Diadi" over them: the answer comes after. A line that is
+speaking when a safety line is due stops for it, and of what was waiting only
+the recording notice is still said. The notice for someone who joins late
+stops nothing and waits its turn; if the greeting hasn't started yet, the
+greeting says it. A greeting that is cut is said again in full at the next gap
+(who it is, what was agreed, how to call on it, the notice), after the answer
+if someone called on Diadi; cut a second time, its recording notice is said on
+its own, to the end. While the call is paused neither is said: they wait.
 
 **The voice** speaks at Cartesia's normal speed, 1.0, on every Diadi call (it
 was 1.2). `DIADI_TTS_SPEED` changes it; `CARTESIA_TTS_SPEED` is for other bots.

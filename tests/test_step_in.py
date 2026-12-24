@@ -509,6 +509,11 @@ async def test_a_new_call_is_quiet_by_default_even_in_a_disagreement(app, create
 # --- talking over Diadi stops it, whatever it is saying ---
 
 
+# How the server sends a safety line, and the notice for someone who just joined.
+SAFETY = {"wait": True, "keep": True, "urgent": True}
+JOINED = {"wait": True, "keep": True}
+
+
 class _Gate:
     """A FacilitationGate with its outputs caught, and short waits."""
 
@@ -541,6 +546,51 @@ class _Gate:
         await asyncio.sleep(seconds)
         await self.frame(VADUserStoppedSpeakingFrame())
         await asyncio.sleep(0.15)
+
+    async def voice(self, speaking):
+        from pipecat.frames.frames import (
+            BotStartedSpeakingFrame,
+            BotStoppedSpeakingFrame,
+        )
+
+        await self.frame(
+            BotStartedSpeakingFrame() if speaking else BotStoppedSpeakingFrame()
+        )
+
+    async def called_on(self):
+        """Someone says "Diadi": pipecat interrupts. True if that reached the
+        voice, which then stops."""
+        from pipecat.frames.frames import InterruptionFrame
+
+        before = self._passed(InterruptionFrame)
+        await self.frame(InterruptionFrame())
+        return len(self._passed(InterruptionFrame)) > len(before)
+
+    async def answer(self, text):
+        from pipecat.frames.frames import (
+            LLMFullResponseEndFrame,
+            LLMFullResponseStartFrame,
+            LLMTextFrame,
+        )
+
+        for frame in (
+            LLMFullResponseStartFrame(),
+            LLMTextFrame(text),
+            LLMFullResponseEndFrame(),
+        ):
+            await self.frame(frame)
+
+    def answers(self):
+        from pipecat.frames.frames import LLMTextFrame
+
+        return [frame.text for frame in self._passed(LLMTextFrame)]
+
+    def _passed(self, kind):
+        return [
+            call.args[0]
+            for call in self.gate.push_frame.await_args_list
+            if isinstance(call.args[0], kind)
+        ]
 
     @property
     def stops(self):
@@ -717,7 +767,7 @@ async def test_a_safety_line_behind_another_line_stops_it_and_is_said_to_the_end
     caught = _Gate()
     await caught.gate.say("Ana, hang on. That was about Ben, not the problem.")
     await caught.frame(BotStartedSpeakingFrame())
-    await caught.gate.say(referee.SAFETY_LINE_SHORT, wait=True, keep=True)
+    await caught.gate.say(referee.SAFETY_LINE_SHORT, **SAFETY)
     # The line being said stops for it, and the safety line goes out.
     assert await _until(lambda: caught.spoken()[-1] == referee.SAFETY_LINE_SHORT)
     assert caught.stops == 1
@@ -726,6 +776,154 @@ async def test_a_safety_line_behind_another_line_stops_it_and_is_said_to_the_end
     await caught.frame(BotStartedSpeakingFrame())
     await caught.talk(0.2)
     assert caught.stops == 1
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_safety_line_takes_the_first_short_gap_in_fast_talk():
+    from pipecat.frames.frames import (
+        VADUserStartedSpeakingFrame,
+        VADUserStoppedSpeakingFrame,
+    )
+
+    async def fast_talk(caught, turns=4):
+        """Turns with 0.3 s between them, never a real gap."""
+        import asyncio
+
+        for _ in range(turns):
+            await caught.frame(VADUserStartedSpeakingFrame())
+            await asyncio.sleep(0.1)
+            await caught.frame(VADUserStoppedSpeakingFrame())
+            await asyncio.sleep(0.3)
+
+    for line, spoken in (
+        (("Five minutes left.", {"wait": True}), []),
+        ((referee.SAFETY_LINE_SHORT, SAFETY), [referee.SAFETY_LINE_SHORT]),
+    ):
+        caught = _Gate()
+        caught.gate.GAP_SECS = 1.5
+        caught.gate.SHORT_GAP_SECS = 0.1
+        await caught.frame(VADUserStartedSpeakingFrame())
+        await caught.gate.say(line[0], **line[1])
+        assert caught.spoken() == []  # never mid-sentence
+        await fast_talk(caught)
+        assert caught.spoken() == spoken
+        await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_saying_diadi_over_a_safety_line_doesnt_cut_it_off():
+    caught = _Gate()
+    caught.gate.KEEP_BREATH_SECS = 0.05
+    await caught.gate.say(referee.SAFETY_LINE_SHORT, **SAFETY)
+    assert await _until(lambda: caught.spoken() == [referee.SAFETY_LINE_SHORT])
+    await caught.voice(True)
+    assert not await caught.called_on()
+    # The answer waits for the end, and only the latest is still wanted.
+    await caught.answer("An answer to something older.")
+    assert not await caught.called_on()
+    await caught.answer("That sounds hard.")
+    assert caught.answers() == []
+    await caught.voice(False)
+    assert await _until(lambda: caught.answers() == ["That sounds hard."])
+    # The line is over: "Diadi" cuts the answer, as ever.
+    await caught.voice(True)
+    assert await caught.called_on()
+    assert caught.spoken() == [referee.SAFETY_LINE_SHORT]
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_saying_diadi_over_the_greeting_gets_an_answer_then_the_greeting():
+    import asyncio
+
+    told = recording_choice.notice(RecordingChoice())
+    greeting = opening_message(told, "lead", ["Ben", "Ana"], step_in={"insults"})
+    caught = _Gate(told)
+    await caught.gate.greet(greeting)
+    assert await _until(lambda: caught.spoken() == [greeting])
+    await caught.voice(True)
+    assert await caught.called_on()
+    await caught.voice(False)
+    await asyncio.sleep(0.3)
+    assert caught.spoken() == [greeting]  # the answer comes first
+    await caught.answer("Hi, Ben.")
+    await caught.voice(True)
+    await caught.voice(False)
+    assert await _until(lambda: caught.spoken() == [greeting, greeting])
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_someone_joining_doesnt_cut_or_restart_the_greeting():
+    from pipecat.frames.frames import (
+        VADUserStartedSpeakingFrame,
+        VADUserStoppedSpeakingFrame,
+    )
+
+    told = recording_choice.notice(RecordingChoice())
+    joined = f"For anyone who just joined: {told}"
+    greeting = opening_message(told, "lead", ["Ben", "Ana"], step_in={"insults"})
+    caught = _Gate(told)
+    await caught.gate.greet(greeting)
+    assert await _until(lambda: caught.spoken() == [greeting])
+    await caught.voice(True)
+    await caught.gate.say(joined, **JOINED)
+    assert not await _until(lambda: caught.stops or caught.spoken()[1:], 0.3)
+    # The greeting ended with a question: the notice doesn't land on the answer.
+    await caught.voice(False)
+    await caught.frame(VADUserStartedSpeakingFrame())
+    assert not await _until(lambda: caught.spoken()[1:], 0.3)
+    await caught.frame(VADUserStoppedSpeakingFrame())
+    assert await _until(lambda: caught.spoken() == [greeting, joined])
+    await caught.gate.cleanup()
+
+    # Joining before the greeting starts: it says the notice, so once is enough.
+    caught = _Gate(told)
+    await caught.frame(VADUserStartedSpeakingFrame())
+    await caught.gate.greet(greeting)
+    await caught.gate.say(joined, **JOINED)
+    await caught.frame(VADUserStoppedSpeakingFrame())
+    assert await _until(lambda: caught.spoken() == [greeting])
+    await caught.voice(True)
+    await caught.voice(False)
+    assert not await _until(lambda: caught.spoken()[1:], 0.3)
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_nothing_but_the_recording_notice_follows_a_safety_line():
+    told = recording_choice.notice(RecordingChoice())
+    greeting = opening_message(told, "lead", ["Ben", "Ana"], step_in={"insults"})
+    caught = _Gate(told)
+    caught.gate.KEEP_BREATH_SECS = 0.05
+    await caught.gate.greet(greeting)
+    assert await _until(lambda: caught.spoken() == [greeting])
+    await caught.voice(True)
+    await caught.gate.say("Ana, hang on.", wait=True)
+    await caught.gate.say(referee.SAFETY_LINE_SHORT, **SAFETY)
+    assert await _until(lambda: caught.spoken()[1:] == [referee.SAFETY_LINE_SHORT])
+    # The greeting's "stopped" comes late: nothing goes out behind the line.
+    await caught.voice(False)
+    await caught.voice(True)
+    assert not await _until(lambda: caught.spoken()[2:], 0.3)
+    await caught.voice(False)
+    assert await _until(lambda: caught.spoken()[2:] == [told])
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_cut_greeting_isnt_said_while_the_talk_is_paused():
+    caught = _Gate("The notice.")
+    await caught.gate.greet("Hi, I'm Diadi, an AI. The notice.")
+    assert await _until(lambda: len(caught.spoken()) == 1)
+    await caught.voice(True)
+    caught.gate._state.paused = True
+    await caught.talk(0.2)
+    await caught.voice(False)
+    assert not await _until(lambda: caught.spoken()[1:], 0.4)
+    caught.gate._state.paused = False
+    assert await _until(lambda: len(caught.spoken()) == 2)
     await caught.gate.cleanup()
 
 
@@ -743,9 +941,10 @@ async def test_the_server_marks_safety_and_the_late_notice_to_be_kept():
     ) as sent:
         await speak_intervention(talk, safety)
         assert sent.await_args.args[1]["keep"] is True
+        assert sent.await_args.args[1]["urgent"] is True
         call_out = engine().on_conduct(referee.INSULT, "a")
         await speak_intervention(talk, call_out)
-        assert "keep" not in sent.await_args.args[1]
+        assert not {"keep", "urgent"} & set(sent.await_args.args[1])
 
 
 @pytest.mark.asyncio

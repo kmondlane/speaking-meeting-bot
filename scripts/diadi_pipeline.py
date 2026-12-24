@@ -23,6 +23,8 @@ from typing import Any, Callable, Dict, List, Optional
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
+    Frame,
+    InterruptionFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
     LLMTextFrame,
@@ -163,6 +165,7 @@ class ControlMessageProcessor(FrameProcessor):
                     wait=bool(data.get("wait")),
                     while_paused=bool(data.get("while_paused")),
                     keep=bool(data.get("keep")),
+                    urgent=bool(data.get("urgent")),
                 )
         elif action == "speak_into_pause":
             # The bot finds the words itself (scripts/diadi_pause.py).
@@ -306,6 +309,7 @@ class _Line:
     wait: bool = True
     while_paused: bool = False
     keep: bool = False
+    urgent: bool = False
     greeting: bool = False
     at: float = field(default_factory=time.monotonic)
 
@@ -313,6 +317,11 @@ class _Line:
     def must_be_heard(self) -> bool:
         """Never replaced by a newer line, and never dropped as out of date."""
         return self.keep or self.greeting
+
+    @property
+    def is_notice(self) -> bool:
+        """The recording notice on its own, which the greeting also says."""
+        return self.keep and not self.urgent
 
 
 class FacilitationGate(FrameProcessor):
@@ -331,15 +340,19 @@ class FacilitationGate(FrameProcessor):
     line that waits longer than ``STALE_SECS`` is out of date and dropped, and
     a newer one replaces it. The greeting and lines marked ``keep`` (a safety
     concern, the recording notice) are never replaced or dropped; after
-    ``MUST_SAY_AFTER_SECS`` without a real gap they take a short one.
+    ``MUST_SAY_AFTER_SECS`` without a real gap they take a short one. An
+    ``urgent`` line (safety) takes the first short one, stops whatever Diadi
+    is saying, and what was waiting goes unsaid, except the recording notice.
 
     Whatever it says (the greeting, a line from the server, an answer when
     called on, a line into a pause) stops when someone talks over it for
     longer than a cough, as a person would. The wake-phrase turn strategy
     only lets someone who says "Diadi" interrupt, so this is what stops the
-    rest. A ``keep`` line is said to the end, and a line that is speaking when
-    one is due stops for it. A greeting that is cut is said again in full once
-    there's a gap; cut again, its recording notice is said on its own, kept.
+    rest. A ``keep`` line is said to the end, even if someone says "Diadi"
+    over it: the answer waits until it is over. A greeting that is cut is said
+    again in full once there's a gap; cut again, or cut for a safety line, its
+    recording notice is said on its own, kept. Neither is said while the talk
+    is paused: they wait until it goes on.
     """
 
     # How long nobody may have spoken before a waiting line goes out.
@@ -359,6 +372,12 @@ class FacilitationGate(FrameProcessor):
     # whatever the voice reports: Diadi speaks at about 2.5 words a second.
     KEEP_SECS_PER_WORD = 0.5
     KEEP_MARGIN_SECS = 2.0
+    # Once the voice stops on a kept line, it stays protected this much longer,
+    # in case the voice only caught its breath between sentences.
+    KEEP_BREATH_SECS = 0.6
+    # Someone who said "Diadi" gets an answer first: a waiting line gives it
+    # this long to begin.
+    ANSWER_DUE_SECS = 4.0
     # A greeting cut short is said again in full this many times.
     GREETING_RETRIES = 1
 
@@ -389,11 +408,17 @@ class FacilitationGate(FrameProcessor):
         self._line = ""
         self._keep = False
         self._keep_until = 0.0
+        # Whether the voice has reported starting since the kept line went out.
+        self._keep_started = False
         self._greeting_out = False
         self._greeting = ""
         self._greeting_cuts = 0
         self._yielding: Optional[asyncio.Task] = None
         self._reply: List[str] = []
+        # The model's answer to someone who spoke during a kept line, until
+        # that line is over.
+        self._answer: List[Frame] = []
+        self._answer_due_until = 0.0
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -413,13 +438,26 @@ class FacilitationGate(FrameProcessor):
                 self._speech_starts += 1
             self._bot_speaking = started
             if started:
+                if self._protected():
+                    self._keep = self._keep_started = True
                 # Someone already talking when it starts is talking over it.
                 if self._someone_speaking:
                     self._yield_soon()
+            elif self._protected() and not self._keep_started:
+                # The line that was stopped for a kept one, reported late: the
+                # kept line is still on its way.
+                pass
             else:
+                if self._keep:
+                    self._keep_until = min(
+                        self._keep_until, time.monotonic() + self.KEEP_BREATH_SECS
+                    )
                 self._line_out_at = None
                 self._keep = False
                 self._greeting_out = False
+                # The gap a waiting line needs starts here: Diadi may just
+                # have asked someone something.
+                self._quiet_since = time.monotonic()
             # Seen once per direction; the server only needs to know which.
             if direction == FrameDirection.UPSTREAM and self._emitter is not None:
                 await self._emitter.emit(
@@ -435,8 +473,29 @@ class FacilitationGate(FrameProcessor):
         ):
             return
         if direction == FrameDirection.DOWNSTREAM:
+            if isinstance(frame, InterruptionFrame):
+                # Someone said "Diadi": what it is saying is cut, unless it is
+                # a kept line. An answer still waiting is for something older.
+                self._answer.clear()
+                self._answer_due_until = time.monotonic() + self.ANSWER_DUE_SECS
+                if self._protected():
+                    return
+                self._note_cut()
+            elif isinstance(
+                frame,
+                (LLMFullResponseStartFrame, LLMTextFrame, LLMFullResponseEndFrame),
+            ) and (self._answer or self._protected()):
+                self._answer.append(frame)
+                self._start_worker()
+                return
             self._note_own_words(frame)
         await self.push_frame(frame, direction)
+
+    def _protected(self) -> bool:
+        """A kept line is being said, or is on its way to the voice."""
+        return (self._keep and self._bot_speaking) or (
+            time.monotonic() < self._keep_until
+        )
 
     def _note_own_words(self, frame) -> None:
         """Pass on what the facilitator says, so a pause line can follow it,
@@ -445,6 +504,7 @@ class FacilitationGate(FrameProcessor):
             self._line_going_out(frame.text)
             self._on_said(frame.text)
         elif isinstance(frame, LLMFullResponseStartFrame):
+            self._answer_due_until = 0.0
             self._line_going_out("")
             self._reply = []
         elif isinstance(frame, LLMTextFrame):
@@ -460,13 +520,15 @@ class FacilitationGate(FrameProcessor):
 
     def _voice_idle(self) -> bool:
         """Diadi isn't saying anything, and nothing is on its way to the voice."""
-        return not self._bot_speaking and not self._line_in_flight()
+        return not (
+            self._bot_speaking or self._line_in_flight() or self._protected()
+        )
 
     def _line_going_out(
         self, text: str, keep: bool = False, greeting: bool = False
     ) -> None:
         now = time.monotonic()
-        if self._bot_speaking or self._line_in_flight():
+        if not self._voice_idle():
             # Queued behind what is being said: one protected line in the
             # stream protects the stream until the voice stops.
             self._keep = self._keep or keep
@@ -475,6 +537,7 @@ class FacilitationGate(FrameProcessor):
             self._keep = keep
             self._greeting_out = greeting
         if keep:
+            self._keep_started = False
             words = len(text.split())
             self._keep_until = max(
                 self._keep_until,
@@ -497,7 +560,7 @@ class FacilitationGate(FrameProcessor):
         """Say the greeting once there's a gap. It is never dropped, and if
         it's cut short it is said again (see the class docstring)."""
         self._greeting = text
-        await self._hold(_Line(text, while_paused=True, greeting=True))
+        await self._hold(_Line(text, greeting=True))
 
     async def say(
         self,
@@ -505,6 +568,7 @@ class FacilitationGate(FrameProcessor):
         wait: bool = False,
         while_paused: bool = False,
         keep: bool = False,
+        urgent: bool = False,
     ) -> None:
         """Speak a line from the server (an intervention), unless paused.
 
@@ -514,7 +578,8 @@ class FacilitationGate(FrameProcessor):
         line replaces an older one. ``while_paused`` is for an answer to
         something asked of it, which is spoken during a pause too. With
         ``keep`` it is said to the end even if someone talks over it, and is
-        never dropped or replaced.
+        never dropped or replaced. ``urgent`` is for safety: it stops whatever
+        Diadi is saying and goes out as soon as nobody is mid-sentence.
         """
         if self._state.paused and not while_paused:
             logger.info("[DIADI] Not speaking an intervention: facilitation is paused")
@@ -525,10 +590,18 @@ class FacilitationGate(FrameProcessor):
         if not wait and not keep:
             await self._speak(text)
             return
-        await self._hold(_Line(text, wait=wait, while_paused=while_paused, keep=keep))
+        await self._hold(
+            _Line(text, wait=wait, while_paused=while_paused, keep=keep, urgent=urgent)
+        )
 
     async def _hold(self, line: _Line) -> None:
-        if not line.must_be_heard:
+        if line.urgent:
+            # Nothing else is worth saying after it, but the notice is owed.
+            owed = any(held.greeting for held in self._waiting)
+            self._waiting = [held for held in self._waiting if held.keep]
+            if owed:
+                self._owe_notice()
+        elif not line.must_be_heard:
             # A newer line replaces an older one that is still waiting.
             self._waiting = [held for held in self._waiting if held.must_be_heard]
         self._waiting.append(line)
@@ -536,12 +609,25 @@ class FacilitationGate(FrameProcessor):
             self._waiting.remove(line)
             await self._speak(line.text, line.keep, line.greeting)
             return
+        self._start_worker()
+
+    def _owe_notice(self) -> None:
+        """The recording notice hasn't been heard whole: say it on its own."""
+        if self._notice and not any(held.is_notice for held in self._waiting):
+            self._waiting.append(_Line(self._notice, keep=True))
+
+    def _start_worker(self) -> None:
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._say_when_ready())
 
     def _next_line(self) -> _Line:
-        """Kept lines first, then the greeting, then the rest, oldest first."""
-        for wanted in (lambda line: line.keep, lambda line: line.greeting):
+        """Safety first, then the greeting, then the recording notice, then
+        the rest, oldest first."""
+        for wanted in (
+            lambda line: line.urgent,
+            lambda line: line.greeting,
+            lambda line: line.keep,
+        ):
             for line in self._waiting:
                 if wanted(line):
                     return line
@@ -549,6 +635,12 @@ class FacilitationGate(FrameProcessor):
 
     def _ready(self, line: _Line) -> bool:
         if not self._voice_idle():
+            return False
+        if self._state.paused and not line.while_paused:
+            return False
+        if line.urgent and self.is_quiet(self.SHORT_GAP_SECS):
+            return True
+        if time.monotonic() < self._answer_due_until:
             return False
         if not line.wait or self.is_quiet():
             return True
@@ -560,9 +652,19 @@ class FacilitationGate(FrameProcessor):
         )
 
     async def _say_when_ready(self) -> None:
-        while self._waiting:
+        while self._waiting or self._answer:
+            if self._answer and not self._protected():
+                await self._pass_on_answer()
+                continue
+            if not self._waiting:
+                await asyncio.sleep(0.1)
+                continue
             line = self._next_line()
-            if self._state.paused and not line.while_paused:
+            if (
+                self._state.paused
+                and not line.while_paused
+                and not (line.greeting or line.is_notice)
+            ):
                 self._waiting.remove(line)
                 logger.info("[DIADI] Dropped a held line: facilitation is paused")
                 continue
@@ -573,7 +675,7 @@ class FacilitationGate(FrameProcessor):
                 self._waiting.remove(line)
                 logger.info("[DIADI] Dropped a held line: it was out of date")
                 continue
-            if line.keep and self._saying_something():
+            if line.urgent and self._saying_something():
                 # A safety line doesn't wait behind an ordinary one.
                 await self._stop_speaking()
             if self._ready(line):
@@ -582,9 +684,21 @@ class FacilitationGate(FrameProcessor):
                 continue
             await asyncio.sleep(0.1)
 
+    async def _pass_on_answer(self) -> None:
+        """The kept line is over: now the answer that waited for it."""
+        while self._answer:
+            frame = self._answer.pop(0)
+            if self._state.paused and isinstance(frame, LLMTextFrame):
+                continue
+            self._note_own_words(frame)
+            await self.push_frame(frame, FrameDirection.DOWNSTREAM)
+
     async def _speak(
         self, text: str, keep: bool = False, greeting: bool = False
     ) -> None:
+        if greeting:
+            # The greeting says the notice, so whoever just joined hears it.
+            self._waiting = [held for held in self._waiting if not held.is_notice]
         self._on_said(text)
         self._line_going_out(text, keep, greeting)
         await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
@@ -605,6 +719,7 @@ class FacilitationGate(FrameProcessor):
             self._state.paused
             or self._someone_speaking
             or self._bot_speaking
+            or self._protected()
             or self._waiting
             or since != self._speech_starts
         ):
@@ -614,9 +729,8 @@ class FacilitationGate(FrameProcessor):
         return True
 
     def _saying_something(self) -> bool:
-        if self._keep or time.monotonic() < self._keep_until:
-            return False
-        return self._bot_speaking or self._line_in_flight()
+        """Something it can be stopped from saying: not a kept line."""
+        return not self._protected() and not self._voice_idle()
 
     def _yield_soon(self) -> None:
         if self._saying_something() and (
@@ -632,25 +746,33 @@ class FacilitationGate(FrameProcessor):
         await self._stop_speaking()
 
     async def _stop_speaking(self) -> None:
-        """Stop what is being said. A greeting cut short is said again, in
-        full once, then only its recording notice, said to the end."""
+        """Stop what is being said."""
+        self._note_cut()
+        await self.broadcast_interruption()
+
+    def _note_cut(self) -> None:
+        """What was being said has been cut. A greeting is said again, in full
+        once, then only its recording notice, said to the end."""
+        if not self._saying_something():
+            return
         cut, greeting = self._line, self._greeting_out
         self._line_out_at = None
         self._line = ""
         self._greeting_out = False
-        await self.broadcast_interruption()
-        # The voice reports stopping too; a kept line that follows is
-        # protected by its own time (_keep_until) if that report comes late.
+        # The voice reports stopping too, perhaps after a kept line has gone
+        # out (see process_frame).
         self._bot_speaking = False
-        if greeting and self._greeting:
+        if not greeting and not (self._notice and self._notice in cut):
+            return
+        safety = any(held.urgent for held in self._waiting)
+        if greeting and self._greeting and not safety:
             self._greeting_cuts += 1
             if self._greeting_cuts <= self.GREETING_RETRIES:
-                await self._hold(
-                    _Line(self._greeting, while_paused=True, greeting=True)
-                )
+                self._waiting.append(_Line(self._greeting, greeting=True))
+                self._start_worker()
                 return
-        if self._notice and (greeting or self._notice in cut):
-            await self._hold(_Line(self._notice, while_paused=True, keep=True))
+        self._owe_notice()
+        self._start_worker()
 
     async def cleanup(self):
         for task in (self._worker, self._yielding):

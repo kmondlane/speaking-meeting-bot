@@ -846,7 +846,8 @@ async def make_talk(
         assert facilitator["anonymous_mode"] is anonymous, facilitator
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
-        assert facilitator["activity"] == "lead", facilitator
+        # For older calls only: what both pick is what counts.
+        assert facilitator["activity"] == "background", facilitator
         assert (await created.value).request.post_data_json["step_in"] == [
             "insults",
             "time",
