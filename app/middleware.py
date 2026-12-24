@@ -193,3 +193,25 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
             )
 
         return response
+
+
+# The header the web app sends its time zone in ("Europe/London").
+TIME_ZONE_HEADER = b"x-diadi-time-zone"
+
+
+class ReaderTimeMiddleware:
+    """Note the reader's time zone, from the header the web app sends with
+    every request, for this request and any read it starts: a suggested
+    message's moment ends with the reader's own day (core/moments.py).
+    Plain ASGI, so the note reaches the route as it is."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            from core import moments
+
+            zone = dict(scope.get("headers") or []).get(TIME_ZONE_HEADER)
+            moments.set_zone(zone.decode("latin-1", "ignore") if zone else None)
+        await self.app(scope, receive, send)

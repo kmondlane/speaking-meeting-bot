@@ -879,7 +879,9 @@ export interface ArtifactsByPerson {
 export interface CitedMessage {
   from_me: boolean;
   sent_at: string;
-  text: string;
+  /** Null only around a suggested message, for one that touches on health or
+   * anything else Diadi keeps out: who wrote then, not what. */
+  text: string | null;
 }
 
 export type StepWay = "message" | "call";
@@ -1007,6 +1009,9 @@ export interface MessageSuggestion {
   cites: string[];
   /** Id of the message it answers (its text is in `quotes`), to send as a reply. */
   reply_to?: string | null;
+  /** The stretch of conversation it comes from, both sides, oldest first,
+   * cited messages included; their text is in `quotes`. */
+  around?: string[];
 }
 
 export type DismissWhy = "wrong" | "not_now" | "not_diadis_business";
@@ -1016,7 +1021,7 @@ export interface MessageDrafts {
   /** "help": your words or the chat show someone may be at risk. */
   status: "ready" | "no_model" | "failed" | "help";
   uses_chat: boolean;
-  drafts: { text: string; why: string; reply_to?: string | null; cites: string[] }[];
+  drafts: { text: string; why: string; reply_to?: string | null; cites: string[]; around?: string[] }[];
   /** Set when there was nothing specific to write from: what to add. */
   missing?: string | null;
   /** The messages the drafts answer or were made from, by id. */
@@ -1218,6 +1223,9 @@ export interface WriteIdea {
   why: string;
   cites: string[];
   reply_to?: string | null;
+  /** The stretch of conversation it comes from, both sides, oldest first,
+   * cited messages included; their text is in `quotes`. */
+  around?: string[];
 }
 
 export type WriteIdeasStatus =

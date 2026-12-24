@@ -29,6 +29,7 @@ from app.coach_routes import router as coach_router
 from app.write_routes import router as write_router
 from app.middleware import (
     AnonymousSessionMiddleware,
+    ReaderTimeMiddleware,
     RequestLoggingMiddleware,
     is_diadi_path,
 )
@@ -220,6 +221,9 @@ def create_app() -> FastAPI:
     access_log = logging.getLogger("uvicorn.access")
     if not any(isinstance(f, _RedactTokensInAccessLog) for f in access_log.filters):
         access_log.addFilter(_RedactTokensInAccessLog())
+
+    # The reader's time zone, innermost: added first.
+    app.add_middleware(ReaderTimeMiddleware)
 
     # Add API key middleware
     app.middleware("http")(api_key_middleware)

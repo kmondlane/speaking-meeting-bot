@@ -201,6 +201,12 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── A suggestion's moment (core/moments.py)
+│   └── every suggested message, idea and draft is shown only while its moment
+│       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the
+│       reader's days (the web app sends X-Diadi-Time-Zone). One put away
+│       starts a new read of a quiet chat. Its sources open onto the stretch of
+│       conversation around it, both sides ("around"), hidden text kept out
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
 │       agreements, action items or invented balance: it states who, the goal
