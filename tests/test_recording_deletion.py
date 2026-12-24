@@ -10,6 +10,7 @@ import pytest_asyncio
 import requests
 from httpx import ASGITransport, AsyncClient
 
+from app.diadi_models import RecordingChoice
 from core import database, kept_transcripts, recording_deletion
 from core.diadi_env import deployment
 from scripts.meetingbaas_api import delete_recording
@@ -120,6 +121,72 @@ async def test_deleting_a_call_deletes_its_recording(app, meetingbaas):
             "not_found": 0,
         }
     meetingbaas.assert_called_once()
+    assert await _rows() == []
+
+
+OTHER_BOT = "11111111-2222-4333-8444-555555555555"
+
+
+async def _second_bot(talk_id):
+    """Another bot was sent to the same call."""
+    choice = RecordingChoice(keep="sound", days=7)
+    await kept_transcripts.keep(talk_id, OTHER_BOT, choice)
+    await recording_deletion.note_made(OTHER_BOT)
+
+
+@pytest.mark.asyncio
+async def test_every_bot_of_a_call_is_deleted(app, meetingbaas):
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        await _second_bot(talk_id)
+        gone = await alice.delete(f"/talks/{talk_id}")
+    assert gone.json() == {"recording": "deleted"}
+    asked = sorted(call.args[0].split("/")[-2] for call in meetingbaas.call_args_list)
+    assert asked == sorted([BOT, OTHER_BOT])
+    assert await _rows() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answers, said",
+    [
+        ([200, 409], "waiting"),
+        ([409, 200], "waiting"),
+        ([409, 404], "not_found"),
+    ],
+)
+async def test_one_bot_left_is_not_reported_deleted(app, meetingbaas, answers, said):
+    meetingbaas.side_effect = [_answer(status) for status in answers]
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        await _second_bot(talk_id)
+        assert (await alice.delete(f"/talks/{talk_id}")).json() == {"recording": said}
+    assert len(await _rows()) == sum(status != 200 for status in answers)
+
+
+@pytest.mark.asyncio
+async def test_a_recording_already_gone_is_not_asked_for_again(app, meetingbaas):
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        await _second_bot(talk_id)
+        await database.get_db().execute(
+            "UPDATE call_recordings SET asked_at = '2000-01-01' WHERE bot_id = ?",
+            (OTHER_BOT,),
+        )
+        gone = await alice.delete(f"/talks/{talk_id}")
+    assert gone.json() == {"recording": "deleted"}
+    meetingbaas.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_a_copy_asks_for_neither_bot_of_a_call(app, meetingbaas, monkeypatch):
+    async with _browser(app) as alice:
+        talk_id = await _call(alice)
+        await _second_bot(talk_id)
+        monkeypatch.setenv("DIADI_DEPLOYMENT", "copy")
+        gone = await alice.delete(f"/talks/{talk_id}")
+    assert gone.json() == {"recording": "not_asked"}
+    meetingbaas.assert_not_called()
     assert await _rows() == []
 
 
@@ -517,3 +584,37 @@ async def test_a_calls_recording_choice_also_says_who_made_it(meetingbaas):
         await recording_deletion.ask(bot, None, None)
     assert await recording_deletion.attempt("bot-here") == recording_deletion.DELETED
     assert await recording_deletion.attempt("bot-copied") == recording_deletion.NOT_ASKED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "maker, asked",
+    [
+        ("staging", False),  # a database copied from another deployment
+        ("live", True),
+        (None, True),  # can't be told, and a bot left in a meeting is worse
+    ],
+)
+async def test_ending_a_call_leaves_another_deployments_bot_alone(app, maker, asked):
+    from app.diadi_models import TalkStatus
+    from app.services.talk_service import talk_service
+    from core.talk_store import get_talk_async, update_talk
+
+    async with _browser(app) as browser:
+        talk = await get_talk_async(await _call(browser, noted=False))
+    talk.status = TalkStatus.IN_PROGRESS
+    update_talk(talk.id, talk)
+    if maker:
+        await database.get_db().execute(
+            "INSERT INTO bots_made (bot_id, made_by) VALUES (?, ?)", (BOT, maker)
+        )
+
+    with patch(
+        "scripts.meetingbaas_api.leave_meeting_bot", return_value=True
+    ) as leave, patch.object(
+        talk_service, "_generate_summary", new=AsyncMock(return_value=False)
+    ):
+        ended = await talk_service.end_talk(talk.id, KEY)
+
+    assert ended["status"] == TalkStatus.ENDED
+    assert leave.called is asked
