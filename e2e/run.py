@@ -762,7 +762,10 @@ async def make_talk(
             page.get_by_role("button", name="What's kept: Transcript only, for 30 days")
         ).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
+        # Quiet by default: insults and the five-minute line, nothing else.
+        await expect(
+            page.get_by_role("button", name="When Diadi may step in: If it gets insulting, and 1 more")
+        ).to_be_visible()
         await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
         # There is no call yet, so there is no invite link to copy.
         assert "/invite/" not in await page.content(), "setup showed an invite link before there was a call"
@@ -792,23 +795,22 @@ async def make_talk(
         # The kind of call only presets the rows, and the default is what they show.
         disagreement = page.get_by_role("button", name="Working through a disagreement")
         await expect(disagreement).to_have_attribute("aria-pressed", "true")
-        await page.get_by_role("button", name="Catching up").click()
-        await expect(page.get_by_role("button", name="How active it is: Stay in the background")).to_be_visible()
         await page.get_by_role("button", name="Deciding something").click()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Decision Catalyst")).to_be_visible()
         await disagreement.click()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await open_setting(page, "How active it is")
-        # How active it is: it leads unless you choose otherwise, for each call.
-        lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
-        background = page.get_by_role("radio", name=re.compile("Stay in the background"))
-        await expect(lead).to_have_attribute("aria-checked", "true")
-        await background.click()
-        await expect(background).to_have_attribute("aria-checked", "true")
-        await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
-        await lead.click()
-        await expect(lead).to_have_attribute("aria-checked", "true")
+        # The kind of call never changes when Diadi may step in: each person picks.
+        await open_setting(page, "When Diadi may step in")
+        await expect(page.get_by_text("When may Diadi step in without being asked?")).to_be_visible()
+        for name, ticked in (
+            ("If it gets insulting", True),
+            ("When five minutes are left", True),
+            ("After a long silence", False),
+            ("To open the call by asking each of us a question", False),
+        ):
+            box = page.get_by_role("checkbox", name=name)
+            await (expect(box).to_be_checked() if ticked else expect(box).not_to_be_checked())
+        await page.get_by_role("checkbox", name="To open the call by asking each of us a question").check()
         if sound:
             await open_setting(page, "What's kept")
             await page.get_by_role("button", name="Sound and transcript", exact=True).click()
@@ -823,7 +825,7 @@ async def make_talk(
         # three live analysis switches start on.
         anon = page.get_by_role("switch", name="Don't use our names")
         await expect(anon).to_have_attribute("aria-checked", "false")
-        for name in ("Room tone", "Tension Alerts", "Talking time"):
+        for name in ("Room tone", "Talking time"):
             await expect(page.get_by_role("switch", name=name)).to_have_attribute("aria-checked", "true")
         await anon.click()
         await expect(anon).to_have_attribute("aria-checked", "true")
@@ -843,6 +845,11 @@ async def make_talk(
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
         assert facilitator["activity"] == "lead", facilitator
+        assert (await created.value).request.post_data_json["step_in"] == [
+            "insults",
+            "time",
+            "lead",
+        ]
         assert facilitator["kind"] == "disagreement", facilitator
         assert facilitator["voice"] == "ailsa", facilitator
         sent = (await created.value).request.post_data_json
@@ -954,6 +961,12 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
         # "Remember our calls" is a box of its own: unticked, and not needed.
         await expect(shown(bob.get_by_role("checkbox", name=re.compile("Remember our calls")))).not_to_be_checked()
+        # Bob answers the step-in question for himself; Alice's answer isn't shown.
+        await expect(shown(bob.get_by_text("When may Diadi step in without being asked?"))).to_be_visible()
+        await expect(shown(bob.get_by_role("checkbox", name="If it gets insulting"))).to_be_checked()
+        await expect(
+            shown(bob.get_by_role("checkbox", name="To open the call by asking each of us a question"))
+        ).not_to_be_checked()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)

@@ -125,7 +125,13 @@ export function StepInCard({
     },
     onError: onChanged,
   });
-  const changed = inOrder(draft).join() !== inOrder(mine).join();
+  // Saving when you haven't answered is an answer, even with the boxes as they start.
+  const changed = view.mine === null || inOrder(draft).join() !== inOrder(mine).join();
+  // No answer is never shown as the defaults: until both answer, nothing is agreed.
+  const yours =
+    view.mine === null
+      ? "You haven't answered yet"
+      : `Your answer: ${stepInText(mine)}. Waiting for ${partnerName}`;
 
   return (
     <section
@@ -138,7 +144,7 @@ export function StepInCard({
         value={
           view.both_answered
             ? agreedText(view.agreed)
-            : `Your answer: ${stepInText(mine)}. Waiting for ${partnerName}.`
+            : `${yours}. Until you both answer, Diadi stays quiet unless called on.`
         }
         open={open}
         onToggle={() => {

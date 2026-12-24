@@ -616,7 +616,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.gate.process_frame(
             VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM
         )
-        await asyncio.sleep(self.gate.QUIET_SECS + 0.4)
+        await asyncio.sleep(self.gate.GAP_SECS + 0.4)
         self.assertEqual(self.spoken(), ["Let me pause us there."])
         await self.gate.cleanup()
 

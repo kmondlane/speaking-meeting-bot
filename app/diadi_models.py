@@ -388,6 +388,11 @@ class Talk(BaseModel):
     recording_terms: Optional[RecordingTerms] = Field(
         None, description="Filled in when the call is read; never stored"
     )
+    asks_step_in: bool = Field(
+        False,
+        description="Set up when each person was asked when Diadi may step in "
+        "(core/step_in.py); false on calls set up before that",
+    )
     step_in_view: Optional[StepInView] = Field(
         None,
         description="When Diadi may step in, for whoever reads it; none on calls "

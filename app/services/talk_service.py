@@ -146,6 +146,7 @@ def opening_message(
     kind: str = referee.DISAGREEMENT,
     goal: str = "",
     step_in: Optional[set] = None,
+    both_answered: bool = True,
 ) -> str:
     """What the facilitator says when it joins: a few short sentences.
 
@@ -165,7 +166,7 @@ def opening_message(
         agreed = "" if leads else STAYS_QUIET
     else:
         leads = step_in_choice.LEAD in step_in
-        agreed = step_in_choice.agreement_sentence(step_in)
+        agreed = step_in_choice.agreement_sentence(step_in, both_answered)
     first = (order + [""])[0]
     if leads:
         begin = referee.opening_lines(*(order + ["", ""])[:2], kind, goal)["first"]
@@ -309,7 +310,7 @@ class TalkService:
             meeting_url: Optional meeting URL for external platforms.
             skip_consent: Skip partner consent for testing (creates talk in ready status).
             step_in: When the creator lets Diadi step in without being asked
-                (core/step_in.py); None means the defaults. The partner answers
+                (core/step_in.py); None until they answer. The partner answers
                 for themselves when they accept.
 
         Returns:
@@ -332,9 +333,8 @@ class TalkService:
                 name=creator_name,
                 role="creator",
                 consented=True,  # Creator implicitly consents
-                step_in=step_in_choice.clean(
-                    step_in if step_in is not None else step_in_choice.DEFAULTS
-                ),
+                # No answer stays no answer: it is never taken as the defaults.
+                step_in=step_in_choice.clean(step_in),
             )
         ]
 
@@ -347,6 +347,8 @@ class TalkService:
                     name=partner_name,
                     role="invitee",
                     consented=True,  # Test partner auto-consents
+                    # and answers as the creator did.
+                    step_in=step_in_choice.clean(step_in),
                 )
             )
             for person in participants:
@@ -375,6 +377,7 @@ class TalkService:
             invite_token=invite_token,
             owner_session_id=owner_session_id,
             recording=recording,
+            asks_step_in=True,
         )
 
         store_create_talk(talk)
@@ -680,6 +683,7 @@ class TalkService:
             kind=kind,
             goal=talk.goal,
             step_in=step_in_choice.agreed(talk),
+            both_answered=step_in_choice.both_answered(talk),
         )
 
         # Shared text files (chat exports, notes both people added) are

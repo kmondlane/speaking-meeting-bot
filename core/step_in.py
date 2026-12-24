@@ -6,9 +6,10 @@ Safety is not a choice: a mention of violence, abuse or self-harm always stops
 the mediating (core/referee.py). Being called on by name is not a choice
 either: it always answers.
 
-A person who hasn't answered counts as the defaults. A call where neither has
-answered was set up before there was a choice and keeps working as it did
-(FacilitatorConfig.activity and silence_detection).
+A person who hasn't answered has agreed to nothing, so until both answer it
+steps in for nothing but safety. A call set up before there was a choice
+(no ``Talk.asks_step_in``) keeps working as it did (FacilitatorConfig.activity
+and silence_detection).
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ DRIFT = "drift"  # off the goal: one question
 LEAD = "lead"  # opens the call by asking each person in turn
 CHOICES = (INSULTS, TIME, SILENCE, BALANCE, DRIFT, LEAD)
 
-# Ticked to start with. Everything else is off until both tick it.
+# Ticked to start with on each person's page. Everything else is off until
+# both tick it. Only what someone sends counts: never a stand-in for no answer.
 DEFAULTS = (INSULTS, TIME)
 
 # Short lines for what was ticked, other than insults, safety and the opening:
@@ -57,25 +59,26 @@ def _picks(person: Any) -> Optional[List[str]]:
 
 def chosen(talk: Any) -> bool:
     """Whether this call asks its people when Diadi may step in. Calls set up
-    before there was a choice have no answer from either of them."""
+    before there was a choice don't, and have no answer from either person."""
+    if getattr(talk, "asks_step_in", False):
+        return True
     return any(_picks(p) is not None for p in getattr(talk, "participants", []))
 
 
 def agreed(talk: Any) -> Optional[Set[str]]:
     """What both people picked, or None for a call set up before the choice.
 
-    Someone who hasn't answered yet counts as the defaults, so one person can
-    never turn on more than the other has agreed to."""
+    Someone who hasn't answered has agreed to nothing, so one person can never
+    turn on anything the other hasn't ticked."""
     if not chosen(talk):
         return None
     both: Set[str] = set(CHOICES)
     people = list(getattr(talk, "participants", []))
     roles = {getattr(p, "role", "") for p in people}
     for person in people:
-        picks = _picks(person)
-        both &= set(DEFAULTS if picks is None else picks)
-    if "invitee" not in roles:
-        both &= set(DEFAULTS)
+        both &= set(_picks(person) or [])
+    if not {"creator", "invitee"} <= roles:
+        return set()
     return both
 
 
@@ -103,10 +106,13 @@ def in_order(choices: Iterable[str]) -> List[str]:
     return [choice for choice in CHOICES if choice in picked]
 
 
-def agreement_sentence(both: Set[str]) -> str:
+def agreement_sentence(both: Set[str], answered: bool = True) -> str:
     """What the opening says they agreed: one sentence, or two when it stays
     out of the way otherwise. Nothing when they only let it open the call: the
-    question it then asks says so."""
+    question it then asks says so. When one of them never answered, it claims
+    no agreement and stays quiet."""
+    if not answered:
+        return "I'll stay quiet unless you call on me."
     said = [_SAID[choice] for choice in in_order(both) if choice in _SAID]
     if not said:
         if LEAD in both:

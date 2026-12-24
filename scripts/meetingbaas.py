@@ -108,6 +108,7 @@ from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
 from scripts.diadi_pipeline import (
     BreakIdle,
+    FacilitationGate,
     FacilitationState,
     build_diadi_processors,
     diadi_talk_id,
@@ -1793,7 +1794,15 @@ async def main(
             # exactly" proved unreliable (gpt-4.1 riffs on it). Record it in
             # the context afterwards so the LLM knows what it already said.
             log_and_flush(logging.INFO, "[BOT] Speaking entry message verbatim via TTS")
-            await task.queue_frames([TTSSpeakFrame(persona_entry_message)])
+            diadi_gate = next(
+                (p for p in diadi_before_tts if isinstance(p, FacilitationGate)), None
+            )
+            if diadi_gate is not None:
+                # A Diadi greeting waits for a gap, and is said again if
+                # someone talks over it (scripts/diadi_pipeline.py).
+                await diadi_gate.greet(persona_entry_message)
+            else:
+                await task.queue_frames([TTSSpeakFrame(persona_entry_message)])
             context.messages.append(
                 {"role": "assistant", "content": persona_entry_message}
             )

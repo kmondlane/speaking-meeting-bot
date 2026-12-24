@@ -166,8 +166,15 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     entry = persona_data["entry_message"]
     assert entry.startswith("Hi, I'm Diadi, an AI.")
     assert "Say my name if you want me." in entry and "ground rules" not in entry
-    # A call is a disagreement unless told otherwise, which adds no guide.
-    assert persona_data["diadi_guide"] == ""
+    # A call is a disagreement unless told otherwise: the guide every call
+    # gets (short answers, it's an AI), and nothing for the kind.
+    from core import referee
+
+    assert persona_data["diadi_guide"] == referee.guide_for(referee.DISAGREEMENT)
+    # Neither person answered when Diadi may step in, so nothing is agreed and
+    # it claims no agreement.
+    assert "I'll stay quiet unless you call on me." in entry
+    assert "You've both" not in entry
     assert entry.endswith("Bob, do you want to start?")
 
     with client.websocket_connect(f"/talks/{talk_id}/events") as feed:

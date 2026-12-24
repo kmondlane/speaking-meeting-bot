@@ -42,12 +42,16 @@ def words(text: str) -> int:
     return len(text.split())
 
 
-def people(creator=None, invitee=None, *, invited=True):
-    """A talk's two people with their answers (None: not answered)."""
+def people(creator=None, invitee=None, *, invited=True, asked=None):
+    """A talk's two people with their answers (None: not answered). ``asked``
+    says whether the call was set up with the question; by default, whenever
+    someone answered."""
     found = [SimpleNamespace(role="creator", step_in=creator)]
     if invited:
         found.append(SimpleNamespace(role="invitee", step_in=invitee))
-    return SimpleNamespace(participants=found)
+    if asked is None:
+        asked = creator is not None or invitee is not None
+    return SimpleNamespace(participants=found, asks_step_in=asked)
 
 
 # --- what both picked ---
@@ -58,12 +62,28 @@ def test_only_what_both_picked_counts():
     assert step_in.agreed(talk) == {"insults", "silence"}
 
 
-def test_someone_who_has_not_answered_counts_as_the_defaults():
+def test_someone_who_has_not_answered_has_agreed_to_nothing():
     talk = people(["insults", "time", "silence", "lead"], None)
-    assert step_in.agreed(talk) == set(step_in.DEFAULTS)
-    # Before anyone accepts, one person alone can't turn on more.
+    assert step_in.agreed(talk) == set()
+    assert not step_in.both_answered(talk)
+    # Before anyone accepts, one person alone turns on nothing.
     alone = people(["silence", "balance", "insults"], invited=False)
-    assert step_in.agreed(alone) == {"insults"}
+    assert step_in.agreed(alone) == set()
+    # Nor does a call set up with the question that nobody has answered yet.
+    assert step_in.agreed(people(None, None, asked=True)) == set()
+
+
+def test_with_an_answer_missing_the_opening_claims_no_agreement():
+    said = opening_message(
+        "Hello.", "lead", ["Ben", "Ana"], step_in=set(), both_answered=False
+    )
+    assert "You've both" not in said
+    assert "I'll stay quiet unless you call on me." in said
+    assert said.endswith("Ben, do you want to start?")
+    # Engine: nothing agreed, so not even a call-out; safety still speaks.
+    made = engine(set())
+    assert made.on_conduct(referee.INSULT, "a") is None
+    assert made.on_conduct(referee.SAFETY, "a") is not None
 
 
 def test_a_call_set_up_before_the_choice_has_none():
@@ -387,7 +407,7 @@ async def test_each_answers_for_themselves_and_sees_only_what_both_picked(app):
         mine = (await ana.get(f"/talks/{talk['id']}")).json()["step_in_view"]
         assert mine == {
             "mine": ["insults", "time", "silence"],
-            "agreed": ["insults", "time"],
+            "agreed": [],
             "both_answered": False,
         }
         accepted = await _accept(ben, talk, step_in=["silence", "lead"])
@@ -457,6 +477,8 @@ async def test_a_new_call_is_quiet_by_default_even_in_a_disagreement(app, create
                 json={
                     **TALK,
                     "facilitator": {"kind": "disagreement", "activity": "lead"},
+                    # What the setup screen sends when nothing is changed.
+                    "step_in": list(step_in.DEFAULTS),
                 },
             )
         ).json()
@@ -497,7 +519,8 @@ class _Gate:
             FacilitationState(), SimpleNamespace(emit=AsyncMock()), notice=notice_text
         )
         self.gate.YIELD_AFTER_SECS = 0.05
-        self.gate.QUIET_SECS = 0.05
+        self.gate.GAP_SECS = 0.05
+        self.gate.SHORT_GAP_SECS = 0.05
         self.gate.push_frame = AsyncMock()
         self.gate.broadcast_interruption = AsyncMock()
 
@@ -579,23 +602,131 @@ async def test_safety_and_the_recording_notice_are_said_to_the_end():
     assert caught.stops == 0
 
 
+async def _until(check, seconds=1.0):
+    """Wait until ``check()`` holds, or the time is up."""
+    import asyncio
+
+    for _ in range(int(seconds / 0.02)):
+        if check():
+            return True
+        await asyncio.sleep(0.02)
+    return check()
+
+
 @pytest.mark.asyncio
-async def test_a_greeting_cut_before_its_notice_says_the_notice_again():
-    from pipecat.frames.frames import TTSSpeakFrame
+async def test_the_greeting_waits_for_a_gap_before_it_starts():
+    from pipecat.frames.frames import (
+        VADUserStartedSpeakingFrame,
+        VADUserStoppedSpeakingFrame,
+    )
+
+    caught = _Gate()
+    caught.gate.GAP_SECS = 0.3
+    await caught.frame(VADUserStartedSpeakingFrame())
+    await caught.gate.greet("Hi, I'm Diadi, an AI.")
+    # Someone is talking: it waits, however long, and nothing newer replaces it.
+    await caught.gate.say("Five minutes left.", wait=True)
+    import asyncio
+
+    await asyncio.sleep(0.4)
+    assert caught.spoken() == []
+    await caught.frame(VADUserStoppedSpeakingFrame())
+    await asyncio.sleep(0.15)
+    assert caught.spoken() == []  # a breath isn't a gap
+    assert await _until(lambda: caught.spoken()[:1] == ["Hi, I'm Diadi, an AI."])
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_greeting_talked_over_is_said_again_in_full_then_its_notice_kept():
+    from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
 
     told = recording_choice.notice(RecordingChoice())
     caught = _Gate(told)
     greeting = opening_message(told, "lead", ["Ben", "Ana"], step_in={"insults"})
-    await caught.frame(TTSSpeakFrame(greeting))
+    await caught.gate.greet(greeting)
+    assert await _until(lambda: caught.spoken() == [greeting])
+    await caught.frame(BotStartedSpeakingFrame())
     await caught.talk(0.2)
     assert caught.stops == 1
+    await caught.frame(BotStoppedSpeakingFrame())
+    # All of it again, not only the notice: who it is, what was agreed, how to
+    # call on it.
+    assert await _until(lambda: caught.spoken() == [greeting, greeting])
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.talk(0.2)
+    assert caught.stops == 2
+    await caught.frame(BotStoppedSpeakingFrame())
+    assert await _until(lambda: caught.spoken()[-1] == told)
+    # That one is said to the end.
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.talk(0.2)
+    assert caught.stops == 2
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_line_waits_for_a_real_gap_and_goes_out_of_date():
+    import asyncio
+
+    from pipecat.frames.frames import (
+        VADUserStartedSpeakingFrame,
+        VADUserStoppedSpeakingFrame,
+    )
+
+    caught = _Gate()
+    caught.gate.GAP_SECS = 0.3
+    await caught.frame(VADUserStartedSpeakingFrame())
+    await caught.gate.say("Five minutes left.", wait=True)
+    await caught.frame(VADUserStoppedSpeakingFrame())
+    await asyncio.sleep(0.15)
+    assert caught.spoken() == []
+    assert await _until(lambda: caught.spoken() == ["Five minutes left."])
+    # One that waits too long is dropped, not said late.
+    caught.gate.STALE_SECS = 0.2
+    await caught.frame(VADUserStartedSpeakingFrame())
+    await caught.gate.say("Back to what you came to talk about?", wait=True)
+    await asyncio.sleep(0.4)
+    await caught.frame(VADUserStoppedSpeakingFrame())
+    await asyncio.sleep(0.6)
+    assert caught.spoken() == ["Five minutes left."]
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_line_doesnt_go_out_while_diadi_is_speaking():
+    from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
+
+    caught = _Gate()
+    await caught.gate.say("Ana, hang on.")
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.gate.say("Five minutes left.", wait=True)
     import asyncio
 
     await asyncio.sleep(0.3)
-    assert caught.spoken()[-1] == told
-    # That one isn't cut.
+    assert caught.spoken() == ["Ana, hang on."]
+    await caught.frame(BotStoppedSpeakingFrame())
+    assert await _until(lambda: caught.spoken()[-1] == "Five minutes left.")
+    await caught.gate.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_a_safety_line_behind_another_line_stops_it_and_is_said_to_the_end():
+    from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
+
+    caught = _Gate()
+    await caught.gate.say("Ana, hang on. That was about Ben, not the problem.")
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.gate.say(referee.SAFETY_LINE_SHORT, wait=True, keep=True)
+    # The line being said stops for it, and the safety line goes out.
+    assert await _until(lambda: caught.spoken()[-1] == referee.SAFETY_LINE_SHORT)
+    assert caught.stops == 1
+    # The first line's "stopped" arrives late: the safety line keeps going.
+    await caught.frame(BotStoppedSpeakingFrame())
+    await caught.frame(BotStartedSpeakingFrame())
     await caught.talk(0.2)
     assert caught.stops == 1
+    await caught.gate.cleanup()
 
 
 @pytest.mark.asyncio
@@ -623,7 +754,8 @@ async def test_an_older_call_is_never_turned_into_one_with_a_choice(app):
 
     async with _browser(app) as ana, _browser(app) as ben:
         talk = (await ana.post("/talks", json=TALK)).json()
-        # As if set up before the choice: the creator never answered.
+        # As if set up before the choice: never asked, and nobody answered.
+        TALK_STORE[talk["id"]].asks_step_in = False
         for person in TALK_STORE[talk["id"]].participants:
             person.step_in = None
         accepted = await _accept(ben, talk, step_in=["insults", "silence"])

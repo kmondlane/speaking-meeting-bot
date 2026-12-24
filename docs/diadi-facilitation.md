@@ -33,8 +33,12 @@ other's answer, only what both picked (`Talk.step_in_view`).
 
 Not choices: it always answers when someone says "Diadi", and a mention of
 violence, abuse or self-harm always stops the mediating (safety, below; never a
-helpline aloud). Someone who hasn't answered counts as the defaults, so one
-person can never turn on more than the other agreed to. Nothing that wasn't
+helpline aloud). Someone who hasn't answered has agreed to nothing: until both
+answer it steps in for nothing but safety, and its opening says "I'll stay
+quiet unless you call on me" rather than claiming an agreement. The ticks a
+page starts with count only once that person sends them. Calls set up with
+the question carry `Talk.asks_step_in`; older ones don't, and keep their
+setting. Nothing that wasn't
 picked is said or shown on the video, and rising tension isn't offered at all:
 the tension reading is a word list that scores friendly swearing above a real
 quarrel. The short prompts (time, silence, talking time, drift) come at most
@@ -66,12 +70,22 @@ No ground rules are read out at the start; they come only after a hostile
 remark. Every facilitator opens the same way: the personas' own greetings
 aren't used on a call.
 
+**It waits for a real gap.** A line that waits (the greeting, a call-out, a
+prompt) goes out only when Diadi isn't already speaking and nobody has spoken
+for 1.5 seconds (`FacilitationGate.GAP_SECS`), so it doesn't land on a breath
+or in a pause meant for the other person. An ordinary line that has waited 15
+seconds (`STALE_SECS`) is out of date and dropped, and a newer one replaces it.
+The greeting and kept lines are never replaced or dropped; after 20 seconds
+with no real gap they take a short one (0.4 seconds).
+
 **Talking over Diadi stops it**, whatever it is saying: the greeting, a
 call-out, a prompt, or an answer when called on (`FacilitationGate`). Someone
 talking for 0.4 seconds over it stops it; a cough doesn't. Only the safety line
-and the recording notice for someone who joins late are said to the end. If the
-greeting is cut before its recording notice was heard, the notice is said again
-on its own once it's quiet.
+and the recording notice for someone who joins late are said to the end, and
+a line that is speaking when one of those is due stops for it. A greeting that
+is cut is said again in full at the next gap (who it is, what was agreed, how
+to call on it, the notice); cut a second time, its recording notice is said on
+its own, to the end.
 
 **The voice** speaks at Cartesia's normal speed, 1.0, on every Diadi call (it
 was 1.2). `DIADI_TTS_SPEED` changes it; `CARTESIA_TTS_SPEED` is for other bots.
@@ -123,8 +137,9 @@ all of them.
 - **A hostile remark gets a call-out as soon as that person finishes.** No
   start-up wait and no cooldown from other prompts.
 - **It never cuts in mid-sentence.** A line is held on the bot until nobody
-  has been speaking for a moment (`FacilitationGate.say(wait=True)`), and is
-  dropped if no pause comes within 45 seconds.
+  has been speaking for 1.5 seconds and Diadi isn't speaking
+  (`FacilitationGate.say(wait=True)`), and is dropped if no gap comes within
+  15 seconds. Safety lines are never dropped.
 - **Both people get the same steps.** The steps are counted for the call, not
   for a person, and the wording is the same whoever spoke.
 - **It does not react to** jokes and teasing both people are in on, quoted or
