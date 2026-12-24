@@ -92,7 +92,10 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
 from app.services.talk_service import (
     ALREADY_STARTING,
     deleting,
+    has_live_bot,
     is_starting,
+    live_bots,
+    starting_besides,
     talk_service,
 )
 from core import call_summary, kept_transcripts, recording_choice, stage
@@ -187,9 +190,11 @@ def _meetingbaas_api_key(client_request: Request) -> str:
         )
     return api_key
 
-def _check_capacity() -> None:
+def _check_capacity(talk_id: str) -> None:
     """Cap the bots running at once (DIADI_MAX_ACTIVE_TALKS), so a burst of
-    talks can't run up the meeting, voice and AI bills without limit."""
+    talks can't run up the meeting, voice and AI bills without limit. Counts
+    the calls under way, any other bot still running, and the other calls
+    being started."""
     from core.talk_store import TALK_STORE
 
     try:
@@ -198,11 +203,12 @@ def _check_capacity() -> None:
         cap = 10
     if cap <= 0:
         return
-    running = sum(
-        1
+    under_way = {
+        talk.client_id or talk.id
         for talk in TALK_STORE.values()
         if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
-    )
+    }
+    running = len(under_way | live_bots()) + starting_besides(talk_id)
     if running >= cap:
         logger.warning(f"[DIADI] At capacity: {running} talks running (cap {cap})")
         raise HTTPException(
@@ -679,7 +685,7 @@ async def start_talk(
     api_key = _meetingbaas_api_key(client_request)
     # Each start sends a paid bot into a meeting.
     _limit(client_request, "start_talk", 6, "You've started a lot of calls in the last hour. Try again later.")
-    _check_capacity()
+    _check_capacity(talk_id)
 
     try:
         result = await talk_service.start_talk(
@@ -1663,7 +1669,7 @@ async def delete_talk(talk_id: str, client_request: Request):
         raise HTTPException(status_code=404, detail="Call not found")
     if _role_for(talk, None, client_request) != "creator":
         raise HTTPException(status_code=403, detail="Only the call's creator can delete it")
-    if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
+    if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) or has_live_bot(talk):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
     me = _me(client_request)
     ask, left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)
