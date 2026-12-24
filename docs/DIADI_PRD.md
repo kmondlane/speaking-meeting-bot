@@ -254,6 +254,10 @@ default next step. Diadi suggests a call only when one is needed (5.3).
 - A check on how a draft might land
 - "Open in WhatsApp" opens your chat with them, with the message written. When
   Diadi doesn't know their number, you choose the chat in WhatsApp
+- When it's been quiet, or after a tense exchange, "Give them a ring" sits
+  beside it: an ordinary phone call from your own phone, with no invite,
+  recording or facilitator. Only when Diadi has their number; never where
+  someone may be at risk or suggestions are muted
 - Diadi never sends. You send from your own WhatsApp
 
 **WhatsApp calls**

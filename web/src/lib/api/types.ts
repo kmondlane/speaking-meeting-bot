@@ -1199,6 +1199,10 @@ export interface WriteContext {
   whatsapp_number: string | null;
   /** The read shows someone may be at risk: nothing is recommended. */
   at_risk: boolean;
+  /** Why an ordinary phone call might help now: it's been quieter than usual,
+   * or a tense exchange wasn't settled. Only with their number; never where
+   * someone may be at risk or suggestions are muted. */
+  ring?: "quiet" | "tense" | null;
   messages: LatestMessage[];
   coming_up: ComingUpItem[];
   goals: GoalItem[];

@@ -1,5 +1,6 @@
 """Diadi's one health model (core/health.py, docs/diadi-health-model.md)."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from core import health, keep_rules
@@ -498,3 +499,119 @@ def test_a_reason_is_named_by_the_messages_it_cites():
     rhythm_ = next(r for r in found.reasons if r.signal == "rhythm")
     assert (rhythm_.evidence, rhythm_.id[0]) == (None, "n")
 
+
+
+# --- what's going well, beside what's off --------------------------------------
+
+SORTED = "You disagreed, then sorted it out."
+WARM = "Warm words both ways lately."
+
+
+def _settled(back, cites=("s",)):
+    return Moment(at=NOW - timedelta(days=back), cites=list(cites), from_them=True, settled=True)
+
+
+def test_a_disagreement_settled_is_a_good_sign():
+    found = health.assess(_good(tense=[_settled(6)]), NOW)
+    assert found.status == HealthStatus.FLOURISHING
+    sign = next(r for r in found.reasons if r.message == SORTED)
+    assert (sign.signal, sign.tone, sign.cites) == ("settled", "positive", ["s"])
+    # Marking it as not right stops the tense moment it rests on counting.
+    assert (sign.evidence, sign.id[0]) == ("tense", "c")
+
+
+def test_a_settled_disagreement_is_never_needed_for_flourishing():
+    assert _status(_good()) == HealthStatus.FLOURISHING
+    assert SORTED not in [r.message for r in health.assess(_good(), NOW).reasons]
+    # Nor does it lift a status: without warm words it stays steady.
+    assert _status(_good(warm=[], tense=[_settled(6)])) == HealthStatus.STEADY
+
+
+def test_a_settled_disagreement_counts_only_lately_and_only_once_settled():
+    old = _good(times=_chat(days=200), tense=[_settled(150)])
+    assert SORTED not in [r.message for r in health.assess(old, NOW).reasons]
+    unsettled = health.assess(_good(tense=[_tense(6)]), NOW)
+    assert SORTED not in [r.message for r in unsettled.reasons]
+    # On a day before it was put right, it wasn't sorted out yet.
+    e = _good(tense=[_settled(15)])
+    e.tense[0].settled_at = NOW - timedelta(days=9)
+    then = replace(e, tense=[replace(e.tense[0], settled=False)])
+    assert SORTED not in [r.message for r in health.assess(then, NOW).reasons]
+
+
+def test_good_signs_show_after_the_concerns():
+    # One sign off: Needs care, and what's going well still shows, after it.
+    found = health.assess(_good(tense=[_tense(6)]), NOW)
+    assert found.status == HealthStatus.NEEDS_CARE
+    tones = [r.tone for r in found.reasons]
+    assert tones[0] == "concern" and "positive" in tones
+    assert tones.index("positive") > max(i for i, t in enumerate(tones) if t == "concern")
+    messages = [r.message for r in found.reasons]
+    assert WARM in messages and "The plan you made happened." in messages
+    # Strained too.
+    strained = health.assess(_good(tense=[_tense(9), _tense(6)]), NOW)
+    assert strained.status == HealthStatus.STRAINED
+    assert WARM in [r.message for r in strained.reasons]
+    assert strained.reasons[0].tone == "concern"
+
+
+def test_an_unsettled_exchange_no_longer_hides_the_warm_words():
+    found = health.assess(_good(tense=[_tense(6)]), NOW)
+    warm = next(r for r in found.reasons if r.message == WARM)
+    assert warm.cites == ["w"] and warm.evidence == "warm"
+    # The sign still says tense, and the status is what it was.
+    assert found.signs["tone"] == "tense"
+    assert found.reason == "A tense exchange on 13 Dec wasn't settled in the chat."
+
+
+def test_showing_good_signs_changes_no_status():
+    """The rules that decide the status are as they were: only the list grows."""
+    cases = [
+        _good(tense=[_tense(6)]),
+        _good(tense=[_tense(9), _tense(6)]),
+        _good(tense=[_tense(6), _settled(20, cites=("s",))]),
+        _good(times=_chat(until=30), tense=[_tense(30)]),
+        _good(heated=True, tense=[_tense(1)]),
+        _good(tense=[_settled(6)], plans=[]),
+        _good(tense=[_settled(6)], open=[NOW - timedelta(days=3)]),
+    ]
+    expected = [
+        HealthStatus.NEEDS_CARE,
+        HealthStatus.STRAINED,
+        HealthStatus.NEEDS_CARE,
+        HealthStatus.STRAINED,
+        HealthStatus.STRAINED,
+        HealthStatus.STEADY,
+        HealthStatus.STEADY,
+    ]
+    assert [_status(e) for e in cases] == expected
+
+
+def test_no_good_signs_where_someone_may_be_at_risk():
+    found = health.assess(_good(safety=True, tense=[_settled(6)]), NOW)
+    assert found.status is None
+    assert [r.tone for r in found.reasons] == ["info"]
+
+
+
+# --- when a phone call is worth suggesting (Write) -----------------------------
+
+
+def test_a_ring_is_suggested_when_quiet_or_after_a_tense_exchange():
+    assert health.ring(health.assess(_good(), NOW)) is None
+    assert health.ring(health.assess(_good(times=_chat(until=22)), NOW)) == "quiet"
+    assert health.ring(health.assess(_good(tense=[_tense(6)]), NOW)) == "tense"
+    # Tense and quiet: the tense exchange is the reason given.
+    both = _good(times=_chat(until=30), tense=[_tense(30)])
+    assert health.ring(health.assess(both, NOW)) == "tense"
+    # Settled is nothing to ring about.
+    assert health.ring(health.assess(_good(tense=[_settled(6)]), NOW)) is None
+
+
+def test_no_ring_where_there_is_no_status_to_go_on():
+    risky = _good(safety=True, times=_chat(until=22), tense=[_tense(6)])
+    assert health.ring(health.assess(risky, NOW)) is None
+    assert health.ring(health.assess(_good(uncovered=True), NOW)) is None
+    assert health.ring(health.assess(_good(read=False, times=_chat(until=22)), NOW)) is None
+    # A chat not kept up to date can't say it's been quiet.
+    assert health.ring(health.assess(_good(times=_chat(until=40), current=False), NOW)) is None

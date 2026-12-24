@@ -2073,11 +2073,15 @@ class WriteContext(BaseModel):
     chat: none (no kept chat) or kept. at_risk: the read shows someone may
     be at risk, so nothing is recommended. whatsapp_number: their number, in
     digits, so your own WhatsApp opens at your chat with them; None when
-    Diadi doesn't know it."""
+    Diadi doesn't know it. ring: why an ordinary phone call might help now,
+    "quiet" (quieter than usual for you two) or "tense" (a tense exchange not
+    settled), or None. Only with their number, never where someone may be at
+    risk or while suggestions are muted (core/health.py:ring)."""
 
     chat: str = "none"
     whatsapp_number: Optional[str] = None
     at_risk: bool = False
+    ring: Optional[str] = None
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)
     goals: List[GoalItem] = Field(default_factory=list)
