@@ -66,7 +66,10 @@ async def _chat_for(talk, role: str, client_request: Request) -> Optional[list]:
     return messages if len(messages) >= chat_analysis.MIN_MESSAGES else None
 
 
-def _context(talk) -> str:
+def _context(talk, role: str) -> str:
+    """The creator's own words about the pair, only for the creator."""
+    if role != "creator":
+        return ""
     return getattr(talk, "relationship_context", None) or ""
 
 
@@ -81,7 +84,7 @@ async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
         result = await talk_coach.friction(
             goal=talk.goal,
             other=await your_name_for(talk, role, client_request),
-            context=_context(talk),
+            context=_context(talk, role),
             note=note,
             messages=messages,
         )
@@ -101,7 +104,7 @@ async def talk_openers(talk_id: str, body: OpenersAsk, client_request: Request):
         result = await talk_coach.openers(
             goal=talk.goal,
             other=await your_name_for(talk, role, client_request),
-            context=_context(talk),
+            context=_context(talk, role),
             note=note,
             instruction=body.instruction,
             previous=body.previous,
@@ -144,7 +147,7 @@ async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
         result = await rehearsal.reply(
             goal=talk.goal,
             other=await your_name_for(talk, role, client_request),
-            context=_context(talk),
+            context=_context(talk, role),
             note=row["text"] if row else "",
             style=body.style,
             mode=body.mode,

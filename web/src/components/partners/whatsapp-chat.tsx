@@ -188,8 +188,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
 
         <p className="text-xs text-muted-foreground">
           Diadi uses your number only for this chat and never shows it to {other} here. It deletes your
-          number when you stop syncing or the call is deleted, and it doesn&apos;t use the messages to score
-          or profile anyone.
+          number when you stop syncing or the call is deleted. Messages in this shared chat aren&apos;t used
+          for your status.
         </p>
         {error && (
           <p role="alert" className="text-sm text-status-error">

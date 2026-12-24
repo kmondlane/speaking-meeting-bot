@@ -99,6 +99,7 @@ class TalkRecord:
     balance_status: Optional[str] = None  # balanced | mild_imbalance | severe_imbalance
     escalations: int = 0
     agreements: Optional[int] = None  # None when no summary was made
+    unheard: bool = False  # its summary was written without hearing the call
 
     @property
     def check_in_score(self) -> Optional[float]:
@@ -170,7 +171,13 @@ def assess(records: List[TalkRecord]) -> HealthResult:
     balanced = sum(1 for r in window if r.balance_status == "balanced")
     escalated = sum(1 for r in window if r.escalations > 0)
     with_summary = [r for r in window if r.agreements is not None]
-    last_two_summaries = with_summary[-2:]
+    # Not across a call whose summary never heard it: what was agreed there is
+    # unknown, so the calls before it aren't "your last".
+    after = max(
+        (i for i, r in enumerate(window) if r.unheard and r.agreements is None),
+        default=-1,
+    )
+    last_two_summaries = [r for r in window[after + 1 :] if r.agreements is not None][-2:]
 
     signals: Dict[str, Optional[float]] = {
         "check_in_average": round(mean(scores), 2) if scores else None,

@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import type { TalkSummary, TalkBalanceMetrics } from '@/types/talk';
+import { UnheardLabel } from './summary-note';
 
 // =============================================================================
 // Types
@@ -40,9 +41,9 @@ interface ConsensusSummaryCardProps {
 }
 
 interface TalkMetricsProps {
-  durationMinutes: number;
+  durationMinutes: number | null;
   interventionCount: number;
-  balance: TalkBalanceMetrics;
+  balance: TalkBalanceMetrics | null;
   className?: string;
 }
 
@@ -63,6 +64,7 @@ function formatDate(dateString?: string): string {
 }
 
 function formatDuration(minutes: number): string {
+  if (minutes < 1) return '<1m';
   if (minutes < 60) {
     return `${minutes}m`;
   }
@@ -152,7 +154,7 @@ function SynthesisBoardHeader({
 }
 
 /**
- * Card displaying the AI-generated consensus summary.
+ * Card displaying the summary of the call.
  */
 function ConsensusSummaryCard({ summary, className }: ConsensusSummaryCardProps) {
   return (
@@ -160,14 +162,14 @@ function ConsensusSummaryCard({ summary, className }: ConsensusSummaryCardProps)
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base">
           <span className="section-header text-secondary">
-            AI CONSENSUS SUMMARY
+            CALL SUMMARY
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent>
         <blockquote className="border-l-4 border-secondary pl-4">
-          <p className="font-serif text-lg italic leading-relaxed text-foreground/90">
-            &ldquo;{summary}&rdquo;
+          <p className="font-serif text-lg leading-relaxed text-foreground/90">
+            {summary}
           </p>
         </blockquote>
       </CardContent>
@@ -176,7 +178,8 @@ function ConsensusSummaryCard({ summary, className }: ConsensusSummaryCardProps)
 }
 
 /**
- * Session metrics display showing duration, interventions, and balance.
+ * Call metrics: duration, interventions and balance, each only when known.
+ * Balance is in words and a bar, never percentages.
  */
 function TalkMetrics({
   durationMinutes,
@@ -189,38 +192,55 @@ function TalkMetrics({
       className={cn(
         // One row, with the middle column as wide as its long label; stacked
         // on phones too narrow for that.
-        'grid gap-y-4 min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:grid-cols-3',
+        'grid gap-y-4 min-[375px]:[&>*+*]:border-l',
+        durationMinutes !== null && balance
+          ? 'min-[375px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:grid-cols-3'
+          : 'min-[375px]:grid-flow-col min-[375px]:auto-cols-fr',
         className
       )}
     >
       {/* Duration */}
-      <div className="px-1 text-center">
-        <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">DURATION</p>
-        <p className="text-xl sm:text-2xl font-semibold tabular-nums">{formatDuration(durationMinutes)}</p>
-      </div>
+      {durationMinutes !== null && (
+        <div className="border-border px-1 text-center">
+          <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">DURATION</p>
+          <p className="text-xl sm:text-2xl font-semibold tabular-nums">{formatDuration(durationMinutes)}</p>
+        </div>
+      )}
 
       {/* Interventions */}
-      <div className="border-border px-2 text-center min-[375px]:border-x">
+      <div className="border-border px-2 text-center">
         <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">INTERVENTIONS</p>
         <p className="text-xl sm:text-2xl font-semibold tabular-nums">{interventionCount}</p>
       </div>
 
       {/* Balance */}
-      <div className="px-1 text-center">
-        <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">BALANCE</p>
-        <div className="flex flex-col items-center">
-          <p className="whitespace-nowrap text-[0.9375rem] font-semibold tabular-nums sm:text-lg">
-            {balance.participantA.percentage}% / {balance.participantB.percentage}%
-          </p>
-          <span
-            className={cn(
-              'text-xs font-medium uppercase',
-              getBalanceColor(balance.status)
-            )}
-          >
-            {balance.status.replace('_', ' ')}
-          </span>
-        </div>
+      {balance && <BalanceColumn balance={balance} />}
+    </div>
+  );
+}
+
+/**
+ * Who spoke how much, as "Even" or "Uneven" over a bar.
+ */
+function BalanceColumn({ balance }: { balance: TalkBalanceMetrics }) {
+  const word = balance.status === 'balanced' ? 'Even' : 'Uneven';
+  return (
+    <div className="border-border px-2 text-center">
+      <p className="section-header mb-1 text-[0.6875rem] tracking-[0.06em] sm:text-section-header sm:tracking-widest">BALANCE</p>
+      <p className={cn('text-xl sm:text-2xl font-semibold', getBalanceColor(balance.status))}>
+        {word}
+      </p>
+      <div
+        role="img"
+        aria-label={`Talk balance: ${word}`}
+        className="mx-auto mt-1 flex h-2 w-full max-w-[10rem] overflow-hidden rounded-full bg-muted"
+      >
+        <div className="bg-secondary" style={{ width: `${balance.participantA.percentage}%` }} />
+        <div className="bg-primary" style={{ width: `${balance.participantB.percentage}%` }} />
+      </div>
+      <div className="mx-auto mt-1 flex max-w-[10rem] justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate">{balance.participantA.name}</span>
+        <span className="truncate">{balance.participantB.name}</span>
       </div>
     </div>
   );
@@ -233,7 +253,7 @@ function TalkMetrics({
 /**
  * SynthesisBoard - Main post-session summary view.
  *
- * Displays the AI consensus summary, key metrics, and provides
+ * Displays the summary, key metrics, and provides
  * actions for sharing and downloading the recap.
  *
  * Reference: requirements.md Section 6.9 Post-Session Recap Design
@@ -259,6 +279,7 @@ export function SynthesisBoard({
       />
 
       {/* Main consensus summary card */}
+      {summary.unheard && <UnheardLabel />}
       <ConsensusSummaryCard summary={summary.consensusSummary} />
 
       {/* Session metrics */}

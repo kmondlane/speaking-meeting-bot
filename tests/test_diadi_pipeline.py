@@ -68,6 +68,11 @@ class RunningPipelineTest(unittest.TestCase):
             ["before", "Bob, we haven't heard from you yet.", "after"],
         )
 
+    def test_a_diadi_pipeline_asks_before_it_ends_on_silence(self):
+        from tests.diadi_bot_side import bot_idle_timeouts_before_it_ends
+
+        self.assertEqual(bot_idle_timeouts_before_it_ends(), [0.3, 0.3, 0.3])
+
 
 class TimeUpTest(unittest.IsolatedAsyncioTestCase):
     async def test_timer_ends_the_talk_when_time_runs_out(self):
@@ -90,18 +95,26 @@ class TimeUpTest(unittest.IsolatedAsyncioTestCase):
 
 
 class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
-    async def _spoken(self, modality, interrupt_authority=True):
+    async def _spoken(
+        self, modality, interrupt_authority=True, kind=None, metadata=None
+    ):
         from types import SimpleNamespace
         from unittest.mock import patch
 
         from app.services.talk_service import talk_service
+        from core.intervention_engine import InterventionType
         from core.talk_store import speak_intervention
 
         talk = SimpleNamespace(
+            id="talk-1",
             client_id="client-1",
             facilitator=SimpleNamespace(interrupt_authority=interrupt_authority),
         )
-        intervention = SimpleNamespace(modality=modality, message="Bob, your turn.")
+        intervention = SimpleNamespace(
+            modality=modality, message="Bob, your turn.",
+            type=kind or InterventionType.BALANCE,
+            metadata=metadata or {},
+        )
         with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
             await speak_intervention(talk, intervention)
         return notify
@@ -111,8 +124,17 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
 
         notify = await self._spoken(InterventionModality.VOICE)
         notify.assert_awaited_once_with(
-            "client-1", {"action": "speak", "text": "Bob, your turn."}
+            "client-1", {"action": "speak", "text": "Bob, your turn.", "wait": True}
         )
+
+    async def test_the_bot_is_told_when_the_line_asks_for_a_break(self):
+        from core import referee
+        from core.intervention_engine import InterventionModality
+
+        notify = await self._spoken(
+            InterventionModality.VOICE, metadata={"step": referee.BREAK}
+        )
+        self.assertTrue(notify.await_args.args[1]["break"])
 
     async def test_visual_interventions_stay_on_screen(self):
         from core.intervention_engine import InterventionModality
@@ -124,6 +146,17 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
 
         notify = await self._spoken(InterventionModality.VOICE, interrupt_authority=False)
         notify.assert_not_awaited()
+
+    async def test_a_call_out_is_spoken_even_without_interrupt_authority(self):
+        # It waits for the speaker to finish, so it interrupts nobody.
+        from core.intervention_engine import InterventionModality, InterventionType
+
+        notify = await self._spoken(
+            InterventionModality.VOICE,
+            interrupt_authority=False,
+            kind=InterventionType.CONDUCT,
+        )
+        notify.assert_awaited_once()
 
 
 class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):
@@ -333,4 +366,6 @@ class BuildProcessorsTest(unittest.TestCase):
         gate = before_tts[0]
         self.assertIsInstance(gate, FacilitationGate)
         self.assertIs(control._state, gate._state)
-        self.assertEqual(len(after_stt), 2)
+        # Talk time, tension, the referee, spoken requests and speaking into a
+        # pause.
+        self.assertEqual(len(after_stt), 5)

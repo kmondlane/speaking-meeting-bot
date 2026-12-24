@@ -59,7 +59,7 @@ function TalkStatusIcon({ status }: { status: TalkStatus }) {
  */
 function TalkListItem({ talk }: { talk: Talk }) {
   // Find partner name
-  const partnerName = otherPersonName(talk) || "Partner";
+  const partnerName = otherPersonName(talk) || "the other person";
 
   // Format date
   const date = talk.scheduledAt

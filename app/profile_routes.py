@@ -57,7 +57,11 @@ def _item(talk, role: str, yours: dict) -> ProfileTalk:
 @router.get("/me/profile", response_model=Profile)
 async def my_profile(client_request: Request):
     """Your profile, counted from your talks."""
-    from app.diadi_access import renamed_calls
+    from app.diadi_access import (
+        UNNAMED,
+        counts_as_agreed,
+        renamed_calls,
+    )
     from app.diadi_routes import _creator_name, _me, _people, _role_of, _seed_follow_ups, _stored
     from core.database import get_account
     from core.talk_store import get_summary_async, talks_for_person
@@ -73,17 +77,26 @@ async def my_profile(client_request: Request):
     ]
     active = [(t, r) for t, r in mine if t.status in ACTIVE]
     minutes = 0
+    follow_ups = []
     for talk, _role in ended:
         summary = await get_summary_async(talk.id)
         if summary:
-            minutes += summary.duration_minutes
-    follow_ups = [f for t, _r in ended for f in t.follow_ups if f.kind in ("agreement", "action")]
+            minutes += summary.duration_minutes or 0
+        unheard = bool(summary and summary.unheard)
+        follow_ups += [
+            f
+            for f in talk.follow_ups
+            if f.kind in ("agreement", "action")
+            and (not unheard or counts_as_agreed(f, unheard))
+        ]
     people = set(await _people(session_id, account_id)) | set(await _stored(session_id, account_id))
 
     name = account.get("name") if account else None
     if not name:
         started = sorted((t for t, r in mine if r == "creator"), key=lambda t: t.created_at)
         name = _creator_name(started[-1]) if started else None
+        if name in (UNNAMED, "Your partner"):  # calls before UNNAMED used the second
+            name = None
 
     yours = await renamed_calls(session_id, account_id)
 

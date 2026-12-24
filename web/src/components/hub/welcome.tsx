@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Lock, MessageCircle, PenLine, Phone, UserPlus } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { getWhatsAppLink } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /**
  * The first screen of a new account, in place of an empty hub. Stitch has no
@@ -18,15 +19,17 @@ import { getWhatsAppLink } from "@/lib/api";
  * a harder conversation.
  */
 export function Welcome() {
-  // Once this Diadi's WhatsApp is linked, its owner goes straight to picking
-  // people; otherwise to the account page to link it first.
-  const { data: link } = useQuery({
+  // WhatsApp leads only for an account that may link it; for anyone else,
+  // adding someone by hand does. Neither shows until that's known.
+  const { data: link, isLoading } = useQuery({
     queryKey: ["whatsapp-link"],
     queryFn: getWhatsAppLink,
     retry: false,
   });
-  const whatsappHref =
-    link?.can_link && link.state === "linked" ? "/partners/import" : "/account#whatsapp";
+  const canLink = Boolean(link?.can_link);
+  // Once linked, its owner goes straight to picking people; otherwise to
+  // the account page to link it first.
+  const whatsappHref = link?.state === "linked" ? "/partners/import" : "/account#whatsapp";
   return (
     <div className="relative mx-auto flex max-w-md flex-col items-center overflow-x-clip pb-4 text-center">
       <div
@@ -46,43 +49,42 @@ export function Welcome() {
         <AccountChip />
       </div>
 
-      <Link
-        href={whatsappHref}
-        className="group relative mt-10 block w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#547d65] to-[#446652] p-8 text-white shadow-elevated transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98]"
-      >
-        <span
-          aria-hidden="true"
-          className="absolute right-0 top-0 h-40 w-40 -translate-y-1/2 translate-x-1/3 rounded-full bg-white/10 blur-3xl"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute bottom-0 left-0 h-32 w-32 -translate-x-1/4 translate-y-1/3 rounded-full bg-[#D9BFA0]/25 blur-2xl"
-        />
-        <span className="relative flex flex-col items-center">
-          <span className="mb-6 rounded-2xl border border-white/10 bg-white/20 p-4 backdrop-blur-sm">
-            <MessageCircle className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />
-          </span>
-          <span className="mb-3 font-serif text-2xl font-bold">
-            Bring in my people from WhatsApp
-          </span>
-          <span className="mb-8 max-w-[280px] text-sm font-medium text-white/80">
-            Pick the people who matter from your chats. What Diadi learns from them is shown only
-            to you.
-          </span>
-          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-primary shadow-2xl transition-transform duration-300 group-hover:scale-110">
-            <ArrowRight className="h-6 w-6" aria-hidden="true" />
-          </span>
-        </span>
-      </Link>
+      {isLoading ? null : (
+        <>
+          {canLink ? (
+            <LeadCard
+              href={whatsappHref}
+              icon={<MessageCircle className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />}
+              title="Bring in my people from WhatsApp"
+            >
+              Pick the people who matter from your chats. What Diadi learns from them is shown only
+              to you.
+            </LeadCard>
+          ) : (
+            <LeadCard
+              href="/partners/new"
+              icon={<UserPlus className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />}
+              title="Add someone"
+            >
+              Start with one person who matters to you.{" "}
+              {link?.can_export
+                ? "You can add your WhatsApp chat with them as an export. What Diadi learns from it is shown only to you."
+                : "Only you see what you write about them."}
+            </LeadCard>
+          )}
 
-      <div className="mt-4 grid w-full grid-cols-2 gap-3">
-        <QuietChoice href="/partners/new" icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}>
-          Add someone yourself
-        </QuietChoice>
-        <QuietChoice href="/write" icon={<PenLine className="h-5 w-5" aria-hidden="true" />}>
-          Write a message
-        </QuietChoice>
-      </div>
+          <div className={cn("mt-4 grid w-full gap-3", canLink && "grid-cols-2")}>
+            {canLink && (
+              <QuietChoice href="/partners/new" icon={<UserPlus className="h-5 w-5" aria-hidden="true" />}>
+                Add someone yourself
+              </QuietChoice>
+            )}
+            <QuietChoice href="/write" icon={<PenLine className="h-5 w-5" aria-hidden="true" />}>
+              Write a message
+            </QuietChoice>
+          </div>
+        </>
+      )}
 
       {/* Apart from the everyday ways in, and quieter: most days a message is enough. */}
       <Link
@@ -112,6 +114,45 @@ export function Welcome() {
         </span>
       </p>
     </div>
+  );
+}
+
+/** The one green card: the main way in. */
+function LeadCard({
+  href,
+  icon,
+  title,
+  children,
+}: {
+  href: string;
+  icon: React.ReactNode;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group relative mt-10 block w-full overflow-hidden rounded-2xl bg-gradient-to-br from-[#547d65] to-[#446652] p-8 text-white shadow-elevated transition-transform duration-300 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.98]"
+    >
+      <span
+        aria-hidden="true"
+        className="absolute right-0 top-0 h-40 w-40 -translate-y-1/2 translate-x-1/3 rounded-full bg-white/10 blur-3xl"
+      />
+      <span
+        aria-hidden="true"
+        className="absolute bottom-0 left-0 h-32 w-32 -translate-x-1/4 translate-y-1/3 rounded-full bg-[#D9BFA0]/25 blur-2xl"
+      />
+      <span className="relative flex flex-col items-center">
+        <span className="mb-6 rounded-2xl border border-white/10 bg-white/20 p-4 backdrop-blur-sm">
+          {icon}
+        </span>
+        <span className="mb-3 font-serif text-2xl font-bold">{title}</span>
+        <span className="mb-8 max-w-[280px] text-sm font-medium text-white/80">{children}</span>
+        <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white text-primary shadow-2xl transition-transform duration-300 group-hover:scale-110">
+          <ArrowRight className="h-6 w-6" aria-hidden="true" />
+        </span>
+      </span>
+    </Link>
   );
 }
 

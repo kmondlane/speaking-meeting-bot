@@ -27,11 +27,11 @@ opens already knowing something useful about each of them.
    mail tools analyse other people's messages all the time (Gmail sorts,
    summarises and suggests replies to mail from people who never signed
    up), and this is the same: the analysis serves the person who owns the
-   inbox and is never shown to the other person. The in-app wording that
-   says Diadi "doesn't use the messages to score or profile anyone" (the
-   WhatsApp card on the talk, partner and invite pages) has to change to
-   say what does happen. A privacy notice in the app covers the rest; a
-   legal read is worth having before others use it.
+   inbox and is never shown to the other person. The WhatsApp card on the
+   call, partner and invite pages now claims only that messages in the
+   shared chat aren't used for your status. Whether the invited person is
+   told about the analysis is still open; a privacy notice and a legal
+   read are worth having before others use it.
 2. **A personal number on WAHA.** Kris links his own number and will send
    very few messages and never bulk ones, which keeps it close to normal
    use. Reading history is quiet. The groups and synced messages Diadi
@@ -189,7 +189,10 @@ and the goal proposal. It is shown only to the person who imported the chat.
   belongs to an imported partner is stored too. Messages from anyone not
   imported are dropped without being stored.
 - **The welcome check.** `/hub` asks `/partners`; an empty list and no
-  talks shows the welcome instead of the empty dashboard.
+  talks shows the welcome instead of the empty dashboard. Its main card is
+  WhatsApp only for an account that may link it; for anyone else it is
+  "Add someone". Adding someone by hand offers their chat export straight
+  away, and an exported chat shows when it was added and how far it goes.
 
 ## Build order
 
@@ -207,7 +210,8 @@ no design, are built in the same style as the screens named. Each step adds to t
    deployment, so whoever scans the code owns it: only accounts listed in
    `DIADI_WHATSAPP_OWNERS` (emails) can start linking or see the code.
    When that's unset, any signed-in account can outside production, and
-   none can in production. Others see one line ("WhatsApp: linked"). Once
+   none can in production. Others see nothing of the link, only "Manage
+   sync" while Diadi keeps chats for them. Once
    the owner clicks Done on the linked card, a linked number shows as one
    "Active" row like `integration_settings`, above "Delete your account". Left
    out for now: `_6`'s "Or manually upload a chat export" (the fallback
@@ -241,10 +245,10 @@ no design, are built in the same style as the screens named. Each step adds to t
    partner page says it was filled in from the chat, with "Looks right" and
    "Edit"; once saved it is theirs and Diadi never guesses again. A guess
    is never handed back to the model as the person's own description, and
-   forgetting the chat removes a guess nobody checked. The talk wizard
+   forgetting the chat removes a guess nobody checked. Setting up a call
    starts with that relationship and the proposed goal filled in, saying
    where each came from; the goal is the one thing here the other person
-   will see, and the wizard says so.
+   will see, and the screen says so.
 6. **Keep it current, and let people take it back.** Ongoing sync through
    the webhook; remove a partner, delete everything imported, retention,
    and the privacy wording on the WhatsApp card, invite page, account page

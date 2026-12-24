@@ -40,3 +40,16 @@ export function unhideKeepInMind(partnerId: string, pointId: string): Promise<vo
     method: "DELETE",
   });
 }
+
+/** "This doesn't look right" on the status or one of its reasons. */
+export function statusNotRight(partnerId: string, itemId: string): Promise<void> {
+  return apiRequest<void>(path(partnerId, `status/${encodeURIComponent(itemId)}/not-right`), {
+    method: "POST",
+  });
+}
+
+export function undoStatusNotRight(partnerId: string, itemId: string): Promise<void> {
+  return apiRequest<void>(path(partnerId, `status/${encodeURIComponent(itemId)}/not-right`), {
+    method: "DELETE",
+  });
+}

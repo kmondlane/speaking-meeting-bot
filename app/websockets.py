@@ -7,7 +7,8 @@ from datetime import datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.diadi_websockets import handle_pipecat_message
+from app.diadi_websockets import handle_pipecat_message, handle_speaker_state
+from core.recording_notice import handle_meeting_people
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS, PIPECAT_PROCESSES, registry
 from core.lifecycle import track_bot_process
 from core.process import start_pipecat_process
@@ -171,6 +172,7 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
     """Handle WebSocket connections from clients."""
     await registry.connect(websocket, client_id)
     logger.info(f"Client {client_id} connected")
+    internal_client_id = client_id
 
     try:
         # Get meeting details from our in-memory storage
@@ -275,6 +277,10 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
                 _update_floor_from_speaker_state(
                     meeting_url, text_data, internal_client_id
                 )
+                # Diadi: tell anyone who joins late that it is recorded.
+                handle_meeting_people(text_data, internal_client_id, persona_name)
+                # Diadi: talk balance (app/diadi_websockets.py).
+                handle_speaker_state(text_data, internal_client_id, persona_name)
     except WebSocketDisconnect:
         logger.info(f"WebSocket disconnected for client {client_id}")
     except Exception as e:
@@ -291,6 +297,12 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
         # Only close THIS socket instance here. The pipeline, MEETING_DETAILS,
         # and process are torn down solely on explicit removal (DELETE /bots ->
         # leave_bot) or the bot.completed webhook.
+        try:
+            # No more speaker updates on this socket: nobody counts as talking.
+            if internal_client_id:
+                handle_speaker_state("[]", internal_client_id, None)
+        except Exception as e:
+            logger.warning(f"Could not close talk time for {client_id}: {e}")
         try:
             await registry.disconnect(client_id)
             logger.info(f"Client {client_id} socket closed (bot state preserved for reconnect)")

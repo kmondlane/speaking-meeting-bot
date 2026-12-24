@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleHelp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { NoteNotRight, SetAsideReason, UncountReason } from "./not-right";
 import type {
   HealthQuote,
   HealthReason,
@@ -74,17 +75,24 @@ function quoteDay(iso: string): string {
 }
 
 /** Why things stand as they do, one plain sentence per sign. With `quotes`,
- * each sentence shows the messages it rests on, so it can be checked. */
+ * each sentence shows the messages it rests on, so it can be checked. With
+ * `partnerId` (your own page for someone, never where Diadi gives no status)
+ * each can be marked as not looking right. */
 export function HealthReasons({
   reasons,
   quotes,
   name,
+  partnerId,
+  setAside = [],
 }: {
   reasons: HealthReason[];
   quotes?: Record<string, HealthQuote>;
   name?: string;
+  partnerId?: string;
+  setAside?: { id: string; message: string }[];
 }) {
-  if (reasons.length === 0) return null;
+  const away = partnerId ? setAside : [];
+  if (reasons.length === 0 && away.length === 0) return null;
   return (
     <ul className="space-y-3">
       {reasons.map((reason) => {
@@ -94,7 +102,7 @@ export function HealthReasons({
           .slice(0, 2);
         return (
           <li
-            key={`${reason.signal}-${reason.message}`}
+            key={reason.id || `${reason.signal}-${reason.message}`}
             className={cn("border-l-2 pl-3 text-sm", TONE_STYLES[reason.tone])}
           >
             {reason.message}
@@ -107,9 +115,38 @@ export function HealthReasons({
                 <q>{quote.text}</q>
               </span>
             ))}
+            {partnerId &&
+              reason.id &&
+              (reason.counts ? (
+                <UncountReason partnerId={partnerId} itemId={reason.id} about={reason.message} />
+              ) : (
+                <NoteNotRight
+                  partnerId={partnerId}
+                  itemId={reason.id}
+                  noted={Boolean(reason.noted)}
+                  about={reason.message}
+                />
+              ))}
           </li>
         );
       })}
+      {partnerId &&
+        away.map((item) => (
+          <SetAsideReason
+            key={item.id}
+            partnerId={partnerId}
+            itemId={item.id}
+            message={item.message}
+          />
+        ))}
     </ul>
+  );
+}
+
+/** Whether there is a status here the person can say doesn't look right:
+ * their own, and never where Diadi gives none. */
+export function canDispute(health: RelationshipHealth): boolean {
+  return (
+    Boolean(health.private) && health.status !== "not_shown" && health.status !== "too_early"
   );
 }

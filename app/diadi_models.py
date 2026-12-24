@@ -6,7 +6,13 @@ from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 
 # =============================================================================
@@ -67,6 +73,28 @@ class InterventionModality(str, Enum):
 # =============================================================================
 
 
+class RecordingChoice(BaseModel):
+    """What is recorded and kept for a call (core/recording_choice.py)."""
+
+    keep: Literal["transcript", "sound", "picture"] = Field(
+        default="transcript",
+        description="'transcript' alone, or the transcript with the sound, or with "
+        "the picture and sound",
+    )
+    days: Optional[Literal[7, 30, 90]] = Field(
+        default=30, description="Days it is kept; null means until you delete it"
+    )
+
+
+class RecordingTerms(BaseModel):
+    """A call's recording choice in words, for what people read and agree to."""
+
+    key: str = Field(..., description="Sent back with an agreement")
+    title: str
+    facts: List[str]
+    link_line: str
+
+
 class Participant(BaseModel):
     """A participant in a Diadi talk."""
 
@@ -79,6 +107,45 @@ class Participant(BaseModel):
         default=False,
         description="Whether the participant has consented to AI facilitation",
     )
+    recording_agreed_at: Optional[str] = Field(
+        None,
+        description=(
+            "When they agreed that the call is recorded and transcribed (ISO8601). "
+            "A call can't start until both have"
+        ),
+    )
+    recording_agreed_to: Optional[str] = Field(
+        None,
+        description="The recording choice and wording version they agreed to; "
+        "none on calls set up without a choice",
+    )
+
+
+class FacilitatorActivity(str, Enum):
+    """How active the facilitator is in a call."""
+
+    LEAD = "lead"  # opens the call, asks each person, keeps turns fair
+    BACKGROUND = "background"  # speaks little: hostile, tense, one-sided or a long pause
+
+
+class CallKind(str, Enum):
+    """What the call is for: how Diadi opens it and the guide it answers by.
+    Safety and hostile remarks are handled the same in every kind."""
+
+    CATCH_UP = "catch_up"
+    DECIDE = "decide"
+    DISAGREEMENT = "disagreement"
+
+
+class FacilitatorVoice(str, Enum):
+    """Voices to choose from (config/cartesia_voices.py CHOICES)."""
+
+    JACQUELINE = "jacqueline"
+    ALFIE = "alfie"
+    MARVIN = "marvin"
+    RONAN = "ronan"
+    AILSA = "ailsa"
+    SAIRA = "saira"
 
 
 class FacilitatorConfig(BaseModel):
@@ -87,6 +154,26 @@ class FacilitatorConfig(BaseModel):
     persona: FacilitatorPersona = Field(
         default=FacilitatorPersona.NEUTRAL_MEDIATOR,
         description="The facilitator persona to use",
+    )
+    kind: CallKind = Field(
+        default=CallKind.DISAGREEMENT,
+        description=(
+            "What the call is for: 'catch_up', 'decide' or 'disagreement'. It sets "
+            "the opening and the guide the facilitator answers by"
+        ),
+    )
+    activity: FacilitatorActivity = Field(
+        default=FacilitatorActivity.LEAD,
+        description=(
+            "How active the facilitator is: 'lead' opens the call, asks each "
+            "person in turn and keeps turns fair; "
+            "'background' speaks only when things get hostile, tense or one-sided, "
+            "or now and then after a long pause"
+        ),
+    )
+    voice: Optional[FacilitatorVoice] = Field(
+        default=None,
+        description="The voice it speaks with; none means the persona's own",
     )
     interrupt_authority: bool = Field(
         default=True,
@@ -98,7 +185,10 @@ class FacilitatorConfig(BaseModel):
     )
     silence_detection: bool = Field(
         default=False,
-        description="Nudges the room after about 15 seconds of silence",
+        description=(
+            "A note on screen after about 15 seconds of silence, and sometimes "
+            "a spoken line after 30"
+        ),
     )
     anonymous_mode: bool = Field(
         default=False,
@@ -149,8 +239,9 @@ class FollowUpMessage(BaseModel):
 
 
 class FollowUp(BaseModel):
-    """An agreement or action item from a talk's summary, followed up between
-    talks. Both people see the same item and the same notes."""
+    """An agreement or action item, from a talk's summary or written down by
+    one of the two, followed up between talks. Both people see the same item
+    and the same notes."""
 
     id: str
     kind: str = Field(
@@ -161,7 +252,18 @@ class FollowUp(BaseModel):
     title: str
     detail: Optional[str] = None
     status: str = Field("open", description="'open', 'done' or 'needs_change'")
+    added_by: Optional[str] = Field(
+        None,
+        description="'creator' or 'invitee' when one of them wrote it down, "
+        "None when it came from the summary",
+    )
     messages: List[FollowUpMessage] = Field(default_factory=list)
+    unheard: bool = Field(
+        False,
+        description="True when it came from a summary written without hearing "
+        "the call and nobody has acted on it, so it isn't counted. Worked out "
+        "when read, never stored",
+    )
 
 
 class TalkRequest(BaseModel):
@@ -240,6 +342,14 @@ class Talk(BaseModel):
         description="When it first started. None until then, and on older talks",
     )
     invite_token: str = Field(..., description="Token for partner invitation link")
+    recording: Optional[RecordingChoice] = Field(
+        None,
+        description="What is recorded and kept; none on calls set up before there "
+        "was a choice",
+    )
+    recording_terms: Optional[RecordingTerms] = Field(
+        None, description="Filled in when the call is read; never stored"
+    )
     bot_id: Optional[str] = Field(
         None, description="MeetingBaas bot ID when talk is active"
     )
@@ -260,7 +370,7 @@ class Talk(BaseModel):
     viewer_role: Optional[str] = Field(
         None,
         description="In a list of your talks: whether you started it ('creator') or "
-        "were invited ('invitee'). Never stored.",
+        "were invited ('invitee'). Also on a call you open. Never stored.",
     )
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
@@ -341,16 +451,26 @@ class InterventionRecord(BaseModel):
     created_at: str = Field(..., description="ISO8601 timestamp")
 
 
+_OLD_STAND_IN = re.compile(r"A \d+-minute facilitated conversation took place ")
+
+
 class TalkSummary(BaseModel):
     """Post-talk summary."""
 
     talk_id: str = Field(..., description="ID of the talk")
-    duration_minutes: int = Field(..., description="Actual talk duration")
-    consensus_summary: str = Field(..., description="AI-generated summary of consensus")
+    duration_minutes: Optional[int] = Field(
+        None, description="How long the call ran, or null if unknown"
+    )
+    consensus_summary: str = Field(
+        ...,
+        description="The summary text. Without a transcript, only known facts",
+    )
     action_items: List[str] = Field(
         default_factory=list, description="List of action items"
     )
-    balance: TalkBalanceMetrics = Field(..., description="Final talk balance metrics")
+    balance: Optional[TalkBalanceMetrics] = Field(
+        None, description="Final talk balance, or null if nothing measured it"
+    )
     intervention_count: int = Field(
         ..., description="Number of interventions during talk"
     )
@@ -360,9 +480,37 @@ class TalkSummary(BaseModel):
     )
     fallback: bool = Field(
         False,
-        description="True when the AI summary failed and this is a stand-in, "
-        "so an empty agreement list means 'unknown', not 'none reached'",
+        description="True when the summary states facts only (no transcript, or "
+        "the AI summary failed), so an empty agreement list means 'unknown', "
+        "not 'none reached'",
     )
+    from_transcript: bool = Field(
+        False, description="True when AI wrote this from the call's transcript"
+    )
+    agreements_unsure: bool = Field(
+        False,
+        description="True when an agreement was dropped or taken out, so an empty "
+        "list means 'unknown', not 'none reached'",
+    )
+    writing: bool = Field(
+        False,
+        description="True while the summary from the transcript is still being "
+        "written. Worked out when read, never stored",
+    )
+
+    @computed_field
+    @property
+    def unheard(self) -> bool:
+        """Written without hearing the call: an older summary that says what was
+        discussed or agreed though nothing that was said was read. Its
+        agreements and action items count for nothing.
+
+        Those are the ones a model wrote from the goal alone (neither facts
+        only nor from a transcript), and the older stand-ins for when the model
+        failed, which opened with a claim about the conversation."""
+        if self.from_transcript:
+            return False
+        return not self.fallback or bool(_OLD_STAND_IN.match(self.consensus_summary))
 
 
 # =============================================================================
@@ -415,6 +563,9 @@ class CreateTalkRequest(BaseModel):
         default=False,
         description="Skip partner consent for testing (creates talk in ready status)",
     )
+    recording: RecordingChoice = Field(
+        default_factory=RecordingChoice, description="What is recorded and kept"
+    )
     from_talk_id: Optional[str] = Field(
         None,
         max_length=64,
@@ -464,6 +615,75 @@ class ConsentRequest(BaseModel):
     invite_token: str = Field(..., description="Invitation token from the invite link")
     invitee_name: str = Field(..., max_length=100, description="Name of the invitee")
     consented: bool = Field(..., description="Whether the invitee consents")
+    recording_agreed: bool = Field(
+        False,
+        description=(
+            "Whether the invitee agrees that the call is recorded and "
+            "transcribed. Needed to accept"
+        ),
+    )
+    agreed_to: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The key of the recording terms they read (recording_terms.key)",
+    )
+    remember: bool = Field(
+        False,
+        description=(
+            "Whether the invitee also chose 'Remember our calls' for this call. "
+            "Optional; false changes nothing"
+        ),
+    )
+
+
+class RecordingAgreementRequest(BaseModel):
+    """You agree that this call is recorded and transcribed."""
+
+    agreed: Literal[True] = Field(..., description="Only true can be recorded")
+    invite_token: Optional[str] = Field(
+        None, description="For the invited partner: their invite token"
+    )
+    agreed_to: Optional[str] = Field(
+        None,
+        max_length=64,
+        description="The key of the recording terms you read (recording_terms.key)",
+    )
+    remember: bool = Field(
+        False,
+        description=(
+            "Whether you also chose 'Remember our calls' for this call. "
+            "Optional; false changes nothing"
+        ),
+    )
+
+
+class TranscriptLine(BaseModel):
+    speaker: str = Field(..., description="The name the meeting showed, if any")
+    text: str
+
+
+class TranscriptResponse(BaseModel):
+    """The transcript Diadi kept of a call, for its two people."""
+
+    status: Literal["not_offered", "waiting", "kept", "deleted", "none"] = Field(
+        ..., description="'not_offered' on calls set up without a recording choice"
+    )
+    lines: List[TranscriptLine] = Field(default_factory=list)
+    delete_on: Optional[str] = Field(
+        None, description="When it is deleted; null means when the call is"
+    )
+
+
+class RecordingOptionsResponse(BaseModel):
+    offered: bool = Field(..., description="Whether a recording choice can be made")
+
+
+class RecordingAgreementResponse(BaseModel):
+    """Who has agreed that the call is recorded and transcribed."""
+
+    talk_id: str
+    role: str = Field(..., description="Your role: 'creator' or 'invitee'")
+    recording_agreed_at: str
 
 
 class ConsentResponse(BaseModel):
@@ -527,6 +747,25 @@ class EndTalkResponse(BaseModel):
     )
 
 
+class DeleteTalkResponse(BaseModel):
+    """What became of a deleted call's recording at MeetingBaas."""
+
+    recording: Literal["deleted", "waiting", "not_found", "not_asked"] = Field(
+        ...,
+        description="'deleted' once MeetingBaas confirms; 'waiting' when it hasn't "
+        "yet and Diadi keeps asking; 'not_found' when it has no such recording, "
+        "which Diadi doesn't take as confirmed; 'not_asked' when this copy of "
+        "Diadi has no record of making it, so it didn't ask",
+    )
+
+
+class RecordingDeletionsResponse(BaseModel):
+    """Recordings of calls you deleted that MeetingBaas hasn't confirmed."""
+
+    waiting: int = Field(..., description="Not deleted yet; Diadi keeps asking")
+    not_found: int = Field(..., description="MeetingBaas can't find these")
+
+
 class TalkListResponse(BaseModel):
     """Response for listing talks."""
 
@@ -571,6 +810,18 @@ class HealthReasonModel(BaseModel):
     cites: List[str] = Field(
         default_factory=list, description="Ids of the messages it rests on, in `quotes`"
     )
+    id: str = Field("", description="Names it for 'This doesn't look right'")
+    counts: bool = Field(
+        False, description="It cites messages, so saying it looks wrong stops it counting"
+    )
+    noted: bool = Field(False, description="You said it doesn't look right; only noted")
+
+
+class HealthSetAside(BaseModel):
+    """A reason you said doesn't look right, which no longer counts."""
+
+    id: str
+    message: str
 
 
 class HealthDrifting(BaseModel):
@@ -615,6 +866,10 @@ class RelationshipHealth(BaseModel):
     quotes: Dict[str, HealthQuote] = Field(
         default_factory=dict, description="The messages reasons cite; one person's page only"
     )
+    set_aside: List[HealthSetAside] = Field(
+        default_factory=list, description="Reasons that no longer count; one person's page only"
+    )
+    status_noted: bool = Field(False, description="You said the status doesn't look right")
     trend: str = Field(
         ..., description="'improving', 'stable', 'declining' or 'not_enough_data'"
     )
@@ -775,6 +1030,13 @@ class PartnerRememberResponse(BaseModel):
     talks_updated: int
 
 
+class FollowUpAddRequest(BaseModel):
+    """Write down something the two of you agreed."""
+
+    invite_token: Optional[str] = None
+    title: str = Field(..., max_length=200)
+
+
 class FollowUpPostRequest(BaseModel):
     """A note and/or a status change on a follow-up."""
 
@@ -814,6 +1076,7 @@ class TalkRequestListResponse(BaseModel):
 
 class FollowUpListResponse(BaseModel):
     talk_id: str
+    words_kept: bool = Field(False, description="Diadi keeps this call's transcript")
     ready: bool = Field(
         ..., description="False until the summary's agreements have been read in"
     )
@@ -884,6 +1147,16 @@ class AccountResponse(BaseModel):
     next: Optional[str] = Field(None, description="Where to go after signing in")
     email_changed: bool = Field(
         False, description="This link confirmed a new email address for the account"
+    )
+
+
+class AccountRecordingsResponse(BaseModel):
+    not_asked: int = Field(
+        ...,
+        description=(
+            "Calls you started whose recordings deleting the account won't ask "
+            "MeetingBaas to delete"
+        ),
     )
 
 
@@ -1071,6 +1344,9 @@ class WhatsAppLink(BaseModel):
         description="'off', 'linked', 'scan_qr', 'starting', 'stopped', 'failed' or 'unreachable'",
     )
     can_link: bool = Field(..., description="Whether this account may link a phone")
+    can_export: bool = Field(
+        False, description="Whether chat exports can be added: chat import is on, with a key"
+    )
     phone_ending: Optional[str] = Field(None, description="Last 4 digits, owner only")
     name: Optional[str] = Field(None, description="WhatsApp name, owner only")
 
@@ -1165,6 +1441,7 @@ class ChatHistory(BaseModel):
     oldest_at: Optional[str] = None
     newest_at: Optional[str] = None
     synced_at: Optional[str] = Field(None, description="When it last finished")
+    exported_at: Optional[str] = Field(None, description="When an export was last added")
     latest_text: Optional[str] = Field(
         None, description="The latest kept message, shortened; only you see it"
     )
@@ -1243,7 +1520,10 @@ class ManageSync(BaseModel):
     """Everything kept from WhatsApp for this account, and how."""
 
     enabled: bool = Field(..., description="Bringing chats in is on and has a key")
-    linked: bool = Field(..., description="This Diadi's WhatsApp is linked")
+    can_link: bool = Field(..., description="This account may link the phone")
+    linked: bool = Field(
+        ..., description="This Diadi's WhatsApp is linked, told only if you may link"
+    )
     can_sync: bool = Field(..., description="This account may read the linked phone")
     live: bool = Field(
         False, description="Chats from the linked phone are kept current by themselves"
@@ -1305,6 +1585,31 @@ class Preferences(BaseModel):
     facilitator: Optional[FacilitatorPersona] = None
 
 
+class WeeklyNoteExample(BaseModel):
+    subject: str
+    text: str
+
+
+class WeeklyNote(BaseModel):
+    """The weekly note's switch. `available` is false where this server can't
+    send it, or nobody is signed in."""
+
+    available: bool
+    on: bool
+    time_zone: Optional[str] = None
+    example: WeeklyNoteExample
+
+
+class WeeklyNoteUpdate(BaseModel):
+    on: bool
+    time_zone: str = Field(..., max_length=64)
+
+
+class WeeklyNoteSent(BaseModel):
+    sent: int
+    failed: int
+
+
 # ---------------------------------------------------------------------------
 # Goals: what each of your talks set out to do, and what came of it
 # ---------------------------------------------------------------------------
@@ -1317,6 +1622,7 @@ class GoalStep(BaseModel):
     kind: str
     title: str
     status: str
+    unheard: bool = False
 
 
 class GoalItem(BaseModel):
@@ -1475,6 +1781,7 @@ class ProposalDismiss(BaseModel):
 class AnalysisPoint(BaseModel):
     """One point, with the ids of the messages it comes from."""
 
+    id: Optional[str] = Field(None, description="On the insight: to say it doesn't look right")
     title: Optional[str] = None
     text: Optional[str] = None
     why: Optional[str] = None
@@ -1655,6 +1962,16 @@ class ChatAnalysis(BaseModel):
     status: str
     updating: bool = False
     current: bool = True
+    early: bool = Field(
+        False,
+        description="Too few messages to say anything about the two of you yet: "
+        "insight, focus, summary, next steps, goal and moments are left out",
+    )
+    uncovered: bool = Field(
+        False,
+        description="Most of the chat is in a language Diadi can't check: the same "
+        "are left out as when `early`",
+    )
     analysed_at: Optional[str] = None
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None

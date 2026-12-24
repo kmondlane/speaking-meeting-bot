@@ -1,0 +1,324 @@
+# How Diadi facilitates and referees a call
+
+What the facilitator says in a live call, when, and why. The code is in
+`core/referee.py` (wording and the model's question), `core/intervention_engine.py`
+(when), `scripts/diadi_conduct.py` (the bot's check of each line),
+`core/pause_prompt.py` and `scripts/diadi_pause.py` (what it says into a long
+pause) and `core/talk_store.py` (delivery).
+
+Diadi is a facilitator. It is not a therapist, a mediator with a licence or a
+crisis service, and no line it speaks says otherwise.
+
+On Google Meet and Teams each card also shows on the facilitator's video, and
+people answer it by voice: [diadi-video-cards.md](diadi-video-cards.md).
+
+## The kind of call
+
+Chosen first when setting up a call (`FacilitatorConfig.kind`). It presets how
+active Diadi is and which facilitator it uses; a choice made by hand, or a
+facilitator preferred in Settings, is left alone. It also picks the opening and
+a short guide added to the prompt Diadi answers by when called on
+(`core/referee.py` `KIND_GUIDES` and `opening_lines`). Calls made before kinds,
+and calls made without one, are disagreements.
+
+| | Catching up | Deciding something | Working through a disagreement (default) |
+|---|---|---|---|
+| Defaults | Background, Neutral | Lead, Decision Catalyst | Lead, Neutral |
+| Opening, when it leads | No rules speech; asks each what's been on their mind | One at a time, either can ask for a break; the goal, if one was written; asks each what they are deciding and what matters to them | Ground rules; asks each what they want from the call |
+| Opening, in the background | Greets, says the call is recorded, says how to call on it | The same | The same |
+| Guide when called on | Answer when asked, one curious question, no agenda | What is being decided; each person's options and what matters to them; what is agreed and still open; whether both can live with it; who does what by when. Diadi doesn't choose | None added |
+| Frames | None claimed. That the call is theirs is self-determination [3] | Self-determination [3]; looking behind positions to what matters to each person [11]. The order of the steps is ordinary meeting practice, not from a source | The frames in the table below |
+| The same in every kind | Call-outs and their steps, safety, tension, making room, speaking into a pause, breaks and pausing | | |
+
+A catch-up someone sets to "Lead from the start" still gets no rules speech.
+The other prompts follow how active it is, whatever the kind, so in the
+background "Back to the goal" can still show on screen in a catch-up. The
+opening is not a guided closing: Diadi asks about who does what by when only if
+it is called on.
+
+## The setting
+
+Chosen for each call, under "How active it is" when setting it up
+(`FacilitatorConfig.activity`):
+
+| | Lead from the start (default) | Stay in the background |
+|---|---|---|
+| Greeting | Greets, says the call is recorded, says how the call will go and asks the invited person the opening question (see the kinds above) | Greets, says the call is recorded, says how to call on it |
+| Opening round | After the first answer and a pause, asks the other person, then hands over | None |
+| One-sided talk | Spoken at 65/35 for 3 minutes | On screen at 65/35 for 3 minutes, spoken at 70/30 for 5 |
+| 5 minutes left, drifting from the goal | Spoken | On screen |
+| Hostile remark, safety concern, sustained tension | Spoken | Spoken |
+| A pause longer than 30 seconds (60 after a hard moment) | Spoken, at most every 2 minutes; after 2 that nobody answers it waits until someone talks | Spoken, at most every 5 minutes and not in the first 3; after 1 that nobody answers it waits |
+
+In both, it never answers every turn: it speaks when called by name ("Diadi"),
+or when one of the rules below says so. It speaks into some long pauses, never
+all of them.
+
+## Rules that hold in both settings
+
+- **A hostile remark gets a call-out as soon as that person finishes.** No
+  start-up wait and no cooldown from other prompts.
+- **It never cuts in mid-sentence.** A line is held on the bot until nobody
+  has been speaking for a moment (`FacilitationGate.say(wait=True)`), and is
+  dropped if no pause comes within 45 seconds.
+- **Both people get the same steps.** The steps are counted for the call, not
+  for a person, and the wording is the same whoever spoke.
+- **It does not react to** jokes and teasing both people are in on, quoted or
+  reported speech, swearing aimed at nobody, insults about people who are not
+  in the call, or a heated but fair point.
+- **It does not take over.** Call-outs are two or three sentences. A second
+  flagged line inside 20 seconds is the same outburst. Prompts that are not
+  urgent are spoken at most once every 90 seconds; otherwise they are shown.
+- **Safety first.** A mention of violence, abuse, fear for one's safety or
+  self-harm stops the mediating for the rest of the call.
+
+## The interventions and the frame behind each
+
+| Intervention | When | Spoken / shown | Frame |
+|---|---|---|---|
+| Ground rules at the start | Lead, in a disagreement: in the greeting. Deciding says only one at a time and breaks | Spoken | Mediator practice: behavioural ground rules are agreed early, such as talking one at a time and treating each other with respect [1] |
+| Each person's aim, in turn | Lead: opening round | Spoken, shown | Mediation opens by asking each side for its view of the problem [2]; equal turns are part of impartiality [3] |
+| Call-out (step 1) | First hostile remark | Spoken, shown | Gottman: contempt is mockery, sarcasm, ridicule and name-calling; criticism attacks the person where a complaint is about a specific issue [4]. So the line names what was done, not what the person is. Ground rule "no put-downs" [1] |
+| Ground rules reminder (step 2) | Second hostile remark | Spoken, shown | Ground rules exist to be pointed back to [1]; the line states them, so it holds where none were read out. "Starting with 'I'" is Gottman's antidote to criticism: complain without blame, with a gentle start-up and "I" statements [5] |
+| Reframe (step 3) | Third | Spoken, shown | Reframing keeps the point and changes how it is put [2]. The form is Nonviolent Communication's feelings and needs [6]: "it sounds like you ..." then asking the person to say it in their own words |
+| Break (step 4) | Fourth | Spoken, shown with Pause | Gottman: once someone is flooded, talking on doesn't work; take a break and self-soothe, and the break should last at least twenty minutes [5]. So the line also says it is fine to stop for today. It asks them to say "Diadi, take a break", which stops the call's timer, and says it will wait up to twenty-five minutes |
+| Ending the call (step 5) | Fifth | Spoken, shown, then the call ends | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
+| Safety response | Violence, abuse, fear for safety or self-harm is mentioned | Spoken without any helpline; numbers on each person's own page | Model Standards VI.B: on learning of domestic abuse or violence, take appropriate steps including postponing, withdrawing from or terminating the mediation [3]. Resources: 988 Lifeline [8], National Domestic Violence Hotline [9] |
+| Tension, offer of a pause | Tension stays high for 30 seconds | Spoken, shown | Gottman's four horsemen as cues, and self-soothing as the antidote to flooding [4][5] |
+| Making room | One person has most of the talk time | Shown, then spoken | Impartiality and each person's free choice in the process [3] |
+| Back to the goal | Off the agreed goal for 2 minutes | Lead: spoken. Background: shown | The agenda both people set is theirs to keep or change (self-determination) [3] |
+| Time check | 5, 2 and 1 minutes left | 5: spoken when it leads. Others shown | Process ground rules [1] |
+| A quiet moment | 15 seconds of silence, if switched on | Shown | None claimed; a plain prompt |
+| Speaking into a pause | More than 30 seconds in which nobody, Diadi included, has spoken, if Silence Detection is on | Spoken, with a general line shown | Saying back what was heard and checking it, as in reframing [2]; asking the quieter person is about equal turns [3]. The 30 and 60 seconds are product choices, not from a source |
+
+Emotionally focused work shapes the wording more than any single line: EFT
+treats the pattern between two people as the problem, not either person [10].
+That is why the ending line says it is "about how this call has gone, not
+about who either of you is", and why no line labels a person.
+
+### What this does not do
+
+- The twenty-minute break is Gottman's guidance for couples; Diadi cannot hold
+  anyone to it. It asks for a break, waits for up to twenty-five minutes and
+  offers to stop. The call's timer stops only once someone says "Diadi, take a
+  break"; otherwise the call still ends when its time is up.
+- A repair attempt, "any statement or action ... that prevents negativity from
+  escalating out of control" [7], is not yet recognised, so
+  the facilitator can't yet protect one from its own prompts. The engine has a
+  `repair_in_progress` blocker with nothing setting it.
+- The safety response is the same for every kind of concern. Speaking about
+  abuse in front of the person accused can itself be a risk. Family mediators
+  screen each person alone first; Diadi only asks each person privately whether
+  they feel free to speak, saves no answer and acts on none.
+- The model's reading of tone is fallible. See the test results below.
+
+### The safety wording
+
+**Not yet checked by a safeguarding expert. Have it checked before strangers
+use Diadi.** This covers the spoken lines, the video card, the lines on each
+page and the private question before a call.
+
+- Spoken lines (`core/referee.py`: `SAFETY_LINE`, and `SAFETY_LINE_SHORT` when
+  Diadi stays in the background): Diadi stops, it is okay to end the call, and
+  in immediate danger call the local emergency number. No helpline is ever
+  spoken, and nothing says who or what set it off.
+- The facilitator's video, which both see: the emergency number only.
+- Each person's own page (`web/src/lib/safety.ts`): the local emergency number
+  or crisis line first, then two US numbers labelled as US. The same lines are
+  folded under "If you don't feel safe" on the live page and on every call's
+  recap, so showing them says nothing about a call.
+- The facilitator personas are told never to say a helpline aloud. This has not
+  been tested against the model.
+- No country is stored, so there are no numbers by country.
+
+## How a remark is judged
+
+Each finished line goes to the talk's own language model with up to five lines
+before it, the speakers shown as A and B so no name is sent
+(`core/referee.py` `PROMPT`). The model answers `insult`, `contempt`, `threat`,
+`safety`, `tease` or `none`, and must quote the words that make it so; a flag
+whose quoted words are not in the judged line is dropped. `tease` and `none`
+do nothing.
+
+The server receives only the kind and, when it is safe to, the speaker's name
+in the meeting (see "When Diadi uses a name"). The
+words stay on the bot for about 90 seconds and are never logged. The phrase
+used in a reframe also stays on the bot, which drops it into the line the
+server sends.
+
+If the model can't be asked, only plain name-calling ("you're such an idiot")
+is caught, by a narrow pattern that skips reported speech.
+
+## When Diadi uses a name
+
+The meeting's name for the speaker is read when the finished line arrives, so
+while the other person is already answering it is theirs. The bot therefore
+also learns which of the transcriber's voice labels goes with which name
+(`core/speaker_match.py`), and names a line, in a call-out or a line into a
+pause, only when the two agree:
+
+- a line teaches only if it has 4 words or more, lasts 3 seconds or more, one
+  voice said 80% of it and the meeting showed nobody else over that time;
+- a voice has a name after 3 such lines, 75% of them alike, and once the other
+  voice has a different one.
+
+So the first call-outs of a call are often nameless, and one made while the
+other person is answering is too. With no voice labels (Flux, used when
+`STT_SPECULATIVE_TURNS` is on) nobody is ever named. Requests said to Diadi and
+the "Name: text" the model sees still use the meeting's name as it arrives. None
+of this has been checked in a real call.
+
+## Speaking into a long pause
+
+After 30 seconds with nobody talking (`InterventionEngine.PAUSE_BEFORE_SPEAKING`,
+the one place that sets it), Diadi may say one short thing: say back what it
+heard, ask an open question, or ask the quieter person for their view. It waits
+60 seconds instead after a line the referee flagged, or after one person has
+talked for 45 seconds or more.
+
+**When.** The server decides (`InterventionEngine.pause_tick`), counting from
+the end of the last thing anyone said, Diadi included. It stays quiet:
+
+- before the greeting is over and before either person has spoken;
+- while the talk is paused, after a safety concern, and once it is ending the
+  call;
+- after it has suggested a break, until the two have talked for 30 seconds
+  again;
+- when it spoke into a pause too recently, or nobody answered (the table at
+  the top); two seconds of talk count as an answer;
+- when Silence Detection is off in the call's setup. Setting up a call switches it on;
+  a call made through the API without it has it off.
+
+"Interrupt Authority" doesn't affect it, because nobody is speaking.
+
+**What.** The bot decides, because only the bot has the words. It asks the
+talk's language model with the call's goal and up to 20 lines from the last
+4 minutes, including Diadi's own, the speakers shown as A and B. The bot puts
+the names in afterwards, or "Person A" and "Person B" when "Don't use our names" is on. Names
+people say aloud are part of their words, so the model does see those. When
+the meeting didn't say who spoke, nobody is named.
+
+The model can also choose to stay quiet, for example when they have said
+goodbye. If the last line asks for time ("give me a second", "let me think",
+"I'm trying to work out where to start"),
+the bot stays quiet without asking the model. A line that repeats an earlier
+one, is too long or gets a name wrong in form is refused and asked for once
+more; after that, or if the model can't be asked, one of two general lines is
+used, each once per call.
+
+**Giving way.** If anyone starts talking before the line is ready it is
+dropped. If someone talks over it for 0.4 seconds it stops; a cough doesn't
+stop it.
+
+The server learns only whether it spoke, the kind of line and whether the model
+wrote it. The words are not logged by this code or sent to the server.
+
+**Leaving an empty call.** The bot's own pipeline leaves after about 5 minutes
+without speech, but its own voice counts as speech. A line into a pause starts
+those 5 minutes again, so an abandoned call lasts a few minutes longer: up to
+two lines when it leads, one in the background.
+
+**A break.** While paused, or after it has asked for a break and until the two
+have talked for 30 seconds, the bot waits 25 minutes of silence instead
+(`BREAK_WAIT_SECS` in `core/referee.py`, the one place that sets it). MeetingBaas
+is given the same 25 minutes as its silence timeout for every Diadi call (its
+default is 10, its limit 30, Meet and Teams only). So a call everyone leaves
+while it is paused or on a break also takes up to 25 minutes to end. Resuming
+starts the usual 5 minutes again, even from the page's button, which makes no
+sound.
+
+## Testing
+
+Unit tests, no model: `pytest tests/test_referee.py tests/test_pause_prompt.py`.
+
+Scripted two-person calls with the real model. All eleven scenarios are about
+80 model calls, roughly 4 US cents on gpt-5.4-mini at $0.75 and $4.50 per
+million input and output tokens:
+
+```bash
+OPENAI_API_KEY=... python scripts/diadi_referee_eval.py --show
+python scripts/diadi_referee_eval.py sarcasm --input-price 0.75 --output-price 4.50
+```
+
+It reports missed call-outs, false alarms and the time from the end of the
+remark to the facilitator's line being ready. That time is the model's answer;
+the voice's own start-up comes on top and is not measured there.
+
+The same for long pauses, 23 scripted calls in both settings:
+
+```bash
+OPENAI_API_KEY=... python scripts/diadi_pause_eval.py --show --runs 3
+```
+
+It checks when Diadi spoke, and each line for length, names, "he" or "she" and
+words it shouldn't use. Read the lines too; a check can't tell a good question
+from a poor one. Results on 22 December 2026 with gpt-5.4-mini, three runs of
+each call, 126 model calls:
+
+- It spoke the right number of times in every call but one, and stayed quiet
+  in every break, safety, goodbye and "give me a second" call. A line was ready
+  in 0.8 seconds (median), 3.1 at most, before the voice's own start-up.
+- It doesn't take a hint. After "I'm trying to work out where to start" it
+  spoke every time, usually to ask where they would like to start. Those words
+  are now matched in code, so it stays quiet after them without asking the model; the eval hasn't been run since.
+- It sometimes gives a thing to the wrong person: "Ana's brother" for Ben's
+  brother in two of six runs of one call.
+- The other two flags were a general line used once, and "her" said of
+  somebody's mother, which is fine.
+
+The calls whose names start with `unseen_` were not used to adjust the wording.
+Keep it that way: if you change the wording because of one, rename it and write
+a new one.
+
+In a real call (staging, never production while testing):
+
+1. Start a disagreement call with "Lead from the start". After the greeting it should set
+   the ground rules and ask the invited person what they want from the call;
+   after they answer and pause, it asks the other person, then hands over.
+2. Say something friendly and teasing ("you'd burn the salad"), quote someone
+   ("my sister called us both idiots"), and swear at the situation. It should
+   stay quiet.
+3. Call the other person a name. Within a second or two of finishing, it
+   should say what was done, that the other person deserves respect, and ask
+   you to try again.
+4. Do it again, a minute apart each time: ground rules, a reframe, a break,
+   then it ends the call about 20 seconds after saying so.
+5. Start another call with "Stay in the background". No opening round; step 3
+   still happens in the first minute.
+6. Say "Diadi, we're ready" after a break: it welcomes you back. The other
+   things to say are in [diadi-video-cards.md](diadi-video-cards.md).
+7. Talk about something for a minute, then both stop. After about 30 seconds it
+   should say one short thing about what you said. Start talking over it: it
+   should stop. Say "give me a second" and go quiet: it should wait.
+
+## Sources
+
+1. Michelle Maiese, "Ground Rules", Beyond Intractability, 2004.
+   https://www.beyondintractability.org/essay/ground-rules
+2. Beyond Intractability's essays on reframing: "Joint Reframing",
+   https://www.beyondintractability.org/essay/joint-reframing, and "Frames,
+   Framing and Reframing", https://www.beyondintractability.org/essay/framing
+3. American Arbitration Association, American Bar Association and Association
+   for Conflict Resolution, Model Standards of Conduct for Mediators, 2005
+   (Standards I, II and VI).
+   https://www.nywd.uscourts.gov/sites/nywd/files/Model%20Standards%20Of%20Conduct%20For%20Mediators.pdf
+4. The Gottman Institute, "The Four Horsemen: Criticism, Contempt,
+   Defensiveness, and Stonewalling".
+   https://www.gottman.com/blog/the-four-horsemen-recognizing-criticism-contempt-defensiveness-and-stonewalling/
+5. The Gottman Institute, "The Four Horsemen: The Antidotes".
+   https://www.gottman.com/blog/the-four-horsemen-the-antidotes/
+6. Marshall Rosenberg's four-part Nonviolent Communication process
+   (observations, feelings, needs, requests), PuddleDancer Press.
+   https://www.nonviolentcommunication.com/learn-nonviolent-communication/4-part-nvc/
+7. The Gottman Institute, "R is for Repair".
+   https://www.gottman.com/blog/r-is-for-repair/
+8. 988 Suicide & Crisis Lifeline (US). https://988lifeline.org/
+9. National Domestic Violence Hotline (US). https://www.thehotline.org/
+10. International Centre for Excellence in Emotionally Focused Therapy, "What
+    is EFT?". https://iceeft.com/what-is-eft/
+11. Roger Fisher, William Ury and Bruce Patton, "Getting to Yes: Negotiating
+    Agreement Without Giving In", Penguin ("focus on interests, not positions").
+
+The Gottman pages are the institute's own summaries of its research, not the
+peer-reviewed papers. Nothing here quotes a number from them except the
+twenty-minute break, which the institute gives as guidance.

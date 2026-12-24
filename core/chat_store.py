@@ -166,13 +166,55 @@ async def messages_for(partner_id: str) -> list[dict[str, Any]]:
         "WHERE partner_id = ? ORDER BY sent_at",
         (partner_id,),
     )
+    rows = await cursor.fetchall()
+    # A long chat takes a while to open: not on the server's event loop.
+    return await asyncio.to_thread(_opened, fernet, rows)
+
+
+async def newest_messages(partner_id: str, limit: int) -> list[dict[str, Any]]:
+    """The last `limit` of messages_for, fetching and opening only those.
+
+    Rows are taken a whole minute at a time, newest first: copies of one
+    message are only looked for within a minute."""
+    fernet = _fernet()
+    if fernet is None:
+        return []
+    db = database.get_db()
+    found: list[dict[str, Any]] = []
+    before = "\uffff"  # later than any time
+    while before and len(found) < limit:
+        # More than are missing once some turned out to be copies, so that a
+        # chat with many of them isn't taken a minute at a time.
+        take = max(limit - len(found), limit // 8)
+        cursor = await db.execute(
+            "SELECT substr(sent_at, 1, 16) FROM chat_messages "
+            "WHERE partner_id = ? AND sent_at < ? "
+            "ORDER BY sent_at DESC LIMIT 1 OFFSET ?",
+            (partner_id, before, take - 1),
+        )
+        row = await cursor.fetchone()
+        since = row[0] if row else ""
+        cursor = await db.execute(
+            "SELECT message_id, from_me, sent_at, body, media FROM chat_messages "
+            "WHERE partner_id = ? AND sent_at >= ? AND sent_at < ? ORDER BY sent_at",
+            (partner_id, since, before),
+        )
+        rows = await cursor.fetchall()
+        found = await asyncio.to_thread(_opened, fernet, rows) + found
+        before = since
+    return found[-limit:]
+
+
+def _opened(fernet: Any, rows: Any) -> list[dict[str, Any]]:
+    """Rows of chat_messages, oldest first, as messages, each once. Touches no
+    database, so it can run in a thread."""
     # The same message can arrive from the linked phone and from an export
     # (ids starting "x_"), which may name a file differently or not at all.
     # Per minute, side and words, keep as many as the source with more has: "ok"
     # sent twice stays two, but the phone's copy and the export's copy of one
     # message are one.
     groups: dict[tuple, dict[bool, list]] = {}
-    for message_id, from_me, sent_at, body, media in await cursor.fetchall():
+    for message_id, from_me, sent_at, body, media in rows:
         try:
             text = fernet.decrypt(bytes(body)).decode()
         except Exception:
@@ -213,7 +255,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
     db = database.get_db()
     marks = ",".join("?" for _ in partner_ids)
     cursor = await db.execute(
-        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at, detailed "
+        f"SELECT partner_id, status, messages, oldest_at, newest_at, error, started_at, finished_at, detailed, exported_at "
         f"FROM chat_imports WHERE partner_id IN ({marks})",
         partner_ids,
     )
@@ -227,6 +269,7 @@ async def get_imports(partner_ids: list[str]) -> list[dict[str, Any]]:
         "started_at",
         "finished_at",
         "detailed",
+        "exported_at",
     )
     return [dict(zip(names, row)) for row in await cursor.fetchall()]
 
@@ -408,6 +451,11 @@ async def summarise(partner_id: str, **extra: Any) -> dict[str, Any]:
     )
     await _set_import(partner_id, **fields)
     return fields
+
+
+async def mark_exported(partner_id: str) -> None:
+    """Note that an export was just added."""
+    await _set_import(partner_id, exported_at=_now())
 
 
 async def start_import(partner_id: str, chat_id: str) -> None:

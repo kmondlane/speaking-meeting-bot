@@ -5,6 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { RELATIONSHIP_TAGS } from "./relationship";
+import { useRingBreeze } from "./ring-breeze";
 import { spot, statusMark, wreath, type Shape } from "./wreath";
 
 const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
@@ -16,6 +17,12 @@ export const STATUS_WORDS: Record<HealthStatus, string> = {
   too_early: "Too early to tell",
   not_shown: "No status",
 };
+
+/** The status to group someone under. A chat Diadi can't check comes as
+ * "too early" but says "No status", and isn't early days. */
+function statusOf({ health }: PartnerSummary): HealthStatus {
+  return health.label === STATUS_WORDS.not_shown ? "not_shown" : health.status;
+}
 
 /** People with no relationship type yet, or only one in your own words. */
 export const EVERYONE_ELSE = "Everyone else";
@@ -59,7 +66,7 @@ export interface PeopleFilter {
 export function matches(partner: PartnerSummary, { circle, status }: PeopleFilter): boolean {
   return (
     (!circle || circlesOf(partner).includes(circle)) &&
-    (!status || partner.health.status === status)
+    (!status || statusOf(partner) === status)
   );
 }
 
@@ -87,11 +94,11 @@ export function listTitle(
 function mixOf(people: PartnerSummary[]): string[] {
   if (people.length === 0) return ["No one yet"];
   const only = people.length === 1 ? people[0] : undefined;
-  if (only) return [STATUS_WORDS[only.health.status]];
+  if (only) return [STATUS_WORDS[statusOf(only)]];
   // Someone with no status is counted too, so a circle is never left blank.
   return [...STATUSES, "not_shown" as const].map((status) => ({
     status,
-    count: people.filter((p) => p.health.status === status).length,
+    count: people.filter((p) => statusOf(p) === status).length,
   }))
     .filter(({ count }) => count > 0)
     .map(({ status, count }) => `${count} ${STATUS_WORDS[status].toLowerCase()}`);
@@ -123,7 +130,7 @@ function naming(people: PartnerSummary[]): string {
 
 /** Who to look at first: "Dev is strained. Ben needs care." */
 function headline(partners: PartnerSummary[]): string[] {
-  const having = (status: HealthStatus) => partners.filter((p) => p.health.status === status);
+  const having = (status: HealthStatus) => partners.filter((p) => statusOf(p) === status);
   const strained = having("strained");
   const care = having("needs_care");
   const flourishing = having("flourishing");
@@ -225,7 +232,8 @@ const Wreath = React.memo(function Wreath({
       <svg
         viewBox="0 0 200 200"
         aria-hidden="true"
-        className="absolute inset-0 h-full w-full overflow-visible"
+        data-ring=""
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
       >
         {people.length > 0 ? (
           <circle cx="100" cy="100" r="72" fill="#F8F6F2" />
@@ -235,11 +243,23 @@ const Wreath = React.memo(function Wreath({
         {sprigs.map((sprig, i) => (
           <g
             key={people[i]!.id}
+            data-sprig=""
             className="transition-opacity duration-200 motion-reduce:transition-none"
             opacity={found(people[i]!) ? 1 : 0.2}
           >
-            <path d={sprig.shadow} transform="translate(0.8 1.8)" fill="#1C2A22" opacity="0.16" />
-            <Paths shapes={sprig.shapes} />
+            {/* One shadow in all: where two leaves overlap it's no darker. */}
+            <g transform="translate(0.8 1.8)" fill="#1C2A22" opacity="0.16">
+              <path d={sprig.twig.d} />
+              {sprig.parts.map((part, j) => (
+                <path key={j} data-shade="" d={part.shadow} />
+              ))}
+            </g>
+            <Paths shapes={[sprig.twig]} />
+            {sprig.parts.map(({ at, heading, shapes }, j) => (
+              <g key={j} data-leaf={[...at, ...(heading === null ? [] : [heading])].join(" ")}>
+                <Paths shapes={shapes} />
+              </g>
+            ))}
           </g>
         ))}
       </svg>
@@ -290,11 +310,16 @@ export function PeopleHealth({
     if (gone) onFilter({ ...filter, circle: null });
   }, [gone, filter, onFilter]);
   const found = React.useCallback(
-    (partner: PartnerSummary) => !status || partner.health.status === status,
+    (partner: PartnerSummary) => !status || statusOf(partner) === status,
     [status],
   );
   const inScope = open ? open.people : partners;
-  const early = partners.every((p) => p.health.status === "too_early");
+  const early = partners.every((p) => statusOf(p) === "too_early");
+
+  // The leaves bend as the cursor or a finger goes through a circle, as on
+  // Home. The buttons they're in stay put, so a click lands where it was aimed.
+  const section = React.useRef<HTMLElement>(null);
+  const breeze = useRingBreeze(section, [circles, circle, status]);
 
   // On a phone the circle you tapped gives way to the open one, so focus
   // follows: to the way back, and then to the circle you came from.
@@ -311,6 +336,7 @@ export function PeopleHealth({
 
   return (
     <section
+      ref={section}
       aria-labelledby="people-health-title"
       data-testid="people-health"
       className="overflow-hidden rounded-[24px] border border-[#CBD7C3] bg-[var(--wreath-paper)] shadow-card"
@@ -355,7 +381,7 @@ export function PeopleHealth({
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             All circles
           </button>
-          <div className="mx-auto mb-7 mt-5 w-56 duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
+          <div className="mx-auto mb-7 mt-5 w-56 [touch-action:pan-y_pinch-zoom] duration-200 animate-in fade-in zoom-in-90 motion-reduce:animate-none">
             <Wreath people={open.people} found={found} initials big>
               <span className="flex flex-col items-center font-serif text-2xl font-semibold leading-tight">
                 <Name>{open.label}</Name>
@@ -374,7 +400,7 @@ export function PeopleHealth({
       <ul
         aria-label="Circles"
         className={cn(
-          "flex-wrap justify-center gap-y-3 px-2 pt-5 lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
+          "flex-wrap justify-center gap-y-3 px-2 pt-5 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
           open ? "hidden" : "flex",
         )}
       >
@@ -421,6 +447,9 @@ export function PeopleHealth({
                 aria-pressed={on}
                 aria-label={`${label}: ${mixOf(people).join(", ").toLowerCase()}`}
                 onClick={() => move(on ? null : name)}
+                onFocus={(event) => {
+                  if (event.target.matches(":focus-visible")) breeze.stir(event.target);
+                }}
                 className={cn(
                   "flex h-full w-full flex-col rounded-[20px] pb-2 transition-colors duration-200 hover:bg-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   on && "bg-white/60 hover:bg-white/60",

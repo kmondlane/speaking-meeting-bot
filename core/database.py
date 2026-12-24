@@ -68,6 +68,21 @@ async def init_db() -> None:
                 updated_at TEXT NOT NULL
             );
 
+            -- The weekly note (core/weekly_note.py): who turned it on, and the
+            -- last week taken for them.
+            CREATE TABLE IF NOT EXISTS weekly_notes (
+                account_id TEXT PRIMARY KEY,
+                enabled INTEGER NOT NULL,
+                time_zone TEXT NOT NULL,
+                week TEXT
+            );
+
+            -- The stop links sent in those notes, by their hash.
+            CREATE TABLE IF NOT EXISTS weekly_note_stops (
+                token_hash TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS sign_in_tokens (
                 token_hash TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
@@ -269,6 +284,46 @@ async def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            -- Recordings of deleted calls that MeetingBaas hasn't confirmed
+            -- deleting (core/recording_deletion.py). Nothing about the call.
+            CREATE TABLE IF NOT EXISTS recording_deletions (
+                bot_id TEXT PRIMARY KEY,
+                session_id TEXT,
+                account_id TEXT,
+                asked_at TEXT NOT NULL,
+                next_try_at TEXT NOT NULL,
+                tries INTEGER NOT NULL DEFAULT 0,
+                outcome TEXT NOT NULL DEFAULT 'waiting',
+                made_by TEXT
+            );
+
+            -- Which deployment made each call's bot: only that one may ask for
+            -- its recording to be deleted (core/recording_deletion.py).
+            CREATE TABLE IF NOT EXISTS bots_made (
+                bot_id TEXT PRIMARY KEY,
+                made_by TEXT NOT NULL
+            );
+
+            -- A call's recording choice at work (core/kept_transcripts.py):
+            -- one row per bot sent to a call that has one. The transcript is
+            -- encrypted with the chat key.
+            CREATE TABLE IF NOT EXISTS call_recordings (
+                bot_id TEXT PRIMARY KEY,
+                talk_id TEXT,
+                made_by TEXT NOT NULL,
+                keep TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT,
+                next_try_at TEXT,
+                transcript BLOB,
+                copied_at TEXT,
+                asked_at TEXT,
+                tries INTEGER NOT NULL DEFAULT 0,
+                nothing_tries INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_call_recordings_talk
+                ON call_recordings(talk_id);
+
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_partner
                 ON whatsapp_pairs(partner_id);
             CREATE INDEX IF NOT EXISTS idx_whatsapp_pairs_group
@@ -286,12 +341,28 @@ async def init_db() -> None:
         columns = {row[1] for row in await cursor.fetchall()}
         if "account_id" not in columns:
             await _db.execute("ALTER TABLE user_sessions ADD COLUMN account_id TEXT")
+        # Where the summary from the transcript stands (core/call_summary.py).
+        cursor = await _db.execute("PRAGMA table_info(call_recordings)")
+        columns = {row[1] for row in await cursor.fetchall()}
+        for column in (
+            "summary TEXT",
+            "summary_since TEXT",
+            "summary_at TEXT",
+            "summary_tries INTEGER NOT NULL DEFAULT 0",
+            "safety INTEGER NOT NULL DEFAULT 0",
+        ):
+            if column.split()[0] not in columns:
+                await _db.execute(f"ALTER TABLE call_recordings ADD COLUMN {column}")
         # Links made before they were tied to the browser that asked for them.
         cursor = await _db.execute("PRAGMA table_info(sign_in_tokens)")
         columns = {row[1] for row in await cursor.fetchall()}
         if "requested_by_session" not in columns:
             await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
         await _give_private_prep_an_author(_db)
+        # Recordings waiting since before the deployment was written down.
+        cursor = await _db.execute("PRAGMA table_info(recording_deletions)")
+        if "made_by" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE recording_deletions ADD COLUMN made_by TEXT")
         # Who filled in a partner's relationship: 'you', or 'diadi' when it
         # is Diadi's guess from the chat, waiting for the person to check it.
         cursor = await _db.execute("PRAGMA table_info(partners)")
@@ -316,6 +387,16 @@ async def init_db() -> None:
         if "detailed" not in {row[1] for row in await cursor.fetchall()}:
             await _db.execute(
                 "ALTER TABLE chat_imports ADD COLUMN detailed INTEGER NOT NULL DEFAULT 0"
+            )
+        # When an export was last added. finished_at moves for other things
+        # too, such as leaving a word out; for a chat that only ever came from
+        # an export it is the best there is to start from.
+        cursor = await _db.execute("PRAGMA table_info(chat_imports)")
+        if "exported_at" not in {row[1] for row in await cursor.fetchall()}:
+            await _db.execute("ALTER TABLE chat_imports ADD COLUMN exported_at TEXT")
+            await _db.execute(
+                "UPDATE chat_imports SET exported_at = finished_at WHERE partner_id IN "
+                "(SELECT id FROM partners WHERE whatsapp_chat_id IS NULL)"
             )
         await _keep_people_from_talks(_db)
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
@@ -598,7 +679,15 @@ async def delete_account(account_id: str) -> None:
     await db.execute(
         "UPDATE user_sessions SET account_id = NULL WHERE account_id = ?", (account_id,)
     )
+    # Recordings they already asked to delete are still deleted, for nobody.
+    await db.execute(
+        "UPDATE recording_deletions SET account_id = NULL, session_id = NULL "
+        "WHERE account_id = ?",
+        (account_id,),
+    )
     await db.execute("DELETE FROM chat_filters WHERE account_id = ?", (account_id,))
+    await db.execute("DELETE FROM weekly_notes WHERE account_id = ?", (account_id,))
+    await db.execute("DELETE FROM weekly_note_stops WHERE account_id = ?", (account_id,))
     await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
     await db.execute("DELETE FROM preferences WHERE owner = ?", (f"account:{account_id}",))
     await db.commit()
@@ -683,6 +772,13 @@ async def delete_talk_from_db(talk_id: str) -> bool:
     await db.execute("DELETE FROM talk_summaries WHERE talk_id = ?", (talk_id,))
     await db.execute("DELETE FROM talk_files WHERE talk_id = ?", (talk_id,))
     await db.execute("DELETE FROM private_notes WHERE talk_id = ?", (talk_id,))
+    # The copy of the transcript goes now. The row stays, so that what was to
+    # be deleted at MeetingBaas still is (core/kept_transcripts.py).
+    await db.execute(
+        "UPDATE call_recordings SET talk_id = NULL, transcript = NULL, next_try_at = ? "
+        "WHERE talk_id = ?",
+        (datetime.now(timezone.utc).isoformat(), talk_id),
+    )
     cursor = await db.execute("DELETE FROM talks WHERE id = ?", (talk_id,))
     await db.commit()
     return cursor.rowcount > 0
@@ -703,8 +799,17 @@ async def get_talk_owner(talk_id: str) -> Optional[str]:
 # =========================================================================
 
 
+# Marks a summary stored encrypted; ones from before are plain JSON.
+_SEALED = "enc:"
+
+
 async def persist_talk_summary(talk_id: str, data_json: str) -> None:
-    """Insert or update a talk summary in the database."""
+    """Insert or update a talk summary in the database, encrypted with the chat
+    key when there is one."""
+    from core import chat_store
+
+    if fernet := chat_store._fernet():
+        data_json = _SEALED + fernet.encrypt(data_json.encode()).decode()
     db = get_db()
     now = datetime.now(timezone.utc).isoformat()
     await db.execute(
@@ -725,7 +830,14 @@ async def load_talk_summary(talk_id: str) -> Optional[str]:
         "SELECT data FROM talk_summaries WHERE talk_id = ?", (talk_id,)
     )
     row = await cursor.fetchone()
-    return row[0] if row else None
+    if not row or not row[0].startswith(_SEALED):
+        return row[0] if row else None
+    from core import chat_store
+
+    fernet = chat_store._fernet()
+    if fernet is None:
+        return None
+    return fernet.decrypt(row[0][len(_SEALED) :].encode()).decode()
 
 
 # =============================================================================

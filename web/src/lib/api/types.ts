@@ -7,6 +7,7 @@ import type {
   BalanceStatus,
   FacilitatorPersona,
   KeyAgreement,
+  FacilitatorVoice,
   ParticipantRole,
   Platform,
   TalkStatus,
@@ -17,10 +18,18 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** When they agreed the call is recorded and transcribed; null until then. */
+  recording_agreed_at?: string | null;
 }
 
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** What the call is for; "disagreement" is the default. */
+  kind?: "catch_up" | "decide" | "disagreement";
+  /** How active it is: "lead" (the default) or "background". */
+  activity?: "lead" | "background";
+  /** The voice chosen for the call; none means the persona's own. */
+  voice?: FacilitatorVoice | null;
   interrupt_authority: boolean;
   direct_inquiry: boolean;
   silence_detection: boolean;
@@ -30,6 +39,29 @@ export interface FacilitatorConfig {
   sentiment_analysis?: boolean;
   tension_alerts?: boolean;
   dialogue_equity?: boolean;
+}
+
+/** What a call keeps, chosen when it's set up. */
+export interface RecordingChoice {
+  keep: "transcript" | "sound" | "picture";
+  /** How long; null is until the creator deletes it. */
+  days: 7 | 30 | 90 | null;
+}
+
+/** What both people read before agreeing, as the server words it. */
+export interface RecordingTerms {
+  /** Sent back with the agreement: the choice and wording they read. */
+  key: string;
+  title: string;
+  facts: string[];
+  /** Copied with the meeting link. */
+  link_line: string;
+}
+
+export interface TalkTranscript {
+  status: "not_offered" | "waiting" | "kept" | "deleted" | "none";
+  lines: { speaker: string; text: string }[];
+  delete_on: string | null;
 }
 
 export interface Talk {
@@ -59,6 +91,9 @@ export interface Talk {
   paused_by?: ParticipantRole | null;
   /** While paused: who has asked to bring it back. It returns when both have. */
   resume_requested_by?: ParticipantRole[];
+  /** None on calls set up before there was a choice. */
+  recording?: RecordingChoice | null;
+  recording_terms?: RecordingTerms | null;
 }
 
 export interface ParticipantBalance {
@@ -75,12 +110,22 @@ export interface TalkBalanceMetrics {
 
 export interface TalkSummary {
   talk_id: string;
-  duration_minutes: number;
+  /** How long the call ran; null if unknown. */
+  duration_minutes: number | null;
   consensus_summary: string;
   action_items: string[];
-  balance: TalkBalanceMetrics;
+  /** Null when nothing measured who spoke. */
+  balance: TalkBalanceMetrics | null;
   intervention_count: number;
   key_agreements: KeyAgreement[];
+  /** It states known facts only. */
+  fallback: boolean;
+  /** AI wrote it from the call's transcript. */
+  from_transcript: boolean;
+  /** The summary from the transcript isn't ready yet; this one is facts only. */
+  writing: boolean;
+  /** An older one, written without hearing the call; its lists aren't counted. */
+  unheard: boolean;
 }
 
 export interface CreateTalkRequest {
@@ -105,6 +150,8 @@ export interface CreateTalkRequest {
   from_request_id?: string;
   /** A goal you kept (GET /goals, stage saved) this talk is for. */
   from_goal_id?: string;
+  /** What the call keeps; the server's default when left out. */
+  recording?: RecordingChoice;
 }
 
 export interface CreateTalkResponse {
@@ -120,6 +167,12 @@ export interface ConsentRequest {
   invite_token: string;
   invitee_name: string;
   consented: boolean;
+  /** Needed to accept: they agree the call is recorded and transcribed. */
+  recording_agreed?: boolean;
+  /** The key of the recording terms they read. */
+  agreed_to?: string;
+  /** They also chose "Remember our calls" for this call. */
+  remember?: boolean;
 }
 
 export interface ConsentResponse {
@@ -140,6 +193,17 @@ export interface PauseResumeResponse {
   status: TalkStatus;
   /** Who has asked to resume; the facilitator returns once both have. */
   resume_requested_by?: ParticipantRole[];
+}
+
+/** What became of a deleted call's recording at MeetingBaas. */
+export interface DeleteTalkResponse {
+  recording: "deleted" | "waiting" | "not_found" | "not_asked";
+}
+
+/** Recordings of calls you deleted that MeetingBaas hasn't confirmed deleting. */
+export interface RecordingDeletions {
+  waiting: number;
+  not_found: number;
 }
 
 export interface EndTalkResponse {
@@ -194,6 +258,11 @@ export interface HealthReason {
   message: string;
   /** Ids of the messages it rests on, in the health's `quotes`. */
   cites?: string[];
+  id?: string;
+  /** It cites messages, so saying it looks wrong stops it counting. */
+  counts?: boolean;
+  /** You said it doesn't look right; only noted. */
+  noted?: boolean;
 }
 
 export interface HealthQuote {
@@ -217,6 +286,9 @@ export interface RelationshipHealth {
   drifting?: { since: string; last_at: string; usual_days: number } | null;
   /** The messages reasons cite. On one person's page only. */
   quotes?: Record<string, HealthQuote>;
+  /** Reasons you said don't look right, which no longer count. */
+  set_aside?: { id: string; message: string }[];
+  status_noted?: boolean;
 }
 
 export interface PartnerTalk {
@@ -331,7 +403,11 @@ export interface FollowUp {
   title: string;
   detail?: string | null;
   status: FollowUpStatus;
+  /** Who wrote it down; null when it came from the summary. */
+  added_by?: ParticipantRole | null;
   messages: FollowUpMessage[];
+  /** From a summary written without hearing the call, untouched: not counted. */
+  unheard?: boolean;
 }
 
 export type TalkRequestStatus = "open" | "accepted" | "declined" | "withdrawn" | "scheduled";
@@ -376,8 +452,10 @@ export interface TalkRequestAnswer {
 
 export interface FollowUpListResponse {
   talk_id: string;
-  /** False until the talk summary's agreements have been read in. */
+  /** False when no summary's agreements have been read in. */
   ready: boolean;
+  /** Diadi keeps a transcript of this call. */
+  words_kept?: boolean;
   follow_ups: FollowUp[];
   /** Who is reading: the creator, or the partner on their invite link. */
   role: ParticipantRole;
@@ -430,6 +508,11 @@ export interface AccountResponse {
   next?: string | null;
   /** This link confirmed a new email address for the account. */
   email_changed?: boolean;
+}
+
+/** What deleting the account would leave at MeetingBaas. */
+export interface AccountRecordingsResponse {
+  not_asked: number;
 }
 
 export interface LinkPreviewResponse {
@@ -518,6 +601,8 @@ export interface WhatsAppLink {
   state: "off" | "linked" | "scan_qr" | "starting" | "stopped" | "failed" | "unreachable";
   /** Whether this account may link a phone (this Diadi's owner). */
   can_link: boolean;
+  /** Whether chat exports can be added here. */
+  can_export: boolean;
   /** Last 4 digits of the linked number, owner only. */
   phone_ending: string | null;
   /** The linked account's WhatsApp name, owner only. */
@@ -594,6 +679,8 @@ export interface ChatHistory {
   newest_at: string | null;
   /** When it last finished. */
   synced_at: string | null;
+  /** When a chat export was last added. */
+  exported_at: string | null;
   /** The latest kept message, shortened; only you see it. */
   latest_text: string | null;
   latest_from_me: boolean | null;
@@ -654,6 +741,14 @@ export interface Preferences {
   facilitator: "neutral_mediator" | "deep_empath" | "decision_catalyst" | null;
 }
 
+export interface WeeklyNote {
+  /** False where this server can't send it, or nobody is signed in. */
+  available: boolean;
+  on: boolean;
+  time_zone: string | null;
+  example: { subject: string; text: string };
+}
+
 // ---------------------------------------------------------------------------
 // Goals: every talk's goal, and what came of it
 // ---------------------------------------------------------------------------
@@ -663,6 +758,7 @@ export interface GoalStep {
   kind: string;
   title: string;
   status: "open" | "done" | "needs_change" | string;
+  unheard?: boolean;
 }
 
 export type GoalStage = "setting_up" | "live" | "follow_up" | "done" | "asked" | "saved";
@@ -789,6 +885,8 @@ export interface CitedMessage {
 export type StepWay = "message" | "call";
 
 export interface AnalysisPoint {
+  /** On the insight: to say it doesn't look right. */
+  id?: string | null;
   title?: string | null;
   text?: string | null;
   why?: string | null;
@@ -819,6 +917,10 @@ export interface ChatAnalysis {
   current: boolean;
   analysed_at?: string | null;
   messages_read?: number | null;
+  /** Too few messages to say anything about the two of you yet. */
+  early?: boolean;
+  /** Most of the chat is in a language Diadi can't check: held back as when early. */
+  uncovered?: boolean;
   insight?: AnalysisPoint | null;
   focus?: AnalysisPoint | null;
   next_steps: AnalysisPoint[];
@@ -1056,6 +1158,9 @@ export interface ManagedPerson {
 /** Everything kept from WhatsApp for this account, and how. */
 export interface ManageSync {
   enabled: boolean;
+  /** This account may link the phone. */
+  can_link: boolean;
+  /** Always false for an account that may not link. */
   linked: boolean;
   /** This account may read the linked phone. */
   can_sync: boolean;

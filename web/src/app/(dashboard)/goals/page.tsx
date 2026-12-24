@@ -10,6 +10,7 @@ import { InlineErrorFallback } from "@/components/error";
 import { PersonPicture } from "@/components/partners";
 import { AddGoal } from "@/components/goals/add-goal";
 import { GoalProposals, SavedGoalActions } from "@/components/goals/proposals";
+import { UnheardLabel } from "@/components/recap/summary-note";
 import { listGoals, parseError, postFollowUp } from "@/lib/api";
 import type { GoalItem, GoalList, GoalStage, GoalStep } from "@/lib/api/types";
 
@@ -40,6 +41,8 @@ function day(iso: string): string {
 
 function where(goal: GoalItem): string {
   const name = goal.partner_name;
+  // Untouched steps from a summary that never heard the call aren't counted.
+  const steps = goal.steps.filter((step) => !step.unheard).length;
   switch (goal.stage) {
     case "setting_up":
       if (goal.talk_status === "draft") return "Not sent yet";
@@ -52,9 +55,9 @@ function where(goal: GoalItem): string {
     case "saved":
       return "Only you see this";
     case "follow_up":
-      return `${goal.steps_done} of ${goal.steps.length} done`;
+      return `${goal.steps_done} of ${steps} done`;
     default:
-      return goal.steps.length > 0 ? `All ${goal.steps.length} done` : "Call ended";
+      return steps > 0 ? `All ${steps} done` : "Call ended";
   }
 }
 
@@ -283,7 +286,7 @@ function StepBox({ goal, step }: { goal: GoalItem; step: GoalStep }) {
                   ? g
                   : {
                       ...g,
-                      steps: g.steps.map((s) => (s.id === step.id ? { ...s, status: ticked ? "open" : "done" } : s)),
+                      steps: g.steps.map((s) => (s.id === step.id ? { ...s, status: ticked ? "open" : "done", unheard: false } : s)),
                     },
               ),
             }
@@ -313,6 +316,7 @@ function StepBox({ goal, step }: { goal: GoalItem; step: GoalStep }) {
         </span>
         <span className={cn("text-base", ticked && "text-muted-foreground line-through")}>{step.title}</span>
       </button>
+      {step.unheard && <UnheardLabel className="ml-10" />}
       {toggle.error && (
         <p role="alert" className="ml-10 text-sm text-destructive">
           {parseError(toggle.error).message}

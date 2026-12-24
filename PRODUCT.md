@@ -154,7 +154,9 @@ predictions about a relationship.
   It covers the private status, the insights from a chat, Coming up's
   "quiet with" entries and suggested messages. Until it is answered nothing
   about health is taken from a chat.
-- *(open)* Sign-in approach, data retention for summaries and transcripts.
+- *(open)* Sign-in approach, data retention for summaries, recordings and
+  transcripts. Calls are recorded and transcribed, with both people's
+  agreement first ([docs/diadi-recording.md](docs/diadi-recording.md)).
 
 ## Brand Commitments
 

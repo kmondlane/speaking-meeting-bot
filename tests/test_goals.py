@@ -21,6 +21,7 @@ def _summarise(talk_id):
         duration_minutes=30,
         consensus_summary="They agreed on a date.",
         action_items=["Bob drafts the launch post"],
+        from_transcript=True,
         balance=TalkBalanceMetrics(
             participant_a={"id": "a", "name": "Alice", "percentage": 50},
             participant_b={"id": "b", "name": "Bob", "percentage": 50},

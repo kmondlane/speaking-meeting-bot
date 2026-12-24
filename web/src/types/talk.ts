@@ -6,6 +6,8 @@
  * to match the backend. Use transformation utilities to convert.
  */
 
+import { invitePath } from "@/lib/call-links";
+
 // =============================================================================
 // Enums / Literals
 // =============================================================================
@@ -37,10 +39,27 @@ export interface Participant {
   name: string;
   role: ParticipantRole;
   consented: boolean;
+  /** They agreed that the call is recorded and transcribed. */
+  recordingAgreed?: boolean;
 }
+
+/** How active the facilitator is: it leads, or it stays in the background. */
+export type FacilitatorActivity = "lead" | "background";
+
+/** What the call is for: it sets how Diadi opens it and helps. */
+export type CallKind = "catch_up" | "decide" | "disagreement";
+
+/** Voices to choose from (config/cartesia_voices.py CHOICES). */
+export type FacilitatorVoice = "jacqueline" | "saira" | "ailsa" | "ronan" | "marvin" | "alfie";
 
 export interface FacilitatorConfig {
   persona: FacilitatorPersona;
+  /** Chosen for each call; "disagreement" when unset. */
+  kind?: CallKind;
+  /** Chosen for each call; the persona's own voice when unset. */
+  voice?: FacilitatorVoice;
+  /** Chosen for each call; "lead" when unset. */
+  activity?: FacilitatorActivity;
   interruptAuthority: boolean;
   directInquiry: boolean;
   silenceDetection: boolean;
@@ -78,7 +97,7 @@ export interface Talk {
 
 /** Where you open a talk: invited talks open through their invite link. */
 export function talkHref(talk: Pick<Talk, "id" | "inviteToken" | "viewerRole">): string {
-  return talk.viewerRole === "invitee" ? `/invite/${talk.inviteToken}` : `/talks/${talk.id}`;
+  return talk.viewerRole === "invitee" ? invitePath(talk.inviteToken) : `/talks/${talk.id}`;
 }
 
 /** The other person in the talk, as you know them. */
@@ -133,42 +152,15 @@ export interface KeyAgreement {
 
 export interface TalkSummary {
   talkId: string;
-  durationMinutes: number;
+  durationMinutes: number | null;
   consensusSummary: string;
   actionItems: string[];
-  balance: TalkBalanceMetrics;
+  balance: TalkBalanceMetrics | null;
   interventionCount: number;
   keyAgreements: KeyAgreement[];
-}
-
-// =============================================================================
-// Wizard / Form Types
-// =============================================================================
-
-export interface TalkWizardFormData {
-  // Step 0: Identity & Bond
-  partnerName: string;
-  relationshipContext: string;
-
-  // Step 1: Talk Goal
-  goal: string;
-  scheduledAt?: string;
-  durationMinutes: number;
-
-  // Step 2: Facilitator Calibration
-  facilitator: FacilitatorConfig;
-
-  // Step 4: Launch Hub
-  platform: Platform;
-  meetingUrl?: string;
-}
-
-export interface WizardStep {
-  id: number;
-  title: string;
-  description: string;
-  isComplete: boolean;
-  isActive: boolean;
+  fromTranscript: boolean;
+  writing: boolean;
+  unheard: boolean;
 }
 
 // =============================================================================
@@ -203,7 +195,7 @@ export function canStartTalk(status: TalkStatus): boolean {
 export function getStatusLabel(status: TalkStatus): string {
   const labels: Record<TalkStatus, string> = {
     draft: 'Draft',
-    pending_consent: 'Awaiting Partner',
+    pending_consent: 'Waiting for them',
     ready: 'Ready to Start',
     in_progress: 'In Progress',
     paused: 'Paused',

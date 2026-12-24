@@ -50,7 +50,12 @@ An urgent fix takes the same route.
 Set by the deploy (no action needed): `DIADI_ENV=production`,
 `BOT_API_ENABLED=false`, `DIADI_COOKIE_SAMESITE=lax`,
 `DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
-`DIADI_APP_URL` (the web app's address unless you set your own).
+`DIADI_APP_URL` (the web app's address unless you set your own),
+`DIADI_DELETE_OLD_RECORDINGS=on` (production only: calls with no record of who
+made their recording are production's own, so deleting one, or
+the account that started it, deletes its recording for good; never set it where
+a copy of production's database runs; see
+[diadi-recording.md](diadi-recording.md)).
 
 Secrets in Secret Manager:
 
@@ -63,7 +68,8 @@ Secrets in Secret Manager:
 | `RESEND_API_KEY` | for sign-in | Nobody can sign in, and note emails are off. The rest of Diadi works without accounts. |
 | `WEBHOOK_SECRET` | recommended | A new one is made on every start, so MeetingBaas calls for bots launched before a restart are refused. |
 | `WAHA_API_KEY` | for WhatsApp | WhatsApp sync can't call WAHA. See [diadi-whatsapp.md](diadi-whatsapp.md). |
-| `DIADI_CHAT_KEY` | for bringing people in from WhatsApp | Nothing is brought in: the picker says this Diadi has no key to keep messages with. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages are kept. |
+| `DIADI_CHAT_KEY` | for bringing people in from WhatsApp, and for choosing what a call keeps | Nothing is brought in: the picker says this Diadi has no key to keep messages with. No choice of what is kept is offered, and calls are recorded as before. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages or transcripts are kept. |
+| `DIADI_DEPLOYMENT` | no | Cloud Run's service name (`K_SERVICE`) says which deployment made a call's recording, and only that one deletes it by itself ([diadi-recording.md](diadi-recording.md)). Set it only if a service is renamed. |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
@@ -85,6 +91,57 @@ Variables):
 | `DIADI_ANALYSIS_MODEL` | no | `gpt-4o`. The OpenAI model that reads chats. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
+
+## The weekly note
+
+People signed in can turn on a Monday email in Settings. It says how many
+dates are coming up in the next 7 days, how many people it has been quiet
+with, and how many messages and requests for a call are waiting, with a link
+to Home. No names, message words or statuses; muted people and anyone who may
+be at risk are left out; a week with nothing sends nothing. Every note has a
+stop link that works signed out, and one-click unsubscribe headers.
+
+It is **off**, and Settings doesn't offer it, until all of these exist. No
+deploy file sets them yet, so this is the owner's to do:
+
+1. A sending domain verified in Resend, with `RESEND_API_KEY` and
+   `DIADI_EMAIL_FROM` set as above. Without it mail only reaches the Resend
+   account's own address.
+2. A secret, `DIADI_REMINDERS_TOKEN`, readable by the backend's service
+   account: a long random string, made without it touching your screen:
+   `python -c "import secrets,sys; sys.stdout.write(secrets.token_urlsafe(32))" | gcloud secrets create DIADI_REMINDERS_TOKEN --data-file=- --project=diadi-486721`
+3. On the **production** backend only, `DIADI_REMINDERS=on` and that secret.
+   The deploy replaces the service's settings every time, so add both to
+   `.github/workflows/deploy-gcp.yml` (and `scripts/deploy_gcp.sh`), not by
+   hand in Cloud Run.
+4. An hourly Cloud Scheduler job (enable the Cloud Scheduler API first) that
+   posts to the backend with the token in the `x-reminders-token` header:
+
+   ```bash
+   gcloud scheduler jobs create http diadi-weekly-note \
+     --project=diadi-486721 --location=us-central1 \
+     --schedule="7 * * * *" --http-method=POST \
+     --uri="https://<backend address>/weekly-note/send" \
+     --headers="x-reminders-token=$(gcloud secrets versions access latest \
+       --secret=DIADI_REMINDERS_TOKEN --project=diadi-486721)" \
+     --attempt-deadline=10m
+   ```
+
+   The job keeps the header, so whoever can view Scheduler jobs in the project
+   can read the token. All it can do is run the send.
+
+**Never set `DIADI_REMINDERS=on` on staging, and never give staging a job.**
+Staging holds a copy of production's accounts and sends through the same
+Resend account: it would email real people.
+
+The caller runs every hour; a note goes to someone on Monday between 08:00 and
+20:00 in their own time zone, the later hours catching up after a missed or
+failed run. A week is taken before sending and given back if sending fails.
+The database copy can lag by a minute, so each send also carries an
+idempotency key, which stops Resend sending it twice.
+
+The stop link is the web app's `/api/weekly-note/stop`, so it needs the web
+app to forward `/api`, as both deploys do.
 
 On every start the backend logs one warning per missing setting
 (`Production setting missing: ...`), so the Cloud Run logs show what's left.
@@ -111,10 +168,14 @@ On every start the backend logs one warning per missing setting
   WhatsApp chat, never logged or shown to the other person, and deleted on
   opt-out and with the talk. The linked WhatsApp number runs on an
   unofficial client and can be banned; see [diadi-whatsapp.md](diadi-whatsapp.md).
-- The bot keeps no transcript of a Diadi talk. What's kept is the talk's
-  details, its AI summary and the follow-ups, until the talk is deleted.
-  MeetingBaas and the AI providers receive the audio to do their work; check
-  their retention settings before launch.
+- MeetingBaas records and transcribes every call: the sound, or the picture
+  too, as chosen when it is set up. A call can't start until both people agree
+  to that, and Diadi says it in the meeting for anyone else. Diadi keeps an
+  encrypted copy of the transcript for the chosen time, and asks MeetingBaas to
+  delete what it holds (straight after copying for "Transcript only", else when
+  the days are up or the call is deleted). See
+  [diadi-recording.md](diadi-recording.md), with what isn't covered or
+  confirmed. The AI providers receive the audio to do their work.
 - Logs never hold what people say or a talk's goal. The bot logs spoken
   words only when an operator sets `SPEAKING_LOG_HEARD=1`, and never for a
   Diadi talk; entry messages are logged by length only.
@@ -149,7 +210,7 @@ web app's security headers and that the backend hides its bot API and docs.
 
 Stand-ins in that job: MeetingBaas (creating and removing the meeting bot),
 the bot process itself (speech-to-text, voice and the talking model; the test
-plays the bot over the real websocket), the OpenAI summary, and Resend (the
+plays the bot over the real websocket), and Resend (the
 app sends real Resend requests to a local inbox). The backup folder is a
 local mount, not a Cloud Storage bucket. Everything else is the real code.
 
@@ -172,8 +233,12 @@ Before the first deploy:
    Admin on that bucket) and to read secrets (Secret Manager Secret Accessor).
 5. Set a budget alert in Google Cloud and spending limits in MeetingBaas,
    OpenAI, Deepgram and Cartesia.
-6. Check MeetingBaas's and each AI provider's data retention settings, since
-   Diadi tells people it keeps no transcript.
+6. Check how long MeetingBaas keeps recordings and transcripts on our plan, and
+   each AI provider's data retention settings. People choose 7, 30 or 90 days
+   or until they delete it, and are told MeetingBaas may delete sooner. Then
+   make one real "Transcript only" call, with video cards on if they will be,
+   and check that Diadi is heard, the transcript appears on the call's page and
+   MeetingBaas shows the files deleted.
 
 Deploy: merge a pull request from `staging` into `production`.
 The workflow builds and deploys both services.
@@ -220,7 +285,8 @@ minutes of each.
    - pause from A's screen silences it; resume from B's invite page brings
      it back;
    - End on A's screen makes the facilitator leave the Meet.
-5. Both read the summary and agreements, add a follow-up note, and check in.
+5. Read the summary, write down an agreement, add a follow-up note, and check
+   in.
 6. Delete the talk, then check the invite link says it's no longer valid.
 
 If the facilitator never asks to join, the backend logs show the MeetingBaas

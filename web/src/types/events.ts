@@ -14,6 +14,7 @@ export type TalkEventType =
   | 'session_state'
   | 'balance_update'
   | 'intervention'
+  | 'intervention_closed'
   | 'escalation'
   | 'time_remaining'
   | 'goal_drift'
@@ -36,6 +37,11 @@ export interface TalkEvent<T = unknown> {
 // Specific Event Data Types
 // =============================================================================
 
+/** Someone answered an intervention by voice, so its card closes here too. */
+export interface InterventionClosedData {
+  interventionId: string;
+}
+
 export interface BalanceUpdateData {
   participantA: { id: string; name: string; percentage: number; seconds?: number };
   participantB: { id: string; name: string; percentage: number; seconds?: number };
@@ -55,8 +61,6 @@ export interface TalkStateData {
   durationMinutes?: number;
   participants?: Participant[];
   facilitatorConfig?: FacilitatorConfig;
-  botId?: string | null;
-  clientId?: string | null;
   facilitatorPaused?: boolean;
   aiStatus?: AIStatus;
   /** While paused: who paused, and who has asked to resume. */
@@ -227,6 +231,7 @@ export interface TalkEventHandlers {
   onTimeRemaining?: (data: TimeRemainingData) => void;
   onTalkState?: (data: TalkStateData) => void;
   onIntervention?: (data: Intervention) => void;
+  onInterventionClosed?: (data: InterventionClosedData) => void;
   onEscalation?: (data: Intervention) => void;
   onParticipantStatus?: (data: ParticipantStatusData) => void;
   onAIStatus?: (data: AIStatusData) => void;

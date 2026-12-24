@@ -3,25 +3,38 @@
 Handles talk lifecycle, state transitions, and business logic.
 """
 
+import asyncio
 import hmac
 import json
 from collections import Counter
+from contextlib import contextmanager
 import secrets
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
 from app.diadi_models import (
+    FacilitatorActivity,
     FacilitatorConfig,
     Participant,
     Platform,
+    RecordingChoice,
     Talk,
     TalkStatus,
 )
+from core import (
+    call_summary,
+    kept_transcripts,
+    recording_choice,
+    recording_deletion,
+    referee,
+)
+from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
     close_event_connections,
+    opening_order,
     create_talk as store_create_talk,
     get_talk as store_get_talk,
     get_talk_async as store_get_talk_async,
@@ -29,6 +42,7 @@ from core.talk_store import (
     get_summary,
     list_talks as store_list_talks,
     get_balance_snapshot,
+    get_balance_tracker,
     get_intervention_history,
     TALK_PAUSED_BY,
     TALK_RESUME_ASKS,
@@ -61,7 +75,99 @@ MAX_MEETING_URL_LENGTH = 2000
 # work alongside the name the meeting shows. A bare "facilitator" or "mediator"
 # is left out: people say those about the facilitator, not to it.
 FACILITATOR_WAKE_PHRASES = ["Diadi", "Dyadi", "hey facilitator"]
+RECORDING_NOT_AGREED = (
+    "Both of you have to agree that the call is recorded and transcribed "
+    "before it can start"
+)
+RECORDING_CHANGED = (
+    "What this call records has changed, or this page is old. Reload it, read "
+    "what's kept and agree again"
+)
+ALREADY_STARTING = "This call is already starting. Give it a moment"
+# Calls being started: no second start, and their recording choice can no
+# longer change.
+_STARTING: set = set()
+BEING_DELETED = "This call is being deleted"
+# How many requests are deleting each call: none of those may start, or a bot
+# would join a call that is gone.
+_DELETING: Dict[str, int] = {}
+
+
+def is_starting(talk_id: str) -> bool:
+    return talk_id in _STARTING
+
+
+@contextmanager
+def deleting(*talk_ids: str) -> Iterator[None]:
+    """Keep these calls from starting while they are deleted. Check
+    is_starting first, with no await in between."""
+    for talk_id in talk_ids:
+        _DELETING[talk_id] = _DELETING.get(talk_id, 0) + 1
+    try:
+        yield
+    finally:
+        for talk_id in talk_ids:
+            _DELETING[talk_id] -= 1
+            if not _DELETING[talk_id]:
+                del _DELETING[talk_id]
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
+
+
+# A call still "running" after this long was left open, so how long it really
+# ran isn't known.
+MAX_KNOWN_CALL_MINUTES = 240
+
+
+def _minutes_run(first_heard_at: Optional[datetime]) -> Optional[int]:
+    """How long the call ran, from the first words heard to now, or None if
+    unknown. Not from talk.started_at: that is when the bot was asked for, and
+    it may never have been let in."""
+    if not first_heard_at:
+        return None
+    started = first_heard_at.replace(tzinfo=timezone.utc)  # the tracker's UTC
+    minutes = round((datetime.now(timezone.utc) - started).total_seconds() / 60)
+    return minutes if 0 <= minutes <= MAX_KNOWN_CALL_MINUTES else None
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def opening_message(
+    greeting: str,
+    activity: Any,
+    order: List[str],
+    kind: str = referee.DISAGREEMENT,
+    goal: str = "",
+) -> str:
+    """What the facilitator says when it joins.
+
+    In the background it greets and says how to call on it, since it then
+    stays quiet. Leading, it also says how the call will go (nothing for a
+    catch-up) and asks the first person its question; the second question and
+    the hand-over follow from the intervention engine's opening round. Both
+    depend on the kind of call.
+    """
+    greeting = greeting.rstrip()
+    if getattr(activity, "value", activity) == FacilitatorActivity.BACKGROUND.value:
+        return f"{greeting} {HOW_TO_CALL_ON_IT}"
+    first, second = (order + ["", ""])[:2]
+    lines = referee.opening_lines(first, second, kind, goal)
+    said = (greeting, lines["rules"], HOW_TO_CALL_ON_IT, lines["first"])
+    return " ".join(part for part in said if part)
+
+
+# The longest entry_message MeetingBaas's spec allows (openapi-v2.json).
+CHAT_MESSAGE_LIMIT = 500
+
+
+def joining_chat_message(greeting: str, notice: str) -> str:
+    """What is posted in the meeting chat: what is said, without the ground
+    rules and the first question, so that it fits."""
+    message = f"{greeting.rstrip()} {notice} {HOW_TO_CALL_ON_IT}"
+    if len(message) > CHAT_MESSAGE_LIMIT:
+        message = f"{notice} {HOW_TO_CALL_ON_IT}"
+    return message
 
 
 class TalkService:
@@ -166,6 +272,7 @@ class TalkService:
         meeting_url: Optional[str] = None,
         skip_consent: bool = False,
         owner_session_id: Optional[str] = None,
+        recording: Optional[RecordingChoice] = None,
     ) -> Talk:
         """Create a new talk in pending_consent status (or ready in dev mode).
 
@@ -215,6 +322,10 @@ class TalkService:
                     consented=True,  # Test partner auto-consents
                 )
             )
+            for person in participants:
+                person.recording_agreed_at = _now()
+                if recording:
+                    person.recording_agreed_to = recording_choice.key(recording)
             initial_status = TalkStatus.READY
             logger.info(f"Skipping consent for talk {talk_id} (dev mode)")
         else:
@@ -236,6 +347,7 @@ class TalkService:
             created_at=datetime.utcnow().isoformat(),
             invite_token=invite_token,
             owner_session_id=owner_session_id,
+            recording=recording,
         )
 
         store_create_talk(talk)
@@ -282,6 +394,9 @@ class TalkService:
         invite_token: str,
         invitee_name: str,
         consented: bool,
+        recording_agreed: bool = False,
+        agreed_to: Optional[str] = None,
+        remember: bool = False,
     ) -> Talk:
         """Record partner consent and transition status if both consented.
 
@@ -290,6 +405,10 @@ class TalkService:
             invite_token: The invite token for verification.
             invitee_name: Name of the invitee.
             consented: Whether the invitee consented.
+            recording_agreed: Whether they agreed that the call is recorded and
+                transcribed. Accepting needs it; declining doesn't.
+            agreed_to: The key of the recording terms they read.
+            remember: Whether they also chose "Remember our calls". Optional.
 
         Returns:
             The updated Talk object.
@@ -305,6 +424,14 @@ class TalkService:
         ):
             raise ValueError("Invalid invite token")
 
+        if consented and not recording_agreed:
+            raise ValueError(
+                "To accept, you have to agree that the call is recorded and "
+                "transcribed. Reload the page if you don't see where."
+            )
+        if consented and talk.recording:
+            if agreed_to != recording_choice.key(talk.recording):
+                raise ValueError(RECORDING_CHANGED)
         if consented:
             invitee_id = secrets.token_urlsafe(8)
             talk.participants.append(
@@ -313,8 +440,12 @@ class TalkService:
                     name=invitee_name,
                     role="invitee",
                     consented=True,
+                    recording_agreed_at=_now(),
+                    recording_agreed_to=agreed_to if talk.recording else None,
                 )
             )
+            if remember:
+                talk.remembered_by = sorted({*talk.remembered_by, "invitee"})
             # Check if both consented
             if all(p.consented for p in talk.participants):
                 talk.status = TalkStatus.READY
@@ -325,6 +456,69 @@ class TalkService:
             logger.info(f"Talk {talk_id} archived - partner declined")
 
         store_update_talk(talk_id, talk)
+        return talk
+
+    async def agree_to_recording(
+        self,
+        talk_id: str,
+        role: str,
+        agreed_to: Optional[str] = None,
+        remember: bool = False,
+    ) -> str:
+        """Note that one person agrees the call is recorded and transcribed.
+
+        The creator does so on the call's page; the partner when accepting, or
+        here if they accepted before Diadi asked. ``remember`` also turns on
+        "Remember our calls" for that person's side; False changes nothing.
+
+        Returns:
+            When they agreed (the first time, if they already had).
+
+        Raises:
+            ValueError: If the talk isn't found or that person isn't in it yet.
+        """
+        talk = await store_get_talk_async(talk_id)
+        if not talk:
+            raise ValueError("Call not found")
+        people = [p for p in talk.participants if p.role == role]
+        if not people:
+            raise ValueError("Accept the invite first")
+        current = recording_choice.key(talk.recording) if talk.recording else None
+        if current and agreed_to != current:
+            raise ValueError(RECORDING_CHANGED)
+        earlier = recording_choice.agreed(talk.recording, people[0])
+        agreed_at = people[0].recording_agreed_at if earlier else _now()
+        for person in people:
+            if not recording_choice.agreed(talk.recording, person):
+                person.recording_agreed_at = agreed_at
+                person.recording_agreed_to = current
+        if remember:
+            talk.remembered_by = sorted({*talk.remembered_by, role})
+        store_update_talk(talk_id, talk)
+        logger.info(f"Talk {talk_id}: the {role} agreed to the recording")
+        return agreed_at
+
+    async def change_recording(self, talk_id: str, choice: RecordingChoice) -> Talk:
+        """Change what a call records, before it starts. Both people are then
+        asked to agree again.
+
+        Raises:
+            ValueError: If the call has started or was set up without a choice.
+        """
+        talk = await store_get_talk_async(talk_id)
+        if not talk:
+            raise ValueError("Call not found")
+        if talk.recording is None:
+            raise ValueError("This call was set up before there was a choice")
+        before_start = (TalkStatus.PENDING_CONSENT, TalkStatus.READY)
+        if talk_id in _STARTING or talk.status not in before_start:
+            raise ValueError("What's kept can only be changed before the call starts")
+        if choice != talk.recording:
+            talk.recording = choice
+            for person in talk.participants:
+                person.recording_agreed_at = None
+                person.recording_agreed_to = None
+            store_update_talk(talk_id, talk)
         return talk
 
     async def start_talk(
@@ -349,24 +543,47 @@ class TalkService:
             ValueError: If talk not found or not ready.
             RuntimeError: If bot creation fails.
         """
-        talk = await store_get_talk_async(talk_id)
-        if not talk:
-            raise ValueError("Call not found")
-        if talk.status != TalkStatus.READY:
-            raise ValueError(
-                f"Call not ready to start (current status: {talk.status.value})"
-            )
-        if talk.platform == Platform.DIADI:
-            raise ValueError("Diadi platform is coming soon")
+        # Each start sends a bot, so one at a time. Taken before the call is
+        # read, with no await between the check and the add.
+        if talk_id in _STARTING:
+            raise ValueError(ALREADY_STARTING)
+        if talk_id in _DELETING:
+            raise ValueError(BEING_DELETED)
+        _STARTING.add(talk_id)
+        try:
+            talk = await store_get_talk_async(talk_id)
+            if not talk:
+                raise ValueError("Call not found")
+            if talk.status != TalkStatus.READY:
+                raise ValueError(
+                    f"Call not ready to start (current status: {talk.status.value})"
+                )
+            if talk.platform == Platform.DIADI:
+                raise ValueError("Diadi platform is coming soon")
+            if not all(
+                recording_choice.agreed(talk.recording, p) for p in talk.participants
+            ):
+                raise ValueError(RECORDING_NOT_AGREED)
 
-        meeting_url = meeting_url or talk.meeting_url
-        meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
+            meeting_url = meeting_url or talk.meeting_url
+            meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
+            return await self._send_bot(talk, meeting_url, api_key, client_request)
+        finally:
+            _STARTING.discard(talk_id)
+
+    async def _send_bot(
+        self, talk: Talk, meeting_url: Optional[str], api_key: str, client_request: Any
+    ) -> Dict[str, Any]:
+        """start_talk, once the call may start."""
+        talk_id = talk.id
+        choice = talk.recording
 
         # Imported here to avoid a circular import (app.routes imports models).
         from fastapi.responses import JSONResponse
 
         from app.models import BotRequest
         from app.routes import _live_client_id, launch_bot
+        from config.cartesia_voices import CHOICES
         from config.persona_utils import persona_manager
 
         # Facilitator persona, with the same fallbacks the fork used.
@@ -386,8 +603,24 @@ class TalkService:
             f"Hello, I'm {persona_data.get('name', 'AI Facilitator')}. "
             f"I'm here to help facilitate your conversation about: {talk.goal}"
         )
-        # It stays quiet until called on, so it has to say how to do that.
-        entry_message = f"{entry_message.rstrip()} {HOW_TO_CALL_ON_IT}"
+        # Someone who came straight from the meeting link hasn't been told it is
+        # recorded. This is said aloud, and MeetingBaas posts it in the chat.
+        # A call with a recording choice posts a shorter version; an earlier one
+        # posts what it says, as it always did.
+        chat_message = (
+            joining_chat_message(entry_message, recording_choice.notice(choice))
+            if choice
+            else None
+        )
+        kind = talk.facilitator.kind.value
+        entry_message = opening_message(
+            f"{entry_message.rstrip()} "
+            f"{recording_choice.notice(choice) if choice else RECORDING_NOTICE}",
+            talk.facilitator.activity,
+            opening_order(talk),
+            kind=kind,
+            goal=talk.goal,
+        )
 
         # Shared text files (chat exports, notes both people added) are
         # background for the facilitator. Private preparation never is.
@@ -410,7 +643,11 @@ class TalkService:
             # Also turns off the bot's own prompts to fill a silence.
             respond_mode="mentioned",
             wake_phrases=FACILITATOR_WAKE_PHRASES,
+            # Says in the meeting that it records; "Diadi" still calls on it.
+            bot_name=recording_choice.bot_name(choice) if choice else "",
         )
+        # What both had agreed to as the bot goes is what counts for the summary.
+        summary = recording_choice.summary_allowed(talk)
         # The talk's state lives in this process, so the bot must too.
         result = await launch_bot(
             bot_request,
@@ -419,7 +656,19 @@ class TalkService:
             allow_forward=False,
             # The goal is what both people agreed to talk about; the bot uses
             # it to tell whether the talk has drifted (scripts/diadi_goal.py).
-            persona_extras={"diadi_talk_id": talk_id, "diadi_goal": talk.goal or ""},
+            # The guide is what it answers by when called on, for this kind.
+            persona_extras={
+                "diadi_talk_id": talk_id,
+                "diadi_goal": talk.goal or "",
+                "diadi_guide": referee.KIND_GUIDES.get(kind, ""),
+            },
+            # The voice chosen for this call; none keeps the persona's own.
+            voice_id=CHOICES[talk.facilitator.voice.value]
+            if talk.facilitator.voice
+            else None,
+            recording_mode=recording_choice.recording_mode(choice) if choice else None,
+            chat_message=chat_message,
+            silence_timeout=referee.BREAK_WAIT_SECS,
         )
         if isinstance(result, JSONResponse):
             try:
@@ -430,6 +679,8 @@ class TalkService:
             raise RuntimeError(message)
 
         meetingbaas_bot_id = result.bot_id
+        # Only the deployment that made a bot may delete its recording.
+        await recording_deletion.note_made(meetingbaas_bot_id)
         client_id = _live_client_id(meetingbaas_bot_id)
         logger.info(
             f"Talk {talk_id}: MeetingBaas bot {meetingbaas_bot_id}, client {client_id}"
@@ -444,7 +695,24 @@ class TalkService:
 
         store_update_talk(talk_id, talk)
         logger.info(f"Talk {talk_id} started successfully")
+        if choice:
+            # Both were promised this, so a busy database gets more than one try.
+            for wait in (0.2, 1.0, None):
+                try:
+                    await kept_transcripts.keep(
+                        talk_id, meetingbaas_bot_id, choice, summary
+                    )
+                    break
+                except Exception as e:
+                    if wait is None:
+                        logger.error(
+                            f"Talk {talk_id}: its recording won't be copied or "
+                            f"deleted by itself: {type(e).__name__}"
+                        )
+                    else:
+                        await asyncio.sleep(wait)
 
+        forget_people(talk_id)
         # Start time tracking and broadcast initial state
         start_talk_timer(talk_id, talk.duration_minutes)
         start_balance_tracker(talk)
@@ -498,8 +766,6 @@ class TalkService:
         Raises:
             ValueError: If talk not found or not in a state that can be ended.
         """
-        import asyncio
-
         talk = await store_get_talk_async(talk_id)
         if not talk:
             raise ValueError("Call not found")
@@ -569,8 +835,16 @@ class TalkService:
         intervention_history = get_intervention_history(talk_id)
 
         balance_metrics = None
+        duration_minutes = None
         balance_snapshot = get_balance_snapshot(talk_id)
-        if balance_snapshot and balance_snapshot.get("status") != "waiting_for_speakers":
+        tracker = get_balance_tracker(talk_id)
+        # With no talk time the tracker still reports 50/50, and nothing shows
+        # that a call took place.
+        measured = tracker is not None and any(
+            tracker.get_current_speaking_time(p.id) > 0 for p in talk.participants
+        )
+        if measured and balance_snapshot.get("status") != "waiting_for_speakers":
+            duration_minutes = _minutes_run(tracker.first_heard_at)
             balance_metrics = {
                 "participant_a": {
                     "id": balance_snapshot["participantA"]["id"],
@@ -601,7 +875,13 @@ class TalkService:
         # =====================================================================
         # STEP 3: Call MeetingBaas API to make the bot leave FIRST
         # =====================================================================
-        if bot_id and not bot_already_gone:
+        # A database copied from another deployment holds that one's running
+        # calls: they end here, and their bots stay where they are.
+        if bot_id and not bot_already_gone and await recording_deletion.made_elsewhere(
+            bot_id
+        ):
+            logger.warning(f"Bot {bot_id} belongs to another deployment: not removed")
+        elif bot_id and not bot_already_gone:
             try:
                 result = leave_meeting_bot(bot_id=bot_id, api_key=api_key)
                 if result:
@@ -680,6 +960,7 @@ class TalkService:
         stop_talk_timer(talk_id)
         stop_intervention_engine(talk_id)
         stop_balance_tracker(talk_id)
+        forget_people(talk_id)
 
         # =====================================================================
         # STEP 10: Update talk status to ENDED
@@ -717,6 +998,7 @@ class TalkService:
             talk_id,
             balance_metrics=balance_metrics,
             intervention_history=intervention_history,
+            duration_minutes=duration_minutes,
         )
 
         return {
@@ -852,13 +1134,15 @@ class TalkService:
         talk_id: str,
         balance_metrics: Optional[Dict[str, Any]] = None,
         intervention_history: Optional[List[Dict[str, Any]]] = None,
+        duration_minutes: Optional[int] = None,
     ) -> bool:
-        """Generate post-talk summary using OpenAI.
+        """Store the post-talk summary.
 
         Args:
             talk_id: The talk identifier.
             balance_metrics: Optional talk balance metrics to include.
             intervention_history: Optional intervention history to include.
+            duration_minutes: How long the call ran, or None if unknown.
 
         Returns:
             True if summary was generated and stored, False otherwise.
@@ -883,27 +1167,36 @@ class TalkService:
                 for p in talk.participants
             ]
 
-            # TODO: Wire in live balance metrics when available.
-            transcript = None
-
+            # The facts first. When both agreed, the summary from the kept
+            # transcript replaces them later (core/call_summary.py).
             # Generate summary via SummaryService
             summary = await summary_service.generate_summary(
                 talk_id=talk_id,
                 goal=talk.goal,
-                duration_minutes=talk.duration_minutes,
+                duration_minutes=duration_minutes,
                 participants=participants,
                 balance_metrics=balance_metrics,
                 intervention_history=intervention_history,
-                transcript=transcript,
             )
 
             if summary:
+                later = False
+                try:
+                    later = await call_summary.mark_due(talk)
+                except Exception as e:
+                    logger.warning(
+                        f"Talk {talk_id}: left at its facts: {type(e).__name__}"
+                    )
                 # Store the summary
                 store_summary(talk_id, summary)
                 logger.info(f"Generated and stored summary for talk {talk_id}")
                 from app.services import whatsapp_service
 
-                await whatsapp_service.safely(whatsapp_service.on_summary_ready(talk))
+                # Otherwise it is told once the summary is settled.
+                if not later:
+                    await whatsapp_service.safely(
+                        whatsapp_service.on_summary_ready(talk)
+                    )
                 return True
             else:
                 logger.warning(

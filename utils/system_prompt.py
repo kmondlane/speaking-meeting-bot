@@ -31,6 +31,8 @@ def build_system_prompt(
     parts.append(VOICE_STYLE_PROMPT)
     if str(persona.get("respond_mode") or "").lower() == "mentioned":
         parts.append(MENTIONED_MODE_PROMPT)
+    # How to help in this kind of Diadi call (core/referee.py KIND_GUIDES).
+    parts.append(str(persona.get("diadi_guide") or ""))
     if mcp_context:
         parts.append(mcp_context)
     if authority_context:

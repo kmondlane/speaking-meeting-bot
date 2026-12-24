@@ -16,16 +16,22 @@ from datetime import datetime
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.diadi_models import TalkStatus
+from core import pause_prompt, stage
 from core.talk_store import (
     TALK_EVENTS,
     broadcast_talk_event,
     get_talk_async,
     get_talk_by_client_id,
+    invitee_view,
+    record_bot_speaking,
+    record_conduct,
+    record_meeting_speakers,
     record_speaker_activity,
     record_speaker_durations,
     record_speech_activity,
     record_tension,
     record_on_goal,
+    record_pause_prompt,
     register_event_connection,
     unregister_event_connection,
 )
@@ -33,6 +39,27 @@ from meetingbaas_pipecat.utils.logger import logger
 from protobufs import frames_pb2
 
 diadi_websocket_router = APIRouter(include_in_schema=False)
+
+
+def handle_speaker_state(text: str, client_id: str, bot_name: str | None) -> None:
+    """Talk balance from the meeting's speaker list, which MeetingBaas sends as
+    [{"name", "id", "timestamp", "isSpeaking"}]. Does nothing for other bots."""
+    talk = get_talk_by_client_id(client_id)
+    if talk is None:
+        return
+    try:
+        people = json.loads(text)
+    except ValueError:
+        return
+    if not isinstance(people, list):
+        return
+    bot = (bot_name or "").strip().lower()
+    speaking: dict[str, bool] = {}
+    for person in people:
+        name = str(person.get("name") or "").strip() if isinstance(person, dict) else ""
+        if name and name.lower() != bot:
+            speaking[name] = speaking.get(name, False) or bool(person.get("isSpeaking"))
+    record_meeting_speakers(talk.id, speaking)
 
 
 async def handle_pipecat_message(message: dict, client_id: str) -> bool:
@@ -106,6 +133,46 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
             record_on_goal(talk_id, on_goal)
         return True
 
+    if event_type == "conduct":
+        # The kind of remark and who said it, never the words: a hostile
+        # remark is called out now, a safety concern stops the mediating.
+        kind = event_data.get("kind")
+        speaker = event_data.get("speaker")
+        if isinstance(kind, str):
+            await record_conduct(
+                talk_id, kind, speaker if isinstance(speaker, str) else None
+            )
+        return True
+
+    if event_type == "command":
+        # Something said to the facilitator in place of a button: which
+        # request and who made it, never the words (core/stage.py).
+        command = event_data.get("command")
+        speaker = event_data.get("speaker")
+        if isinstance(command, str):
+            await stage.handle_command(
+                talk_id, command, speaker if isinstance(speaker, str) else None
+            )
+        return True
+
+    if event_type == "pause_prompt":
+        # Whether the bot spoke into a long pause and the kind of line it used,
+        # never the words.
+        move, source = event_data.get("move"), event_data.get("source")
+        await record_pause_prompt(
+            talk_id,
+            event_data.get("spoken") is True,
+            move if move in pause_prompt.MOVES else "unknown",
+            source if source in ("model", "rule", "fallback") else "unknown",
+        )
+        return True
+
+    if event_type == "bot_speaking":
+        is_speaking = event_data.get("is_speaking")
+        if isinstance(is_speaking, bool):
+            record_bot_speaking(talk_id, is_speaking)
+        return True
+
     if event_type == "speaker_activity":
         speaker_label = event_data.get("speaker_id") or event_data.get("speaker_label")
         is_speaking = event_data.get("is_speaking")
@@ -117,32 +184,34 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
     return True
 
 
-async def _may_follow(websocket: WebSocket, talk) -> bool:
-    """The talk's creator (this browser, or their account on any device) or its
-    partner (invite link, or the account they keep the talk on)."""
+async def _follower(websocket: WebSocket, talk) -> str | None:
+    """Who is following: the "creator" (this browser, or their account on any
+    device), the "invitee" (invite link, or the account they keep the talk on),
+    or None for anyone else."""
     from app.middleware import COOKIE_NAME
 
     invite_token = websocket.query_params.get("invite_token")
     if invite_token and talk.invite_token and hmac.compare_digest(
         invite_token.encode(), talk.invite_token.encode()
     ):
-        return True
+        return "invitee"
     session_id = websocket.cookies.get(COOKIE_NAME)
     if not session_id:
-        return False
+        return None
     if session_id == talk.owner_session_id:
-        return True
+        return "creator"
     try:
         from core.database import get_user_session
 
         session = await get_user_session(session_id)
     except Exception:
-        return False
+        return None
     account_id = session.get("account_id") if session else None
-    return bool(account_id) and account_id in (
-        talk.owner_account_id,
-        talk.invitee_account_id,
-    )
+    if account_id and account_id == talk.owner_account_id:
+        return "creator"
+    if account_id and account_id == talk.invitee_account_id:
+        return "invitee"
+    return None
 
 
 def _origin_allowed(origin) -> bool:
@@ -205,7 +274,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
 
     # Only the talk's creator or its partner may follow a talk. Talks made
     # without a session have no owner to check.
-    if talk.owner_session_id is not None and not await _may_follow(websocket, talk):
+    role = await _follower(websocket, talk)
+    if talk.owner_session_id is not None and role is None:
         await websocket.close(code=4003, reason="Not part of this call")
         return
 
@@ -217,7 +287,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         return
 
     # Register this connection for talk events
-    register_event_connection(talk_id, websocket)
+    invitee = role == "invitee"
+    register_event_connection(talk_id, websocket, invitee=invitee)
     logger.info(
         f"Talk events WebSocket connected for talk {talk_id}. "
         f"Total connections: {len(TALK_EVENTS.get(talk_id, []))}"
@@ -233,37 +304,36 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
         else:
             ai_status = "idle"
 
+        state = {
+            "status": talk.status.value,
+            "goal": talk.goal,
+            "durationMinutes": talk.duration_minutes,
+            "participants": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "role": p.role,
+                    "consented": p.consented,
+                }
+                for p in talk.participants
+            ],
+            "facilitatorConfig": {
+                "persona": talk.facilitator.persona.value,
+                "interruptAuthority": talk.facilitator.interrupt_authority,
+                "directInquiry": talk.facilitator.direct_inquiry,
+                "silenceDetection": talk.facilitator.silence_detection,
+                "anonymousMode": talk.facilitator.anonymous_mode,
+                "sentimentAnalysis": talk.facilitator.sentiment_analysis,
+                "tensionAlerts": talk.facilitator.tension_alerts,
+                "dialogueEquity": talk.facilitator.dialogue_equity,
+            },
+            "facilitatorPaused": facilitator_paused,
+            "aiStatus": ai_status,
+        }
         await websocket.send_json(
             {
                 "type": "session_state",
-                "data": {
-                    "status": talk.status.value,
-                    "goal": talk.goal,
-                    "durationMinutes": talk.duration_minutes,
-                    "participants": [
-                        {
-                            "id": p.id,
-                            "name": p.name,
-                            "role": p.role,
-                            "consented": p.consented,
-                        }
-                        for p in talk.participants
-                    ],
-                    "facilitatorConfig": {
-                        "persona": talk.facilitator.persona.value,
-                        "interruptAuthority": talk.facilitator.interrupt_authority,
-                        "directInquiry": talk.facilitator.direct_inquiry,
-                        "silenceDetection": talk.facilitator.silence_detection,
-                        "anonymousMode": talk.facilitator.anonymous_mode,
-                        "sentimentAnalysis": talk.facilitator.sentiment_analysis,
-                        "tensionAlerts": talk.facilitator.tension_alerts,
-                        "dialogueEquity": talk.facilitator.dialogue_equity,
-                    },
-                    "botId": talk.bot_id,
-                    "clientId": talk.client_id,
-                    "facilitatorPaused": facilitator_paused,
-                    "aiStatus": ai_status,
-                },
+                "data": invitee_view("session_state", state) if invitee else state,
                 "timestamp": datetime.utcnow().isoformat(),
             }
         )
@@ -311,7 +381,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
                     logger.info(
                         f"Talk {talk_id}: Intervention {intervention_id} acknowledged"
                     )
-                    # Could track this for analytics
+                    # The same card comes off the facilitator's video.
+                    await stage.acknowledge(talk_id, str(intervention_id or ""))
 
                 else:
                     logger.debug(

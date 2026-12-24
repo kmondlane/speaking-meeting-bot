@@ -11,6 +11,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import { SafetyResources } from '@/components/safety/safety-help';
 import { cn } from '@/lib/utils';
 import {
   useInterventionStore,
@@ -33,10 +34,14 @@ export interface InterventionOverlayProps {
   talkId?: string;
   /** Callback when intervention is acknowledged */
   onAcknowledge?: (interventionId: string) => void;
-  /** Callback when intervention is dismissed (auto or manual) */
+  /** Callback when someone closes an intervention (not when it times out) */
   onDismiss?: (interventionId: string, acknowledged: boolean) => void;
   /** Optional className for container styling */
   className?: string;
+  /** The button that offers a breath or a break: pauses the facilitator */
+  onTakeBreak?: () => void;
+  /** Show the card in the page instead of over it, so it covers no controls */
+  inline?: boolean;
 }
 
 // =============================================================================
@@ -186,6 +191,8 @@ function InterventionIcon({
         </svg>
       );
     case 'escalation':
+    case 'conduct':
+    case 'safety':
       return (
         <svg
           className={className}
@@ -214,6 +221,7 @@ function InterventionIcon({
         </svg>
       );
     case 'icebreaker':
+    case 'opening':
       return (
         <svg
           className={className}
@@ -280,6 +288,15 @@ interface InterventionCardProps {
   onDismiss: () => void;
 }
 
+/** Card titles for the steps a hostile remark goes through (core/referee.py). */
+const CONDUCT_TITLES: Record<string, string> = {
+  call_out: 'A pause',
+  ground_rules: 'Ground rules',
+  reframe: 'Another way to say it',
+  break: 'Time for a break',
+  end: 'Ending the call',
+};
+
 /**
  * The actual intervention card content
  */
@@ -299,6 +316,9 @@ function InterventionCard({
     balance: 'Making room',
     goal_drift: 'Back to the goal',
     time_warning: 'Time check',
+    opening: 'Getting started',
+    conduct: CONDUCT_TITLES[String(intervention.metadata?.step ?? '')] ?? 'A pause',
+    safety: 'Safety first',
   };
   const CTA: Partial<Record<InterventionType, string>> = {
     icebreaker: "I'll start",
@@ -307,6 +327,9 @@ function InterventionCard({
     balance: 'Got it',
     goal_drift: 'Refocus',
     time_warning: 'Got it',
+    opening: 'Got it',
+    conduct: intervention.metadata?.step === 'break' ? "Let's take a break" : 'Understood',
+    safety: 'Understood',
   };
   const title = TITLES[intervention.type] ?? 'A note';
   // Tension always offers "We're okay"; other critical notes can't be skipped.
@@ -342,6 +365,11 @@ function InterventionCard({
       <p id="intervention-message" className="mt-4 text-base sm:text-lg leading-relaxed opacity-90">
         {intervention.message}
       </p>
+
+      {/* The card is light even in the dark live room, so its lines are too. */}
+      {intervention.type === 'safety' && (
+        <SafetyResources className="mt-4 text-left" itemClassName="bg-white/60" />
+      )}
 
       <div className={cn('mt-6 grid gap-3', secondary && !warm && 'grid-cols-2')}>
         <button
@@ -384,7 +412,9 @@ export function InterventionOverlay({
   talkId: _talkId,
   onAcknowledge,
   onDismiss,
+  onTakeBreak,
   className,
+  inline = false,
 }: InterventionOverlayProps) {
   // talkId available for future analytics integration
   void _talkId;
@@ -397,9 +427,14 @@ export function InterventionOverlay({
     if (current) {
       acknowledge();
       onAcknowledge?.(current.id);
-      onDismiss?.(current.id, true);
+      const offersBreak =
+        current.type === 'escalation' ||
+        (current.type === 'conduct' && current.metadata?.step === 'break');
+      // Pausing takes the card off the video itself, so nothing else is sent.
+      if (offersBreak && onTakeBreak) onTakeBreak();
+      else onDismiss?.(current.id, true);
     }
-  }, [current, acknowledge, onAcknowledge, onDismiss]);
+  }, [current, acknowledge, onAcknowledge, onDismiss, onTakeBreak]);
 
   // Handle dismiss (without acknowledgment)
   const handleDismiss = useCallback(() => {
@@ -409,11 +444,15 @@ export function InterventionOverlay({
     }
   }, [current, dismiss, onDismiss]);
 
+  // Nobody answered it in time on this page. It may still be up on the
+  // facilitator's video, so nothing is reported.
+  const handleExpire = useCallback(() => dismiss(), [dismiss]);
+
   // Focus trapping and escape key handling for accessibility
   // Only allow escape to dismiss non-critical interventions
   const canDismissWithEscape = current?.priority !== 'critical';
   const containerRef = useModalAccessibility<HTMLDivElement>(
-    !!(current && isOverlayVisible),
+    !!(current && isOverlayVisible) && !inline,
     canDismissWithEscape ? handleDismiss : () => {}
   );
 
@@ -426,7 +465,7 @@ export function InterventionOverlay({
     }
 
     // Set new timer if applicable
-    const timer = getAutoDismissTimeout(current, handleDismiss);
+    const timer = getAutoDismissTimeout(current, handleExpire);
     if (timer) {
       autoDismissTimerRef.current = timer;
     }
@@ -437,11 +476,28 @@ export function InterventionOverlay({
         clearTimeout(autoDismissTimerRef.current);
       }
     };
-  }, [current, handleDismiss]);
+  }, [current, handleExpire]);
 
   // Don't render if no current intervention or overlay hidden
   if (!current || !isOverlayVisible) {
     return null;
+  }
+
+  if (inline) {
+    return (
+      <div
+        role="region"
+        aria-label="A note from your facilitator"
+        aria-live="polite"
+        className={cn('mx-auto w-full max-w-md', className)}
+      >
+        <InterventionCard
+          intervention={current}
+          onAcknowledge={handleAcknowledge}
+          onDismiss={handleDismiss}
+        />
+      </div>
+    );
   }
 
   return (

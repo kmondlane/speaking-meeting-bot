@@ -7,14 +7,18 @@ import type {
   ConsentResponse,
   CreateTalkRequest,
   CreateTalkResponse,
+  DeleteTalkResponse,
   EndTalkResponse,
   ListTalksParams,
   PauseResumeResponse,
+  RecordingChoice,
+  RecordingDeletions,
   StartTalkRequest,
   StartTalkResponse,
   Talk,
   TalkListResponse,
   TalkSummary,
+  TalkTranscript,
 } from "./types";
 
 const talkPath = (talkId: string, suffix = "") => `/talks/${encodeURIComponent(talkId)}${suffix}`;
@@ -41,6 +45,35 @@ export function recordConsent(talkId: string, data: ConsentRequest): Promise<Con
   return apiRequest<ConsentResponse>(talkPath(talkId, "/consent"), { method: "POST", body: data });
 }
 
+/** You agree the call is recorded and transcribed. The partner passes their invite token. */
+export function agreeToRecording(
+  talkId: string,
+  inviteToken?: string,
+  agreedTo?: string,
+  remember?: boolean,
+): Promise<void> {
+  return apiRequest<void>(talkPath(talkId, "/recording-agreement"), {
+    method: "POST",
+    body: { agreed: true, invite_token: inviteToken, agreed_to: agreedTo, remember },
+  });
+}
+
+/** The creator changes what a call keeps, before it starts. */
+export function changeRecording(talkId: string, choice: RecordingChoice): Promise<Talk> {
+  return apiRequest<Talk>(talkPath(talkId, "/recording"), { method: "PUT", body: choice });
+}
+
+/** Whether this Diadi offers a choice of what a call keeps. */
+export function getRecordingOptions(): Promise<{ offered: boolean }> {
+  return apiRequest<{ offered: boolean }>("/me/recording-options");
+}
+
+export function getTranscript(talkId: string, inviteToken?: string): Promise<TalkTranscript> {
+  return apiRequest<TalkTranscript>(talkPath(talkId, "/transcript"), {
+    query: { invite_token: inviteToken },
+  });
+}
+
 export function startTalk(
   talkId: string,
   request: StartTalkRequest = {},
@@ -49,10 +82,15 @@ export function startTalk(
 }
 
 /** The invited partner passes their invite token; the creator passes none. */
-export function pauseTalk(talkId: string, inviteToken?: string): Promise<PauseResumeResponse> {
+/** `onBreak`: a card's "take a break" button, which Diadi answers aloud. */
+export function pauseTalk(
+  talkId: string,
+  inviteToken?: string,
+  onBreak?: boolean,
+): Promise<PauseResumeResponse> {
   return apiRequest<PauseResumeResponse>(talkPath(talkId, "/pause"), {
     method: "POST",
-    query: { invite_token: inviteToken },
+    query: { invite_token: inviteToken, on_break: onBreak ? "true" : undefined },
   });
 }
 
@@ -70,11 +108,22 @@ export function endTalk(talkId: string, inviteToken?: string): Promise<EndTalkRe
   });
 }
 
-export function getTalkSummary(talkId: string): Promise<TalkSummary> {
-  return apiRequest<TalkSummary>(talkPath(talkId, "/summary"));
+export function getTalkSummary(talkId: string, inviteToken?: string): Promise<TalkSummary> {
+  return apiRequest<TalkSummary>(talkPath(talkId, "/summary"), {
+    query: { invite_token: inviteToken },
+  });
 }
 
-/** The creator deletes a talk and everything Diadi kept from it. */
-export function deleteTalk(talkId: string): Promise<void> {
-  return apiRequest<void>(`/talks/${encodeURIComponent(talkId)}`, { method: "DELETE" });
+/**
+ * The creator deletes a talk, everything Diadi kept from it, and its recording
+ * at MeetingBaas. No body when the call never started: nothing was recorded.
+ */
+export function deleteTalk(talkId: string): Promise<DeleteTalkResponse | undefined> {
+  return apiRequest<DeleteTalkResponse | undefined>(`/talks/${encodeURIComponent(talkId)}`, {
+    method: "DELETE",
+  });
+}
+
+export function getRecordingDeletions(): Promise<RecordingDeletions> {
+  return apiRequest<RecordingDeletions>("/me/recording-deletions");
 }

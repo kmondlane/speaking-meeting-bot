@@ -10,6 +10,8 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from config.cartesia_voices import CHOICES, FALLBACK_VOICE_IDS, USUAL
+
 # We need to patch external dependencies before importing the app
 with patch.dict(
     "os.environ",
@@ -127,6 +129,34 @@ class TestTalkCRUD:
 
         assert response.status_code == 400
         assert "Meeting URL is required" in response.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_a_name_and_a_meeting_are_enough(self, client):
+        """What the setup screen sends untouched, and the links it leads to."""
+        meeting = "https://meet.google.com/abc-defg-hij"
+        made = await client.post(
+            "/talks",
+            json={
+                "partner_name": "Test Partner",
+                "goal": "Talk things through together",
+                "relationship_context": "",
+                "facilitator": {"persona": "neutral_mediator", "activity": "lead"},
+                "duration_minutes": 30,
+                "platform": "meet",
+                "meeting_url": meeting,
+            },
+            headers=HEADERS,
+        )
+        assert made.status_code == 201, made.text
+        token = made.json()["invite_token"]
+
+        # Call prep builds the invite link from this token: it is the call's own.
+        prep = (await client.get(f"/talks/{made.json()['id']}")).json()
+        assert (prep["invite_token"], prep["meeting_url"]) == (token, meeting)
+        client.cookies.clear()
+        invited = await client.get(f"/talks/invite/{token}")
+        assert invited.status_code == 200, invited.text
+        assert invited.json()["meeting_url"] == meeting
 
     @pytest.mark.asyncio
     async def test_create_talk_rejects_invalid_meet_url(self, client):
@@ -298,6 +328,7 @@ class TestInviteAndConsent:
                 "invite_token": invite_token,
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True, "agreed_to": "transcript:30:2",
             },
             headers=HEADERS,
         )
@@ -367,6 +398,7 @@ class TestInviteAndConsent:
                 "invite_token": "wrong-token",
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True, "agreed_to": "transcript:30:2",
             },
             headers=HEADERS,
         )
@@ -417,8 +449,12 @@ class TestTalkLifecycle:
                 "invite_token": data["invite_token"],
                 "invitee_name": "Partner Name",
                 "consented": True,
+                "recording_agreed": True, "agreed_to": "transcript:30:2",
             },
             headers=HEADERS,
+        )
+        await client.post(
+            f"/talks/{data['id']}/recording-agreement", json={"agreed": True, "agreed_to": "transcript:30:2"}, headers=HEADERS
         )
 
         return data["id"]
@@ -447,6 +483,82 @@ class TestTalkLifecycle:
         assert "bot_id" not in data
         assert "client_id" not in data
         assert "event_url" in data
+        # Only whoever made the bot may delete its recording.
+        from core.database import get_db
+        from core.diadi_env import deployment
+
+        cursor = await get_db().execute("SELECT bot_id, made_by FROM bots_made")
+        assert [tuple(r) for r in await cursor.fetchall()] == [
+            ("mock-bot-id", deployment())
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "persona, chosen, gone, spoken",
+        [
+            ("deep_empath", "ronan", (), CHOICES["ronan"]),
+            # Nobody chose: each facilitator keeps its own.
+            ("neutral_mediator", None, (), CHOICES["jacqueline"]),
+            ("deep_empath", None, (), USUAL["deep_empath"]),
+            # Cartesia retired the one they chose.
+            ("deep_empath", "ronan", (CHOICES["ronan"],), FALLBACK_VOICE_IDS[0]),
+        ],
+    )
+    async def test_the_chosen_voice_is_saved_and_spoken(
+        self, client, monkeypatch, persona, chosen, gone, spoken
+    ):
+        monkeypatch.setenv("CARTESIA_API_KEY", "ct-key")
+        monkeypatch.delenv("CARTESIA_VOICE_ID", raising=False)
+
+        async def exists(voice_id, api_key):
+            return voice_id not in gone
+
+        config = {"persona": persona, **({"voice": chosen} if chosen else {})}
+        created = await client.post(
+            "/talks",
+            json={
+                "partner_name": "Bob",
+                "relationship_context": "Co-founders",
+                "goal": "Agree on the launch date",
+                "facilitator": config,
+                "platform": "meet",
+                "meeting_url": "https://meet.google.com/abc-defg-hij",
+                "skip_consent": True,
+            },
+            headers=HEADERS,
+        )
+        assert created.status_code == 201, created.text
+        talk_id = created.json()["id"]
+        saved = (await client.get(f"/talks/{talk_id}", headers=HEADERS)).json()
+        assert saved["facilitator"]["voice"] == chosen
+
+        with (
+            patch("config.cartesia_voices.voice_exists", new=exists),
+            patch("app.routes.create_meeting_bot", return_value="mock-bot-id"),
+            patch("app.routes.start_pipecat_process") as start,
+        ):
+            started = await client.post(
+                f"/talks/{talk_id}/start",
+                json={"meeting_url": "https://meet.google.com/abc-defg-hij"},
+                headers=HEADERS,
+            )
+        assert started.status_code == 200, started.text
+        # The bot has one voice, for the greeting and all it says after.
+        assert start.call_args.kwargs["persona_data"]["cartesia_voice_id"] == spoken
+
+    @pytest.mark.asyncio
+    async def test_a_voice_that_is_not_offered_is_refused(self, client):
+        refused = await client.post(
+            "/talks",
+            json={
+                "partner_name": "Bob",
+                "relationship_context": "Co-founders",
+                "goal": "Agree on the launch date",
+                "facilitator": {"persona": "neutral_mediator", "voice": "someone"},
+            },
+            headers=HEADERS,
+        )
+        assert refused.status_code == 422
 
     @pytest.mark.asyncio
     async def test_start_talk_not_ready(self, client):

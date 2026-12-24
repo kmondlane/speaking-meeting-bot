@@ -27,6 +27,9 @@ sees it, or that it exists.
 | Strained | An argument still going (with the tense messages cited), two separate tense exchanges not settled, one followed by silence or one-sided contact, or calls that went badly. |
 | Too early to tell | Barely any chat (fewer than 12 messages or 3 days in touch), or a chat Diadi hasn't read yet, and no calls to go on. Only the read looks for someone at risk, so counting alone never gives a status. |
 
+Messages are counted once each, also where the phone and an export both hold
+one, so these counts match what the chat page says is kept.
+
 Signs that mean **Needs care**:
 
 - silent for longer than is usual for you two
@@ -72,6 +75,16 @@ Each chat is read once by the AI, when it is brought in or changes: one call
 per chat (`core/chat_analysis.py`). That one answer feeds the status, the
 insights on the person's page (#71), Keep in mind, the dates and Coming up
 (#72). The wreaths (#73) draw the status.
+
+**One bar.** A chat with fewer than 12 messages or 3 days in touch gets no
+status from it, and what the read says about the two isn't shown or used
+either: the insight, focus, summary, next steps, proposed goal, moments and the
+guess at who they are to each other. The person's page says once that it is too
+early to say more. The chat is still read, since only the read notices that
+someone may be at risk, and that is handled the same below the bar. Keep in
+mind, dates and suggested messages are not held to it: each shows the message
+it rests on, and drafts already need six. The read stays kept and shows once
+there is enough.
 
 The status itself is worked out in code each time it is shown, from the kept
 read and from who wrote when. A silence or a waiting message shows up
@@ -153,6 +166,46 @@ doesn't contain, and two statuses differed between the reads. Decided
   wrong reading can be seen for what it is.
 - The status goes to Kris only until a second run on real chats shows the
   reads agree. Nobody else gets it before then.
+
+## "This doesn't look right"
+
+On the person's page (and under "Why" beside the message being written):
+
+- **A reason that cites messages** (tone, plans) stops counting. The status is
+  worked out again without those moments, and the page says so, with Undo. It
+  is kept per message cited: a later read resting on the same messages stays
+  uncounted, one that finds newer messages counts again.
+- **The status word, or a reason that cites nothing** (rhythm, who writes,
+  something waiting, calls) is only noted. It changes nothing, and the page
+  says that.
+- **The insight** goes from everywhere it shows (the person's page, People,
+  Coming up) and stays gone when a later read rests on the same messages or
+  words it the same way. Undo is offered until you leave the page.
+- **Never where someone may be at risk.** There is no status or insight to
+  mark, the server refuses, and nothing marked earlier changes that.
+
+Only the person who marks it ever sees that they did. The marks are deleted
+with the chat. Nobody at Diadi has a screen for them.
+
+## A chat in a language Diadi can't check
+
+The filters cover seven languages: English, and the commonest words in
+Spanish, Portuguese, French, German, Italian and Dutch. When most of a chat is
+in another, Diadi gives no status and says why, and holds back the insight,
+summary, next steps, goal, moments and the guess at who they are to each
+other, as for a chat below the bar. The
+at-risk handling is as for any chat.
+
+- **Another script** (Cyrillic, Arabic, Chinese and so on): checked in code
+  whenever the chat is shown, over the latest 400 messages, those with words.
+- **Another language in the Latin alphabet:** only the AI's own yes or no from
+  its read. No answer counts as covered. Chats already read are not read again
+  for this, so they count as covered until they next change.
+
+Not checked in practice: no paid run was made, so whether the AI marks such
+chats correctly, or marks a covered one by mistake, is not known. Mixed chats
+near half and half may fall either way. Sign-offs, labels and suggested goals
+are still checked in English only.
 
 ## Who sees what
 

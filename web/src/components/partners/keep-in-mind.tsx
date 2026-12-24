@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { listPartnerNotes, parseError, unhideKeepInMind } from "@/lib/api";
 import type { ChatAnalysis, KeepInMindDate, PartnerDetail } from "@/lib/api/types";
+import { Fold } from "@/components/ui/fold";
 import { usePartnerAnalysis } from "./analysis";
 import { GettingOn } from "./getting-on";
 import { Evidence, PutAway, ShowAll, TEXT_BUTTON, type Away } from "./keep-parts";
@@ -62,11 +63,14 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
   // Someone known only from calls has no page of yours to write on.
   if (partner.source === "talk") return null;
   return (
-    <section aria-labelledby="keep-in-mind-heading" className="rounded-[2rem] bg-card p-6 shadow-sm md:p-8">
-      <h2 id="keep-in-mind-heading" className="text-2xl font-semibold">
-        Keep in mind
-      </h2>
-      <p className="mt-1 flex items-start gap-1.5 text-sm text-muted-foreground">
+    <Fold
+      headingId="keep-in-mind-heading"
+      title="Keep in mind"
+      summary={query.isLoading || notes.isLoading ? undefined : keptLine(analysis, notes.data?.notes.length)}
+      attention={!!notes.error}
+      bodyClassName="rounded-[1.5rem] bg-card p-5 shadow-sm md:p-6"
+    >
+      <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
         <Lock className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         Only you see this. It&apos;s never brought into a call.
       </p>
@@ -93,8 +97,22 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
         )}
         {notes.data && <Yours partner={partner} notes={notes.data.notes} />}
       </div>
-    </section>
+    </Fold>
   );
+}
+
+/** The folded line: counts of what's already loaded. */
+function keptLine(analysis: ChatAnalysis | null, notes = 0): string {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const dates = analysis ? analysis.dates.filter((d) => nextTime(d, today)).length : 0;
+  const points = analysis ? analysis.keep_in_mind.length + analysis.getting_on.length : 0;
+  const parts = [
+    dates && `${dates} ${dates === 1 ? "date" : "dates"}`,
+    points && `${points} from your chat`,
+    notes && `${notes} of your own`,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : "Your own notes and links";
 }
 
 interface FromChat {

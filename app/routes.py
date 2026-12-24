@@ -56,6 +56,7 @@ from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
 from config.cartesia_voices import voice_id_or_none, working_voice_id
 from config.persona_utils import persona_manager
+from core import stage
 from core.connection import BOT_CREDENTIALS, MEETING_DETAILS
 from core.lifecycle import ShutdownReason, shutdown_bot, track_bot_process
 from core.process import start_pipecat_process
@@ -128,13 +129,22 @@ async def launch_bot(
     api_key: str | None = None,
     allow_forward: bool = True,
     persona_extras: Dict[str, Any] | None = None,
+    voice_id: str | None = None,
+    recording_mode: str | None = None,
+    chat_message: str | None = None,
+    silence_timeout: int | None = None,
 ):
     """Body of POST /bots, also used by Diadi talks (app/services/talk_service.py).
 
     api_key overrides the request's x-meeting-baas-api-key header. Diadi passes
     allow_forward=False because a talk's state lives in this process, so its
     bot must run here rather than on the meeting's owner pod. persona_extras
-    are merged into the persona dict the Pipecat child receives.
+    are merged into the persona dict the Pipecat child receives. voice_id is
+    the Cartesia voice chosen for this call, in place of the persona's own; it
+    goes through the same check and fallback. chat_message is posted in the
+    meeting chat in place of the entry message, which is still what is said.
+    silence_timeout is how long Diadi's bot stays in a silent call; POST /bots
+    leaves MeetingBaas's default.
     """
     # Validate required parameters
     if not request.meeting_url:
@@ -313,7 +323,7 @@ async def launch_bot(
     if not str(resolved_persona_data.get("image") or "").startswith("http"):
         resolved_persona_data["image"] = None
     resolved_persona_data["cartesia_voice_id"] = voice_id_or_none(
-        resolved_persona_data.get("cartesia_voice_id")
+        voice_id or resolved_persona_data.get("cartesia_voice_id")
     )
 
     # Populate image if not present
@@ -657,21 +667,40 @@ async def launch_bot(
         client_request, configured_base_url=os.getenv("BASE_URL")
     )
     webhook_url = f"{with_pod_prefix(public_base_url)}/webhook"
-    try:
-        meetingbaas_bot_id = create_meeting_bot(
+    # Diadi: a page of ours as the camera, so cards can show on it (core/stage.py).
+    camera_page = stage.camera_page_url(
+        resolved_persona_data, request.meeting_url, with_pod_prefix(public_base_url)
+    )
+
+    def create_bot(camera_page_url: Optional[str]) -> str:
+        return create_meeting_bot(
             meeting_url=request.meeting_url,
             websocket_url=websocket_url,
             bot_id=bot_client_id,
             bot_name=display_name,
             api_key=api_key,
             bot_image=bot_image_str,  # Use the pre-stringified value
-            entry_message=final_entry_message,
+            entry_message=chat_message or final_entry_message,
             extra=request.extra,
             streaming_audio_frequency=streaming_audio_frequency,
             webhook_url=webhook_url,
             transcription_enabled=request.transcription_enabled,
             transcription_provider=request.transcription_provider,
+            camera_page_url=camera_page_url,
+            recording_mode=recording_mode,
+            silence_timeout=silence_timeout,
         )
+
+    try:
+        try:
+            meetingbaas_bot_id = create_bot(camera_page)
+        except MeetingBaasError as e:
+            # Refused as invalid, so no bot was made: join with the still picture.
+            if not camera_page or e.status_code not in (400, 422):
+                raise
+            logger.warning(f"No cards on the video, the page was refused: {e.status_code}")
+            stage.use_still_picture(resolved_persona_data)
+            meetingbaas_bot_id = create_bot(None)
     except MeetingBaasError as e:
         # Surface the upstream rejection (409 bot-already-exists, 401 bad key, …)
         # instead of a generic 500 the caller can't act on.
@@ -1156,6 +1185,13 @@ async def meetingbaas_webhook(request: Request):
                 schedule_talk_end_after_call_ended(
                     str(diadi_talk_id), event_type or status_code
                 )
+                try:
+                    from core import kept_transcripts
+
+                    await kept_transcripts.wake(bot_id)
+                except Exception as e:
+                    # The loop gets to it without the webhook.
+                    logger.debug(f"Transcript job not woken: {type(e).__name__}")
             await shutdown_bot(
                 internal_client_id,
                 reason=ShutdownReason.with_detail(

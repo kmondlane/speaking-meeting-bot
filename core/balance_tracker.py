@@ -83,6 +83,7 @@ class BalanceTracker:
         talk_id: The talk being tracked.
         speakers: Dictionary of speaker_id to SpeakerMetrics.
         talk_start: When the talk started.
+        first_heard_at: When anyone was first heard speaking, or None.
         imbalance_start: When mild imbalance began (for intervention timing).
         severe_imbalance_start: When severe imbalance began.
     """
@@ -104,6 +105,9 @@ class BalanceTracker:
         self.talk_id = talk_id
         self.speakers: Dict[str, SpeakerMetrics] = {}
         self.talk_start: datetime = datetime.utcnow()
+        # The bot may wait in a lobby first, so the call isn't timed from
+        # talk_start.
+        self.first_heard_at: Optional[datetime] = None
 
         # Imbalance tracking for intervention triggers
         self.imbalance_start: Optional[datetime] = None
@@ -130,6 +134,7 @@ class BalanceTracker:
             # Speaker started speaking
             metrics.is_speaking = True
             metrics.last_spoke_at = now
+            self.first_heard_at = self.first_heard_at or now
         elif not is_speaking and metrics.is_speaking:
             # Speaker stopped speaking - accumulate time
             if metrics.last_spoke_at:
@@ -151,6 +156,9 @@ class BalanceTracker:
             self.speakers[speaker_id] = SpeakerMetrics()
 
         self.speakers[speaker_id].total_speaking_time_ms += int(duration_ms)
+        self.first_heard_at = self.first_heard_at or (
+            datetime.utcnow() - timedelta(milliseconds=duration_ms)
+        )
 
     def get_current_speaking_time(self, speaker_id: str) -> int:
         """Get total speaking time including current turn.
@@ -287,14 +295,17 @@ class BalanceTracker:
             return balance.participant_a_id
         return balance.participant_b_id
 
-    def reset_intervention_timers(self) -> None:
+    def reset_intervention_timers(self, spoken: bool = True) -> None:
         """Reset intervention timers after an intervention is delivered.
 
         Call this after a balance intervention is triggered to prevent
-        immediate re-triggering.
+        immediate re-triggering. A prompt that was only shown on screen
+        leaves the severe timer running: it comes first, at 3 minutes, and
+        resetting both would mean the spoken one at 5 is never reached.
         """
         self.imbalance_start = None
-        self.severe_imbalance_start = None
+        if spoken:
+            self.severe_imbalance_start = None
 
     def get_talk_duration_seconds(self) -> float:
         """Get total talk duration in seconds.

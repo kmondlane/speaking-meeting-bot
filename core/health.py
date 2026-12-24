@@ -40,6 +40,7 @@ The thresholds are reasoned defaults, not validated cut-offs.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from bisect import bisect_right
 from dataclasses import dataclass, field, replace
@@ -51,6 +52,7 @@ from core.relationship_health import STATUS_LABELS, HealthResult, HealthStatus
 
 # Fewer messages or fewer days in touch than this is barely any chat.
 MIN_MESSAGES = 12
+UNCOVERED = "Most of this chat is in a language Diadi can't check yet, so it gives no status."
 MIN_DAYS = 3
 # "Lately": this long before the last contact, and at least this many messages.
 RECENT_DAYS = 90
@@ -241,6 +243,9 @@ class Evidence:
     # shown or weighed, but then nobody can say that nothing is open.
     left_out: bool = False
     safety: bool = False
+    # Most of the chat is in a language the filters don't cover
+    # (chat_analysis.uncovered).
+    uncovered: bool = False
     # What the finished calls show, when there are enough of them.
     calls: Optional[HealthResult] = None
 
@@ -252,10 +257,27 @@ class Reason:
     message: str
     cites: list[str] = field(default_factory=list)
 
+    @property
+    def evidence(self) -> Optional[str]:
+        """Which of the read's lists this rests on, when it cites messages."""
+        if not self.cites:
+            return None
+        if self.signal == "plans":
+            return "plans"
+        return "warm" if self.tone == "positive" else "tense"
+
+    @property
+    def id(self) -> str:
+        """Names this reason when its owner says it doesn't look right: by the
+        messages it cites, or by its words when it cites none."""
+        said = "\n".join(sorted(self.cites)) if self.cites else self.message
+        mark = hashlib.sha256(f"{self.signal}\n{self.tone}\n{said}".encode()).hexdigest()
+        return ("c" if self.cites else "n") + mark[:23]
+
 
 @dataclass
 class Standing:
-    # None when Diadi gives no status: someone may be at risk.
+    # None when Diadi gives no status because someone may be at risk.
     status: Optional[HealthStatus]
     reason: str
     reasons: list[Reason]
@@ -263,10 +285,15 @@ class Standing:
     basis: str = "none"  # chat | calls | chat_and_calls | none
     # Each of the five things in a word, for showing how it was worked out.
     signs: dict[str, str] = field(default_factory=dict)
+    # No status because of the chat's language. It keeps the too-early status,
+    # so that only safety ever has none.
+    uncovered: bool = False
 
     @property
     def label(self) -> str:
-        return STATUS_LABELS[self.status] if self.status else "No status"
+        if self.status is None or self.uncovered:
+            return "No status"
+        return STATUS_LABELS[self.status]
 
 
 # ---------------------------------------------------------------------------
@@ -373,6 +400,15 @@ def _calls_only(e: Evidence, why: str) -> Standing:
     return Standing(HealthStatus.TOO_EARLY, lead, reasons + [Reason("chat", "info", why)])
 
 
+def enough_to_say(times: Iterable[datetime]) -> bool:
+    """Whether there is enough chat to say anything about the two from it: the
+    one bar, for the status and for what the read found
+    (core/chat_analysis.py). `times` is when each message was, counted once."""
+    times = list(times)
+    days = {when.date() for when in times}
+    return len(times) >= MIN_MESSAGES and len(days) >= MIN_DAYS
+
+
 def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     """The status, its one-line reason and the signs behind it."""
     now = now or datetime.now(timezone.utc)
@@ -380,12 +416,14 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     if e.safety:
         why = "Diadi gives no status here: something in this chat suggests someone may not be safe."
         return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
+    if e.uncovered:
+        reasons = [Reason("chat", "info", UNCOVERED)]
+        return Standing(HealthStatus.TOO_EARLY, UNCOVERED, reasons, uncovered=True)
     if not e.times:
         return _calls_only(
             e, "No chat brought in and fewer than two finished calls, so nothing to go on yet."
         )
-    days_in_touch = {when.date() for when, _ in e.times}
-    if len(e.times) < MIN_MESSAGES or len(days_in_touch) < MIN_DAYS:
+    if not enough_to_say(when for when, _ in e.times):
         count = len(e.times)
         said = "1 message" if count == 1 else f"{count} messages"
         return _calls_only(e, f"Only {said} so far, which is too little to say.")
@@ -753,19 +791,50 @@ def is_current(row: dict[str, Any], imported: dict[str, Any], now: datetime) -> 
 CURRENT_SWEEPS = 3
 
 
+# Chats that also came from an export, each message once: who wrote and when,
+# never the words. Kept by what the rows hold, so a change is worked out again.
+_once: dict[str, tuple[bytes, list[dict[str, Any]]]] = {}
+MAX_ONCE = 500
+
+
 async def message_times(partner_id: str) -> list[dict[str, Any]]:
-    """Who wrote and when, oldest first. Opens no message."""
-    from core import database
+    """Who wrote and when, oldest first, each message once: as many as the
+    chat page says are kept (chat_store.messages_for).
+
+    Opens no message, except where some came from an export: the phone's copy
+    of one of those is only known by its words. They are opened again only when
+    the kept rows change."""
+    from core import chat_store, database
 
     cursor = await database.get_db().execute(
         "SELECT message_id, from_me, sent_at FROM chat_messages "
         "WHERE partner_id = ? ORDER BY sent_at",
         (partner_id,),
     )
-    return [
-        {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
-        for row in await cursor.fetchall()
-    ]
+    rows = await cursor.fetchall()
+    if not any(row[0].startswith("x_") for row in rows):
+        return [
+            {"message_id": row[0], "from_me": bool(row[1]), "sent_at": row[2]}
+            for row in rows
+        ]
+    cursor = await database.get_db().execute(
+        "SELECT message_id, body, media FROM chat_messages "
+        "WHERE partner_id = ? ORDER BY message_id",
+        (partner_id,),
+    )
+    mark = hashlib.sha256()
+    for message_id, body, media in await cursor.fetchall():
+        mark.update(f"{message_id}\n{media}\n".encode() + bytes(body))
+    kept = _once.get(partner_id)
+    if kept is None or kept[0] != mark.digest():
+        kept = mark.digest(), [
+            {key: m[key] for key in ("message_id", "from_me", "sent_at")}
+            for m in await chat_store.messages_for(partner_id)
+        ]
+        _once[partner_id] = kept
+        while len(_once) > MAX_ONCE:
+            del _once[next(iter(_once))]
+    return list(kept[1])
 
 
 async def gather(
@@ -798,6 +867,7 @@ async def gather(
     reactions = await chat_reactions.times_for(partner_id, [m["message_id"] for m in times])
     evidence.reactions = [(_when(r["at"]), r["from_me"]) for r in reactions]
     evidence.current = is_current(row, imported, now)
+    evidence.uncovered = bool(times) and await chat_analysis.uncovered(partner_id)
     found = await chat_analysis.standing_for(partner_id, times)
     at = {m["message_id"]: _when(m["sent_at"]) for m in times}
     mine = {m["message_id"]: m["from_me"] for m in times}

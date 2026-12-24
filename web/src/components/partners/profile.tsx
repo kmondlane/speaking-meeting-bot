@@ -12,6 +12,7 @@ import {
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/ui/fold";
 import { fetchTalkFile, getChatHistory, getPartnerArtifacts, parseError } from "@/lib/api";
 import type {
   Artifact,
@@ -238,7 +239,7 @@ export function ArtifactList({ files, emptyText }: { files: Artifact[]; emptyTex
   );
 }
 
-/** The partner page's Artifacts section: files from your talks with them. */
+/** The partner page's Files section: files from your talks with them. */
 export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail }) {
   const { data } = useQuery({
     queryKey: ["artifacts", partner.id],
@@ -246,13 +247,13 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
     enabled: partner.talks.length > 0,
   });
   if (partner.talks.length === 0) return null;
+  const count = data?.files.length;
+  let summary: string | undefined;
+  if (count !== undefined) summary = count === 0 ? "None yet" : `${count} ${count === 1 ? "file" : "files"}`;
   return (
-    <section aria-labelledby="artifacts-heading" className="space-y-3">
-      <div className="flex items-baseline justify-between">
-        <h2 id="artifacts-heading" className="font-serif text-2xl font-bold">
-          Artifacts
-        </h2>
-        <Link href="/artifacts" className="-my-3 inline-flex min-h-11 items-center px-1 text-sm font-bold text-foreground underline underline-offset-4">
+    <Fold headingId="artifacts-heading" title="Files" summary={summary}>
+      <div className="flex justify-end">
+        <Link href="/artifacts" className="inline-flex min-h-11 items-center px-1 text-sm font-bold text-foreground underline underline-offset-4">
           Everyone&apos;s
         </Link>
       </div>
@@ -260,6 +261,6 @@ export function PartnerArtifactsSection({ partner }: { partner: PartnerDetail })
         files={data?.files ?? []}
         emptyText="Files you add to your calls together show up here."
       />
-    </section>
+    </Fold>
   );
 }

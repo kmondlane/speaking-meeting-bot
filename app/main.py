@@ -21,6 +21,7 @@ from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
 from app.notes_routes import router as notes_router
 from app.profile_routes import router as profile_router
+from app.stage_routes import router as stage_router
 from app.whatsapp_routes import router as whatsapp_router
 from app.goals_routes import router as goals_router
 from app.analysis_routes import router as analysis_router
@@ -32,6 +33,7 @@ from app.middleware import (
     is_diadi_path,
 )
 from app.routes import router as app_router
+from app.weekly_note_routes import router as weekly_note_router
 from app.websockets import websocket_router
 from meetingbaas_pipecat.utils.logger import configure_logger
 from utils.runtime import build_public_base_url, get_state_dir, parse_cors_origins
@@ -119,6 +121,16 @@ async def api_key_middleware(request: Request, call_next):
     # its HMAC signature, and the linked/not-linked status holds nothing
     # private.
     if request.url.path in ("/whatsapp/webhook", "/whatsapp/status"):
+        return await call_next(request)
+
+    # The page that is the facilitator's camera (app/stage_routes.py): opened by
+    # MeetingBaas, with a token for its one call.
+    if request.url.path == "/stage":
+        return await call_next(request)
+
+    # The weekly note (app/weekly_note_routes.py): the scheduler's call carries
+    # its own token, and a note's stop link works signed out.
+    if request.url.path in ("/weekly-note/send", "/weekly-note/stop"):
         return await call_next(request)
 
     # Diadi: /talks, /partners and /auth routes are authenticated by the anonymous
@@ -242,12 +254,22 @@ def create_app() -> FastAPI:
         await chat_store.fill_media()
         live_sync.start()
 
+    @app.on_event("startup")
+    async def _finish_deleting_recordings() -> None:
+        # Recordings MeetingBaas hasn't confirmed deleting are asked for again.
+        from core import kept_transcripts, recording_deletion
+
+        recording_deletion.start()
+        kept_transcripts.start()
+
     @app.on_event("shutdown")
     async def _diadi_db_shutdown() -> None:
-        from core import live_sync
+        from core import kept_transcripts, live_sync, recording_deletion
         from core.database import close_db
 
         await live_sync.stop()
+        await recording_deletion.stop()
+        await kept_transcripts.stop()
 
         await close_db()
         backups = getattr(app.state, "diadi_backups", None)
@@ -439,6 +461,8 @@ def create_app() -> FastAPI:
     app.include_router(coach_router)
     app.include_router(write_router)
     app.include_router(notes_router)
+    app.include_router(stage_router)
+    app.include_router(weekly_note_router)
     # Declared only: the callback_url events, so they appear in the OpenAPI document
     app.webhooks.include_router(customer_webhooks)
 

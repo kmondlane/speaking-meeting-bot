@@ -84,7 +84,7 @@ async def _accepted_talk(client: AsyncClient, **extra) -> dict:
     created = (await client.post("/talks", json={**TALK, **extra})).json()
     consent = await client.post(
         f"/talks/{created['id']}/consent",
-        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True},
+        json={"invite_token": created["invite_token"], "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert consent.status_code == 200, consent.text
     return created
@@ -115,6 +115,7 @@ async def _end_with_summary(talk_id: str) -> None:
         duration_minutes=15,
         consensus_summary="They agreed on a date.",
         action_items=["Bob drafts the launch post"],
+        from_transcript=True,
         balance=TalkBalanceMetrics(
             participant_a={"id": "a", "name": "Alice", "percentage": 50},
             participant_b={"id": "b", "name": "Bob", "percentage": 50},
@@ -202,7 +203,8 @@ async def test_both_opting_in_makes_one_group_with_exactly_their_numbers(app, fa
     group_id = next(iter(fake.groups))
     [welcome] = fake.sent(group_id)
     assert "Hi Alice and Bob, this is Diadi" in welcome
-    assert "never uses these messages to score" in welcome
+    assert "Messages in this shared chat aren't used for your status." in welcome
+    assert "score or profile" not in welcome
     # Nobody gets a direct message when both were added.
     assert fake.sent() == [welcome]
     assert mine["state"] == "chat_created"

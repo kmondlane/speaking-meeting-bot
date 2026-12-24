@@ -178,7 +178,7 @@ growth path, journey, history, counts, all at once.
   *Built:* Events is now Coming up (`core/coming_up.py`), with dates, calls,
   drifting measured against the pair's own rhythm, open threads and insights.
 
-### Talk wizard
+### Setting up a call
 
 *Built in #49:* the relationship and the goal start filled in, each saying
 where it came from.

@@ -150,6 +150,8 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     assert create_bot.called and start_process.called
     persona_data = start_process.call_args.kwargs["persona_data"]
     assert persona_data["diadi_talk_id"] == talk_id
+    # It stays through a 20-minute break (core/referee.py BREAK_WAIT_SECS).
+    assert create_bot.call_args.kwargs["silence_timeout"] == 1500
 
     # It speaks only when called on or when the policy triggers: no answer to
     # every turn, no filling silences, and it says how to call on it.
@@ -158,12 +160,20 @@ def test_talk_runs_end_to_end_with_the_bot_faked(
     assert persona_data["respond_mode"] == "mentioned"
     assert max_nudges_for(persona_data["respond_mode"], 3) == 0
     assert "Diadi" in persona_data["wake_phrases"]
-    assert persona_data["entry_message"].endswith("just say Diadi.")
+    # It leads unless told otherwise: the ground rules, how to call on it,
+    # then the invited person is asked first (tests/test_referee.py).
+    entry = persona_data["entry_message"]
+    assert "just say Diadi." in entry and "ground rules" in entry
+    # A call is a disagreement unless told otherwise, which adds no guide.
+    assert persona_data["diadi_guide"] == ""
+    assert entry.endswith("Bob, to start us off: what do you most want from this call?")
 
     with client.websocket_connect(f"/talks/{talk_id}/events") as feed:
         state = feed.receive_json()
         assert state["type"] == "session_state"
         assert state["data"]["status"] == "in_progress"
+        # The bot's ids would let a follower join its audio socket.
+        assert not {"botId", "clientId"} & set(state["data"])
 
         with client.websocket_connect(f"/pipecat/{client_id}?token={token}") as bot:
             # Bot -> server: a generic event is relayed to the frontend feed.
@@ -232,6 +242,64 @@ def _create_talk(client, **extra):
     )
     assert created.status_code == 201, created.text
     return created.json()["id"]
+
+
+def _accept(client, talk_id, **extra):
+    """Bob accepts through his invite link; returns the invite token."""
+    talk = client.get(f"/talks/{talk_id}").json()
+    accepted = client.post(
+        f"/talks/{talk_id}/consent",
+        json={
+            "invite_token": talk["invite_token"],
+            "invitee_name": "Bob",
+            "consented": True,
+            "recording_agreed": True,
+            "agreed_to": talk["recording_terms"]["key"],
+            **extra,
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    return talk["invite_token"]
+
+
+def test_remember_is_asked_with_the_recording_agreement(client, many_links):
+    talk_id = _create_talk(client, skip_consent=False)
+
+    def talk():
+        return client.get(f"/talks/{talk_id}").json()
+
+    def agree(**extra):
+        response = client.post(
+            f"/talks/{talk_id}/recording-agreement",
+            json={"agreed": True, "agreed_to": talk()["recording_terms"]["key"], **extra},
+        )
+        assert response.status_code == 200, response.text
+
+    # Accepting without the box leaves it off.
+    token = _accept(client, talk_id)
+    assert talk()["remembered_by"] == []
+    # Each person's tick is for their own side only.
+    agree(remember=True)
+    assert talk()["remembered_by"] == ["creator"]
+    # Unticked changes nothing that was chosen before.
+    agree()
+    agree(invite_token=token, remember=False)
+    assert talk()["remembered_by"] == ["creator"]
+    agree(invite_token=token, remember=True)
+    assert talk()["remembered_by"] == ["creator", "invitee"]
+    # A new recording choice asks for agreement again, not for this.
+    changed = client.put(
+        f"/talks/{talk_id}/recording", json={"keep": "sound", "days": 30}
+    )
+    assert changed.status_code == 200, changed.text
+    assert not any(p["recording_agreed_at"] for p in talk()["participants"])
+    assert talk()["remembered_by"] == ["creator", "invitee"]
+
+
+def test_remember_ticked_on_the_invite_is_for_the_invited_person_only(client):
+    talk_id = _create_talk(client, skip_consent=False)
+    _accept(client, talk_id, remember=True)
+    assert client.get(f"/talks/{talk_id}").json()["remembered_by"] == ["invitee"]
 
 
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
@@ -458,6 +526,9 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     assert mine["basis"] == "calls" and mine["private"] is True
     assert shared["private"] is False and shared["reason"] is None
     for same in ("status", "label", "trend", "reasons"):
+        if same == "reasons":
+            # Only your own page names each reason, for "This doesn't look right".
+            mine[same] = [{**r, "id": ""} for r in mine[same]]
         assert shared[same] == mine[same], same
     assert client.get("/talks/invite/not-the-token/health").status_code == 404
     assert client.get("/partners/unknown").status_code == 404
@@ -514,6 +585,7 @@ def test_both_people_follow_up_on_what_they_agreed(
         duration_minutes=30,
         consensus_summary="They agreed on a date.",
         action_items=["Bob drafts the launch post"],
+        from_transcript=True,
         balance=TalkBalanceMetrics(
             participant_a={"id": "a", "name": "Alice", "percentage": 50},
             participant_b={"id": "b", "name": "Bob", "percentage": 50},
@@ -707,6 +779,34 @@ def test_the_creator_can_delete_a_talk_and_everything_kept_with_it(client):
 # =============================================================================
 
 
+def test_what_the_creator_wrote_about_the_two_of_you_stays_theirs(client, many_links):
+    """It can come from Diadi's reading of their chat, so the invited person
+    never gets it: not by the invite link, and not on their own account."""
+    talk_id = _create_talk(client, creator_name="Ana", skip_consent=False)
+    mine = client.get(f"/talks/{talk_id}").json()
+    assert mine["relationship_context"] == "Co-founders" and mine["partner_id"]
+    assert client.get("/talks").json()["talks"][0]["relationship_context"] == "Co-founders"
+    token = mine["invite_token"]
+
+    bob = _another_browser(client)
+    _sign_in(bob, "bob@example.com")
+
+    def hidden(talk):
+        assert talk["relationship_context"] == "" and talk["partner_id"] is None, talk
+
+    hidden(bob.get(f"/talks/invite/{token}").json())
+    consent = bob.post(
+        f"/talks/{talk_id}/consent",
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
+    )
+    assert consent.status_code == 200, consent.text
+    hidden(bob.get(f"/talks/invite/{token}").json())
+    hidden(bob.get(f"/talks/{talk_id}").json())
+    hidden(bob.get("/talks").json()["talks"][0])
+    # Hiding it from them changes nothing for the creator.
+    assert client.get(f"/talks/{talk_id}").json()["relationship_context"] == "Co-founders"
+
+
 def _another_browser(client):
     """A second browser (its own cookies) served on the app's own event loop.
 
@@ -807,7 +907,7 @@ def test_the_partner_keeps_their_talks_with_an_account(client, many_links):
     assert bob.post(f"/talks/{talk_id}/claim", json={"invite_token": "wrong"}).status_code == 403
     consent = bob.post(
         f"/talks/{talk_id}/consent",
-        json={"invite_token": token, "invitee_name": "Bob", "consented": True},
+        json={"invite_token": token, "invitee_name": "Bob", "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert consent.status_code == 200, consent.text
 

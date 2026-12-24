@@ -13,10 +13,16 @@
 import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getTalk, startTalk, getTalkSummary } from '@/lib/api/talks';
+import { getTalk, startTalk } from '@/lib/api/talks';
+import { SummaryNote, UnheardLabel } from '@/components/recap/summary-note';
+import { useCallSummary } from '@/components/recap/use-call-summary';
 import { TalkPrep } from '@/components/prep/talk-prep';
+import { CallLinks } from '@/components/talk/call-links';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
+import { RecordingAgreement } from '@/components/talk/recording-agreement';
+import { RecordingChoiceCard } from '@/components/talk/recording-choice';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import type { Talk as ApiTalk, TalkSummary as ApiTalkSummary } from '@/lib/api/types';
 import type { Talk, TalkStatus, TalkSummary } from '@/types/talk';
@@ -56,6 +62,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
       name: p.name,
       role: p.role,
       consented: p.consented,
+      recordingAgreed: !!p.recording_agreed_at,
     })),
     facilitator: {
       persona: apiTalk.facilitator.persona,
@@ -71,6 +78,7 @@ function transformTalk(apiTalk: ApiTalk): Talk {
     inviteToken: apiTalk.invite_token,
     botId: apiTalk.bot_id,
     clientId: apiTalk.client_id,
+    viewerRole: apiTalk.viewer_role ?? undefined,
     rememberedBy: apiTalk.remembered_by ?? [],
   };
 }
@@ -84,21 +92,16 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
     durationMinutes: apiSummary.duration_minutes,
     consensusSummary: apiSummary.consensus_summary,
     actionItems: apiSummary.action_items,
-    balance: {
-      participantA: {
-        id: apiSummary.balance.participant_a.id,
-        name: apiSummary.balance.participant_a.name,
-        percentage: apiSummary.balance.participant_a.percentage,
-      },
-      participantB: {
-        id: apiSummary.balance.participant_b.id,
-        name: apiSummary.balance.participant_b.name,
-        percentage: apiSummary.balance.participant_b.percentage,
-      },
+    balance: apiSummary.balance && {
+      participantA: apiSummary.balance.participant_a,
+      participantB: apiSummary.balance.participant_b,
       status: apiSummary.balance.status,
     },
     interventionCount: apiSummary.intervention_count,
     keyAgreements: apiSummary.key_agreements,
+    fromTranscript: apiSummary.from_transcript,
+    writing: apiSummary.writing,
+    unheard: apiSummary.unheard,
   };
 }
 
@@ -108,37 +111,40 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
 function getPartnerInfo(participants: Talk['participants'], partnerName?: string) {
   const invitee = participants.find((p) => p.role === 'invitee');
   return {
-    name: invitee?.name || partnerName || 'Partner',
+    name: invitee?.name || partnerName || 'the other person',
     hasConsented: invitee?.consented || false,
   };
-}
-
-/**
- * Get invite link from talk
- */
-function getInviteLink(inviteToken: string): string {
-  if (typeof window !== 'undefined') {
-    return `${window.location.origin}/invite/${inviteToken}`;
-  }
-  return `/invite/${inviteToken}`;
 }
 
 /**
  * Create default readiness items based on talk state
  */
 function createReadinessItems(
+  partnerName: string,
   partnerHasConsented: boolean,
   platform: string,
-  meetingUrl: string | undefined
+  meetingUrl: string | undefined,
+  youAgreed: boolean,
+  otherAgreed: boolean
 ): ReadinessItem[] {
   // Only what Diadi can actually check before the talk. The facilitator
   // joins the meeting when you start, so it isn't listed as ready here.
   const items: ReadinessItem[] = [
     {
       id: 'partner',
-      label: 'Partner',
+      label: partnerName,
       status: partnerHasConsented ? 'ready' : 'pending',
       detail: partnerHasConsented ? 'Accepted the invite' : "Hasn't accepted yet",
+    },
+    {
+      id: 'recording',
+      label: 'Recording',
+      status: youAgreed && otherAgreed ? 'ready' : 'pending',
+      detail: !youAgreed
+        ? "You haven't agreed yet"
+        : otherAgreed
+          ? 'You both agreed'
+          : `${partnerName} hasn't agreed yet`,
     },
   ];
   if (platform !== 'diadi') {
@@ -196,14 +202,19 @@ function PreTalkView({
   onStartTalk,
   isStarting,
   startError,
+  onAgreed,
+  recording,
+  terms,
 }: {
   talk: Talk;
+  recording?: ApiTalk['recording'];
+  terms?: ApiTalk['recording_terms'];
   onStartTalk: () => void;
+  onAgreed: () => void;
   isStarting: boolean;
   startError: string | null;
 }) {
   const partner = getPartnerInfo(talk.participants, talk.partnerName);
-  const inviteLink = getInviteLink(talk.inviteToken);
 
   // Determine partner status for waiting room
   const partnerStatus: 'waiting' | 'joining' | 'ready' | 'joined' =
@@ -213,15 +224,44 @@ function PreTalkView({
   const canStart = talk.status === 'ready';
 
   // Create readiness items
-  const readinessItems = createReadinessItems(partner.hasConsented, talk.platform, talk.meetingUrl);
+  // The invited person can open this page too, once the call is on their account.
+  const yourRole = talk.viewerRole ?? 'creator';
+  const agreed = (yours: boolean) =>
+    talk.participants.some((p) => (p.role === yourRole) === yours && p.recordingAgreed);
+  const youAgreed = agreed(true);
+  const youRemember = talk.rememberedBy?.includes(yourRole);
+  const readinessItems = createReadinessItems(
+    partner.name,
+    partner.hasConsented,
+    talk.platform,
+    talk.meetingUrl,
+    youAgreed,
+    agreed(false)
+  );
+  // Until you have agreed, that comes first and the invite second. Then the
+  // invite leads while it's left to send, and goes below Start once accepted.
+  const steps = !youAgreed && !partner.hasConsented && yourRole === 'creator';
+  const stepClass = 'font-serif text-xl font-semibold';
+  const links = (
+    <CallLinks
+      key="links"
+      partnerId={talk.partnerId}
+      partnerName={partner.name}
+      partnerAccepted={partner.hasConsented}
+      inviteToken={yourRole === 'creator' ? talk.inviteToken : undefined}
+      meetingUrl={talk.meetingUrl}
+      platform={talk.platform}
+      linkLine={terms?.link_line}
+    />
+  );
 
   return (
     <div className="page page-wide">
-      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Setup</h1>
+      <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call prep</h1>
       <p className="mt-1 mb-6 text-muted-foreground">
         {talk.status === 'ready'
-          ? 'Ready to begin facilitation'
-          : 'Waiting for your partner to join'}
+          ? `${partner.name} has accepted`
+          : `Waiting for ${partner.name} to join`}
       </p>
 
       {startError && (
@@ -232,18 +272,36 @@ function PreTalkView({
 
       {/* On a laptop: starting the call stays in view beside getting ready for it. */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className={cn('min-w-0 space-y-6', youAgreed && 'lg:sticky lg:top-10')}>
+        {steps && <h2 className={stepClass}>1. Agree to the recording</h2>}
+        {!youAgreed && (
+          <RecordingAgreement key="agree" talkId={talk.id} agreed={false} remembered={youRemember} onAgreed={onAgreed} terms={terms} />
+        )}
+        {steps && <h2 className={stepClass}>2. Send the invite</h2>}
+        {!partner.hasConsented && links}
+        {recording && yourRole === 'creator' && (
+          <RecordingChoiceCard
+            talkId={talk.id}
+            value={recording}
+            partnerName={partner.name}
+            onChanged={onAgreed}
+          />
+        )}
         <WaitingRoom
           partnerName={partner.name}
           partnerId={talk.partnerId}
           partnerStatus={partnerStatus}
           readinessItems={readinessItems}
-          inviteLink={inviteLink}
-          meetingUrl={talk.meetingUrl}
           goal={talk.goal}
           onStartSession={canStart ? onStartTalk : undefined}
           isStarting={isStarting}
-          className="min-w-0 max-w-none lg:sticky lg:top-10"
+          className="min-w-0 max-w-none"
         />
+        {partner.hasConsented && links}
+        {youAgreed && (
+          <RecordingAgreement talkId={talk.id} agreed remembered={youRemember} onAgreed={onAgreed} terms={terms} />
+        )}
+        </div>
 
         <div className="min-w-0 space-y-6">
           <TalkPrep talkId={talk.id} partnerName={partner.name} />
@@ -282,8 +340,10 @@ function PostTalkView({
   const handleShare = useCallback(() => {
     const text = [
       `Call with ${partner.name}`,
+      summary?.unheard && 'Written without hearing the call',
       summary?.consensusSummary,
       ...(summary?.keyAgreements ?? []).map((a) => `Agreed: ${a.title}`),
+      summary?.fromTranscript && "AI wrote this from the call's transcript. It can be wrong.",
     ]
       .filter(Boolean)
       .join('\n');
@@ -292,7 +352,7 @@ function PostTalkView({
     } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => undefined);
     }
-  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements]);
+  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements, summary?.fromTranscript, summary?.unheard]);
 
   // The browser's print dialog also saves as PDF.
   const handleDownload = useCallback(() => {
@@ -354,7 +414,7 @@ function PostTalkView({
           className="w-full"
           onClick={() => router.push('/hub')}
         >
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     );
@@ -373,7 +433,7 @@ function PostTalkView({
           <CardHeader>
             <CardTitle>Call Summary</CardTitle>
             <CardDescription>
-              Duration: {talk.durationMinutes} minutes
+              Planned for {talk.durationMinutes} minutes
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -395,11 +455,15 @@ function PostTalkView({
           className="w-full"
           onClick={() => router.push('/hub')}
         >
-          Return to Hub
+          Back to Home
         </Button>
       </div>
     );
   }
+
+  const hasAgreements = summary.keyAgreements.length > 0;
+  const hasActions = summary.actionItems.length > 0;
+  const hasLists = hasAgreements || hasActions;
 
   // Full recap view with summary - wrap in Suspense for lazy-loaded components
   return (
@@ -414,20 +478,34 @@ function PostTalkView({
           onShare={handleShare}
           onDownload={handleDownload}
         />
+        <SummaryNote writing={summary.writing} fromTranscript={summary.fromTranscript} />
 
         {/* On a laptop: what was agreed on the left, what happens next on the right. */}
-        <div className="grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8">
-          <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
-            {/* Key Agreements Section */}
-            <KeyAgreements agreements={summary.keyAgreements} />
+        {/* With nothing from the summary, what happens next stands alone. */}
+        <div
+          className={cn(
+            hasLists
+              ? 'grid gap-6 lg:grid-cols-2 lg:items-start lg:gap-8'
+              : 'mx-auto w-full max-w-2xl'
+          )}
+        >
+          {hasLists && (
+            <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
+              {summary.unheard && <UnheardLabel />}
 
-            {/* Action Items Section */}
-            <Card>
-              <CardContent className="pt-6">
-                <ActionItems items={summary.actionItems} />
-              </CardContent>
-            </Card>
-          </div>
+              {/* Key Agreements Section */}
+              {hasAgreements && <KeyAgreements agreements={summary.keyAgreements} />}
+
+              {/* Action Items Section */}
+              {hasActions && (
+                <Card>
+                  <CardContent className="pt-6">
+                    <ActionItems items={summary.actionItems} />
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
 
           {/* Follow-ups, check-in and "Remember our talks": feed the Partners page */}
           <div className="min-w-0 space-y-6">
@@ -435,14 +513,14 @@ function PostTalkView({
           </div>
         </div>
 
-        {/* Return to Hub button */}
+        {/* Back to Home button */}
         <div className="mx-auto max-w-sm pt-4">
           <Button
             variant="outline"
             className="w-full"
             onClick={() => router.push('/hub')}
           >
-            Return to Hub
+            Back to Home
           </Button>
         </div>
       </div>
@@ -466,7 +544,7 @@ function ArchivedTalkView() {
         This call has been archived and is no longer accessible.
       </p>
       <Button onClick={() => router.push('/hub')} variant="outline">
-        Return to Hub
+        Back to Home
       </Button>
     </div>
   );
@@ -542,15 +620,7 @@ export default function TalkDetailPage() {
     isLoading: summaryLoading,
     error: summaryError,
     refetch: refetchSummary,
-  } = useQuery({
-    queryKey: ['talk-summary', talkId],
-    queryFn: () => getTalkSummary(talkId),
-    enabled: !!talkId && talk?.status === 'ended',
-    // The summary is written a few seconds after the talk ends; keep asking
-    // for up to a minute instead of showing an error straight away.
-    retry: 20,
-    retryDelay: 3000,
-  });
+  } = useCallSummary(talkId, !!talkId && talk?.status === 'ended');
 
   const summary = apiSummary ? transformSummary(apiSummary) : null;
 
@@ -615,9 +685,9 @@ export default function TalkDetailPage() {
 
   // Render based on talk status
   const statusViews: Record<TalkStatus, JSX.Element> = {
-    draft: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
-    pending_consent: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
-    ready: <PreTalkView talk={talk} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} />,
+    draft: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    pending_consent: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    ready: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
     in_progress: <TalkDetailSkeleton />, // Will redirect via useEffect
     paused: <TalkDetailSkeleton />, // Will redirect via useEffect
     ended: (

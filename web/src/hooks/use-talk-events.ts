@@ -16,6 +16,7 @@ import type {
   AIStatusData,
   GoalDriftData,
   ToneUpdateData,
+  InterventionClosedData,
   ErrorData,
 } from '@/types/events';
 import type { Intervention } from '@/types/intervention';
@@ -44,6 +45,8 @@ export interface UseTalkEventsOptions {
   handlers?: TalkEventHandlers;
   /** Maximum reconnection attempts (default: 5) */
   maxReconnectAttempts?: number;
+  /** Set on the invited person's page, which follows with their invite link */
+  inviteToken?: string;
 }
 
 export interface UseTalkEventsReturn {
@@ -79,6 +82,7 @@ export function useTalkEvents(
     autoConnect = true,
     handlers = {},
     maxReconnectAttempts = MAX_RECONNECT_ATTEMPTS,
+    inviteToken,
   } = options;
 
   // Refs for WebSocket and timers
@@ -117,6 +121,9 @@ export function useTalkEvents(
         break;
       case 'intervention':
         currentHandlers.onIntervention?.(event.data as Intervention);
+        break;
+      case 'intervention_closed':
+        currentHandlers.onInterventionClosed?.(event.data as InterventionClosedData);
         break;
       case 'escalation':
         currentHandlers.onEscalation?.(event.data as Intervention);
@@ -223,7 +230,8 @@ export function useTalkEvents(
     setConnectionState('connecting');
     setError(null);
 
-    const wsUrl = getWebSocketUrl(`/talks/${talkId}/events`);
+    const query = inviteToken ? `?invite_token=${encodeURIComponent(inviteToken)}` : '';
+    const wsUrl = getWebSocketUrl(`/talks/${talkId}/events${query}`);
 
     try {
       const ws = new WebSocket(wsUrl);
@@ -292,7 +300,7 @@ export function useTalkEvents(
       setError('Failed to connect');
       scheduleReconnect();
     }
-  }, [talkId, startHeartbeat, stopHeartbeat, scheduleReconnect, routeEvent, clearReconnectTimeout]);
+  }, [talkId, inviteToken, startHeartbeat, stopHeartbeat, scheduleReconnect, routeEvent, clearReconnectTimeout]);
 
   const disconnect = useCallback(() => {
     clearReconnectTimeout();

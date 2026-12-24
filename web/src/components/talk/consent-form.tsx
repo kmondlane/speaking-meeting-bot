@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { SafetyQuestion } from "@/components/safety/safety-question";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -12,9 +13,18 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Shield, Eye, Pause, Lock } from "lucide-react";
+import { inviteeActivity } from "./activity-selector";
+import {
+  RecordingCheckbox,
+  RecordingDeletion,
+  RecordingFacts,
+  RecordingTermsFacts,
+  RememberCheckbox,
+} from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
+import type { RecordingTerms } from "@/lib/api/types";
+import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 interface ConsentFormProps {
   inviterName: string;
@@ -22,15 +32,23 @@ interface ConsentFormProps {
   scheduledAt?: string;
   durationMinutes: number;
   meetingUrl?: string;
-  onAccept: (inviteeName: string) => Promise<void>;
+  /** How active Diadi is in this call. */
+  activity?: FacilitatorActivity;
+  /** What this call keeps; none on calls set up before there was a choice. */
+  terms?: RecordingTerms | null;
+  /** Why the last answer didn't go through. */
+  failure?: string;
+  /** What the call is for. */
+  kind?: CallKind;
+  onAccept: (inviteeName: string, remember: boolean) => Promise<void>;
   onDecline: () => Promise<void>;
   isSubmitting?: boolean;
   className?: string;
 }
 
 /**
- * ConsentForm handles partner consent for joining a facilitated talk.
- * Displays session details and AI consent explanation before accepting.
+ * ConsentForm is the invited person's yes or no to a call: what it is about,
+ * what Diadi does and what is recorded, with the rest under "More".
  */
 export function ConsentForm({
   inviterName,
@@ -38,6 +56,10 @@ export function ConsentForm({
   scheduledAt,
   durationMinutes,
   meetingUrl,
+  activity,
+  terms,
+  failure,
+  kind,
   onAccept,
   onDecline,
   isSubmitting = false,
@@ -51,21 +73,35 @@ export function ConsentForm({
   const nameId = `invitee-name-${fieldId}`;
   const errorId = `name-error-${fieldId}`;
   const [error, setError] = React.useState("");
+  // Ticked for what is on screen: if what's kept changes, it unticks.
+  const termsKey = terms?.key ?? "";
+  const [tickedFor, setTickedFor] = React.useState<string | null>(null);
+  const recordingAgreed = tickedFor === termsKey;
+  const [recordingError, setRecordingError] = React.useState("");
+  const recordingErrorId = `recording-error-${fieldId}`;
+  // Optional, and never ticked for them.
+  const [remember, setRemember] = React.useState(false);
 
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    setRecordingError("");
 
     if (!inviteeName.trim()) {
       setError("Please enter your name to continue");
       return;
     }
 
-    await onAccept(inviteeName.trim());
+    if (!recordingAgreed) {
+      setRecordingError("To accept, tick the box to agree to the recording. If you don't agree, you can decline.");
+      return;
+    }
+
+    await onAccept(inviteeName.trim(), remember);
   };
 
   const formatSchedule = () => {
-    if (!scheduledAt) return null;
+    if (!scheduledAt) return `${durationMinutes} minutes`;
 
     const date = new Date(scheduledAt);
     const now = new Date();
@@ -92,132 +128,28 @@ export function ConsentForm({
   return (
     <div className={cn("w-full max-w-lg", className)}>
       <Card>
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Call Details</CardTitle>
-          <CardDescription>
-            What {inviterName} wants to talk about, and how it will go
-          </CardDescription>
+        <CardHeader className="space-y-3 text-center">
+          <CardTitle className="text-xl">{inviterName} wants to talk about</CardTitle>
+          {/* Their words, as they wrote them. */}
+          <blockquote className="border-l-4 border-secondary pl-4 text-left font-serif italic text-foreground">
+            &ldquo;{goal}&rdquo;
+          </blockquote>
+          <CardDescription>{formatSchedule()}</CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-6">
-          {/* What a Diadi call is, for someone who has never had one */}
-          <p className="text-sm leading-relaxed" data-testid="what-facilitated-means">
-            This call is facilitated: Diadi, an AI, joins the two of you. It says hello, then mostly
-            listens. It speaks when one of you asks it to, or when things get heated or one-sided,
-            and afterwards it sums up what you agreed. It doesn&apos;t take sides.
-          </p>
-
-          {/* Goal Section */}
-          <div className="space-y-2">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Proposed Aim
+        <CardContent className="space-y-4">
+          {/* What Diadi does, for someone who has never had it on a call */}
+          <div className="space-y-2 text-sm leading-relaxed" data-testid="what-facilitated-means">
+            <p>Diadi, an AI, joins the two of you on the call. It doesn&apos;t take sides.</p>
+            <p>{inviteeActivity(activity, kind)}</p>
+            <p>
+              Either of you can pause Diadi or end the call. Pausing doesn&apos;t stop the recording;
+              ending the call in Diadi does.
             </p>
-            <blockquote className="border-l-4 border-secondary pl-4 italic text-foreground font-serif">
-              &ldquo;{goal}&rdquo;
-            </blockquote>
           </div>
-
-          {/* Schedule & Duration */}
-          <div className="flex flex-wrap gap-4 text-sm">
-            {scheduledAt && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                  />
-                </svg>
-                <span>{formatSchedule()}</span>
-              </div>
-            )}
-            {!scheduledAt && (
-              <div className="flex items-center gap-2 text-muted-foreground">
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                  />
-                </svg>
-                <span>{durationMinutes} minutes</span>
-              </div>
-            )}
-          </div>
-
-          {/* Meeting Link (if external) */}
-          {meetingUrl && /^https?:\/\//i.test(meetingUrl) && (
-            <div className="text-sm">
-              <a
-                href={meetingUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-secondary hover:underline inline-flex items-center gap-1"
-              >
-                <svg
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-                  />
-                </svg>
-                Open Meeting Link
-              </a>
-            </div>
-          )}
-
-          {/* AI Consent Information */}
-          <div className="rounded-lg border border-border bg-muted/50 p-4 space-y-3">
-            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-              <Shield className="h-4 w-4" />
-              AI Facilitation Notice
-            </p>
-
-            <ul className="space-y-2 text-sm text-muted-foreground">
-              <li className="flex items-start gap-2">
-                <Eye className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>An AI will observe your conversation</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Shield className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>BOTH of you see the same information</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Pause className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>Either can pause anytime</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Lock className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  Diadi keeps no transcript. It keeps the call&apos;s details and an AI summary until
-                  the call is deleted.
-                </span>
-              </li>
-            </ul>
-          </div>
-
-          {/* What happens to the audio */}
-          <p className="text-xs text-muted-foreground text-center">
-            To listen, the facilitator&apos;s audio passes through the meeting service and AI
-            providers.
+          <p className="text-sm text-muted-foreground">
+            You can each prepare privately. {inviterName} may keep their own notes and see more on
+            their side.
           </p>
 
           {/* Name Input */}
@@ -240,6 +172,39 @@ export function ConsentForm({
               )}
             </div>
 
+            {/* What is recorded and who holds it stays in view: agreeing has to be informed. */}
+            {terms ? (
+              <RecordingTermsFacts terms={terms} className="rounded-lg border border-border p-3" />
+            ) : (
+              <RecordingFacts short className="rounded-lg border border-border p-3" />
+            )}
+
+            {/* Agreeing to the recording is its own choice, never ticked for you */}
+            <div className="space-y-2">
+              <RecordingCheckbox
+                checked={recordingAgreed}
+                onChange={(checked) => setTickedFor(checked ? termsKey : null)}
+                disabled={isSubmitting}
+                describedBy={recordingError ? recordingErrorId : undefined}
+              />
+              {recordingError && (
+                <p id={recordingErrorId} role="alert" className="text-sm text-destructive">
+                  {recordingError}
+                </p>
+              )}
+            </div>
+
+            <RememberCheckbox checked={remember} onChange={setRemember} disabled={isSubmitting} />
+
+            <SafetyQuestion
+              otherSees={`${inviterName} can't see this question or your answer. They can see if you decline: the call shows as archived to them.`}
+            />
+            {failure && (
+              <p role="alert" className="text-sm text-destructive">
+                {failure}
+              </p>
+            )}
+
             {/* Actions */}
             <div className="flex flex-col gap-3">
               <Button
@@ -258,10 +223,34 @@ export function ConsentForm({
                 disabled={isSubmitting}
                 className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4"
               >
-                Decline Privately
+                Decline
               </button>
             </div>
           </form>
+
+          <details className="text-sm text-muted-foreground">
+            <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">More</summary>
+            <div className="space-y-2">
+              {!terms && <RecordingDeletion />}
+              <p>
+                {!terms && "Diadi\u2019s own server doesn\u2019t hold the recording. "}
+                {terms ? "Diadi also keeps" : "It keeps"} the call&apos;s details and a short
+                summary until the call is deleted.
+              </p>
+              {meetingUrl && /^https?:\/\//i.test(meetingUrl) && (
+                <p>
+                  <a
+                    href={meetingUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-11 items-center text-secondary hover:underline"
+                  >
+                    Open Meeting Link
+                  </a>
+                </p>
+              )}
+            </div>
+          </details>
         </CardContent>
       </Card>
     </div>

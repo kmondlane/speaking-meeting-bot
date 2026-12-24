@@ -327,8 +327,9 @@ sizes of screen.
 **Places:**
 - Home: what is coming up, across everyone, soonest first: planned calls,
   birthdays and plans, people it has been quiet with for longer than is usual
-  for the two of you, open threads and new insights. Above it, a graph of the
-  days you were in touch in the past 90 days. Only you see it. (Coming up was a
+  for the two of you, open threads and new insights. Above it, a small graph of
+  the days you were in touch in the past 90 days, which opens to a day at a
+  time; with no days yet, the graph comes after the list. Only you see it. (Coming up was a
   place of its own until 2026-12-21; /coming-up leads to Home)
 - People: everyone you have in Diadi, how things stand at a glance (the
   wreaths) and the next step with each. This was Home until 2026-12-21
@@ -415,7 +416,14 @@ one: the status of the pair, and anything both people see.
   and flowers, with no totals in words. The months, weekdays and the key show on
   hover, tap or arrow keys, with the day's counts and average
 - Someone who may be at risk is left out of the graph, their calls too
-- List what is coming up, soonest first (5.2)
+- Once there are days to show, the graph sits above what is coming up as a
+  small strip of the same leaves, so the list still shows on a phone; a tap
+  opens the full graph in its place and another closes it. With no days yet,
+  the list comes first and the graph, saying how days get there, after it
+- List what is coming up, soonest first (5.2). Only messages
+  to answer and calls asked for are "waiting for you"; new insights have their
+  own section
+- Offer Write and Call from the "+" beside the title
 - Past calls are one link away ("All your calls"), not a section of their own
 
 **Requirements (People):**
@@ -471,7 +479,7 @@ one: the status of the pair, and anything both people see.
 **Acceptance criteria:**
 - Invitee sees goal, time, duration, and AI consent explanation
 - Invitee can accept or decline privately
-- Session cannot start until both consented
+- Session cannot start until both consented and both agreed that it is recorded and transcribed
 - Consent state visible to both participants
 
 ### 7.4 Launch and Waiting
@@ -844,7 +852,7 @@ None of these events is recorded today. This is what to record when they are.
 - Screen reader labels for controls and status indicators
 
 **Privacy and Security:**
-- Session-only data by default, no recording unless explicitly enabled
+- Every call is recorded and transcribed by MeetingBaas; both people agree to that before it can start, and Diadi says it in the meeting ([diadi-recording.md](diadi-recording.md))
 - Clear consent language before any facilitation begins
 - Audit logging for consent and kill switch events
 
@@ -925,6 +933,6 @@ The proposal that stood here is now built as one model
 **Earlier:**
 - Authentication approach (email link, SSO, or internal only)
 - First meeting platform to support (Zoom vs Meet vs Teams)
-- Data retention policy for summaries and transcripts
+- Data retention policy for summaries, recordings and transcripts
 - How to validate interventions are not intrusive in early pilots
 - Storage for artifacts (S3, UploadThing, or local for alpha)

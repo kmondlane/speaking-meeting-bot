@@ -3,6 +3,7 @@ import logging
 import os
 from enum import Enum
 from typing import Any, Dict, Optional
+from urllib.parse import quote
 
 import requests
 from pydantic import BaseModel
@@ -56,7 +57,8 @@ class TranscriptionConfig(BaseModel):
 class StreamingConfig(BaseModel):
     """WebSocket streaming configuration"""
 
-    input_url: str
+    # Left out when a web page is the bot's camera: the page is its voice too.
+    input_url: Optional[str] = None
     output_url: str
     audio_frequency: int = 16000
 
@@ -77,6 +79,9 @@ def _redact_secrets(config: Dict[str, Any]) -> Dict[str, Any]:
     """
     if not isinstance(config, dict):
         return config
+    if config.get("output_media"):
+        # The page's address carries its token.
+        config = {**config, "output_media": "***"}
     cb = config.get("callback_config")
     if isinstance(cb, dict) and cb.get("secret"):
         redacted = dict(config)
@@ -144,6 +149,9 @@ class CreateBotRequest(BaseModel):
 
     # Optional fields
     bot_image: Optional[str] = None
+    # A web page as the camera (Google Meet and Teams only):
+    # https://docs.meetingbaas.com/api-v2/meeting-agents/output-media
+    output_media: Optional[Dict[str, Any]] = None
     entry_message: Optional[str] = None
     extra: Optional[Dict[str, Any]] = None
 
@@ -172,6 +180,9 @@ def create_meeting_bot(
     webhook_url: Optional[str] = None,
     transcription_enabled: bool = True,
     transcription_provider: str = "gladia",
+    camera_page_url: Optional[str] = None,
+    recording_mode: Optional[str] = None,
+    silence_timeout: Optional[int] = None,
 ):
     """
     Direct API call to MeetingBaas to create a bot
@@ -189,6 +200,12 @@ def create_meeting_bot(
         webhook_url: Optional webhook URL for callbacks
         transcription_enabled: Have MeetingBaas transcribe the recording afterwards
         transcription_provider: MeetingBaas speech-to-text provider for that transcript
+        camera_page_url: Web page to use as the bot's camera and voice, in place
+            of bot_image and the audio we would stream in
+        recording_mode: What MeetingBaas records ("speaker_view" or
+            "audio_only"); speaker_view when not given
+        silence_timeout: Seconds of silence before the bot leaves (300 to 1800,
+            Meet and Teams only); left out, MeetingBaas's default of 600 applies
 
     Returns:
         str: The bot ID if successful, None otherwise
@@ -205,10 +222,17 @@ def create_meeting_bot(
 
     # Create streaming config
     streaming_config = StreamingConfig(
-        input_url=websocket_with_path,
+        input_url=None if camera_page_url else websocket_with_path,
         output_url=websocket_with_path,
         audio_frequency=audio_freq_hz,
     )
+    # MeetingBaas refuses a page together with a picture or an input stream.
+    output_media = None
+    if camera_page_url:
+        bot_image = None
+        output_media = {
+            "camera": {"kind": "webpage", "config": {"url": camera_page_url}}
+        }
 
     # Build callback config if webhook_url is provided
     callback_enabled = webhook_url is not None
@@ -231,6 +255,7 @@ def create_meeting_bot(
         streaming_enabled=True,
         streaming_config=streaming_config,
         bot_image=bot_image,
+        output_media=output_media,
         entry_message=entry_message,
         extra=extra,
         callback_enabled=callback_enabled,
@@ -238,7 +263,12 @@ def create_meeting_bot(
         transcription_enabled=transcription_enabled,
         transcription_config=transcription_config,
         allow_multiple_bots=True,
+        timeout_config=(
+            TimeoutConfig(silence_timeout=silence_timeout) if silence_timeout else None
+        ),
     )
+    if recording_mode:
+        request.recording_mode = RecordingMode(recording_mode)
 
     # Convert request to dict for the API call with custom handler for non-serializable types
     try:
@@ -253,13 +283,10 @@ def create_meeting_bot(
             "meeting_url": meeting_url,
             "bot_name": bot_name,
             "streaming_enabled": True,
-            "streaming_config": {
-                "input_url": websocket_with_path,
-                "output_url": websocket_with_path,
-                "audio_frequency": audio_freq_hz,
-            },
+            "streaming_config": streaming_config.model_dump(exclude_none=True),
             "transcription_enabled": transcription_enabled,
             "allow_multiple_bots": True,
+            "recording_mode": request.recording_mode.value,
         }
         if transcription_enabled:
             config["transcription_config"] = {"provider": transcription_provider}
@@ -267,6 +294,10 @@ def create_meeting_bot(
         # Add optional fields
         if bot_image:
             config["bot_image"] = str(bot_image)
+        if output_media:
+            config["output_media"] = output_media
+        if silence_timeout:
+            config["timeout_config"] = {"silence_timeout": silence_timeout}
         if entry_message:
             config["entry_message"] = entry_message
         if extra:
@@ -313,7 +344,10 @@ def create_meeting_bot(
 
         # Surface the upstream rejection verbatim (e.g. 409 bot-already-exists,
         # 401 bad key) instead of collapsing everything into a generic failure.
-        logger.error(f"Failed to create bot: {response.status_code} - {response.text}")
+        detail = response.text
+        if camera_page_url:
+            detail = str(detail).replace(camera_page_url, "[camera page]")
+        logger.error(f"Failed to create bot: {response.status_code} - {detail}")
         try:
             body = response.json()
             message = body.get("message") or body.get("error") or response.text
@@ -325,6 +359,101 @@ def create_meeting_bot(
     except requests.RequestException as e:
         logger.error(f"Error creating bot: {str(e)}")
         raise MeetingBaasError(502, f"Could not reach the MeetingBaas API: {e}")
+
+
+def send_chat_message(bot_id: str, message: str, api_key: str) -> bool:
+    """Post a message in the meeting's chat, as the bot. Never raises: a
+    meeting can have its chat turned off."""
+    try:
+        response = requests.post(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{bot_id}/send-chat-message",
+            json={"message": message},
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 30),
+        )
+    except requests.RequestException as e:
+        logger.warning(f"Could not post in the meeting chat: {type(e).__name__}")
+        return False
+    if response.status_code != 200:
+        logger.warning(f"Could not post in the meeting chat: {response.status_code}")
+        return False
+    return True
+
+
+def delete_recording(bot_id: str, api_key: str) -> Optional[int]:
+    """Delete a bot's video, sound and transcript at MeetingBaas for good, and
+    the copy its transcription service has. Can't be undone.
+
+    Never raises. Returns MeetingBaas's status code: 200 only when it says it
+    deleted them, 404 when it has no such bot, 409 while the bot is still in
+    the call or being transcribed. None when there was no clear answer.
+    """
+    try:
+        response = requests.delete(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{quote(bot_id, safe='')}/delete-data",
+            params={"delete_from_provider": "true"},
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 20),
+        )
+        confirmed = response.status_code == 200 and response.json().get("success") is True
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.warning(f"No clear answer on deleting a recording: {type(e).__name__}")
+        return None
+    if response.status_code == 200 and not confirmed:
+        logger.warning("MeetingBaas answered 200 without confirming a deletion")
+        return None
+    if not confirmed:
+        logger.warning(f"MeetingBaas didn't delete a recording: {response.status_code}")
+    return response.status_code
+
+
+# A two-hour call's transcript with word timings is a few megabytes.
+MAX_TRANSCRIPT_BYTES = 20 * 1024 * 1024
+
+
+def get_bot(bot_id: str, api_key: str) -> tuple[Optional[int], Optional[Dict[str, Any]]]:
+    """A bot's status and signed artifact addresses: (status code, data).
+    Never raises, and never logs the answer: it holds signed addresses."""
+    try:
+        response = requests.get(
+            f"{MEETING_BAAS_API_URL}/v2/bots/{quote(bot_id, safe='')}",
+            headers={"x-meeting-baas-api-key": api_key},
+            timeout=(5, 20),
+        )
+        if response.status_code != 200:
+            return response.status_code, None
+        data = response.json().get("data")
+    except (requests.RequestException, ValueError, AttributeError) as e:
+        logger.warning(f"No clear answer about a bot: {type(e).__name__}")
+        return None, None
+    return 200, data if isinstance(data, dict) else None
+
+
+def fetch_transcript(url: str) -> Optional[Any]:
+    """The JSON at a signed address MeetingBaas gave: https only, no
+    redirects, no larger than MAX_TRANSCRIPT_BYTES. None if it couldn't be
+    had. The address is a secret and is never logged."""
+    if not str(url).lower().startswith("https://"):
+        logger.warning("A transcript address wasn't https")
+        return None
+    try:
+        with requests.get(
+            url, stream=True, timeout=(5, 30), allow_redirects=False
+        ) as response:
+            if response.status_code != 200:
+                logger.warning(f"Could not fetch a transcript: {response.status_code}")
+                return None
+            body = bytearray()
+            for chunk in response.iter_content(64 * 1024):
+                body += chunk
+                if len(body) > MAX_TRANSCRIPT_BYTES:
+                    logger.warning("A transcript is too large to keep")
+                    return None
+        return json.loads(bytes(body))
+    except (requests.RequestException, ValueError) as e:
+        # The exception's text can carry the address.
+        logger.warning(f"Could not fetch a transcript: {type(e).__name__}")
+        return None
 
 
 def leave_meeting_bot(bot_id: str, api_key: str) -> bool:

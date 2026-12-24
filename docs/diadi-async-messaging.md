@@ -80,9 +80,11 @@ because they need scheduling. Free-form conversation comes last, if at all.
 
 Follow-ups on agreements, from Dec 12:
 
-- After a talk, each agreement and action item from its summary becomes a
-  follow-up. Both people see the same list, on the talk's recap page and on
-  the partner's invite page.
+- After a talk, either person writes down what they agreed, and each entry
+  is a follow-up that says who wrote it. Agreements and action items from a
+  summary made from the call's words would be listed too, but Diadi keeps no
+  words yet, so no summary has any. Both people see the same list, on the
+  talk's recap page and on the partner's invite page.
 - Either person can mark one done, reopen it, say they're running late, ask
   to adjust it, or add a note of up to 500 characters. Every note and change
   shows who made it.
@@ -90,8 +92,17 @@ Follow-ups on agreements, from Dec 12:
   talk than in notes. Diadi does not suggest edits to a note in the shared
   thread itself; help with wording is on the Write screen (below).
 - Diadi does not read notes for the health status.
-- Follow-ups wait for a real summary. When the AI summary fails, its
-  stand-in action items are generic, so none are created.
+- With no transcript there is no model call: the summary states only who,
+  the goal and, when both were heard speaking, how long from the first words,
+  and lists nothing agreed (also when the model fails).
+- Older stored summaries were written from the call's details alone
+  (`TalkSummary.unheard`: neither facts only nor from a transcript, or the old
+  stand-in for a failed model). They are kept as they were and labelled
+  "Written without hearing the call". No follow-ups are made from them. Ones
+  made earlier are kept, and labelled until someone writes a note on one or
+  marks it; from then it counts as open until done. It counts as agreed only
+  once marked done, since a note or "needs a change" may be disputing it.
+  Agreements people added by hand always count.
 
 Notifications, also from Dec 12:
 

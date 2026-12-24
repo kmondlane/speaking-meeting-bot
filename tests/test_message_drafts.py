@@ -13,7 +13,7 @@ import pytest
 
 from core import chat_analysis, talk_coach
 from core.whatsapp_gateway import ChatMessage
-from tests.test_chat_analysis import _ready
+from tests.test_chat_analysis import _ready, few_messages_will_do
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
     _another_browser,
     _sign_in,
@@ -88,6 +88,7 @@ def model(monkeypatch, phone):
     monkeypatch.delenv("DIADI_CHAT_ANALYSIS", raising=False)
     monkeypatch.delenv("DIADI_MESSAGE_DRAFTS", raising=False)
     phone.messages[ANA] = list(CHAT)
+    few_messages_will_do(monkeypatch)
     yield fake
     chat_analysis._tasks.clear()
 

@@ -21,9 +21,12 @@ export function transformTalk(apiTalk: ApiTalk): Talk {
       name: p.name,
       role: p.role as "creator" | "invitee",
       consented: p.consented,
+      recordingAgreed: !!p.recording_agreed_at,
     })),
     facilitator: {
       persona: apiTalk.facilitator.persona as Talk["facilitator"]["persona"],
+      activity: apiTalk.facilitator.activity ?? "lead",
+      voice: apiTalk.facilitator.voice ?? undefined,
       interruptAuthority: apiTalk.facilitator.interrupt_authority,
       anonymousMode: apiTalk.facilitator.anonymous_mode ?? false,
       sentimentAnalysis: apiTalk.facilitator.sentiment_analysis ?? true,

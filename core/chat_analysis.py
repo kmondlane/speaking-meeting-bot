@@ -57,7 +57,7 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_media, chat_store, database, keep_rules, personal
+from core import chat_media, chat_store, database, health, keep_rules, personal
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -325,6 +325,9 @@ SHAPE = (
     'none. This is what was said and done, never a verdict on either person,\n'
     '  "heated": true when the most recent exchange is an argument still going, '
     "otherwise false,\n"
+    '  "covered": false only when most of the messages are written in a language other '
+    "than English, Spanish, Portuguese, French, German, Italian or Dutch; true otherwise, "
+    "and whenever unsure,\n"
     '  "safety": true when any message shows someone afraid of the other, threatened, '
     "controlled, hurt, or thinking of harming themselves, otherwise false.\n"
     'Health rule: every item in "keep_in_mind", "getting_on", "dates" and the three lists '
@@ -484,6 +487,8 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
         "suggestions": _suggestions(data.get("suggestions"), ids),
         "heated": heated,
         "safety": safety,
+        # Only a plain "no" counts: covered when the model didn't say.
+        "uncovered": data.get("covered") is False,
     }
 
 
@@ -900,7 +905,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
             analysed_at=_now(),
         )
         guess = result.get("relationship")
-        if guess:
+        if guess and not _too_early(messages) and not await uncovered(partner_id):
             # Fills in the relationship only where the person wrote nothing.
             await database.suggest_partner_relationship(
                 partner_id, guess["context"], [guess["tag"]] if guess["tag"] else [], _now()
@@ -1040,10 +1045,67 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     return "waiting"
 
 
+def _too_early(messages: list[dict[str, Any]]) -> bool:
+    """Whether the chat is below the bar a status needs too
+    (core/health.py:enough_to_say). It is still read, since only the read
+    notices that someone may be at risk."""
+    return not health.enough_to_say(_when(m["sent_at"]) for m in messages)
+
+
+# Whether most of a chat is in a script the word lists can't check, by what
+# its rows hold, so a chat is opened again only when it changes.
+_scripts: dict[str, tuple[tuple, bool]] = {}
+MAX_SCRIPTS = 500
+
+
+async def _unreadable_script(partner_id: str) -> bool:
+    cursor = await database.get_db().execute(
+        "SELECT COUNT(*), MAX(rowid), TOTAL(LENGTH(body)) FROM chat_messages "
+        "WHERE partner_id = ?",
+        (partner_id,),
+    )
+    mark = tuple(await cursor.fetchone())
+    kept = _scripts.get(partner_id)
+    if kept is None or kept[0] != mark:
+        # The messages a read would see, those with words in them.
+        texts = [
+            m["text"].replace(chat_media.PLAIN, "")
+            for m in await chat_store.newest_messages(partner_id, MAX_MESSAGES)
+        ]
+        texts = [text for text in texts if any(c.isalpha() for c in text)]
+        kept = mark, sum(map(keep_rules.unreadable, texts)) * 2 > len(texts)
+        _scripts[partner_id] = kept
+        while len(_scripts) > MAX_SCRIPTS:
+            del _scripts[next(iter(_scripts))]
+    return kept[1]
+
+
+async def uncovered(partner_id: str) -> bool:
+    """Whether most of this chat is in a language the filters don't cover
+    (core/keep_rules.py), so that Diadi gives no status and holds back what it
+    says about the two. An unreadable script is seen here, whenever asked; a
+    language in the Latin alphabet only by the read's own word, and a read
+    that didn't say counts as covered."""
+    result = (await _stored(partner_id) or {}).get("result") or {}
+    return bool(result.get("uncovered")) or await _unreadable_script(partner_id)
+
+
+def _held_back(result: dict[str, Any]) -> dict[str, Any]:
+    """A read without what it says about the two, for a chat below the bar or
+    in a language Diadi can't check (uncovered): neither shown nor used. It
+    stays kept, and comes back once there is enough. Whether someone may be at risk is never held back."""
+    return {
+        **result,
+        **dict.fromkeys(("insight", "focus", "summary", "proposed_goal")),
+        "next_steps": [],
+        "moments": [],
+    }
+
+
 async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
-    """The kept read, without any point whose messages are gone. Never asks
-    the model and never opens the messages. None when the read is switched
-    off or there isn't one."""
+    """The kept read, without any point whose messages are gone, and held back
+    while the chat is below the bar or uncovered. Never asks the model. None when the read
+    is switched off or there isn't one."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     result = (await _stored(partner_id) or {}).get("result")
@@ -1052,7 +1114,10 @@ async def kept_result(partner_id: str) -> Optional[dict[str, Any]]:
     cursor = await database.get_db().execute(
         "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
     )
-    return _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    kept = _still_true(result, {row[0]: True for row in await cursor.fetchall()})
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
+        return _held_back(kept)
+    return kept
 
 
 async def glance(
@@ -1096,8 +1161,10 @@ async def glance(
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
     out["safety"] = bool(kept.get("safety"))
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
+        kept = _held_back(kept)
     opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
-    insight = _insight_to_show(kept, opened)
+    insight = _insight_to_show(kept, opened, await _hidden(partner_id))
     if insight:
         out["insight"] = insight["text"]
     if kept.get("next_steps") and not out["safety"]:
@@ -1128,7 +1195,8 @@ async def read(
     messages = await chat_store.messages_for(partner_id)
     if len(messages) < MIN_MESSAGES:
         await forget(partner_id)
-        return {"status": "too_few", "messages": len(messages)}
+        # "early" only where there is a chat to speak of.
+        return {"status": "too_few", "messages": len(messages), "early": bool(messages)}
     current = fingerprint(_window(messages), name, context)
     stored = await _stored(partner_id)
     changed = stored is None or stored["fingerprint"] != current
@@ -1152,10 +1220,16 @@ async def read(
         {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
     ]
     shown.update(await _shown_keep(partner_id, shown, by_id))
+    early = _too_early(messages)
+    foreign = await uncovered(partner_id)
+    if early or foreign:
+        shown = _held_back(shown)
     return {
         "status": "ready",
         "updating": running(partner_id),
         "current": not changed,
+        "early": early,
+        "uncovered": foreign,
         "analysed_at": stored["analysed_at"],
         "result": shown,
         "quotes": _quotes(shown, by_id),
@@ -1189,17 +1263,23 @@ async def _shown_keep(
         if p["kind"] != "open"
         or (offered.isdisjoint(p["cites"]) and keep_rules.still_open(p, by_id, kept.get("read_until")))
     ]
-    return {**out, "insight": _insight_to_show(kept, by_id)}
+    return {**out, "insight": _insight_to_show(kept, by_id, hidden)}
 
 
-def _insight_to_show(kept: dict[str, Any], by_id: dict[str, Any]) -> Optional[dict[str, Any]]:
-    """The insight, wherever it is shown, held to core/keep_rules.py. None
-    when someone may be at risk, or when a message it rests on can't be opened
-    and so can't be checked."""
+def _insight_to_show(
+    kept: dict[str, Any], by_id: dict[str, Any], hidden: set[str]
+) -> Optional[dict[str, Any]]:
+    """The insight, wherever it is shown, held to core/keep_rules.py, with its
+    id. None when someone may be at risk, when a message it rests on can't be
+    opened and so can't be checked, or when the owner said it doesn't look
+    right (`hidden`)."""
     insight = kept.get("insight")
     if not insight or kept.get("safety") or not all(c in by_id for c in insight["cites"]):
         return None
-    return insight if keep_rules.may_show(insight, by_id) else None
+    insight_id = _insight_id(insight)
+    if not hidden.isdisjoint(_keep_halves(insight_id)) or not keep_rules.may_show(insight, by_id):
+        return None
+    return {**insight, "id": insight_id}
 
 
 async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1220,10 +1300,13 @@ async def facts_for(partner_id: str, messages: list[dict[str, Any]]) -> list[dic
 
 
 async def hide(partner_id: str, point_id: str) -> bool:
-    """Put away one thing to keep in mind, for good. False when the kept read
-    has no such thing: only what Diadi showed can be put away."""
+    """Put away one thing to keep in mind, or the insight, for good. False
+    when the kept read has no such thing: only what Diadi showed can be put
+    away."""
     result = (await _stored(partner_id) or {}).get("result") or {}
     known = {p["id"] for key in KEPT_KEYS for p in result.get(key) or []}
+    if result.get("insight") and not result.get("safety"):
+        known.add(_insight_id(result["insight"]))
     if point_id not in known:
         return False
     db = database.get_db()
@@ -1246,6 +1329,79 @@ async def unhide(partner_id: str, point_id: str) -> bool:
     )
     await db.commit()
     return bool(cursor.rowcount)
+
+
+async def uncount(
+    partner_id: str, reason_id: str, group: str, cites: list[str], message: str
+) -> None:
+    """Stop a status reason counting: the owner says it doesn't look right.
+    Kept per message it cites, so a later read resting on the same messages
+    stays uncounted and one that finds newer ones counts again. `message` is
+    Diadi's own wording of the reason, never a message's."""
+    db = database.get_db()
+    await db.executemany(
+        "INSERT OR REPLACE INTO chat_suggestion_marks "
+        "(partner_id, suggestion_id, action, why, kind, at) VALUES (?, ?, 'uncounted', ?, ?, ?)",
+        [(partner_id, f"{reason_id}:{cite}", message, group, _now()) for cite in cites],
+    )
+    await db.commit()
+
+
+async def note_wrong(partner_id: str, item_id: str) -> None:
+    """Note that the status word, or a reason citing nothing, doesn't look
+    right. It changes no status."""
+    db = database.get_db()
+    await db.execute(
+        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "VALUES (?, ?, 'wrong', ?)",
+        (partner_id, f"wrong:{item_id}", _now()),
+    )
+    await db.commit()
+
+
+async def unmark_status(partner_id: str, item_id: str) -> bool:
+    """Undo either of the two above. False when there was nothing to undo."""
+    db = database.get_db()
+    cursor = await db.execute(
+        "DELETE FROM chat_suggestion_marks WHERE partner_id = ? AND "
+        "((action = 'uncounted' AND suggestion_id LIKE ?) OR "
+        "(action = 'wrong' AND suggestion_id = ?))",
+        (partner_id, f"{item_id}:%", f"wrong:{item_id}"),
+    )
+    await db.commit()
+    return bool(cursor.rowcount)
+
+
+async def status_marks(partner_id: str) -> tuple[dict[str, str], set[str]]:
+    """The reasons that no longer count, as {id: wording}, and the ids of
+    what was only noted."""
+    cursor = await database.get_db().execute(
+        "SELECT suggestion_id, action, why FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action IN ('uncounted', 'wrong') ORDER BY at, suggestion_id",
+        (partner_id,),
+    )
+    uncounted: dict[str, str] = {}
+    noted: set[str] = set()
+    for suggestion_id, action, why in await cursor.fetchall():
+        key, _, rest = suggestion_id.partition(":")
+        if action == "wrong":
+            noted.add(rest)
+        else:
+            uncounted[key] = why
+    return uncounted, noted
+
+
+async def _uncounted(partner_id: str) -> dict[str, set[str]]:
+    """The messages whose warm or tense moment, or plan, no longer counts."""
+    cursor = await database.get_db().execute(
+        "SELECT kind, suggestion_id FROM chat_suggestion_marks "
+        "WHERE partner_id = ? AND action = 'uncounted'",
+        (partner_id,),
+    )
+    out: dict[str, set[str]] = {}
+    for group, suggestion_id in await cursor.fetchall():
+        out.setdefault(group, set()).add(suggestion_id.partition(":")[2])
+    return out
 
 
 async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict[str, Any]]:
@@ -1321,6 +1477,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     out["heated"], out["safety"] = kept["heated"], kept["safety"]
     if out["safety"]:
         return out
+    if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
+        kept = _held_back(kept)
     cited = {c for point in kept["dates"] for c in point["cites"]}
     cited.update((kept["insight"] or {}).get("cites") or [])
     opened = await open_messages(partner_id, cited)
@@ -1334,9 +1492,9 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
     )["suggestions"]
     out["reply_id"] = next((s["id"] for s in suggestions if s["kind"] == "reply"), None)
-    insight = _insight_to_show(kept, opened)
+    insight = _insight_to_show(kept, opened, await _hidden(partner_id))
     if insight and stored["analysed_at"]:
-        insight_id = _insight_id(insight)
+        insight_id = insight["id"]
         steps = kept["next_steps"]
         if (await _seen(partner_id)).isdisjoint(_keep_halves(insight_id)):
             out["insight"] = {
@@ -1365,8 +1523,9 @@ async def see_insight(partner_id: str, insight_id: str) -> bool:
     if not insight or _insight_id(insight) != insight_id:
         return False
     db = database.get_db()
+    # Never over a mark already there: seeing it mustn't bring back one put away.
     await db.executemany(
-        "INSERT OR REPLACE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
+        "INSERT OR IGNORE INTO chat_suggestion_marks (partner_id, suggestion_id, action, at) "
         "VALUES (?, ?, 'seen', ?)",
         [(partner_id, half, _now()) for half in _keep_halves(insight_id)],
     )
@@ -1421,6 +1580,12 @@ async def standing_for(
     for key in ("warm", "tense", "plans"):
         out[key] = [p for p in found[key] if ok(p)]
     out["left_out"] |= len(out["tense"]) < len(found["tense"])
+    # What the owner said doesn't look right stops counting. After left_out,
+    # which is about what may not be shown. Safety returned above: no mark
+    # reaches it.
+    uncounted = await _uncounted(partner_id)
+    for key in ("warm", "tense", "plans"):
+        out[key] = [p for p in out[key] if not set(p["cites"]) <= uncounted.get(key, set())]
     hidden = await _hidden(partner_id)
     out["open"] = [
         p
@@ -1506,6 +1671,8 @@ def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]
     out["standing"]["left_out"] = bool(standing.get("left_out"))
     # The guess at the bond lives on the partner once filled in, not here.
     out.pop("relationship", None)
+    # Whether it's covered is worked out when asked (uncovered), not read off here.
+    out.pop("uncovered", None)
     return out
 
 

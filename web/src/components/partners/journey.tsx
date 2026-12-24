@@ -3,8 +3,9 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, ChevronDown, Lock, MessageCircle, MessagesSquare, Phone, Video } from "lucide-react";
+import { ArrowRight, Lock, MessageCircle, MessagesSquare, Phone, Video } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Fold } from "@/components/ui/fold";
 import { getPartnerJourney } from "@/lib/api";
 import type {
   AnalysisPoint,
@@ -18,7 +19,7 @@ import { OnlyYou, Sources, usePartnerAnalysis } from "./analysis";
 import { PanelError } from "./dashboard";
 
 /**
- * The whole journey, open at the bottom of the partner profile. Styled after
+ * The whole journey, folded at the bottom of the partner profile. Styled after
  * the Stitch "History" timeline (partner_profile_david_27) and the cards of
  * the newest profile (stitch_diadi_home_hub (2)). The "Health Journey" (_21)
  * line chart of a percentage is replaced by the status word after each linked
@@ -78,74 +79,37 @@ function byMonth(
   return months;
 }
 
-/** How long the page may take to load its cards when opened at #journey. */
-const FOLLOW_MS = 10_000;
-
 export function Journey({ partner }: { partner: PartnerDetail }) {
-  const [open, setOpen] = React.useState(true);
-  const section = React.useRef<HTMLElement>(null);
   const journey = useQuery({
     queryKey: ["journey", partner.id],
     queryFn: () => getPartnerJourney(partner.id),
     retry: false,
   });
-  // The journey's old address leads here. The cards above load after the
-  // browser has looked for #journey and push it down, so stay with it while
-  // the page grows, until the person moves or the page has had time to load.
-  React.useEffect(() => {
-    if (window.location.hash !== "#journey") return;
-    const go = () => section.current?.scrollIntoView();
-    const watch = new ResizeObserver(go);
-    const moves = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    const stop = () => {
-      watch.disconnect();
-      window.clearTimeout(timer);
-      moves.forEach((m) => window.removeEventListener(m, stop));
-    };
-    const timer = window.setTimeout(stop, FOLLOW_MS);
-    moves.forEach((m) => window.addEventListener(m, stop, { passive: true }));
-    watch.observe(document.body);
-    go();
-    return stop;
-  }, []);
+  const { data: analysis } = usePartnerAnalysis(partner);
+  const read = analysis?.status === "ready" ? analysis : undefined;
+  const entries = journey.data
+    ? byMonth(journey.data.points, journey.data.whatsapp_calls, read).reduce((n, m) => n + m.entries.length, 0)
+    : null;
+  let summary: string | undefined;
+  if (entries !== null) {
+    summary = entries === 0 ? "Nothing to show yet" : `${entries} ${entries === 1 ? "entry" : "entries"}`;
+  }
 
   return (
-    <section ref={section} id="journey" aria-labelledby="journey-heading" className="scroll-mt-24 space-y-5">
-      <div className="flex items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h2 id="journey-heading" className="font-serif text-2xl font-bold">
-            Journey
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-            You and {partner.name}, over time.
-          </p>
-        </div>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls="journey-body"
-          aria-label={open ? "Hide the journey" : "Show the journey"}
-          onClick={() => setOpen((v) => !v)}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-bold text-secondary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          {open ? "Hide" : "Show"}
-          <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
-        </button>
-      </div>
-      <div id="journey-body" hidden={!open}>
-        {journey.data ? (
-          <Timeline partner={partner} points={journey.data.points} calls={journey.data.whatsapp_calls} />
-        ) : journey.isError ? (
-          <PanelError what="the journey" onRetry={() => journey.refetch()} retrying={journey.isFetching} />
-        ) : (
-          <div
-            role="status"
-            aria-label="Loading the journey"
-            className="h-48 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
-          />
-        )}
-      </div>
-    </section>
+    <Fold id="journey" headingId="journey-heading" title="Journey" summary={summary} attention={journey.isError}>
+      <p className="mb-5 text-sm text-muted-foreground [overflow-wrap:anywhere]">You and {partner.name}, over time.</p>
+      {journey.data ? (
+        <Timeline partner={partner} points={journey.data.points} calls={journey.data.whatsapp_calls} />
+      ) : journey.isError ? (
+        <PanelError what="the journey" onRetry={() => journey.refetch()} retrying={journey.isFetching} />
+      ) : (
+        <div
+          role="status"
+          aria-label="Loading the journey"
+          className="h-48 animate-pulse rounded-2xl bg-muted motion-reduce:animate-none"
+        />
+      )}
+    </Fold>
   );
 }
 
@@ -164,13 +128,13 @@ function Timeline({
   const months = byMonth(points, calls, read);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-x-10">
+    <div className="grid gap-8">
       <section aria-labelledby="journey-status-heading" className="min-w-0 rounded-2xl bg-card p-5 shadow-card">
         <h3
           id="journey-status-heading"
           className="font-sans text-xs font-bold uppercase tracking-widest text-muted-foreground"
         >
-          After each linked call
+          After each call that counts
         </h3>
         {latest ? (
           <>
@@ -190,8 +154,8 @@ function Timeline({
         ) : (
           <p className="mt-3 text-sm text-muted-foreground">
             {partner.talk_count === 0
-              ? `Once you and ${partner.name} have calls you've both agreed Diadi can link, how things stood after each shows here.`
-              : "None of your calls are linked yet. Turn on “Remember our calls” on both sides to see this."}
+              ? `Once you and ${partner.name} have calls you've both agreed Diadi may remember, how things stood after each shows here.`
+              : "None of your calls count towards your status yet. Turn on “Remember our calls” on both sides to see this."}
           </p>
         )}
       </section>

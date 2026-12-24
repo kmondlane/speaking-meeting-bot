@@ -19,6 +19,7 @@ import {
   fetchWhatsAppPicture,
   getPartner,
   getWhatsAppImport,
+  getWhatsAppLink,
   importWhatsAppChats,
   parseError,
   setPartnerPhoto,
@@ -66,6 +67,11 @@ export default function AddPartnerPage() {
   const ownPhoto = React.useRef(false);
 
   const found = useWhatsAppPeople(name);
+  const { data: link } = useQuery({
+    queryKey: ["whatsapp-link"],
+    queryFn: getWhatsAppLink,
+    retry: false,
+  });
   const picks = usePickedPeople(found.everyone);
   // Nobody shows, or can be brought in, unless the list itself does.
   const picked = found.state === "linked" ? picks.picked : [];
@@ -250,6 +256,11 @@ export default function AddPartnerPage() {
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
+    await add();
+  }
+
+  /** Save them; `withExport` goes straight on to adding their chat export. */
+  async function add(withExport = false) {
     setSaving(true);
     setError(null);
     if (broughtIn) {
@@ -282,7 +293,7 @@ export default function AddPartnerPage() {
         }
       }
       await queryClient.invalidateQueries({ queryKey: ["partners"] });
-      router.push(`/partners/${partner.id}`);
+      router.push(`/partners/${partner.id}${withExport ? "/history/export" : ""}`);
     } catch (err) {
       setError(parseError(err).message);
       setSaving(false);
@@ -542,6 +553,16 @@ export default function AddPartnerPage() {
                   : `Add ${firstName}`}
               {!saving && <ArrowRight className="h-5 w-5" aria-hidden="true" />}
             </button>
+            {!broughtIn && link?.can_export && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void add(true)}
+                className="mt-3 flex min-h-14 w-full items-center justify-center rounded-full border border-border bg-card px-6 py-3 text-base font-bold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+              >
+                Add {firstName} and their chat export
+              </button>
+            )}
           </div>
         </form>
       )}

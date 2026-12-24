@@ -2,13 +2,22 @@
 
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, CheckCircle2, Circle, MessageCircle, MessageSquare, RefreshCw } from "lucide-react";
+import { Bell, BellOff, CheckCircle2, Circle, MessageCircle, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { UnheardLabel } from "@/components/recap/summary-note";
 import { Textarea } from "@/components/ui/textarea";
-import { listFollowUps, markFollowUpsSeen, parseError, postFollowUp, setNoteEmails } from "@/lib/api";
+import {
+  addFollowUp,
+  listFollowUps,
+  markFollowUpsSeen,
+  parseError,
+  postFollowUp,
+  removeSummaryItem,
+  setNoteEmails,
+} from "@/lib/api";
 import type { FollowUp, FollowUpMessage, FollowUpPostRequest } from "@/lib/api/types";
 import type { ParticipantRole } from "@/types/talk";
 
@@ -136,6 +145,7 @@ function FollowUpItem({
   const viewer: ParticipantRole = inviteToken ? "invitee" : "creator";
   const [note, setNote] = React.useState("");
   const [writing, setWriting] = React.useState(false);
+  const [confirming, setConfirming] = React.useState(false);
   const mutation = useMutation({
     mutationFn: (data: Omit<FollowUpPostRequest, "invite_token">) =>
       postFollowUp(talkId, item.id, { ...data, invite_token: inviteToken }),
@@ -147,6 +157,15 @@ function FollowUpItem({
     },
   });
   const done = item.status === "done";
+  const removal = useMutation({
+    mutationFn: () => removeSummaryItem(talkId, item.id, inviteToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["talk-summary", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["partners"] });
+    },
+  });
+  const failed = mutation.error ?? removal.error;
 
   return (
     <li className="rounded-card border p-4 space-y-3">
@@ -160,8 +179,11 @@ function FollowUpItem({
           <p className={cn("font-medium", done && "text-muted-foreground line-through")}>{item.title}</p>
           {item.detail && <p className="text-sm text-muted-foreground">{item.detail}</p>}
           <p className="mt-1 text-xs text-muted-foreground">
-            {item.kind === "agreement" ? "Agreement" : "Action item"} · {STATUS_TEXT[item.status]}
+            {item.kind === "agreement" ? "Agreement" : "Action item"}
+            {item.added_by && ` · added by ${item.added_by === viewer ? "you" : partnerName}`} ·{" "}
+            {STATUS_TEXT[item.status]}
           </p>
+          {item.unheard && <UnheardLabel className="mt-1" />}
         </div>
       </div>
 
@@ -216,7 +238,38 @@ function FollowUpItem({
           <MessageSquare className="mr-1 h-4 w-4" aria-hidden="true" />
           Add a note
         </Button>
+        {/* What the summary listed can be wrong; either of you can take it out. */}
+        {!item.added_by && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={removal.isPending}
+            onClick={() =>
+              // Notes and a done mark go with it, for both, so ask first.
+              item.messages.length > 0 || item.status !== "open" ? setConfirming(true) : removal.mutate()
+            }
+          >
+            Not right? Remove it
+          </Button>
+        )}
       </div>
+
+      {confirming && (
+        <div className="space-y-2 rounded-card border p-4 text-sm">
+          <p>
+            Removing this also removes its notes and done mark, for you and {partnerName}. You can&apos;t undo
+            it.
+          </p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="destructive" disabled={removal.isPending} onClick={() => removal.mutate()}>
+              Remove for both
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setConfirming(false)}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
 
       {writing && (
         <form
@@ -246,12 +299,58 @@ function FollowUpItem({
         </form>
       )}
 
+      {failed && (
+        <p role="alert" className="text-sm text-status-error">
+          {parseError(failed).message}
+        </p>
+      )}
+    </li>
+  );
+}
+
+function AddAgreement({
+  talkId,
+  inviteToken,
+}: {
+  talkId: string;
+  inviteToken?: string;
+}) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = React.useState("");
+  const mutation = useMutation({
+    mutationFn: (next: string) => addFollowUp(talkId, next, inviteToken),
+    onSuccess: () => {
+      setTitle("");
+      queryClient.invalidateQueries({ queryKey: ["follow-ups", talkId] });
+      queryClient.invalidateQueries({ queryKey: ["partners"] });
+    },
+  });
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (title.trim() && !mutation.isPending) mutation.mutate(title.trim());
+      }}
+    >
+      <div className="flex gap-2">
+        <Input
+          aria-label="Something you agreed"
+          placeholder="Something you agreed"
+          maxLength={200}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <Button size="sm" type="submit" disabled={!title.trim() || mutation.isPending}>
+          Add agreement
+        </Button>
+      </div>
       {mutation.isError && (
         <p role="alert" className="text-sm text-status-error">
           {parseError(mutation.error).message}
         </p>
       )}
-    </li>
+    </form>
   );
 }
 
@@ -351,7 +450,7 @@ interface FollowUpsProps {
  */
 export function FollowUps({ talkId, partnerName, inviteToken, className }: FollowUpsProps) {
   const queryClient = useQueryClient();
-  const { data, error, refetch, isFetching } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["follow-ups", talkId, inviteToken ?? "creator"],
     queryFn: () => listFollowUps(talkId, inviteToken),
   });
@@ -380,7 +479,10 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           )}
         </CardTitle>
         <CardDescription>
-          What you agreed in this call. You and {partnerName} see the same list and each other&apos;s notes.
+          {data?.follow_ups.some((item) => item.unheard)
+            ? "What's listed for this call."
+            : "What you agreed in this call."}{" "}
+          You and {partnerName} see the same list and each other&apos;s notes.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -389,17 +491,17 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
             {parseError(error).message}
           </p>
         )}
-        {data && !data.ready && (
-          <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-            <span>Follow-ups appear once the call summary is ready.</span>
-            <Button size="sm" variant="ghost" disabled={isFetching} onClick={() => refetch()}>
-              <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" />
-              Check again
-            </Button>
-          </div>
-        )}
-        {data && data.ready && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
-          <p className="text-sm text-muted-foreground">This call didn&apos;t end with anything to follow up.</p>
+        {/* Not ready: no summary came from what was said. */}
+        {data && !data.follow_ups.some((item) => item.kind !== "whatsapp") && (
+          <p className="text-sm text-muted-foreground">
+            {data.ready
+              ? `There's nothing on the list for this call. Write down what you agreed, and you and ${partnerName} will both see it.`
+              : `${
+                  data.words_kept
+                    ? "Diadi hasn't made a list of agreements from this call."
+                    : "Diadi didn't keep what was said, so it has no list of agreements."
+                } Write down what you agreed, and you and ${partnerName} will both see it.`}
+          </p>
         )}
         {data && data.follow_ups.length > 0 && (
           <ul className="space-y-3">
@@ -424,7 +526,8 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
             )}
           </ul>
         )}
-        {data && data.ready && data.follow_ups.length > 0 && data.email_available && (
+        {data && <AddAgreement talkId={talkId} inviteToken={inviteToken} />}
+        {data && data.follow_ups.length > 0 && data.email_available && (
           <NoteEmails
             talkId={talkId}
             inviteToken={inviteToken}

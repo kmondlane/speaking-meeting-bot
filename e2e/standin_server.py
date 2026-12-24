@@ -5,11 +5,14 @@ accounts and sign-in links, the talk store and its SQLite database, the
 backup and restore, the websockets, balance tracking and the intervention
 engine. Only the calls that leave the server are replaced:
 
-- MeetingBaas: creating the meeting bot and asking it to leave.
+- MeetingBaas: creating the meeting bot, asking it to leave, what it says of
+  the bot afterwards, the transcript file, and deleting a recording.
 - The Pipecat bot process (speech-to-text, the voice, the model that
   talks). The browser test plays the bot over the real /pipecat websocket.
-- OpenAI, for the summary: a fixed answer in the shape the real one has.
-  And for reading an imported chat (core/chat_analysis.py): an answer that
+- OpenAI, for the summary written from a call's transcript
+  (app/services/summary_service.py): one agreement and one action quoting the
+  stand-in transcript, and one agreement nobody said, which must be dropped.
+- OpenAI, for reading an imported chat (core/chat_analysis.py): an answer that
   cites the messages it was given, by the ids in the prompt. And for
   drafting and checking a message (core/message_drafts.py).
 - Email: in development nothing is sent and the sign-in link comes back to
@@ -42,6 +45,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 from types import SimpleNamespace
@@ -55,24 +59,6 @@ os.environ.setdefault("OPENAI_API_KEY", "standin-openai-key")
 os.environ.setdefault("MEETING_BAAS_API_KEY", "standin-meetingbaas-key")
 # The token the bot process shows on /pipecat; the test plays the bot.
 os.environ.setdefault("PIPECAT_INTERNAL_TOKEN", "standin-pipecat-token")
-
-SUMMARY = {
-    "consensus_summary": (
-        "You agreed to launch on March 3 and to check in every Friday until then."
-    ),
-    "action_items": ["Alice drafts the launch plan by Friday"],
-    "key_agreements": [
-        {"title": "Launch on March 3", "description": "Both want the date fixed now."},
-        {"title": "Friday check-ins", "description": "Fifteen minutes, every Friday."},
-    ],
-}
-
-
-class _Completions:
-    async def create(self, **_kwargs):
-        content = json.dumps(SUMMARY)
-        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
-
 
 class _ChatRead:
     """Stands in for the model reading a chat: cites the first and last
@@ -147,8 +133,7 @@ class _ChatRead:
                 "context": "Family. We plan Sundays with the kids together.",
                 "cites": first,
             },
-            # Messages to send next. The read drops them for a chat of fewer
-            # than six messages, as the walk's chats are.
+            # A message to send next, only once there is that question to answer.
             "suggestions": [
                 {
                     "kind": "reply",
@@ -157,7 +142,13 @@ class _ChatRead:
                     "goal": None,
                     "cites": last,
                 }
-            ],
+            ]
+            if re.search(
+                rf"^{''.join(last)} .*still on for 11",
+                kwargs["messages"][1]["content"],
+                re.MULTILINE,
+            )
+            else [],
             "heated": False,
             "safety": False,
         }
@@ -278,6 +269,34 @@ class _Coach:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+class _Summary:
+    """Stands in for the model writing a call's summary."""
+
+    async def create(self, **kwargs):
+        answer = {
+            "summary": "You talked about which weekend to go for.",
+            "agreements": [
+                {
+                    "title": "Settle on the second weekend",
+                    "description": "The second weekend is the one.",
+                    "quote": "let's settle the second weekend",
+                },
+                # Nobody said this: it must never show.
+                {
+                    "title": "Bob pays for the flights",
+                    "description": "Bob covers both flights.",
+                    "quote": "I will pay for the flights",
+                },
+            ],
+            "actions": [
+                {"text": "Bob books the room", "quote": "I will book the room tonight"}
+            ],
+            "safety": False,
+        }
+        content = json.dumps(answer)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
 class _Inbox(BaseHTTPRequestHandler):
     """Stands in for Resend: POST /emails as Resend takes it; GET /emails?to=
     lists what was sent to an address, newest last."""
@@ -337,10 +356,34 @@ MORE_NAMES = [
     "Gus", "Hana", "Ivo", "Jude", "Kemi", "Lior", "Mina", "Noor", "Otis", "Priya",
     "Quinn", "Rosa", "Sam", "Tomas", "Uma",
 ]
+
+
+def _a_days_chat(chat: str, start: int) -> list[dict]:
+    """Nine everyday messages on one day, a minute apart, so a chat has enough
+    for Diadi to say something about the two (core/health.py:enough_to_say).
+    Kept to one day: more days in touch would give the pair a rhythm."""
+    said = [
+        "How was your week?",
+        "Busy but good. Yours?",
+        "Same here. The garden is finally done.",
+        "Oh nice, you've been at that for ages.",
+        "Ages! Come and see it soon.",
+        "I'd love to.",
+        "Bring your wellies.",
+        "Ha, I will.",
+        "Speak soon.",
+    ]
+    return [
+        {"id": f"{chat}{n}", "timestamp": start + n * 60, "fromMe": n % 2 == 1, "body": body}
+        for n, body in enumerate(said)
+    ]
+
+
 STANDIN_MESSAGES = {
     "15550100021@c.us": [
         {"id": "d1", "timestamp": 1741860000, "fromMe": False, "body": "Are we still on for Sunday?"},
         {"id": "d2", "timestamp": 1741863600, "fromMe": True, "body": "Yes! I'll bring the kids."},
+        *_a_days_chat("dw", 1765800000),
         {"id": "d3", "timestamp": 1765900000, "fromMe": False, "body": "", "hasMedia": True,
          # GOWS gives no type: the kind is in WhatsApp's own record.
          "_data": {"Message": {"imageMessage": {"mimetype": "image/jpeg"}}}},
@@ -349,6 +392,7 @@ STANDIN_MESSAGES = {
         {"id": "e1", "timestamp": 1765800000, "fromMe": True, "body": "Can we talk about the rota?"},
     ],
     "15550100023@c.us": [
+        *_a_days_chat("fw", 1765500000),
         {"id": "f1", "timestamp": 1765600000, "fromMe": False, "body": "Can you bring the kids on Sunday?"},
         {"id": "f2", "timestamp": 1765650000, "fromMe": True, "body": "Yes, see you at Mum's."},
         {"id": "f3", "timestamp": 1765700000, "fromMe": False, "body": "Lovely. Lunch is at one."},
@@ -628,6 +672,42 @@ def main() -> None:
     # minutes; here that is five seconds so the nudges can be checked.
     InterventionEngine.FIRST_MINUTES_QUIET = timedelta(seconds=5)
 
+    refused: set[str] = set()
+
+    def get_bot(bot_id: str, _api_key: str):
+        """A finished call with a made-up transcript."""
+        return 200, {
+            "status": "completed",
+            "transcription": f"https://standin.invalid/{bot_id}.json",
+        }
+
+    transcript = {
+        "result": {
+            "utterances": [
+                {"speaker": "Alice", "text": "Could we pick the date today?"},
+                {"speaker": "Bob", "text": "Yes, let's settle the second weekend."},
+                {
+                    "speaker": "Alice",
+                    "text": "The second weekend works for me, as long as we know by "
+                    "Friday who is booking what.",
+                },
+                {
+                    "speaker": "Bob",
+                    "text": "Fine by me. I will book the room tonight and send you "
+                    "the price in the morning.",
+                },
+            ]
+        }
+    }
+
+    def delete_recording(bot_id: str, _api_key: str) -> int:
+        """Refuses once for each bot: still being transcribed, as right after
+        a real call."""
+        if bot_id in refused:
+            return 200
+        refused.add(bot_id)
+        return 409
+
     stand_ins = [
         patch("config.validation.run_startup_validation"),
         patch("core.process.start_pipecat_warmup"),
@@ -636,10 +716,19 @@ def main() -> None:
         patch("app.routes._poll_bot_admission", new=AsyncMock()),
         # The check that asks OpenAI whether the server's key works.
         patch("app.routes.llm_key_rejected", new=AsyncMock(return_value=False)),
-        patch("app.routes.create_meeting_bot", return_value="standin-bot"),
+        patch(
+            "app.routes.create_meeting_bot",
+            # Unlike any made before a restart, as MeetingBaas's ids are: the
+            # database outlives this process.
+            side_effect=lambda **_: f"standin-bot-{uuid.uuid4().hex[:8]}",
+        ),
         patch("app.routes.start_pipecat_process", return_value=MagicMock(pid=0)),
         patch("core.process.terminate_process_gracefully", return_value=True),
         patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True),
+        patch("scripts.meetingbaas_api.send_chat_message", return_value=True),
+        patch("scripts.meetingbaas_api.delete_recording", side_effect=delete_recording),
+        patch("scripts.meetingbaas_api.get_bot", side_effect=get_bot),
+        patch("scripts.meetingbaas_api.fetch_transcript", return_value=transcript),
     ]
     inbox_port = os.environ.get("STANDIN_EMAIL_PORT")
     if inbox_port:
@@ -647,6 +736,8 @@ def main() -> None:
         os.environ.setdefault("DIADI_EMAIL_FROM", "Diadi <hello@example.com>")
         start_inbox(int(inbox_port))
         stand_ins.append(patch("core.notify.RESEND_URL", f"http://127.0.0.1:{inbox_port}/emails"))
+        # Time shortcut: the weekly note goes on a Monday; the walk is any day.
+        stand_ins.append(patch("core.weekly_note.due_week", return_value="2030-W01"))
     waha_port = os.environ.get("STANDIN_WAHA_PORT")
     if waha_port:
         os.environ["WAHA_URL"] = f"http://127.0.0.1:{waha_port}"
@@ -657,10 +748,6 @@ def main() -> None:
     for stand_in in stand_ins:
         stand_in.start()
 
-    from app.services.summary_service import summary_service
-
-    summary_service.client = SimpleNamespace(chat=SimpleNamespace(completions=_Completions()))
-
     from core import chat_analysis
 
     chat_analysis.client = SimpleNamespace(chat=SimpleNamespace(completions=_ChatRead()))
@@ -668,6 +755,17 @@ def main() -> None:
     # every ten minutes; the walk sets seconds, to see the new read.
     if os.environ.get("STANDIN_REREAD_SECONDS"):
         chat_analysis.REREAD_SECONDS = float(os.environ["STANDIN_REREAD_SECONDS"])
+
+    # Time shortcut: the transcript is copied seconds after the bot is sent,
+    # not a minute, and deleted at MeetingBaas seconds later, not five minutes.
+    from core import kept_transcripts
+
+    kept_transcripts.SHORTEST_WAIT = kept_transcripts.SETTLE = timedelta(seconds=2)
+    kept_transcripts.CHECK_SECONDS = 1.0
+
+    from app.services.summary_service import summary_service
+
+    summary_service.client = SimpleNamespace(chat=SimpleNamespace(completions=_Summary()))
 
     from core import talk_coach
 
@@ -684,7 +782,11 @@ def main() -> None:
         from core.talk_store import get_talk_async
 
         talk = await get_talk_async(talk_id)
-        return {"client_id": talk.client_id if talk else None}
+        return {
+            "client_id": talk.client_id if talk else None,
+            # Whether MeetingBaas has been asked to delete its recording.
+            "deletion_asked": bool(talk) and talk.bot_id in refused,
+        }
 
     port = int(os.environ.get("PORT", "7014"))
     host = os.environ.get("STANDIN_HOST", "127.0.0.1")

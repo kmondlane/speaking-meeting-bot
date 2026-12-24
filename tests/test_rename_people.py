@@ -37,7 +37,7 @@ def _accept(client, talk_id: str, name: str = "Ana Lima") -> str:
     token = client.get(f"/talks/{talk_id}").json()["invite_token"]
     accepted = _another_browser(client).post(
         f"/talks/{talk_id}/consent",
-        json={"invite_token": token, "invitee_name": name, "consented": True},
+        json={"invite_token": token, "invitee_name": name, "consented": True, "recording_agreed": True, "agreed_to": "transcript:30:2"},
     )
     assert accepted.status_code == 200, accepted.text
     return token
