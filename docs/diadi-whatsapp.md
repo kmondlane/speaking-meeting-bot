@@ -15,7 +15,16 @@ WhatsApp card is hidden and no WhatsApp call is ever made.
   their own number with the country code and ticks "Add me to a WhatsApp chat
   with {name} for messages between talks". Diadi never adds or messages
   anyone who hasn't done this themselves.
-- **Then automatic.** When both have opted in, Diadi makes the group
+- **Then each number is confirmed.** The card shows a message with a one-hour
+  code, and a button that opens WhatsApp with it written. Sending it to
+  Diadi's number shows the number is theirs; until then Diadi doesn't add or
+  message it. If it comes from another number than the one typed, that number
+  is used. Changing your number works the same way. The linked phone's own
+  number needs no message on its owner's calls.
+- **Owner's calls only.** Everything goes out from the linked phone, so the
+  card shows only on calls made by an account in `DIADI_WHATSAPP_OWNERS`.
+  Unset, no call has it in production, and every call does in development.
+- **Then automatic.** When both numbers are confirmed, Diadi makes the group
   "Diadi: {A} & {B}" with exactly their two numbers (Diadi's own linked number
   is the third member) and posts a welcome that says what syncs. If
   WhatsApp won't add someone (usually their privacy setting for groups),
@@ -64,8 +73,8 @@ Diadi keeps the number's behaviour close to a person's (see WAHA's
 [How to avoid blocking](https://waha.devlike.pro/docs/overview/how-to-avoid-blocking/)):
 
 - Groups only ever have the two people who asked, and only after both asked.
-- A daily cap on new groups: `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` (default 20,
-  over a rolling 24 hours). Past it, the card says the chat starts soon, and
+- A daily cap on new groups and changed numbers: `WHATSAPP_MAX_NEW_GROUPS_PER_DAY`
+  (default 20, over a rolling 24 hours). Past it, the card says the chat starts soon, and
   Diadi tries again the next time either person opens the page.
 - A minimum gap between messages to one group:
   `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` (default 3).
@@ -110,7 +119,8 @@ WhatsApp for the number Diadi will use.
    page now shows WhatsApp as Active.
 5. Make a talk, open it, and join the WhatsApp chat with your own number;
    accept as the partner from the invite link in another browser and join
-   with a second number. The group appears on both phones.
+   with a second number, sending each card's message from that phone. The
+   group appears on both phones.
 
 To stop: `docker compose -f docker-compose.waha.yml down` (the linked
 session is kept in the `waha-sessions` volume; add `-v` to unlink and forget

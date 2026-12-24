@@ -986,6 +986,21 @@ async def find_whatsapp_pair_by_group(group_id: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
+async def find_whatsapp_pair_waiting(code: str) -> Optional[dict]:
+    """The pair where someone was shown this code. `code` must be letters and
+    digits only (the caller's pattern sees to it)."""
+    if not code.isalnum():
+        return None
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id, owner_session_id, owner_account_id, partner_id, group_id, data "
+        "FROM whatsapp_pairs WHERE instr(data, ?) > 0 LIMIT 1",
+        (f'"code":"{code}"',),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
 async def save_whatsapp_pair(row: dict) -> None:
     db = get_db()
     now = datetime.now(timezone.utc).isoformat()
