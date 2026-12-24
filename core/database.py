@@ -399,6 +399,12 @@ async def init_db() -> None:
                 "(SELECT id FROM partners WHERE whatsapp_chat_id IS NULL)"
             )
         await _keep_people_from_talks(_db)
+        # Numbers typed before Diadi asked for a code, with no chat made: they
+        # may be anyone's, and joining asks for a code now.
+        await _db.execute(
+            "DELETE FROM whatsapp_pairs WHERE group_id IS NULL AND json_valid(data) "
+            "AND json_extract(data, '$.proven') IS NULL"
+        )
         # Titles are made for you ("Talk with Bob"); the word is "call" now.
         await _db.execute(
             "UPDATE talks SET data = json_set(data, '$.title', "
@@ -981,6 +987,21 @@ async def find_whatsapp_pair_by_group(group_id: str) -> Optional[dict]:
         "SELECT id, owner_session_id, owner_account_id, partner_id, group_id, data "
         "FROM whatsapp_pairs WHERE group_id = ? LIMIT 1",
         (group_id,),
+    )
+    row = await cursor.fetchone()
+    return dict(row) if row else None
+
+
+async def find_whatsapp_pair_waiting(code: str) -> Optional[dict]:
+    """The pair where someone was shown this code. `code` must be letters and
+    digits only (the caller's pattern sees to it)."""
+    if not code.isalnum():
+        return None
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT id, owner_session_id, owner_account_id, partner_id, group_id, data "
+        "FROM whatsapp_pairs WHERE instr(data, ?) > 0 LIMIT 1",
+        (f'"code":"{code}"',),
     )
     row = await cursor.fetchone()
     return dict(row) if row else None

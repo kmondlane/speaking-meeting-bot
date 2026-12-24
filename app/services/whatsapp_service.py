@@ -5,6 +5,16 @@ How it works (docs/diadi-whatsapp.md):
 
 - Consent first. Each person opts in themselves with their own number and
   an explicit tick. Nobody who hasn't opted in is added or messaged.
+- Then proof. A number counts only once a message with that person's code has
+  come from it to Diadi's number. Until then it is never added or messaged.
+  The code shows whose phone it is, not who is holding it: anyone with the
+  invite link counts as the invited person, here as everywhere in Diadi.
+- The creator joins first. The code goes to the linked number, so asking for
+  one shows that number; nobody sees it before its owner wants the chat.
+- A number in use is never swapped for another. Leave first: that ends the
+  chat where both people can see it, and joining again makes a new one.
+- Only calls of this Diadi's owner (DIADI_WHATSAPP_OWNERS) can have a chat:
+  the linked phone is theirs, and everything goes out from it.
 - When both people of a talk have opted in, Diadi makes the group
   "Diadi: {A} & {B}" with exactly their two numbers and posts a welcome. If
   WhatsApp won't add someone (their privacy setting), Diadi sends that
@@ -19,21 +29,28 @@ How it works (docs/diadi-whatsapp.md):
 - Either person can opt out: Diadi deletes their number, says so in the
   group and leaves it. Deleting a talk does the same for both numbers.
 - Limits that keep the linked number from looking like a spam bot: two
-  people per group, a daily cap on new groups, a minimum gap between
-  messages to a group, and no broadcasts.
+  people per group, a daily cap on new groups (in all, and per pair), a
+  minimum gap between messages to a group and a most per hour, and no
+  broadcasts. The per-pair and per-hour ones start over with the server.
 
-Phone numbers never appear in logs or API responses (only their last 3
-digits, to the person who gave them).
+The two people's numbers never appear in logs or API responses (only their
+last 3 digits, to the person who gave them). The linked number is shown to
+someone who asks to join, since that is where their code goes.
 """
 
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+import secrets
 import time
+import unicodedata
 import uuid
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
+from urllib.parse import quote
 
 from loguru import logger
 
@@ -45,20 +62,35 @@ from app.diadi_models import (
     TalkRequest,
     TalkStatus,
     WhatsAppPair,
+    WhatsAppPending,
     WhatsAppPerson,
+    WhatsAppProof,
     WhatsAppStatus,
 )
 from core import whatsapp_gateway as gw
+from core.diadi_env import is_development
 
 BOTH = ("creator", "invitee")
 MAX_NOTE = 500
 THREAD_ID = "wa"
 THREAD_TITLE = "WhatsApp chat"
+# A code to send from your own WhatsApp. No 0, O, 1, I or L, to read out or copy.
+CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+CODE = re.compile(rf"\bDIADI-([{CODE_LETTERS}]{{8}})\b", re.IGNORECASE)
+CODE_LASTS = timedelta(hours=1)
+# One pair can't use up everyone's new chats for the day, or fill the chat.
+CHATS_PER_PAIR_PER_DAY = 5
+MESSAGES_PER_PERSON_PER_HOUR = 30
+# After WhatsApp took too long to answer, the group may exist all the same.
+RETRY_AFTER_SECONDS = 15 * 60
+RETRY_SOON_SECONDS = 60
 
 _pair_locks: Dict[str, asyncio.Lock] = {}
 _group_locks: Dict[str, asyncio.Lock] = {}
 _last_sent: Dict[str, float] = {}
 _pending: set = set()
+_chats_tried: Dict[str, List[float]] = {}
+_not_before: Dict[str, float] = {}
 _seen_messages: "OrderedDict[str, None]" = OrderedDict()
 
 
@@ -79,6 +111,37 @@ def enabled() -> bool:
     return gw.enabled()
 
 
+def owner_emails() -> set:
+    listed = os.getenv("DIADI_WHATSAPP_OWNERS", "").split(",")
+    return {e.strip().lower() for e in listed if e.strip()}
+
+
+async def owns_whatsapp(account_id: Optional[str]) -> bool:
+    """Whether the linked phone is this account's to use."""
+    from core.database import get_account
+
+    owners = owner_emails()
+    if not account_id:
+        return False
+    if not owners:
+        return is_development()
+    account = await get_account(account_id)
+    return bool(account) and str(account.get("email") or "").lower() in owners
+
+
+async def _may_have_chat(account_id: Optional[str]) -> bool:
+    """A pair's chat goes out from the linked phone, so only its owner's calls
+    can have one. With no owners named, any call can on a developer's machine
+    and none can anywhere else."""
+    if not owner_emails():
+        return is_development()
+    return await owns_whatsapp(account_id)
+
+
+async def on_for(talk: Talk) -> bool:
+    return enabled() and await _may_have_chat(talk.owner_account_id)
+
+
 def _partner_id_of(talk: Talk) -> str:
     from core.relationship_health import partner_key
 
@@ -90,6 +153,41 @@ def name_of(talk: Talk, role: str) -> str:
     if person and person.name:
         return person.name
     return talk.partner_name if role == "invitee" else UNNAMED
+
+
+def _one_line(text: str, most: int = 200) -> str:
+    """Text people typed, as part of a sentence Diadi writes: no line breaks,
+    hidden characters or WhatsApp formatting."""
+    whole = unicodedata.normalize("NFC", text or "")
+    seen = "".join(c for c in " ".join(whole.split()) if unicodedata.category(c) != "Cf")
+    plain = re.sub(r"[*_~`]", "", seen).strip()[:most].strip()
+    # Again: what was taken out can leave a letter and its accent side by side.
+    return unicodedata.normalize("NFC", plain)
+
+
+def _called(talk: Talk, role: str) -> str:
+    """A person's name in a WhatsApp message. It goes out from the creator's
+    phone, so the invited person goes by the name the creator gave them, not
+    by the one they typed: that could be the creator's own."""
+    creator = _one_line(name_of(talk, "creator"), 40) or UNNAMED
+    if role == "creator":
+        return creator
+    name = _one_line(talk.partner_name, 40) or UNNAMED
+    return f"{name} (invited)" if name.casefold() == creator.casefold() else name
+
+
+def _proof_text(talk: Talk, role: str, code: str) -> str:
+    return (
+        f"Add me to a WhatsApp chat with {_called(talk, _other(role))} and Diadi. "
+        f"My code: DIADI-{code}"
+    )
+
+
+def _quoted(text: str) -> str:
+    """A note, with every line after the first marked as part of it, so it
+    can't show a line that reads as someone else's."""
+    lines = [" ".join(line.split()) for line in text.splitlines()]
+    return "\n> ".join(line for line in lines if line)
 
 
 def _other(role: str) -> str:
@@ -115,7 +213,11 @@ def _now() -> str:
 def _from_row(row: Optional[dict]) -> Optional[WhatsAppPair]:
     if not row:
         return None
-    return WhatsAppPair.model_validate_json(row["data"])
+    pair = WhatsAppPair.model_validate_json(row["data"])
+    if not pair.group_id:
+        # No chat yet: a number nobody has shown to be theirs counts for nothing.
+        pair.phones = {r: p for r, p in pair.phones.items() if r in pair.proven}
+    return pair
 
 
 async def find_pair(talk: Talk) -> Optional[WhatsAppPair]:
@@ -165,6 +267,12 @@ async def _save(pair: WhatsAppPair) -> None:
     )
 
 
+def _lock(partner_id: str) -> asyncio.Lock:
+    """One at a time per pair, by who it is with: a pair that isn't saved yet
+    has no id two requests would share."""
+    return _pair_locks.setdefault(partner_id, asyncio.Lock())
+
+
 def _active(pair: Optional[WhatsAppPair]) -> bool:
     return bool(pair and pair.group_id and all(r in pair.phones for r in BOTH))
 
@@ -198,7 +306,8 @@ async def _send_spaced(chat_id: str, text: str, then_leave: bool = False) -> Non
         if wait > 0:
             await asyncio.sleep(wait)
         try:
-            await gateway.send_text(chat_id, text)
+            if text:
+                await gateway.send_text(chat_id, text)
         except gw.WhatsAppError:
             logger.warning("[WHATSAPP] A message to a pair's chat didn't go out")
         _last_sent[chat_id] = time.monotonic()
@@ -210,9 +319,18 @@ async def _send_spaced(chat_id: str, text: str, then_leave: bool = False) -> Non
             _last_sent.pop(chat_id, None)
 
 
-def _post(pair: WhatsAppPair, text: str) -> None:
-    if _active(pair):
-        _schedule(_send_spaced(pair.group_id, text))
+def _post(pair: WhatsAppPair, text: str, by: str) -> None:
+    """Send to the pair's chat, for `by`: a role, or 'diadi'."""
+    from core.rate_limit import hit
+
+    if not _active(pair):
+        return
+    # Here, so it holds for notes, requests and whatever is added next. Each
+    # person has their own, so one can't keep the other out.
+    if not hit("whatsapp_chat", f"{pair.group_id}:{by}", MESSAGES_PER_PERSON_PER_HOUR, 3600):
+        logger.warning("[WHATSAPP] Someone sent a pair's chat their most for the hour")
+        return
+    _schedule(_send_spaced(pair.group_id, text))
 
 
 # ---------------------------------------------------------------------------
@@ -221,12 +339,12 @@ def _post(pair: WhatsAppPair, text: str) -> None:
 
 
 def _group_name(talk: Talk) -> str:
-    a, b = name_of(talk, "creator")[:40], name_of(talk, "invitee")[:40]
+    a, b = _called(talk, "creator"), _called(talk, "invitee")
     return f"Diadi: {a} & {b}"
 
 
 def _welcome(talk: Talk) -> str:
-    a, b = name_of(talk, "creator"), name_of(talk, "invitee")
+    a, b = _called(talk, "creator"), _called(talk, "invitee")
     return (
         f"Hi {a} and {b}, this is Diadi. You both asked for a WhatsApp chat for "
         "messages between your calls.\n\n"
@@ -240,8 +358,8 @@ def _welcome(talk: Talk) -> str:
 
 def _invite_dm(talk: Talk, role: str, link: str) -> str:
     return (
-        f"Hi {name_of(talk, role)}, this is Diadi. You asked to join a WhatsApp chat with "
-        f"{name_of(talk, _other(role))} for messages between your calls, but WhatsApp "
+        f"Hi {_called(talk, role)}, this is Diadi. You asked to join a WhatsApp chat with "
+        f"{_called(talk, _other(role))} for messages between your calls, but WhatsApp "
         f"didn't let us add you (probably your privacy settings). Join here: {link}"
     )
 
@@ -254,27 +372,47 @@ async def _under_daily_cap() -> bool:
     return await whatsapp_groups_made_since(since) < cap
 
 
+def _tries(pair: WhatsAppPair) -> List[float]:
+    """When this pair's chat was made in the last day. Kept by person, not by
+    pair id: leaving on both sides deletes the pair."""
+    key = f"{pair.owner_account_id or pair.owner_session_id}:{pair.partner_id}"
+    times = _chats_tried.setdefault(key, [])
+    times[:] = [t for t in times if time.monotonic() - t < 24 * 3600]
+    return times
+
+
 async def _ensure_group(pair: WhatsAppPair, talk: Talk) -> None:
     """Make the pair's group once both have opted in. Retried on the next
     opt-in or status check if WhatsApp couldn't be reached or the day's cap
     is reached."""
     from core.database import record_whatsapp_group_made
 
-    if pair.group_id or not all(r in pair.phones for r in BOTH):
+    if pair.group_id or not all(r in pair.phones and r in pair.proven for r in BOTH):
         return
     gateway = gw.get_gateway()
     if gateway is None:
         return
-    if not await _under_daily_cap():
+    tries = _tries(pair)
+    if pair.problem == "unreachable" and time.monotonic() < _not_before.get(pair.id, 0):
+        return
+    if len(tries) >= CHATS_PER_PAIR_PER_DAY or not await _under_daily_cap():
         pair.problem = "busy"
-        logger.warning("[WHATSAPP] Daily cap on new groups reached; a pair waits")
+        logger.warning("[WHATSAPP] Cap on new groups reached; a pair waits")
         return
     phones = [pair.phones["creator"], pair.phones["invitee"]]
     try:
         made = await gateway.create_group(_group_name(talk), phones)
-    except gw.WhatsAppError:
+    except gw.WhatsAppError as exc:
         pair.problem = "unreachable"
+        wait = RETRY_AFTER_SECONDS if exc.maybe_done else RETRY_SOON_SECONDS
+        _not_before[pair.id] = time.monotonic() + wait
+        if exc.maybe_done:
+            # Counted, and not tried again at once: every try could be one
+            # more group on both people's phones.
+            tries.append(time.monotonic())
+            await record_whatsapp_group_made(_now())
         return
+    tries.append(time.monotonic())
     await record_whatsapp_group_made(_now())
     pair.group_id = made.group_id
     pair.problem = None
@@ -307,6 +445,38 @@ def _ending(phone: Optional[str]) -> Optional[str]:
     return phone[-3:] if phone else None
 
 
+def _waiting_code(pair: Optional[WhatsAppPair], role: str) -> Optional[WhatsAppPending]:
+    """The code this person still has to send, if it hasn't run out. The
+    invited person's waits while the creator isn't in: it shows their number."""
+    pending = pair.pending.get(role) if pair else None
+    if pending is None or (role == "invitee" and "creator" not in pair.phones):
+        return None
+    asked = datetime.fromisoformat(pending.asked_at)
+    return pending if datetime.now(timezone.utc) - asked < CODE_LASTS else None
+
+
+async def _with_proof(
+    status: WhatsAppStatus, talk: Talk, role: str, pair: Optional[WhatsAppPair]
+) -> WhatsAppStatus:
+    """Add what to send, and where, for a number still to be confirmed."""
+    pending = _waiting_code(pair, role)
+    gateway = gw.get_gateway()
+    if pending is None or gateway is None:
+        return status
+    try:
+        own = (await gateway.link_state()).phone
+    except gw.WhatsAppError:
+        own = None
+    if status.state == "not_joined":
+        status.state = "confirm" if own else "trouble"
+    if own:
+        text = _proof_text(talk, role, pending.code)
+        status.proof = WhatsAppProof(
+            text=text, link=f"https://wa.me/{own}?text={quote(text, safe='')}", number=f"+{own}"
+        )
+    return status
+
+
 def _status(talk: Talk, role: str, pair: Optional[WhatsAppPair]) -> WhatsAppStatus:
     other = _other(role)
     phones = pair.phones if pair else {}
@@ -337,7 +507,7 @@ def _status(talk: Talk, role: str, pair: Optional[WhatsAppPair]) -> WhatsAppStat
         talk_id=talk.id,
         role=role,
         state=state,
-        can_join=_accepted(talk, role),
+        can_join=_accepted(talk, role) and (role == "creator" or them.opted_in),
         you=you,
         other=them,
     )
@@ -355,21 +525,88 @@ def off_status(talk: Talk, role: str) -> WhatsAppStatus:
 
 
 async def status_for(talk: Talk, role: str) -> WhatsAppStatus:
-    if not enabled():
+    if not await on_for(talk):
         return off_status(talk, role)
     pair = await find_pair(talk)
     if pair and pair.problem and not pair.group_id:
         # Try again: WhatsApp may be back, or a new day under the cap.
-        async with _pair_locks.setdefault(pair.id, asyncio.Lock()):
+        async with _lock(pair.partner_id):
             pair = await find_pair(talk)
             if pair and not pair.group_id:
                 await _ensure_group(pair, talk)
                 await _save(pair)
-    return _status(talk, role, pair)
+    return await _with_proof(_status(talk, role, pair), talk, role, pair)
+
+
+async def _take_number(pair: WhatsAppPair, talk: Talk, role: str, phone: str, asked_at: str) -> str:
+    """This person has shown the number is theirs: use it. The caller holds
+    the pair's lock and saves the pair."""
+    if pair.phones.get(_other(role)) == phone:
+        pair.pending.pop(role, None)
+        return "the other person's number"
+    if role in pair.phones:
+        pair.pending.pop(role, None)
+        return "already joined"
+    pair.phones[role] = phone
+    if role not in pair.proven:
+        pair.proven.append(role)
+    pair.consented_at[role] = asked_at
+    pair.pending.pop(role, None)
+    await _ensure_group(pair, talk)
+    return "number confirmed"
+
+
+async def _confirm_number(payload: dict, chat: str) -> Optional[str]:
+    """A one-to-one message to Diadi's number holding someone's code. The
+    number it came from is the one used, whatever they typed: only that browser
+    was shown the code, and WhatsApp says which phone sent it. None when the
+    message has no code we're waiting for."""
+    from core.database import find_whatsapp_pair_waiting
+    from core.talk_store import get_talk_async
+
+    body = payload.get("body")
+    found = CODE.search(body) if isinstance(body, str) else None
+    if not found:
+        return None
+    code = found.group(1).upper()
+    pair = _from_row(await find_whatsapp_pair_waiting(code))
+    if pair is None:
+        return None
+    gateway = gw.get_gateway()
+    phone = await gateway.phone_for(chat)
+    if not phone:
+        logger.warning("[WHATSAPP] A code came from a number WhatsApp wouldn't name")
+        return "unknown sender"
+    async with _lock(pair.partner_id):
+        pair = _from_row(await find_whatsapp_pair_waiting(code))
+        if pair is None:
+            return "code already used"
+        role = next((r for r in BOTH if r in pair.pending and pair.pending[r].code == code), None)
+        pending = _waiting_code(pair, role) if role else None
+        if pending is None:
+            return "code ran out"
+        talk = await get_talk_async(pending.talk_id)
+        if (
+            talk is None
+            or talk.status == TalkStatus.ARCHIVED
+            or not _accepted(talk, role)
+            or not await on_for(talk)
+        ):
+            return "no call"
+        # The whole message, so nobody is led to join by sending a code hidden
+        # in other words.
+        sent = unicodedata.normalize("NFC", " ".join(body.split()))
+        if sent.casefold() != _proof_text(talk, role, code).casefold():
+            return "other words"
+        outcome = await _take_number(pair, talk, role, phone, pending.asked_at)
+        await _save(pair)
+    return outcome
 
 
 async def opt_in(talk: Talk, role: str, raw_phone: str) -> WhatsAppStatus:
-    if not enabled():
+    """Someone asks to join with a number. Nothing goes to that number until
+    a message with their code comes from it (_confirm_number)."""
+    if not await on_for(talk):
         raise WhatsAppOff()
     if not _accepted(talk, role):
         raise JoinRefused("Accept the invitation first")
@@ -379,35 +616,46 @@ async def opt_in(talk: Talk, role: str, raw_phone: str) -> WhatsAppStatus:
         phone = gw.normalise_phone(raw_phone)
     except ValueError as exc:
         raise JoinRefused(str(exc)) from None
-    pair = await _pair_for(talk)
-    async with _pair_locks.setdefault(pair.id, asyncio.Lock()):
+    try:
+        own = (await gw.get_gateway().link_state()).phone
+    except gw.WhatsAppError:
+        own = None
+    if not own:
+        raise JoinRefused("Diadi's WhatsApp isn't connected right now. Try again later.")
+    async with _lock(_partner_id_of(talk)):
         pair = await _pair_for(talk)
+        if role == "invitee" and "creator" not in pair.phones:
+            raise JoinRefused(f"{name_of(talk, 'creator')} has to join first")
         if pair.phones.get(_other(role)) == phone:
             raise JoinRefused("That's the other person's number")
-        changed = pair.phones.get(role) not in (None, phone)
-        pair.phones[role] = phone
-        pair.consented_at[role] = _now()
-        if changed and pair.group_id:
-            # A new number for someone already in the chat: add it, so the
-            # chat goes on with the number they gave now.
-            gateway = gw.get_gateway()
-            try:
-                refused = await gateway.add_participants(pair.group_id, [phone])
-                if refused:
-                    link = await gateway.get_invite_link(pair.group_id)
-                    await gateway.send_text(gw.chat_id_for(phone), _invite_dm(talk, role, link))
-                    if role not in pair.invite_sent:
-                        pair.invite_sent.append(role)
-            except gw.WhatsAppError:
-                pass
-        await _ensure_group(pair, talk)
+        if pair.phones.get(role) == phone:
+            # Already theirs, and in use.
+            pair.pending.pop(role, None)
+        elif role in pair.phones:
+            # Never swapped in place: the chat would go on with someone new in
+            # it, and the old phone would still be there.
+            raise JoinRefused("Press Stop syncing first, then join with the new number")
+        elif role == "creator" and phone == own:
+            # The linked phone itself. Only its owner's calls get this far.
+            await _take_number(pair, talk, role, phone, _now())
+        else:
+            # Not the number typed: it may be anyone's, and it isn't needed.
+            pair.pending[role] = WhatsAppPending(
+                code="".join(secrets.choice(CODE_LETTERS) for _ in range(8)),
+                asked_at=_now(),
+                talk_id=talk.id,
+            )
         await _save(pair)
-    return _status(talk, role, pair)
+    return await _with_proof(_status(talk, role, pair), talk, role, pair)
 
 
 async def _stop(pair: WhatsAppPair, notice: str) -> None:
-    """Say why in the group, then leave it. The group stays the pair's."""
+    """Say why in the group, then leave it. The group stays the pair's. On a
+    call that isn't the owner's, leave without a word: nothing more goes out
+    from their phone there."""
     if pair.group_id:
+        if not await _may_have_chat(pair.owner_account_id):
+            notice = ""
         _schedule(_send_spaced(pair.group_id, notice, then_leave=True))
 
 
@@ -415,28 +663,36 @@ async def opt_out(talk: Talk, role: str) -> WhatsAppStatus:
     """Stop syncing for this pair and delete this person's number."""
     from core.database import delete_whatsapp_pair
 
+    on = await on_for(talk)
     pair = await find_pair(talk)
-    if pair is None or role not in pair.phones:
-        return _status(talk, role, pair) if enabled() else off_status(talk, role)
-    async with _pair_locks.setdefault(pair.id, asyncio.Lock()):
-        pair = await find_pair(talk) or pair
+    if pair is None or (role not in pair.phones and role not in pair.pending):
+        return _status(talk, role, pair) if on else off_status(talk, role)
+    async with _lock(pair.partner_id):
+        pair = await find_pair(talk)
+        if pair is None:
+            return _status(talk, role, None) if on else off_status(talk, role)
+        was_in = role in pair.phones
         pair.phones.pop(role, None)
+        pair.pending.pop(role, None)
+        pair.proven = [r for r in pair.proven if r != role]
         pair.consented_at.pop(role, None)
         pair.invite_sent = [r for r in pair.invite_sent if r != role]
-        if pair.group_id:
+        if pair.group_id and was_in:
             await _stop(
                 pair,
-                f"{name_of(talk, role)} turned off WhatsApp sync in Diadi, so Diadi has "
+                f"{_called(talk, role)} turned off WhatsApp sync in Diadi, so Diadi has "
                 "deleted their number and stopped syncing this chat. Diadi is leaving; "
                 "the chat stays yours.",
             )
             pair.group_id = None
-        if pair.phones:
+            # A number from before codes counted only while that chat existed.
+            pair.phones = {r: p for r, p in pair.phones.items() if r in pair.proven}
+        if pair.phones or pair.pending:
             await _save(pair)
         else:
             await delete_whatsapp_pair(pair.id)
     logger.info(f"[WHATSAPP] A person opted out of pair {pair.id}")
-    return _status(talk, role, pair if pair.phones else None) if enabled() else off_status(talk, role)
+    return _status(talk, role, pair if pair.phones else None) if on else off_status(talk, role)
 
 
 async def forget_talk(talk: Talk) -> None:
@@ -449,12 +705,17 @@ async def forget_talk(talk: Talk) -> None:
         return  # no database
     if pair is None:
         return
-    await _stop(
-        pair,
-        "One of your calls was deleted in Diadi, so Diadi has deleted both of your "
-        "numbers and stopped syncing this chat. Diadi is leaving; the chat stays yours.",
-    )
-    await delete_whatsapp_pair(pair.id)
+    # Not while a number is being confirmed: that would save the pair again.
+    async with _lock(pair.partner_id):
+        pair = await find_pair(talk)
+        if pair is None:
+            return
+        await _stop(
+            pair,
+            "One of your calls was deleted in Diadi, so Diadi has deleted both of your "
+            "numbers and stopped syncing this chat. Diadi is leaving; the chat stays yours.",
+        )
+        await delete_whatsapp_pair(pair.id)
     logger.info(f"[WHATSAPP] Pair {pair.id} forgotten with a deleted talk")
 
 
@@ -467,6 +728,8 @@ async def _active_pair(talk: Talk) -> Optional[WhatsAppPair]:
     if not enabled():
         return None
     try:
+        if not await on_for(talk):
+            return None
         pair = await find_pair(talk)
     except RuntimeError:
         return None
@@ -486,40 +749,40 @@ async def on_follow_up(talk: Talk, item: FollowUp, message: FollowUpMessage) -> 
     pair = await _active_pair(talk)
     if pair is None or message.via == "whatsapp":
         return
-    who = name_of(talk, message.role)
+    who = _called(talk, message.role)
     if item.kind == "whatsapp":
         if message.text:
-            _post(pair, f"{who}: {message.text}")
+            _post(pair, f"{who}: {_quoted(message.text)}", message.role)
         return
     parts = []
     if message.status == "done":
-        parts.append(f'{who} marked "{item.title}" done.')
+        parts.append(f'{who} marked "{_one_line(item.title)}" done.')
     if message.text:
-        parts.append(f'{who} on "{item.title}": {message.text}')
+        parts.append(f'{who} on "{_one_line(item.title)}": {_quoted(message.text)}')
     if parts:
-        _post(pair, "\n".join(parts))
+        _post(pair, "\n".join(parts), message.role)
 
 
 async def on_talk_request(talk: Talk, request: TalkRequest) -> None:
     pair = await _active_pair(talk)
     if pair is None:
         return
-    text = f"{name_of(talk, request.from_role)} would like to talk about: {request.goal}"
+    text = f"{_called(talk, request.from_role)} would like to talk about: {_one_line(request.goal)}"
     link = _link(talk, _other(request.from_role))
     if link:
         text += f"\nAnswer in Diadi: {link}"
-    _post(pair, text)
+    _post(pair, text, request.from_role)
 
 
 async def on_summary_ready(talk: Talk) -> None:
     pair = await _active_pair(talk)
     if pair is None:
         return
-    text = f"Your Diadi summary is ready: {talk.goal}"
-    links = [(name_of(talk, r), _link(talk, r)) for r in BOTH]
+    text = f"Your Diadi summary is ready: {_one_line(talk.goal)}"
+    links = [(_called(talk, r), _link(talk, r)) for r in BOTH]
     if all(link for _, link in links):
         text += "\n" + "\n".join(f"{name}: {link}" for name, link in links)
-    _post(pair, text)
+    _post(pair, text, "diadi")
 
 
 async def safely(coro) -> None:
@@ -607,9 +870,9 @@ async def handle_event(event: dict) -> str:
         return "own message"
     chat = str(payload.get("from") or "")
     if not chat.endswith("@g.us"):
-        return "not a group"
+        return await _confirm_number(payload, chat) or "not a group"
     pair = _from_row(await find_whatsapp_pair_by_group(chat))
-    if not _active(pair):
+    if not _active(pair) or not await _may_have_chat(pair.owner_account_id):
         return "unknown group"
     if payload.get("hasMedia") or payload.get("media"):
         return "not text"
@@ -636,8 +899,12 @@ async def handle_event(event: dict) -> str:
     )
     update_talk(talk.id, talk)
     if talk.id not in pair.talk_ids:
-        pair.talk_ids.append(talk.id)
-        await _save(pair)
+        async with _lock(pair.partner_id):
+            # As it is now: someone may have left since the message came in.
+            pair = _from_row(await find_whatsapp_pair_by_group(chat))
+            if pair:
+                pair.talk_ids.append(talk.id)
+                await _save(pair)
     await broadcast_talk_event(talk.id, "follow_ups_updated", {"follow_up_id": item.id})
     return "note added"
 
@@ -657,6 +924,8 @@ def reset_for_tests() -> None:
     _group_locks.clear()
     _last_sent.clear()
     _seen_messages.clear()
+    _chats_tried.clear()
+    _not_before.clear()
 
 
 __all__: List[str] = [
