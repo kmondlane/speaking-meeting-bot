@@ -56,12 +56,14 @@ INSIGHT_DAYS = 7
 QUOTE_CHARS = 140
 # Their messages in a row, newest first, looked through for one about today.
 TODAY_LOOKS_BACK = 20
-# A message about today asks something of you: a question, or an invitation.
-# Anything else about today ("so tired today") waits as any message does.
+# A message about today asks something of you: a question, or an invitation
+# to you. Anything else about today waits as any message does, and so does
+# news that only names a plan ("had lunch with Sam today", "I'm coming home
+# tonight", "invited to a party tonight"): first on Home is no place for it.
 _ASKS = re.compile(
-    r"\?|¿|\b(?:come|coming|join|fancy|up for|want to|wanna|invite|invited|"
-    r"party|dinner|drinks?|lunch|coffee|hosting|let me know|lmk|rsvp|"
-    r"ven(?:te|ir)?|vienes|vem|viens|kommst|vieni)\b",
+    r"\?|¿|\b(?:come (?:over|round|around|by|along|out|with)|join (?:us|me)|fancy|"
+    r"up for|(?:you|u) (?:want|wanna)|you in|are you (?:free|around)|invite you|"
+    r"let me know|lmk|rsvp|ven(?:te|ir)?|vienes|vem|viens|kommst|vieni)\b",
     re.IGNORECASE,
 )
 
@@ -134,16 +136,25 @@ async def _for_today(
     reactions: list[dict[str, Any]],
     last_call: Optional[datetime],
     now: datetime,
+    read_until: Optional[str],
 ) -> Optional[dict[str, Any]]:
     """Their newest unanswered message that asks something of you about
     today, while today lasts. Not only the last message: "ok" or a second
     message after the invitation doesn't put it away. Yours after it does,
-    and so do a reaction to it and a call since."""
+    and so do a reaction to it and a call since. Only one the read has
+    looked at for signs that someone is at risk (`read_until`, the newest it
+    read): nothing goes first on Home before that; a new message is read
+    within minutes (chat_analysis.soon)."""
     theirs: list[dict[str, Any]] = []
     for message in reversed(times):
         if message["from_me"] or len(theirs) >= TODAY_LOOKS_BACK:
             break
         theirs.append(message)
+    if len(times) >= chat_analysis.MIN_MESSAGES:
+        if not read_until:
+            return None
+        read = chat_analysis._when(read_until)
+        theirs = [m for m in theirs if chat_analysis._when(m["sent_at"]) <= read]
     theirs = [
         m
         for m in theirs
@@ -233,7 +244,9 @@ async def for_person(
     reactions = await chat_reactions.times_for(partner_id, [m["message_id"] for m in times])
     last_call = max(held, default=None)
     # Something for today can't wait for your usual reply time.
-    waiting = await _for_today(partner_id, times, reactions, last_call, now)
+    waiting = await _for_today(
+        partner_id, times, reactions, last_call, now, read["read_until"]
+    )
     waiting = waiting or await _unanswered(partner_id, times, reactions, last_call, now)
     if waiting:
         out.append({**waiting, "way": way, "suggestion_id": read["reply_id"]})

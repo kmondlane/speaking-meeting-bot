@@ -10,8 +10,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import pytz
 
-from core import chat_reactions, chat_store, moments
+from core import chat_analysis, chat_reactions, chat_store, moments
 from core.whatsapp_gateway import ChatMessage, Reaction
+from tests.test_chat_analysis import _ready
 from tests.test_coming_up import _ana, _items, reader  # noqa: F401  (fixtures)
 from tests.test_diadi_flow import client  # noqa: F401
 from tests.test_whatsapp_import import phone  # noqa: F401
@@ -177,3 +178,55 @@ def test_nothing_for_today_when_someone_may_be_at_risk(in_zone, phone, reader):
     reader.extra = {"safety": True}
     _ana(in_zone, phone, _next_day_replier(INVITE))
     assert _items(in_zone) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Had lunch with Sam today",
+        "I'm coming home late tonight",
+        "Got invited to a party tonight",
+        "Dinner was lovely tonight",
+    ],
+)
+def test_news_about_today_that_asks_nothing_of_you_does_not_go_first(
+    in_zone, phone, reader, text
+):
+    news = ChatMessage("news", False, (NOW - timedelta(minutes=1)).isoformat(), text)
+    _ana(in_zone, phone, _next_day_replier(news))
+    assert _today(in_zone) == []
+
+
+def test_nothing_goes_first_before_the_read_has_looked_at_it(
+    in_zone, phone, reader, monkeypatch
+):
+    # The invitation arrives after the last read: nobody has looked at it for
+    # signs that someone is at risk yet, so it waits for the next read.
+    ana = _ana(in_zone, phone, _next_day_replier())
+    _save(in_zone, ana, INVITE)
+    assert _today(in_zone) == []
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    _ready(in_zone, ana)
+    (item,) = _today(in_zone)
+    assert item["id"] == "message:invite"
+
+
+def test_without_a_zone_today_lasts_until_it_has_ended_everywhere():
+    moments.set_zone(None)
+    # 23:00 UTC on the 24th: evening of the 24th in New York, morning of the
+    # 25th in Auckland.
+    said = datetime(2026, 12, 24, 23, 0, tzinfo=timezone.utc)
+    text = "Drinks tonight, can you come?"
+    end = moments.today_ends(text, said, said + timedelta(hours=2))
+    # The latest place where both times fall on one day is UTC+1: said just
+    # after midnight on the 25th there, so it lasts until that day ends.
+    assert end == datetime(2026, 12, 25, 23, 0, tzinfo=timezone.utc)
+    for zone in ("America/New_York", "Europe/London", "Pacific/Auckland"):
+        moments.set_zone(zone)
+        try:
+            own = moments.today_ends(text, said, said + timedelta(hours=2))
+            assert own is None or own <= end
+        finally:
+            moments.set_zone(None)
+    # Two days on it is today nowhere.
+    assert moments.today_ends(text, said, said + timedelta(days=2)) is None
