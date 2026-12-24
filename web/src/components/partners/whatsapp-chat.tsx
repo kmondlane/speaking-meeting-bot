@@ -21,6 +21,8 @@ interface WhatsAppChatProps {
 function stateLine(data: WhatsAppStatus): { text: string; done: boolean } | null {
   const other = data.other.name;
   switch (data.state) {
+    case "confirm":
+      return { text: "Waiting for your message on WhatsApp", done: false };
     case "waiting":
       return { text: `Waiting for ${other} to join`, done: false };
     case "chat_created":
@@ -39,9 +41,10 @@ function stateLine(data: WhatsAppStatus): { text: string; done: boolean } | null
 
 /**
  * WhatsAppChat is the opt-in for messages between talks on WhatsApp. Each
- * person joins with their own number and an explicit tick; once both have,
- * Diadi makes a WhatsApp chat for the two of them. Hidden when this Diadi
- * doesn't sync with WhatsApp.
+ * person joins with their own number and an explicit tick, and sends Diadi a
+ * message from it to show it's theirs; once both have, Diadi makes a WhatsApp
+ * chat for the two of them. Hidden when this Diadi doesn't sync with WhatsApp
+ * for this call.
  */
 export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatProps) {
   const queryClient = useQueryClient();
@@ -50,6 +53,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
     queryKey,
     queryFn: () => getWhatsApp(talkId, inviteToken),
     retry: false,
+    // The confirmation arrives on WhatsApp, not here: look for it.
+    refetchInterval: (query) => (query.state.data?.proof ? 4000 : false),
   });
   const [phone, setPhone] = React.useState("");
   const [consent, setConsent] = React.useState(false);
@@ -115,6 +120,24 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
           </p>
         )}
 
+        {data.proof && (
+          <div className="space-y-3 rounded-card border p-3 text-sm">
+            <p>
+              Show us the number is yours: send this message from it to Diadi&apos;s WhatsApp,{" "}
+              <span className="whitespace-nowrap">{data.proof.number}</span>. The chat is made with the number
+              it comes from. The code works for an hour.
+            </p>
+            <p data-testid="whatsapp-proof" className="select-all break-words rounded-sm bg-muted p-2">
+              {data.proof.text}
+            </p>
+            <Button asChild>
+              <a href={data.proof.link} target="_blank" rel="noopener noreferrer">
+                Open WhatsApp to send it
+              </a>
+            </Button>
+          </div>
+        )}
+
         {data.you.opted_in ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border p-3 text-sm">
             <span>
@@ -131,7 +154,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
           </div>
         ) : !data.can_join ? (
           <p className="text-sm text-muted-foreground">
-            Once you&apos;ve accepted the invitation, you can join a WhatsApp chat with {other} here.
+            You can join a WhatsApp chat with {other} here once you&apos;ve accepted the invitation and{" "}
+            {other} has joined.
           </p>
         ) : (
           <form
@@ -180,8 +204,12 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
                 Add me to a WhatsApp chat with {other} for messages between calls
               </label>
             </div>
-            <Button type="submit" disabled={!phone.trim() || !consent || join.isPending}>
-              Join the WhatsApp chat
+            <Button
+              type="submit"
+              variant={data.proof ? "outline" : "default"}
+              disabled={!phone.trim() || !consent || join.isPending}
+            >
+              {data.proof ? "Use another number" : "Join the WhatsApp chat"}
             </Button>
           </form>
         )}

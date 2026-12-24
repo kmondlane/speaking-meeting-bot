@@ -221,9 +221,12 @@ def _date(value: Any) -> Optional[date]:
     if not isinstance(value, str):
         return None
     try:
-        return date.fromisoformat(value.strip()[:10])
+        day = date.fromisoformat(value.strip()[:10])
     except ValueError:
         return None
+    # A year no message means ("9999-12-31") is no day, and would run off the
+    # end of the calendar when its end is worked out.
+    return day if 2000 <= day.year <= 2100 else None
 
 
 def over_at(

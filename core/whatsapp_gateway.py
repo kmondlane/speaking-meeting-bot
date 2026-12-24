@@ -57,13 +57,19 @@ class WhatsAppError(Exception):
     """The gateway refused or couldn't be reached. Never carries a number."""
 
     def __init__(
-        self, message: str, status: Optional[int] = None, timed_out: bool = False
+        self,
+        message: str,
+        status: Optional[int] = None,
+        timed_out: bool = False,
+        maybe_done: bool = False,
     ):
         super().__init__(message)
         # The gateway's HTTP status, when it answered.
         self.status = status
         # It was reached but took too long (busy, e.g. syncing history).
         self.timed_out = timed_out
+        # The request reached it, so it may have done what was asked.
+        self.maybe_done = maybe_done
 
 
 @dataclass
@@ -530,10 +536,15 @@ class WahaGateway(WhatsAppGateway):
             raise WhatsAppError(
                 f"{what}: gateway unreachable",
                 timed_out=isinstance(exc, httpx.TimeoutException),
+                maybe_done=not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)),
             ) from None
         if response.status_code >= 300:
             logger.warning(f"[WHATSAPP] {what}: gateway answered HTTP {response.status_code}")
-            raise WhatsAppError(f"{what}: HTTP {response.status_code}", response.status_code)
+            raise WhatsAppError(
+                f"{what}: HTTP {response.status_code}",
+                response.status_code,
+                maybe_done=response.status_code >= 500,
+            )
         if not response.content:
             return None
         try:
@@ -626,7 +637,7 @@ class WahaGateway(WhatsAppGateway):
         )
         group_id = _group_id_from(answer)
         if not group_id:
-            raise WhatsAppError("create a group: no group id in the answer")
+            raise WhatsAppError("create a group: no group id in the answer", maybe_done=True)
         return GroupResult(group_id=group_id, failed=await self._not_in(group_id, phones, answer))
 
     async def add_participants(self, group_id: str, phones: List[str]) -> List[str]:
