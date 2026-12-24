@@ -57,7 +57,7 @@ from typing import Any, Collection, Optional
 
 from loguru import logger
 
-from core import chat_media, chat_store, database, health, keep_rules, personal
+from core import chat_media, chat_store, database, health, keep_rules, moments, personal
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -149,7 +149,8 @@ def _model() -> str:
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    # One clock with core/moments.py, so a read's time and a moment's end agree.
+    return moments.now().isoformat()
 
 
 def _when(iso: str) -> datetime:
@@ -296,7 +297,8 @@ SHAPE = (
     'else that comes round every year on the same date, otherwise false, "cites": [ids], "health": false, or true '
     'by the health rule below}: '
     'dates either of them mentioned that matter to the other person or to both. Each '
-    'message starts with the day and time it was sent, in UTC: work out words like "next '
+    'message starts with the day and time it was sent, in the time zone named above the '
+    'messages: work out words like "next '
     'Friday" from that. Only when the messages make the day plain. Leave out anything '
     'vague ("soon", "in spring"), already over and not yearly, only suggested and not '
     'agreed, or called off. When a later message moves it, give the new date and cite that '
@@ -362,7 +364,9 @@ DRAFTS_SHAPE = (
     'everyday plan like a day or a place: a short message asking for a time to talk), "reason": one sentence saying what was said and when, "draft": the '
     'message itself, with a gap such as [yes or no] or [the blue one or the red one] '
     'wherever it would answer a question only the reader can answer, "goal": for "repair" and "ask_talk" a goal for that talk in the '
-    "reader's words (under 15 words), otherwise null, \"cites\": [ids]}. An empty list "
+    "reader's words (under 15 words), otherwise null, \"until\": \"YYYY-MM-DD\", the last "
+    "day this message still fits as written when it is tied to a day (an evening, an "
+    "event, a deadline), otherwise null, \"cites\": [ids]}. An empty list "
     "when nothing is open.\n"
     "Rules for suggestions:\n"
     "- A draft helps the reader show up well: answer, thank, follow through, reach out, "
@@ -384,7 +388,8 @@ DRAFTS_SHAPE = (
     "never an answer of your own.\n"
     "- Never bring up anyone's health, unless the reader is replying to a message that "
     "does.\n"
-    "- The reason says what was written, never how anyone feels.\n"
+    + moments.PROMPT_RULE
+    + "- The reason says what was written, never how anyone feels.\n"
     '- Never argue a disagreement in a draft. When "heated" is true, the only kinds '
     'allowed are "repair" and "ask_talk".\n'
     '- When "safety" is true, return no suggestions.\n'
@@ -402,20 +407,21 @@ def build_prompt(
         ids[short] = message["message_id"]
         who = "You" if message["from_me"] else name
         text = " ".join(message["text"].split())[:MAX_MESSAGE_CHARS]
-        sent = _when(message["sent_at"]).astimezone(timezone.utc)
+        sent = moments.local(_when(message["sent_at"]))
         # The weekday lets the model work out "next Friday".
         lines.append(f"{short} [{sent:%a %Y-%m-%d %H:%M}] {who}: {text}")
     voice = personal.voice(window, name) if drafts_enabled() else ""
     user = (
         f"The other person is {name}.\n"
-        # So "weeks ago" and "already over" can be told from the dates.
-        f"Today is {datetime.now(timezone.utc):%a %Y-%m-%d}.\n"
+        # So "weeks ago" and "already over" can be told from the dates, by
+        # the reader's own calendar.
+        f"{moments.today_line()}\n"
         + (f"How the reader describes the relationship: {context.strip()}\n" if context.strip() else "")
         + "\n"
         + SHAPE
         + (DRAFTS_SHAPE if drafts_enabled() else "")
         + (f"\n{voice}\n" if voice else "")
-        + "\nMessages, oldest first:\n"
+        + f"\nMessages, oldest first, times in {moments.zone_name() or 'UTC'}:\n"
         + "\n".join(lines)
     )
     return user, ids
@@ -696,6 +702,8 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         goal = _text(item.get("goal"), 200) if kind in CALM_KINDS else None
         point["kind"] = kind
         point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
+        until = moments._date(item.get("until"))
+        point["until"] = until.isoformat() if until else None
         mark = hashlib.sha256((kind + "\n" + "\n".join(point["cites"])).encode())
         point["id"] = mark.hexdigest()[:12]
         if all(point["id"] != other["id"] for other in out):
@@ -736,7 +744,8 @@ def _draft_rules(
     messages, no arguing by text, and nothing about a question the reader
     already wrote back after. A hello or a thank-you names what it is about, a
     number comes from the chat, and health comes up only in answer to a
-    message that brought it up."""
+    message that brought it up. Nothing whose moment is already over, or that
+    treats a moment gone by as still ahead (core/moments.py)."""
     result["read_until"] = window[-1]["sent_at"] if window else None
     suggestions = result.get("suggestions") or []
     if result.get("safety") or len(window) < MIN_DRAFT_MESSAGES or not drafts_enabled():
@@ -770,8 +779,33 @@ def _draft_rules(
                 continue
         elif keep_rules.about_health(draft):
             continue
+        if not _fits_now(suggestion, cited):
+            continue
         kept.append({**suggestion, "draft": personal.in_voice(draft, window)})
     result["suggestions"] = kept
+
+
+def _over_at(
+    suggestion: dict[str, Any],
+    cited: Collection[dict[str, Any]],
+    made_at: Optional[str] = None,
+) -> Optional[datetime]:
+    """When a suggested message stops fitting (core/moments.py)."""
+    return moments.over_at(
+        draft=suggestion.get("draft") or "",
+        made_at=_when(made_at) if made_at else None,
+        cited=cited,
+        until=suggestion.get("until"),
+        kind=suggestion.get("kind") or "",
+    )
+
+
+def _fits_now(
+    suggestion: dict[str, Any],
+    cited: Collection[dict[str, Any]],
+    made_at: Optional[str] = None,
+) -> bool:
+    return moments.still_fits(_over_at(suggestion, cited, made_at))
 
 
 def _relationship(item: Any, ids: dict[str, str]) -> Optional[dict[str, Any]]:
@@ -936,7 +970,7 @@ async def wait() -> None:
 def _recent(iso: Optional[str]) -> bool:
     if not iso:
         return False
-    return (datetime.now(timezone.utc) - _when(iso)).total_seconds() < REREAD_SECONDS
+    return (moments.now() - _when(iso)).total_seconds() < REREAD_SECONDS
 
 
 async def start(partner_id: str) -> None:
@@ -977,7 +1011,7 @@ async def soon(partner_id: str) -> None:
     stored = await _stored(partner_id)
     wait_for = 0.0
     if stored and stored["attempted_at"]:
-        age = (datetime.now(timezone.utc) - _when(stored["attempted_at"])).total_seconds()
+        age = (moments.now() - _when(stored["attempted_at"])).total_seconds()
         wait_for = REREAD_SECONDS - age
     if wait_for <= 0 and not running(partner_id):
         await _read_changed(partner_id)
@@ -1156,7 +1190,16 @@ async def glance(
         (partner_id, result.get("read_until") or "9"),
     )
     wrote = await cursor.fetchone() is not None
-    suggestions = (await _shown_suggestions(partner_id, kept, wrote))["suggestions"]
+    shown = await _shown_suggestions(
+        partner_id,
+        kept,
+        wrote,
+        await open_messages(partner_id, _suggestion_cites(kept)),
+        stored["analysed_at"],
+    )
+    if shown["expired"]:
+        await _read_when_over(partner_id, stored)
+    suggestions = shown["suggestions"]
     if suggestions:
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
@@ -1201,7 +1244,13 @@ async def read(
     stored = await _stored(partner_id)
     changed = stored is None or stored["fingerprint"] != current
     fresh = bool(stored and _recent(stored["attempted_at"]))
-    wanted = (changed and (again or now or not fresh)) or (again and not fresh)
+    by_id = {m["message_id"]: m for m in messages}
+    # A quiet chat isn't read again by itself, so a suggestion whose moment
+    # is over would stay up for good: that counts as a change too.
+    over = bool(stored and stored["result"]) and bool(
+        _expired(_still_true(stored["result"], by_id), by_id, stored["analysed_at"])
+    )
+    wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if wanted and not running(partner_id):
         # The place is taken before the next await, so two requests that
         # arrive together (the import finishing, the progress page asking)
@@ -1213,11 +1262,16 @@ async def read(
         if running(partner_id):
             return {"status": "reading"}
         return {"status": "failed" if stored and stored["status"] == "failed" else "reading"}
-    by_id = {m["message_id"]: m for m in messages}
     shown = _still_true(result, by_id)
-    shown.update(await _shown_suggestions(partner_id, shown, _wrote_since(result, messages)))
+    shown.update(
+        await _shown_suggestions(
+            partner_id, shown, _wrote_since(result, messages), by_id, stored["analysed_at"]
+        )
+    )
+    shown.pop("expired", None)
     shown["suggestions"] = [
-        {**s, "reply_to": _answers(s, by_id)} for s in shown["suggestions"]
+        {**s, "reply_to": _answers(s, by_id), "around": around(s["cites"], messages)}
+        for s in shown["suggestions"]
     ]
     shown.update(await _shown_keep(partner_id, shown, by_id))
     early = _too_early(messages)
@@ -1232,7 +1286,8 @@ async def read(
         "uncovered": foreign,
         "analysed_at": stored["analysed_at"],
         "result": shown,
-        "quotes": _quotes(shown, by_id),
+        # What is cited is shown as before; the messages around it after.
+        "quotes": {**_around_quotes(shown["suggestions"], by_id), **_quotes(shown, by_id)},
     }
 
 
@@ -1488,9 +1543,16 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     only_dates = {**dict.fromkeys(kept, []), "dates": readable}
     shown = await _shown_keep(partner_id, only_dates, opened)
     out["dates"] = shown["dates"]
-    suggestions = (
-        await _shown_suggestions(partner_id, kept, _wrote_since(stored["result"], rows))
-    )["suggestions"]
+    shown = await _shown_suggestions(
+        partner_id,
+        kept,
+        _wrote_since(stored["result"], rows),
+        await open_messages(partner_id, _suggestion_cites(kept)),
+        stored["analysed_at"],
+    )
+    if shown["expired"]:
+        await _read_when_over(partner_id, stored)
+    suggestions = shown["suggestions"]
     out["reply_id"] = next((s["id"] for s in suggestions if s["kind"] == "reply"), None)
     insight = _insight_to_show(kept, opened, await _hidden(partner_id))
     if insight and stored["analysed_at"]:
@@ -1625,21 +1687,45 @@ def _wrote_since(result: dict[str, Any], messages: list[dict[str, Any]]) -> bool
     return bool(until) and any(m["from_me"] and m["sent_at"] > until for m in messages)
 
 
+def _suggestion_cites(kept: dict[str, Any]) -> set[str]:
+    return {c for s in kept.get("suggestions") or [] for c in s["cites"]}
+
+
+def _expired(
+    kept: dict[str, Any], opened: dict[str, dict[str, Any]], made_at: Optional[str]
+) -> list[str]:
+    """The ids of the suggestions whose moment is over (core/moments.py).
+    `opened` holds the messages they cite."""
+    return [
+        s["id"]
+        for s in kept.get("suggestions") or []
+        if not _fits_now(s, [opened[c] for c in s["cites"] if c in opened], made_at)
+    ]
+
+
 async def _shown_suggestions(
-    partner_id: str, kept: dict[str, Any], wrote: bool
+    partner_id: str,
+    kept: dict[str, Any],
+    wrote: bool,
+    opened: dict[str, dict[str, Any]],
+    made_at: Optional[str],
 ) -> dict[str, Any]:
     """The suggestions to show now. None once the reader has written since
     the read (they may have sent one; Diadi can't know, and says only that
-    they wrote), none while they are muted for this person, and never one
-    that was dismissed."""
+    they wrote), none while they are muted for this person, never one that
+    was dismissed, and none whose moment is over: "what time?" for an evening
+    gone by (core/moments.py). `opened` holds the messages they cite, and
+    `made_at` is when the read was made. "expired" says one was put away for
+    that, so a new read can say what fits now."""
     from core import message_drafts
 
     marks = await message_drafts.marks_for(partner_id)
     muted = message_drafts.MUTED in marks
+    over = set(_expired(kept, opened, made_at))
     suggestions = [
         s
         for s in kept.get("suggestions") or []
-        if marks.get(s["id"], {}).get("action") != "dismissed"
+        if marks.get(s["id"], {}).get("action") != "dismissed" and s["id"] not in over
     ]
     if wrote or muted or not drafts_enabled():
         suggestions = []
@@ -1648,7 +1734,17 @@ async def _shown_suggestions(
         "wrote_since": wrote and bool(kept.get("suggestions")),
         "muted": muted,
         "drafts": drafts_enabled(),
+        "expired": bool(over) and not wrote and not muted,
     }
+
+
+async def _read_when_over(partner_id: str, stored: dict[str, Any]) -> None:
+    """A suggestion's moment is over and the chat is quiet: read it again, so
+    what is suggested fits today. As often as any read: not while one runs,
+    nor within REREAD_SECONDS of the last."""
+    if analysis_enabled() and model_available() and not running(partner_id):
+        if not _recent(stored.get("attempted_at")):
+            await chat_store.read_now(partner_id)
 
 
 def _still_true(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, Any]:
@@ -1706,3 +1802,47 @@ def _quotes_of(cited: Collection[str], by_id: dict[str, Any]) -> dict[str, dict[
         for c in cited
         if c in by_id
     }
+
+
+# Messages either side of a cited one, shown with it.
+AROUND = 2
+# At most this many messages in one stretch.
+MAX_AROUND = 12
+
+
+def around(cites: Collection[str], messages: list[dict[str, Any]]) -> list[str]:
+    """The stretch of conversation a suggested message comes from, both sides,
+    oldest first: each message it cites with the AROUND messages either side,
+    so the reader sees what they wrote too, not only what they are answering.
+    `messages` are the kept ones, oldest first. At most MAX_AROUND: those
+    nearest the latest cited message."""
+    at = {m["message_id"]: n for n, m in enumerate(messages)}
+    keep: set[int] = set()
+    for c in cites:
+        if c in at:
+            keep.update(range(max(0, at[c] - AROUND), min(len(messages), at[c] + AROUND + 1)))
+    if not keep:
+        return []
+    last = max(at[c] for c in cites if c in at)
+    chosen = sorted(sorted(keep, key=lambda n: (abs(n - last), n))[:MAX_AROUND])
+    return [messages[n]["message_id"] for n in chosen]
+
+
+def _around_quotes(
+    points: list[dict[str, Any]], by_id: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    """The messages around what is suggested that it doesn't cite. One that
+    touches on health or anything else kept out of what Diadi shows
+    (core/keep_rules.py) comes without its words: the reader sees who wrote
+    then, not what."""
+    out = {}
+    for point in points:
+        for c in point.get("around") or []:
+            if c in point["cites"] or c in out or c not in by_id:
+                continue
+            message = by_id[c]
+            quote = _quotes_of([c], by_id)[c]
+            if keep_rules.sensitive({"text": "", "cites": [c]}, {c: message}):
+                quote["text"] = None
+            out[c] = quote
+    return out

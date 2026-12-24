@@ -28,7 +28,8 @@ const QUOTE_CHARS = 120;
  * top as a WhatsApp quote ("> ..."), on one line.
  */
 export function withQuote(text: string, to: ReplyTarget | null): string {
-  if (!to) return text;
+  // Words Diadi doesn't show are never copied out either.
+  if (!to || to.text === null) return text;
   const flat = to.text.split(/\s+/).filter(Boolean).join(" ");
   const short = flat.length > QUOTE_CHARS ? `${flat.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : flat;
   return `> ${short}\n${text}`;

@@ -38,7 +38,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from core import chat_analysis, chat_media, database, keep_rules, personal, talk_coach
+from core import chat_analysis, chat_media, database, keep_rules, moments, personal, talk_coach
 
 MAX_MESSAGE_CHARS = 1500
 MUTED = "*"
@@ -77,7 +77,8 @@ DRAFT_SYSTEM = (
     "Under 60 words.\n"
     "- Never bring up anyone's health, unless the reader does or is replying to a "
     "message that does.\n"
-    "- Text is poor for working things out. If what the reader wants to say is a "
+    + moments.PROMPT_RULE
+    + "- Text is poor for working things out. If what the reader wants to say is a "
     'disagreement, a serious apology or a hard decision for the two of them, set '
     '"live" and make each draft a short message that names the subject kindly and '
     "asks for a time to talk, not the argument itself. Everything else is fine as a "
@@ -100,7 +101,9 @@ DRAFT_SHAPE = (
     'it, "uses": the ids (like "m12" or "k3") of the messages and things to keep in mind '
     "it draws on, an empty list when it only uses the reader's own words, \"reply_to\": "
     'the id (like "m12") of the one message from the other person that this directly '
-    "answers, or null when it answers none or no messages are given}, each a different "
+    "answers, or null when it answers none or no messages are given, \"until\": "
+    '"YYYY-MM-DD", the last day it still fits as written when it is tied to a day, '
+    "otherwise null}, each a different "
     "way of saying it,\n"
     '  "missing": one short question to the reader asking for the detail that would make '
     "this specific, or null when there are drafts,\n"
@@ -120,6 +123,12 @@ MESSAGE_TONE_SYSTEM = (
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _stamp(message: dict[str, Any]) -> str:
+    """When a message was sent, by the reader's clock, for a prompt: the day
+    and the time, so "tonight" can be told from a night gone by."""
+    return f"{moments.local(moments.when(message['sent_at'])):%a %Y-%m-%d %H:%M}"
 
 
 async def draft(
@@ -149,7 +158,7 @@ async def draft(
     about = about.strip()[:MAX_MESSAGE_CHARS]
     lines = [
         f"The other person is {other}.",
-        f"Today is {datetime.now(timezone.utc):%a %Y-%m-%d}.",
+        moments.today_line(),
     ]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
@@ -174,13 +183,13 @@ async def draft(
             sources[f"k{n}"] = (cites, [fact["text"], *(by_id[c]["text"] for c in cites)])
             lines.append(f"k{n} {fact['text']}")
     if recent:
-        lines.append("Their latest messages, oldest first:")
+        lines.append(f"Their latest messages, oldest first, times in {moments.zone_name() or 'UTC'}:")
         for n, message in enumerate(recent, start=1):
             ids[f"m{n}"] = message["message_id"]
             sources[f"m{n}"] = ([message["message_id"]], [message["text"]])
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
-            lines.append(f"m{n} [{message['sent_at'][:10]}] {who}: {text}")
+            lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
     data = await talk_coach._ask(DRAFT_SYSTEM, DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines))
     if data.get("safety") is True:
         return {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
@@ -221,8 +230,17 @@ async def draft(
         if not keep_rules.about_health(about, theirs.get(made["reply_to"] or "", "")):
             if keep_rules.about_health(made["text"], *words):
                 return None
+        # Answering a moment gone by as if it were still ahead.
+        answered = [by_id[c] for c in (made["reply_to"], *cites) if c and c in by_id]
+        if not chat_analysis._fits_now(
+            {"draft": made["text"], "until": item.get("until")}, answered
+        ):
+            return None
         made["cites"] = cites
         made["text"] = personal.in_voice(made["text"], recent)
+        made["around"] = chat_analysis.around(
+            [c for c in (made["reply_to"], *cites) if c], messages
+        )
         return made
 
     drafts = talk_coach._many(data, "drafts", one, 2)
@@ -239,6 +257,7 @@ async def draft(
         for c in (d["reply_to"], *d["cites"])
         if c
     }
+    quotes = {**chat_analysis._around_quotes(drafts, by_id), **quotes}
     return {"drafts": drafts, "live": live, "safety": False, "missing": missing, "quotes": quotes}
 
 
@@ -299,7 +318,8 @@ IDEAS_SYSTEM = (
     "- If the chat is tense, only offer ways to mend it or to ask for a time to "
     "talk, never the argument itself.\n"
     "- Never bring up anyone's health.\n"
-    "- The first line is in the reader's own voice with this person: their language, "
+    + moments.PROMPT_RULE
+    + "- The first line is in the reader's own voice with this person: their language, "
     "their words, their usual length and warmth. \"How the reader writes\", when "
     "given, is counted from their own messages: follow it. No therapy vocabulary. No "
     "emoji unless the reader uses them. Under 30 words.\n"
@@ -319,7 +339,9 @@ IDEAS_SHAPE = (
     'naming the actual thing, "opener": a first line the reader could send, "why": one '
     'short sentence on what in the chat this comes from, "uses": the ids (like "m12" '
     'or "k3") of the messages and things to keep in mind it comes from, at least one '
-    "message}, each about a different thing; fewer, or none, when the chat gives "
+    'message, "until": "YYYY-MM-DD", the last day it still fits as written when it is '
+    "tied to a day, otherwise null}, each about a different thing; fewer, or none, when "
+    "the chat gives "
     "nothing specific,\n"
     '  "safety": true or false.\n'
 )
@@ -362,6 +384,9 @@ async def ideas(
             context,
             standing,
             str(heated),
+            # A new day can end a moment: ideas from yesterday aren't reused.
+            moments.today().isoformat(),
+            moments.zone_name() or "",
             *(m["message_id"] for m in recent),
             *(f["text"] for f in facts),
             *goals,
@@ -373,7 +398,7 @@ async def ideas(
 
     lines = [
         f"The other person is {other}.",
-        f"Today is {datetime.now(timezone.utc):%a %Y-%m-%d}.",
+        moments.today_line(),
     ]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
@@ -395,13 +420,13 @@ async def ideas(
             cites = [c for c in fact["cites"] if c in by_id]
             sources[f"k{n}"] = (cites, [fact["text"]])
             lines.append(f"k{n} {fact['text']}")
-    lines.append("Their latest messages, oldest first:")
+    lines.append(f"Their latest messages, oldest first, times in {moments.zone_name() or 'UTC'}:")
     for n, message in enumerate(recent, start=1):
         ids[f"m{n}"] = message["message_id"]
         sources[f"m{n}"] = ([message["message_id"]], [])
         who = "Reader" if message["from_me"] else other
         text = " ".join(message["text"].split())[:300]
-        lines.append(f"m{n} [{message['sent_at'][:10]}] {who}: {text}")
+        lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
 
     data = await talk_coach._ask(IDEAS_SYSTEM, IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines))
     if data.get("safety") is True:
@@ -441,11 +466,17 @@ async def ideas(
         point = {"text": said + " " + made["why"], "cites": cites}
         if keep_rules.sensitive(point, by_id):
             return None
+        if not chat_analysis._fits_now(
+            {"draft": made["opener"], "until": item.get("until"), "kind": kind},
+            [by_id[c] for c in cites],
+        ):
+            return None
         made["kind"] = kind
         made["cites"] = cites
         made["opener"] = personal.in_voice(made["opener"], recent)
         made["reply_to"] = chat_analysis._answers({"kind": kind, "cites": cites}, by_id)
         made["id"] = _ideas_key("", [kind, *cites])[-12:]
+        made["around"] = chat_analysis.around(cites, recent)
         return made
 
     out: list[dict[str, Any]] = []
@@ -453,9 +484,12 @@ async def ideas(
         if all(idea["id"] != other_idea["id"] for other_idea in out):
             out.append(idea)
     out = out[:MAX_IDEAS]
-    quotes = chat_analysis._quotes_of(
-        {c for idea in out for c in (*idea["cites"], idea["reply_to"]) if c}, by_id
-    )
+    quotes = {
+        **chat_analysis._around_quotes(out, by_id),
+        **chat_analysis._quotes_of(
+            {c for idea in out for c in (*idea["cites"], idea["reply_to"]) if c}, by_id
+        ),
+    }
     found = {"safety": False, "ideas": out, "quotes": quotes}
     _remember(key, found)
     return found

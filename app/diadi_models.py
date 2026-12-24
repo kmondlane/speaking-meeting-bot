@@ -1719,11 +1719,13 @@ class Activity(BaseModel):
 
 
 class CitedMessage(BaseModel):
-    """A message a point comes from, as kept now, shortened."""
+    """A message a point comes from, as kept now, shortened. Around a
+    suggested message, `text` is None for one that touches on health or
+    anything else Diadi keeps out of what it shows: who wrote then, not what."""
 
     from_me: bool
     sent_at: str
-    text: str
+    text: Optional[str] = None
 
 
 class GoalProposal(BaseModel):
@@ -1920,6 +1922,11 @@ class MessageSuggestion(BaseModel):
     reply_to: Optional[str] = Field(
         None, description="Id of the message it answers (its text is in `quotes`), to send as a reply"
     )
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class ChatGlance(BaseModel):
@@ -2029,6 +2036,11 @@ class MessageDraft(BaseModel):
     cites: List[str] = Field(
         default_factory=list, description="Ids of the messages it was made from"
     )
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class BetterLive(BaseModel):
@@ -2094,6 +2106,11 @@ class WriteIdea(BaseModel):
     why: str
     cites: List[str]
     reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
+    around: List[str] = Field(
+        default_factory=list,
+        description="Ids of the stretch of conversation it comes from, both sides, "
+        "oldest first, cited ones included; their text is in `quotes`",
+    )
 
 
 class WriteIdeas(BaseModel):
