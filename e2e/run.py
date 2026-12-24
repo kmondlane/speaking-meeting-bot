@@ -1815,6 +1815,17 @@ def export_time_zone(at: int = 1741860000) -> str:
     return DST_ZONES[0]
 
 
+async def open_graph(page: Page):
+    """Home's graph, opened from the small one at the top to a day at a time."""
+    graph = page.get_by_test_id("activity-graph")
+    toggle = graph.get_by_role("button", name="Your past 90 days", exact=True)
+    await expect(toggle).to_be_visible(timeout=WAIT)
+    if await toggle.get_attribute("aria-expanded") != "true":
+        await toggle.click()
+    await expect(toggle).to_have_attribute("aria-expanded", "true")
+    return graph
+
+
 async def open_person(page: Page, name: str) -> None:
     """From People, to someone's own page."""
     await page.get_by_test_id(f"person-{name}").get_by_role("link").first.click()
@@ -1943,7 +1954,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(graph).to_contain_text("No messages or calls in the past 90 days", timeout=WAIT)
         await expect(graph.get_by_role("link", name="Bring in a chat")).to_be_visible()
         await expect(graph.get_by_role("button")).to_have_count(0)
-        await expect(alice.get_by_role("heading", name="Nothing needs you right now")).to_be_visible(timeout=WAIT)
+        nothing = alice.get_by_role("heading", name="Nothing needs you right now")
+        await expect(nothing).to_be_visible(timeout=WAIT)
+        # With no days yet, what needs you comes first and the graph after it.
+        assert (await nothing.bounding_box())["y"] < (await graph.bounding_box())["y"]
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
         await _midshot(alice, walk, "home-empty")
         await alice.goto(f"{WEB}/partners")
@@ -2282,6 +2296,23 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Alice brought in and what Dana just wrote. It says exactly what Diadi counted, day by day.
         await alice.goto(f"{WEB}/hub")
         graph = alice.get_by_test_id("activity-graph")
+        # It starts small, a picture of the days with nothing to press inside,
+        # and a tap opens it to a day at a time; another closes it again.
+        toggle = graph.get_by_role("button", name="Your past 90 days", exact=True)
+        await expect(toggle).to_have_attribute("aria-expanded", "false", timeout=WAIT)
+        await expect(graph.get_by_test_id("activity-small")).to_be_visible()
+        await expect(graph.locator("button[data-day]")).to_have_count(0)
+        small = (await graph.bounding_box())["height"]
+        assert small < 150, f"the small graph is {small}px tall"
+        await _midshot(alice, walk, "home-graph-small")
+        await toggle.click()
+        await expect(toggle).to_have_attribute("aria-expanded", "true")
+        await expect(graph.locator("button[data-day]")).to_have_count(90)
+        await expect(graph.get_by_test_id("activity-small")).to_have_count(0)
+        await toggle.click()
+        await expect(toggle).to_have_attribute("aria-expanded", "false")
+        await expect(graph.locator("button[data-day]")).to_have_count(0)
+        await open_graph(alice)
         kept = await alice.evaluate(
             """async () => (await (await fetch('/api/activity?tz=' + encodeURIComponent(
                 Intl.DateTimeFormat().resolvedOptions().timeZone), {credentials: 'include'})).json()).days"""
@@ -2343,6 +2374,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
         await alice.route("**/api/activity?*", set_answer)
         await alice.reload()
+        await open_graph(alice)
         await expect(leaves).to_have_count(1, timeout=WAIT)
         await expect(leaves).to_have_attribute("data-tone", "needs_care")
         await expect(leaves).to_have_accessible_name(
@@ -2354,8 +2386,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "home-graph-tone")
         await alice.unroute("**/api/activity?*", set_answer)
 
-        # What needs you comes before the graph, and a new insight isn't
-        # "waiting for you" (a set answer, so both kinds are there).
+        # With days to show, the small graph comes before what needs you, and
+        # a new insight isn't "waiting for you" (a set answer, so both kinds
+        # are there).
         item = {
             "partner_id": "p_set", "partner_name": "Dana", "has_photo": False, "can_write": True,
             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "yearly": False,
@@ -2375,8 +2408,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(waiting).not_to_contain_text("You plan Sundays together.")
         fresh = alice.get_by_role("region", name="New from your chats", exact=True)
         await expect(fresh).to_contain_text("You plan Sundays together.")
-        await expect(graph).to_be_visible(timeout=WAIT)
-        assert (await waiting.bounding_box())["y"] < (await graph.bounding_box())["y"]
+        await expect(graph.get_by_test_id("activity-small")).to_be_visible(timeout=WAIT)
+        assert (await graph.bounding_box())["y"] < (await waiting.bounding_box())["y"]
         await alice.unroute("**/api/coming-up", set_list)
         # The wreaths moved to People; Coming up is here, and has no tab.
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
@@ -2551,8 +2584,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         home = await alice.context.new_page()
         walk.watch("alice-home", home)
         await home.goto(f"{WEB}/hub")
-        home_graph = home.get_by_test_id("activity-graph")
-        await expect(home_graph).to_be_visible(timeout=WAIT)
+        home_graph = await open_graph(home)
         leaves = home_graph.locator('button[data-day]:not([data-level="0"])')
         before = await leaves.count()
         await alice.goto(f"{WEB}/partners")
@@ -3199,7 +3231,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             # (his call with Alice today), and what needs him.
             await expect(bob.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=WAIT)
             await expect(bob.get_by_text(re.compile(r"^Good (morning|afternoon|evening)"))).to_be_visible()
-            graph = bob.get_by_test_id("activity-graph")
+            graph = await open_graph(bob)
             called = graph.locator('button[data-day]:not([data-level="0"])')
             await expect(called).to_have_count(1, timeout=WAIT)
             await expect(called).to_have_accessible_name(re.compile(": 1 call"))

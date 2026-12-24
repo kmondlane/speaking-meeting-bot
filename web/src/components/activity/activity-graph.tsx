@@ -3,13 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ChevronDown } from "lucide-react";
 import { InlineErrorFallback } from "@/components/error";
 import { getActivity, getWhatsAppLink, parseError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { flower, INK } from "@/components/partners/wreath";
 import type { DayTone } from "@/lib/api/types";
-import { BOX, useBreeze, type Hold } from "./breeze";
+import { BOX, useBreeze, type Hold, type Pad } from "./breeze";
 import { countsOf, filesOf, monthsOf, recentDays, toneOf, TONES, weeksOf, type Day } from "./days";
 
 /** A busier day's leaf is bigger. */
@@ -280,6 +280,46 @@ const Days = React.memo(function Days({
   );
 });
 
+/** The small graph's days keep no room inside them: the leaves fill them. */
+const NO_PAD: Pad = { x: 0, y: 0 };
+
+/**
+ * The same 90 days at a glance, small enough that what needs you still shows
+ * on a phone. Only a picture: the button around it opens the full graph, where
+ * each day can be read.
+ */
+const SmallDays = React.memo(function SmallDays({ days }: { days: Day[] }) {
+  const grid = React.useRef<HTMLSpanElement>(null);
+  const skipped = days[0]?.date.getDay() ?? 0;
+  const weeks = weeksOf(days);
+  const holds = React.useMemo(() => days.map(holdOf), [days]);
+  useBreeze(grid, holds, skipped, weeks, NO_PAD);
+  return (
+    <span
+      ref={grid}
+      aria-hidden="true"
+      data-testid="activity-small"
+      className="leaf-small grid shrink-0 grid-flow-col"
+      style={{ gridTemplateColumns: `repeat(${weeks}, var(--leaf-small-width))` }}
+    >
+      {days.map((day, index) => (
+        <span
+          key={index}
+          data-day={index}
+          data-level={day.level}
+          data-tone={day.tone ?? undefined}
+          style={index === 0 ? { gridRowStart: skipped + 1 } : undefined}
+          className="block"
+        >
+          <span className="pointer-events-none block h-full w-full">
+            <Mark level={day.level} tone={day.tone} call={day.calls > 0} lie={lieOf(day)} />
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+});
+
 /** What a day was, and with it the key: what its leaf's shape and size mean. */
 function DayTip({ day }: { day: Day }) {
   const { name, people } = toneOf(day);
@@ -337,8 +377,13 @@ const BAND = "border-y border-[#CBD7C3] bg-[#E1E9DA]";
  * and the key is part of what a day says. A cursor or a finger drawn through it
  * stirs the leaves (breeze.ts), and the day it settles on brings forward the
  * others that stood the same.
+ *
+ * With `small`, a graph with days starts as a strip of small leaves, so it can
+ * sit above what needs you; tapping it opens the full graph in its place, and
+ * tapping its title again closes it. With no days it says so in full, as ever.
  */
-export function ActivityGraph() {
+export function ActivityGraph({ small = false }: { small?: boolean }) {
+  const [open, setOpen] = React.useState(false);
   const { data: link } = useQuery({
     queryKey: ["whatsapp-link"],
     queryFn: getWhatsAppLink,
@@ -383,12 +428,24 @@ export function ActivityGraph() {
   // On the narrowest phones the weeks don't all fit: start at today and scroll back.
   const scroller = React.useRef<HTMLDivElement>(null);
   const drawn = active.length > 0;
+  const folded = small && drawn;
+  const full = drawn && (!small || open);
   React.useLayoutEffect(() => {
-    if (drawn && scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
-  }, [drawn]);
+    if (full && scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
+  }, [full]);
+  // Closed, nothing is left to say about a day.
+  React.useEffect(() => {
+    if (!full) setTip(null);
+  }, [full]);
 
   if (isLoading) {
-    return (
+    return small ? (
+      <div className={cn(BAND, "py-3 md:py-4")} aria-busy="true">
+        <div className="page-wide mx-auto px-6 md:px-10">
+          <span className="leaf-small block w-[calc(14*var(--leaf-small-width))]" />
+        </div>
+      </div>
+    ) : (
       <div className={cn(BAND, "py-7 lg:py-8")} aria-busy="true">
         <div className="px-3 md:px-10">
           <div className="leaf-field">
@@ -416,18 +473,53 @@ export function ActivityGraph() {
     <section
       aria-labelledby="activity-title"
       data-testid="activity-graph"
-      className={cn(BAND, drawn ? "py-7 lg:py-8" : "py-5 lg:py-6")}
+      className={cn(
+        BAND,
+        !drawn ? "py-5 lg:py-6" : !folded ? "py-7 lg:py-8" : open ? "pb-7 pt-2 lg:pb-8" : "py-2 md:py-3",
+      )}
     >
-      <h2
-        id="activity-title"
-        className={
-          drawn
-            ? "sr-only"
-            : "page-wide mx-auto text-balance px-6 font-serif text-[22px] font-semibold leading-snug md:px-10 lg:text-2xl"
-        }
-      >
-        {drawn ? "Your past 90 days" : "No messages or calls in the past 90 days"}
-      </h2>
+      {folded ? (
+        <h2 id="activity-title" className="page-wide mx-auto px-3 md:px-7">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? "activity-days" : undefined}
+            data-breeze=""
+            onClick={() => setOpen((was) => !was)}
+            className="flex min-h-11 w-full items-center gap-4 rounded-xl px-3 py-1.5 text-left hover:bg-white/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {!open && <SmallDays days={days} />}
+            <span className="flex min-w-0 flex-col">
+              <span className="text-balance font-serif text-[17px] font-semibold leading-tight md:text-lg">
+                Your past 90 days
+              </span>
+              <span
+                aria-hidden="true"
+                className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#2C5640]"
+              >
+                {open ? "Show less" : "Show each day"}
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform duration-200 motion-reduce:transition-none",
+                    open && "rotate-180",
+                  )}
+                />
+              </span>
+            </span>
+          </button>
+        </h2>
+      ) : (
+        <h2
+          id="activity-title"
+          className={
+            drawn
+              ? "sr-only"
+              : "page-wide mx-auto text-balance px-6 font-serif text-[22px] font-semibold leading-snug md:px-10 lg:text-2xl"
+          }
+        >
+          {drawn ? "Your past 90 days" : "No messages or calls in the past 90 days"}
+        </h2>
+      )}
       {!drawn && (
         <div className="page-wide mx-auto px-6 md:px-10">
           <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
@@ -444,13 +536,18 @@ export function ActivityGraph() {
           </Link>
         </div>
       )}
-      {drawn && (
+      {full && (
         // The months sit in the space above the leaves, which is as deep as the
         // space below them, so with the months gone the leaves are in the middle.
+        // Opened from the small graph, they sit under its title instead.
         <div
           ref={scroller}
+          id="activity-days"
           data-breeze=""
-          className="-my-7 overflow-x-auto overscroll-x-contain px-3 py-7 [scrollbar-width:none] min-[360px]:[touch-action:pan-y_pinch-zoom] md:px-10 lg:-my-8 lg:py-8"
+          className={cn(
+            "-mb-7 overflow-x-auto overscroll-x-contain px-3 py-7 [scrollbar-width:none] min-[360px]:[touch-action:pan-y_pinch-zoom] md:px-10 lg:-mb-8 lg:py-8",
+            !small && "-mt-7 lg:-mt-8",
+          )}
         >
           <div className="leaf-field relative min-w-[336px]">
             <div

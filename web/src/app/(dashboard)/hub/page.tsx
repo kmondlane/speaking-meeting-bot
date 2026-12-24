@@ -6,20 +6,23 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActivityGraph } from "@/components/activity/activity-graph";
+import { recentDays } from "@/components/activity/days";
 import { ComingUpList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
 import { StartMenu } from "@/components/navigation/start-menu";
 import { RecordingDeletions } from "@/components/talk/recording-deletions";
-import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
+import { getActivity, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
 
 /**
- * HubPage is home: a call that is live or ready first, then what needs you
- * across everyone, in time order, then the past 90 days a day at a time. How
- * things stand with each person is on People. A new account with
- * nobody and no talks gets the welcome instead.
+ * HubPage is home: a call that is live or ready first, then the past 90 days
+ * as a small graph that opens to a day at a time, then what needs you across
+ * everyone, in time order. With no days to show yet, what needs you comes
+ * first and the graph, saying how days get there, after it. How things stand
+ * with each person is on People. A new account with nobody and no talks gets
+ * the welcome instead.
  *
  * The graph and the list stay current by themselves as messages arrive
  * (hooks/use-people-changes.ts).
@@ -41,6 +44,14 @@ export default function HubPage() {
   });
   const partners = partnersQuery.data?.partners ?? [];
 
+  // The same answer the graph draws (the cache is shared), to know where it goes.
+  const activityQuery = useQuery({ queryKey: ["activity"], queryFn: getActivity });
+  const hasDays = React.useMemo(
+    () =>
+      recentDays(activityQuery.data?.days ?? [], new Date()).some((day) => day.level > 0),
+    [activityQuery.data],
+  );
+
   const talks = data || [];
 
   const activeTalks = talks.filter(
@@ -51,8 +62,9 @@ export default function HubPage() {
     activeTalks.find((s) => s.status === "in_progress") ||
     activeTalks.find((s) => s.status === "paused") ||
     activeTalks.find((s) => s.status === "ready");
-  // Wait for people too, so the welcome doesn't flash for someone who has them.
-  if (isLoading || partnersQuery.isLoading) {
+  // Wait for people too, so the welcome doesn't flash for someone who has them,
+  // and for the days, so the graph doesn't jump from under the list to above it.
+  if (isLoading || partnersQuery.isLoading || activityQuery.isLoading) {
     return (
       <div className="page page-wide" aria-busy="true">
         <div className="animate-pulse space-y-6">
@@ -93,6 +105,16 @@ export default function HubPage() {
     );
   }
 
+  const allCalls = talks.length > 0 && (
+    <Link
+      href="/talks"
+      className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
+    >
+      All your calls
+      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+    </Link>
+  );
+
   return (
     <>
       <div className="page page-wide pb-8 md:pb-8">
@@ -109,23 +131,27 @@ export default function HubPage() {
             <ActiveTalkCard talk={primaryActiveTalk} />
           </section>
         )}
-        <div className="mt-8">
-          <ComingUpList shownAbove={primaryActiveTalk?.id} />
-        </div>
-      </div>
-      {/* Right across the screen, past the page's own width. */}
-      <ActivityGraph />
-      <div className="page page-wide">
-        {talks.length > 0 && (
-          <Link
-            href="/talks"
-            className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
-          >
-            All your calls
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
+        {!hasDays && (
+          <div className="mt-8">
+            <ComingUpList shownAbove={primaryActiveTalk?.id} />
+          </div>
         )}
       </div>
+      {/* Right across the screen, past the page's own width. */}
+      {hasDays ? (
+        <>
+          <ActivityGraph small />
+          <div className="page page-wide md:pt-8">
+            <ComingUpList shownAbove={primaryActiveTalk?.id} />
+            {allCalls && <div className="mt-8">{allCalls}</div>}
+          </div>
+        </>
+      ) : (
+        <>
+          <ActivityGraph />
+          <div className="page page-wide">{allCalls}</div>
+        </>
+      )}
     </>
   );
 }

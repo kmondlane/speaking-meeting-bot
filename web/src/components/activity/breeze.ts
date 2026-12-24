@@ -27,8 +27,14 @@ export interface Hold {
 
 /** The part of the drawing each day's box shows. */
 export const BOX = { width: 27, height: 18 } as const;
-/** The room kept clear inside a day's box: px-px and py-[2px]. */
-const PAD = { x: 2, y: 4 };
+/** How much room a day's box keeps clear inside it, across and down. */
+export interface Pad {
+  x: number;
+  y: number;
+}
+
+/** The room kept clear inside a day's box on the full graph: px-px and py-[2px]. */
+const PAD: Pad = { x: 2, y: 4 };
 
 const ROWS = 7;
 const STEP = 1 / 120;
@@ -74,6 +80,7 @@ class Breeze {
   constructor(
     private readonly grid: HTMLElement,
     surface: HTMLElement,
+    private readonly pad: Pad = PAD,
   ) {
     const listen = <K extends keyof HTMLElementEventMap>(
       type: K,
@@ -312,8 +319,8 @@ class Breeze {
 
   private draw(seconds: number): void {
     const unit = Math.min(
-      (this.width / this.weeks - PAD.x) / BOX.width,
-      (this.height / ROWS - PAD.y) / BOX.height,
+      (this.width / this.weeks - this.pad.x) / BOX.width,
+      (this.height / ROWS - this.pad.y) / BOX.height,
     );
     for (const { element, hold, cell } of this.leaves) {
       const wave = seconds * 1.5 - Math.floor(cell / ROWS) * 0.55 - (cell % ROWS) * 0.4;
@@ -341,13 +348,15 @@ class Breeze {
 /**
  * Gives a grid of days its breeze. `holds` has each day's leaf, or null for a
  * day without one; the first day sits `skipped` rows down. A hand is felt
- * anywhere on the nearest [data-breeze] around the grid.
+ * anywhere on the nearest [data-breeze] around the grid. `pad` is the room each
+ * day's box keeps clear, when it isn't the full graph's.
  */
 export function useBreeze(
   grid: React.RefObject<HTMLElement>,
   holds: (Hold | null)[],
   skipped: number,
   weeks: number,
+  pad?: Pad,
 ): { puff: (cell: number, x: number, y: number) => void } {
   const breeze = React.useRef<Breeze | null>(null);
   React.useEffect(() => {
@@ -355,12 +364,15 @@ export function useBreeze(
     const made = new Breeze(
       grid.current,
       grid.current.closest<HTMLElement>("[data-breeze]") ?? grid.current,
+      pad,
     );
     breeze.current = made;
     return () => {
       made.stop();
       breeze.current = null;
     };
+    // The room is fixed for a grid.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grid]);
   React.useEffect(() => {
     breeze.current?.set(holds, skipped, weeks);
