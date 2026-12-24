@@ -147,7 +147,11 @@ FastAPI Server (app/main.py:7014)
 │       new insights. The web page orders it, by the reader's own calendar
 │       ("Waiting for you" is only replies and call requests; insights have their
 │       own section). It is on Home (/hub), under the graph once there are days
-│       to show and above it until then; /coming-up and /events redirect there
+│       to show and above it until then; /coming-up and /events redirect there.
+│       A message of theirs asking something about today ("tonight at 8?") is
+│       "For today", first on Home at once, without waiting your usual reply
+│       time or being the last message, until you answer or the day ends in
+│       your zone (coming_up._for_today, moments.today_ends)
 ├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
 │   └── opt-in per account in Settings, Mondays: counts by kind and a link to
 │       Home, never a name, message or status; muted and at-risk people left

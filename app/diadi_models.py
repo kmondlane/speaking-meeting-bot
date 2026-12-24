@@ -1690,7 +1690,9 @@ class ComingUpItem(BaseModel):
     - drifting: longer without contact than is usual for you two (last_at,
       usual_days, by; at is when it passed what's usual)
     - open_thread: kind message (theirs, unanswered; title is its words),
-      request (they asked for a call) or goal (one you set, with no call yet)
+      request (they asked for a call) or goal (one you set, with no call yet).
+      A message asking something of you about today has today and ends_at,
+      and is listed straight away; Home puts it first
     - insight: something new Diadi noticed in your chat (title)"""
 
     id: str
@@ -1712,6 +1714,8 @@ class ComingUpItem(BaseModel):
     by: Optional[str] = Field(None, description="contact, or call when only calls are known")
     suggestion_id: Optional[str] = Field(None, description="Diadi's drafted reply, if any")
     way: Optional[str] = Field(None, description="As AnalysisPoint.way")
+    today: bool = Field(False, description="Their message is about today, still unanswered")
+    ends_at: Optional[str] = Field(None, description="When today is over for you")
 
 
 class ComingUp(BaseModel):

@@ -122,6 +122,15 @@ function wordsFor({ item, when }: Placed, now: Date): Words {
           detail: item.title ?? undefined,
         };
       }
+      if (item.today) {
+        return {
+          icon: MessageCircle,
+          when: "For today",
+          title: `${first}'s message is about today`,
+          quote: item.title ?? undefined,
+          detail: "There's still time to answer. This goes once you reply, or when the day is over.",
+        };
+      }
       return {
         icon: MessageCircle,
         when: item.at ? `Sent ${since(item.at)}` : "Unanswered",
@@ -202,7 +211,9 @@ export function ComingUpCard({
   const actions = actionsFor(item, now);
   const Icon = words.icon;
   const soon =
-    item.stage === "live" || (placed.when !== null && startOfDay(placed.when) <= startOfDay(now));
+    Boolean(item.today) ||
+    item.stage === "live" ||
+    (placed.when !== null && startOfDay(placed.when) <= startOfDay(now));
   const go = (action: Action) => {
     onSeen?.();
     if (!action.carry) return;
@@ -217,8 +228,11 @@ export function ComingUpCard({
   return (
     <article
       aria-label={`${words.title}, ${item.partner_name}`}
-      data-testid={`coming-up-${item.type}`}
-      className="rounded-[24px] bg-card p-5 shadow-card sm:flex sm:items-center sm:gap-5"
+      data-testid={item.today ? "coming-up-today" : `coming-up-${item.type}`}
+      className={cn(
+        "rounded-[24px] bg-card p-5 shadow-card sm:flex sm:items-center sm:gap-5",
+        item.today && "ring-2 ring-primary/40",
+      )}
     >
       <div className="flex min-w-0 flex-1 gap-4">
         <Link

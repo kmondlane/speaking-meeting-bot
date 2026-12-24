@@ -8,9 +8,51 @@ import { InlineErrorFallback } from "@/components/error";
 import { listComingUp, markInsightSeen, parseError } from "@/lib/api";
 import type { ComingUp, ComingUpItem } from "@/lib/api/types";
 import { ComingUpCard } from "./item";
-import { inOrder } from "./order";
+import { forToday, inOrder } from "./order";
 
 const KEY = ["coming-up"];
+
+/** The one list, shared by everything on Home that shows part of it. */
+function useComingUp() {
+  return useQuery({
+    queryKey: KEY,
+    queryFn: listComingUp,
+    // You come back here after answering someone: look again each time.
+    refetchOnMount: "always",
+    refetchInterval: 60_000,
+  });
+}
+
+/**
+ * For today, at the top of Home: messages about today you haven't answered,
+ * while there's still time (core/coming_up.py). Each goes once you reply or
+ * the day is over. Nothing at all when there are none.
+ */
+export function ForTodayList({ className }: { className?: string }) {
+  const { data } = useComingUp();
+  // Checked each minute, so one goes when the day ends on a page left open.
+  const [now, setNow] = React.useState(() => new Date());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const today = React.useMemo(() => forToday(data?.items ?? [], now), [data, now]);
+  if (today.length === 0) return null;
+  return (
+    <section aria-labelledby="for-today-title" className={className}>
+      <h2 id="for-today-title" className="mb-4 font-serif text-2xl font-semibold">
+        For today
+      </h2>
+      <ul className="space-y-4">
+        {today.map((placed) => (
+          <li key={`${placed.item.partner_id}:${placed.item.id}`}>
+            <ComingUpCard placed={placed} now={now} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 /**
  * Coming up, on Home: one list of what needs your attention across everyone,
@@ -22,13 +64,7 @@ const KEY = ["coming-up"];
  */
 export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
   const queryClient = useQueryClient();
-  const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({
-    queryKey: KEY,
-    queryFn: listComingUp,
-    // You come back here after answering someone: look again each time.
-    refetchOnMount: "always",
-    refetchInterval: 60_000,
-  });
+  const { data, isLoading, error, refetch, dataUpdatedAt } = useComingUp();
   const seen = useMutation({
     mutationFn: (item: ComingUpItem) => markInsightSeen(item.partner_id, item.id),
     onMutate: (item) =>
@@ -85,7 +121,7 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
         ))}
       </div>
 
-      {data && sections.length === 0 && (
+      {data && sections.length === 0 && !data.items.some((item) => item.today) && (
         <EmptyState
           icon={<CalendarDays className="h-8 w-8" aria-hidden="true" />}
           title="Nothing needs you right now"
