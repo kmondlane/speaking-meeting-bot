@@ -952,6 +952,8 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(shown(bob.get_by_role("alert").filter(has_text="agree to the recording"))).to_be_visible()
         await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
+        # "Remember our calls" is a box of its own: unticked, and not needed.
+        await expect(shown(bob.get_by_role("checkbox", name=re.compile("Remember our calls")))).not_to_be_checked()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
@@ -1077,6 +1079,9 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(shown(alice.get_by_text("Almost ready."))).to_be_visible(timeout=20_000)
         await _midshot(alice, walk, "recording-agreement")
         await alice.get_by_role("checkbox", name=re.compile("recorded and transcribed")).check()
+        remember = alice.get_by_role("checkbox", name=re.compile("Remember our calls"))
+        await expect(remember).not_to_be_checked()
+        await remember.check()
         await alice.get_by_role("button", name="Agree", exact=True).click()
         await expect(shown(alice.get_by_text("You are Ready."))).to_be_visible(timeout=20_000)
         async with alice.expect_response(
@@ -1344,7 +1349,8 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
         await expect(alice.get_by_text("Thanks for checking in")).to_be_visible(timeout=WAIT)
 
     async def remember():
-        await alice.get_by_role("switch", name="Remember our calls").click()
+        # She ticked it before the call; Bob accepted without it.
+        await expect(alice.get_by_role("switch", name="Remember our calls")).to_be_checked(timeout=WAIT)
         await expect(alice.get_by_text("On for you. Bob hasn't turned it on yet.")).to_be_visible(
             timeout=WAIT
         )
@@ -1352,7 +1358,7 @@ async def end_and_recap(alice: Page, walk: Walk, state: dict, bot: StandinBot) -
     await walk.step("Alice ends the talk and gets a summary of what was said", end, True)
     await walk.step("Alice writes down what they agreed, marks one done and adds a note", follow_ups)
     await walk.step("Alice checks in on how the talk felt", check_in)
-    await walk.step("Alice turns on Remember our talks", remember)
+    await walk.step("Alice's Remember our calls is on from before the call, Bob's is off", remember)
 
 
 

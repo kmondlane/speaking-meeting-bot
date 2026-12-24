@@ -505,6 +505,7 @@ async def record_consent(
             consented=request.consented,
             recording_agreed=request.recording_agreed,
             agreed_to=request.agreed_to,
+            remember=request.remember,
         )
         # A signed-in partner keeps the talk on their account from the start.
         _session_id, account_id = _me(client_request)
@@ -562,7 +563,7 @@ async def agree_to_recording(
     role = _role_for(talk, body.invite_token, client_request)
     try:
         agreed_at = await talk_service.agree_to_recording(
-            talk_id, role, body.agreed_to
+            talk_id, role, body.agreed_to, body.remember
         )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

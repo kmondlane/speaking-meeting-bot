@@ -123,7 +123,7 @@ export default function InvitePage() {
   };
 
   // Handle accept
-  const handleAccept = async (inviteeName: string) => {
+  const handleAccept = async (inviteeName: string, remember: boolean) => {
     if (!talk) return;
 
     consentMutation.mutate({
@@ -135,6 +135,7 @@ export default function InvitePage() {
         // The form only lets them accept with the box ticked.
         recording_agreed: true,
         agreed_to: talk.recording_terms?.key,
+        remember,
       },
     });
   };
@@ -316,6 +317,7 @@ export default function InvitePage() {
               talkId={talk.id}
               inviteToken={token}
               agreed={false}
+              remembered={talk.remembered_by?.includes("invitee")}
               onAgreed={() => refetch()}
               terms={talk.recording_terms}
             />

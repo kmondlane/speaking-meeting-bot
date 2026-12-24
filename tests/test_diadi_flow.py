@@ -244,6 +244,64 @@ def _create_talk(client, **extra):
     return created.json()["id"]
 
 
+def _accept(client, talk_id, **extra):
+    """Bob accepts through his invite link; returns the invite token."""
+    talk = client.get(f"/talks/{talk_id}").json()
+    accepted = client.post(
+        f"/talks/{talk_id}/consent",
+        json={
+            "invite_token": talk["invite_token"],
+            "invitee_name": "Bob",
+            "consented": True,
+            "recording_agreed": True,
+            "agreed_to": talk["recording_terms"]["key"],
+            **extra,
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    return talk["invite_token"]
+
+
+def test_remember_is_asked_with_the_recording_agreement(client, many_links):
+    talk_id = _create_talk(client, skip_consent=False)
+
+    def talk():
+        return client.get(f"/talks/{talk_id}").json()
+
+    def agree(**extra):
+        response = client.post(
+            f"/talks/{talk_id}/recording-agreement",
+            json={"agreed": True, "agreed_to": talk()["recording_terms"]["key"], **extra},
+        )
+        assert response.status_code == 200, response.text
+
+    # Accepting without the box leaves it off.
+    token = _accept(client, talk_id)
+    assert talk()["remembered_by"] == []
+    # Each person's tick is for their own side only.
+    agree(remember=True)
+    assert talk()["remembered_by"] == ["creator"]
+    # Unticked changes nothing that was chosen before.
+    agree()
+    agree(invite_token=token, remember=False)
+    assert talk()["remembered_by"] == ["creator"]
+    agree(invite_token=token, remember=True)
+    assert talk()["remembered_by"] == ["creator", "invitee"]
+    # A new recording choice asks for agreement again, not for this.
+    changed = client.put(
+        f"/talks/{talk_id}/recording", json={"keep": "sound", "days": 30}
+    )
+    assert changed.status_code == 200, changed.text
+    assert not any(p["recording_agreed_at"] for p in talk()["participants"])
+    assert talk()["remembered_by"] == ["creator", "invitee"]
+
+
+def test_remember_ticked_on_the_invite_is_for_the_invited_person_only(client):
+    talk_id = _create_talk(client, skip_consent=False)
+    _accept(client, talk_id, remember=True)
+    assert client.get(f"/talks/{talk_id}").json()["remembered_by"] == ["invitee"]
+
+
 @patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
 @patch("core.process.terminate_process_gracefully", return_value=True)
 @patch("app.routes.start_pipecat_process")

@@ -19,6 +19,7 @@ import {
   RecordingDeletion,
   RecordingFacts,
   RecordingTermsFacts,
+  RememberCheckbox,
 } from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
@@ -39,7 +40,7 @@ interface ConsentFormProps {
   failure?: string;
   /** What the call is for. */
   kind?: CallKind;
-  onAccept: (inviteeName: string) => Promise<void>;
+  onAccept: (inviteeName: string, remember: boolean) => Promise<void>;
   onDecline: () => Promise<void>;
   isSubmitting?: boolean;
   className?: string;
@@ -78,6 +79,8 @@ export function ConsentForm({
   const recordingAgreed = tickedFor === termsKey;
   const [recordingError, setRecordingError] = React.useState("");
   const recordingErrorId = `recording-error-${fieldId}`;
+  // Optional, and never ticked for them.
+  const [remember, setRemember] = React.useState(false);
 
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,7 +97,7 @@ export function ConsentForm({
       return;
     }
 
-    await onAccept(inviteeName.trim());
+    await onAccept(inviteeName.trim(), remember);
   };
 
   const formatSchedule = () => {
@@ -190,6 +193,8 @@ export function ConsentForm({
                 </p>
               )}
             </div>
+
+            <RememberCheckbox checked={remember} onChange={setRemember} disabled={isSubmitting} />
 
             <SafetyQuestion
               otherSees={`${inviterName} can't see this question or your answer. They can see if you decline: the call shows as archived to them.`}

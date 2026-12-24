@@ -396,6 +396,7 @@ class TalkService:
         consented: bool,
         recording_agreed: bool = False,
         agreed_to: Optional[str] = None,
+        remember: bool = False,
     ) -> Talk:
         """Record partner consent and transition status if both consented.
 
@@ -406,6 +407,8 @@ class TalkService:
             consented: Whether the invitee consented.
             recording_agreed: Whether they agreed that the call is recorded and
                 transcribed. Accepting needs it; declining doesn't.
+            agreed_to: The key of the recording terms they read.
+            remember: Whether they also chose "Remember our calls". Optional.
 
         Returns:
             The updated Talk object.
@@ -441,6 +444,8 @@ class TalkService:
                     recording_agreed_to=agreed_to if talk.recording else None,
                 )
             )
+            if remember:
+                talk.remembered_by = sorted({*talk.remembered_by, "invitee"})
             # Check if both consented
             if all(p.consented for p in talk.participants):
                 talk.status = TalkStatus.READY
@@ -454,12 +459,17 @@ class TalkService:
         return talk
 
     async def agree_to_recording(
-        self, talk_id: str, role: str, agreed_to: Optional[str] = None
+        self,
+        talk_id: str,
+        role: str,
+        agreed_to: Optional[str] = None,
+        remember: bool = False,
     ) -> str:
         """Note that one person agrees the call is recorded and transcribed.
 
         The creator does so on the call's page; the partner when accepting, or
-        here if they accepted before Diadi asked.
+        here if they accepted before Diadi asked. ``remember`` also turns on
+        "Remember our calls" for that person's side; False changes nothing.
 
         Returns:
             When they agreed (the first time, if they already had).
@@ -482,6 +492,8 @@ class TalkService:
             if not recording_choice.agreed(talk.recording, person):
                 person.recording_agreed_at = agreed_at
                 person.recording_agreed_to = current
+        if remember:
+            talk.remembered_by = sorted({*talk.remembered_by, role})
         store_update_talk(talk_id, talk)
         logger.info(f"Talk {talk_id}: the {role} agreed to the recording")
         return agreed_at

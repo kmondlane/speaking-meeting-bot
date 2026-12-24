@@ -171,6 +171,8 @@ export interface ConsentRequest {
   recording_agreed?: boolean;
   /** The key of the recording terms they read. */
   agreed_to?: string;
+  /** They also chose "Remember our calls" for this call. */
+  remember?: boolean;
 }
 
 export interface ConsentResponse {

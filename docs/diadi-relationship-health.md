@@ -145,11 +145,17 @@ check-in lines so "strained" tracks the CSI's distress range.
 2. **Cross-session data is opt-in for both people.** Following the PRD
    (session-only data by default, cross-session memory opt-in), a talk
    counts towards the pair's health only when both people turn on
-   "Remember our talks" for it. Either can turn it off at any time, and the
-   creator can turn it off for every talk with a partner at once. The
-   creator's choice carries over to their next talk with the same partner;
-   the partner agrees on each talk, because their invite link is new each
-   time. Without it, the status reads "Too early to tell" and says why.
+   "Remember our calls" for it. It is asked beside the recording agreement
+   (on call prep, and on the invite) as a separate, optional box that starts
+   unticked and is never needed to agree or accept. Ticking it turns on only
+   that person's side; leaving it unticked changes nothing. Changing what a
+   call records clears the agreements, not this choice. After the call either
+   can turn it on or off, and the creator can turn it off for every talk with
+   a partner at once. The creator's choice carries over to their next talk
+   with the same partner, and call prep then says it is on instead of asking.
+   The partner is asked on each talk, because their invite link is new each
+   time; an earlier choice doesn't carry over for them, signed in or not.
+   Without it, the status reads "Too early to tell" and says why.
 3. **Partners are people, not names.** Since Dec 12 each talk carries a
    partner id. Starting a talk, the creator picks someone they've talked
    with before or marks a same-named person as someone new. Older talks
