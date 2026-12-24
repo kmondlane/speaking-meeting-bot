@@ -233,11 +233,19 @@
   grid-template-rows: repeat(7, clamp(1.875rem, 4.9cqw, 3.5rem));
 }
 /* The small graph above Coming up: the same leaves, a day exactly as wide as
-   its leaf's box, so the 90 days take about a third of a phone's width. */
+   its leaf's box, so the 90 days take a little over half a phone's width and
+   leave room for the title beside them; smaller on the narrowest phones. */
 .leaf-small {
-  --leaf-small-width: 0.9375rem;
-  grid-template-rows: repeat(7, 0.625rem);
-  height: 4.375rem;
+  --leaf-small-width: 0.75rem;
+  grid-template-rows: repeat(7, 0.5rem);
+  height: 3.5rem;
+}
+@media (min-width: 380px) {
+  .leaf-small {
+    --leaf-small-width: 0.9375rem;
+    grid-template-rows: repeat(7, 0.625rem);
+    height: 4.375rem;
+  }
 }
 @media (min-width: 768px) {
   .leaf-small {

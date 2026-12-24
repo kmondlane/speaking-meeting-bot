@@ -495,7 +495,7 @@ export function ActivityGraph({ small = false }: { small?: boolean }) {
               </span>
               <span
                 aria-hidden="true"
-                className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-[#2C5640]"
+                className="mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-[#2C5640]"
               >
                 {open ? "Show less" : "Show each day"}
                 <ChevronDown

@@ -15,6 +15,7 @@ import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { getActivity, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
+import { cn } from "@/lib/utils";
 
 /**
  * HubPage is home: a call that is live or ready first, then the past 90 days
@@ -45,12 +46,23 @@ export default function HubPage() {
   const partners = partnersQuery.data?.partners ?? [];
 
   // The same answer the graph draws (the cache is shared), to know where it goes.
-  const activityQuery = useQuery({ queryKey: ["activity"], queryFn: getActivity });
+  const activityQuery = useQuery({
+    queryKey: ["activity"],
+    queryFn: getActivity,
+    retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
+  });
+  const { data: activity, dataUpdatedAt: activityAt } = activityQuery;
+  // As of the latest answer, as the graph counts them, so the two agree.
   const hasDays = React.useMemo(
     () =>
-      recentDays(activityQuery.data?.days ?? [], new Date()).some((day) => day.level > 0),
-    [activityQuery.data],
+      recentDays(activity?.days ?? [], activityAt ? new Date(activityAt) : new Date()).some(
+        (day) => day.level > 0,
+      ),
+    [activity, activityAt],
   );
+  // Until the days are in, the small graph's place is kept at the top: most
+  // people coming back have days, and the rest of Home doesn't wait for them.
+  const graphFirst = hasDays || activityQuery.isLoading;
 
   const talks = data || [];
 
@@ -62,9 +74,8 @@ export default function HubPage() {
     activeTalks.find((s) => s.status === "in_progress") ||
     activeTalks.find((s) => s.status === "paused") ||
     activeTalks.find((s) => s.status === "ready");
-  // Wait for people too, so the welcome doesn't flash for someone who has them,
-  // and for the days, so the graph doesn't jump from under the list to above it.
-  if (isLoading || partnersQuery.isLoading || activityQuery.isLoading) {
+  // Wait for people too, so the welcome doesn't flash for someone who has them.
+  if (isLoading || partnersQuery.isLoading) {
     return (
       <div className="page page-wide" aria-busy="true">
         <div className="animate-pulse space-y-6">
@@ -105,19 +116,11 @@ export default function HubPage() {
     );
   }
 
-  const allCalls = talks.length > 0 && (
-    <Link
-      href="/talks"
-      className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
-    >
-      All your calls
-      <ArrowRight className="h-4 w-4" aria-hidden="true" />
-    </Link>
-  );
-
+  // One graph and one list, put in order by CSS, so neither starts over (nor
+  // the graph closes) when the first days arrive while Home is open.
   return (
-    <>
-      <div className="page page-wide pb-8 md:pb-8">
+    <div className="flex flex-col">
+      <div className="page page-wide pb-0 md:pb-0">
         <HubHeader />
         <RecordingDeletions className="mt-6 lg:max-w-xl" />
         {primaryActiveTalk && (
@@ -131,28 +134,26 @@ export default function HubPage() {
             <ActiveTalkCard talk={primaryActiveTalk} />
           </section>
         )}
-        {!hasDays && (
-          <div className="mt-8">
-            <ComingUpList shownAbove={primaryActiveTalk?.id} />
-          </div>
-        )}
       </div>
       {/* Right across the screen, past the page's own width. */}
-      {hasDays ? (
-        <>
-          <ActivityGraph small />
-          <div className="page page-wide md:pt-8">
-            <ComingUpList shownAbove={primaryActiveTalk?.id} />
-            {allCalls && <div className="mt-8">{allCalls}</div>}
-          </div>
-        </>
-      ) : (
-        <>
-          <ActivityGraph />
-          <div className="page page-wide">{allCalls}</div>
-        </>
-      )}
-    </>
+      <div className={graphFirst ? "order-1 mt-8" : "order-3"}>
+        <ActivityGraph small={graphFirst} />
+      </div>
+      <div className={cn("page-wide order-2 mx-auto w-full px-6 pt-8 md:px-10", !graphFirst && "pb-8")}>
+        <ComingUpList shownAbove={primaryActiveTalk?.id} />
+      </div>
+      <div className="page page-wide order-4">
+        {talks.length > 0 && (
+          <Link
+            href="/talks"
+            className="inline-flex min-h-11 items-center gap-1.5 px-1 text-sm font-semibold text-secondary hover:underline"
+          >
+            All your calls
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        )}
+      </div>
+    </div>
   );
 }
 
