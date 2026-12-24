@@ -47,8 +47,8 @@ and suggests nothing, as it already does for messages and insights.
 
 Good signs are listed under any status, after the concerns, and decide
 nothing. One of them, "You disagreed, then sorted it out.", is a tense
-exchange the read saw settled later in the chat (lately, citing its
-messages). It is credit only: Flourishing never asks for one, and it lifts
+exchange the read saw settled later in the chat (lately, all of it, citing
+its messages). It is credit only: Flourishing never asks for one, and it lifts
 no status. Marking it as not right stops that tense moment counting.
 
 **A phone call.** When it's been quieter than usual for the two of you, or a

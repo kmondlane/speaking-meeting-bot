@@ -637,15 +637,23 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
             )
         )
     # A disagreement the read saw put right later in the chat. Credit only:
-    # Flourishing never asks for one.
-    settled = [m for m in e.tense if m.settled and m.at >= since]
+    # Flourishing never asks for one. All of the exchange was put right: not
+    # one with a part left unsettled, or that the read says is still going.
+    settled = [
+        m
+        for exchange in _exchanges(sorted(e.tense, key=lambda m: m.at))
+        if all(m.settled for m in exchange)
+        and not (e.heated and last - exchange[-1].at <= timedelta(hours=SAME_EXCHANGE_HOURS))
+        for m in exchange
+        if m.at >= since
+    ]
     if settled:
         good.append(
             Reason(
                 "settled",
                 "positive",
                 "You disagreed, then sorted it out.",
-                [c for m in sorted(settled, key=lambda m: m.at) for c in m.cites],
+                [c for m in settled for c in m.cites],
             )
         )
 

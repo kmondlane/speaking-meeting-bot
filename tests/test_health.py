@@ -539,6 +539,21 @@ def test_a_settled_disagreement_counts_only_lately_and_only_once_settled():
     assert SORTED not in [r.message for r in health.assess(then, NOW).reasons]
 
 
+def test_an_exchange_not_fully_settled_is_not_called_sorted_out():
+    """One argument the read cites twice is one argument: it can't be both
+    left unsettled and sorted out."""
+    later = Moment(at=NOW - timedelta(days=5, hours=20), cites=["s"], from_you=True, settled=True)
+    found = health.assess(_good(tense=[_tense(6), later]), NOW)
+    assert found.status == HealthStatus.NEEDS_CARE
+    assert SORTED not in [r.message for r in found.reasons]
+    # The read says the latest exchange is still an argument.
+    going = health.assess(_good(heated=True, tense=[_settled(1)]), NOW)
+    assert SORTED not in [r.message for r in going.reasons]
+    # An earlier one that was sorted out still shows beside either.
+    for e in (_good(tense=[_tense(6), _settled(20)]), _good(heated=True, tense=[_settled(20)])):
+        assert SORTED in [r.message for r in health.assess(e, NOW).reasons]
+
+
 def test_good_signs_show_after_the_concerns():
     # One sign off: Needs care, and what's going well still shows, after it.
     found = health.assess(_good(tense=[_tense(6)]), NOW)
