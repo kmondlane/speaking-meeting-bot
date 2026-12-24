@@ -1015,14 +1015,15 @@ async def get_check_in(
     responses={
         403: {"description": "Not the talk's creator or invited partner"},
         404: {"description": "Talk not found"},
-        409: {"description": "Talk has not ended"},
+        409: {"description": "Talk has not ended, or both have checked in"},
     },
 )
 async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Request):
     """Record one person's check-in after a talk (how heard, understood and
     moved forward they felt). The partner proves who they are with their invite
     token; the creator with their session. Checking in again replaces the
-    earlier answers."""
+    earlier answers until both have checked in. After that they are final:
+    changing yours and watching the shared status would show the other's."""
     from datetime import datetime
 
     from core.talk_store import get_talk_async, update_talk
@@ -1037,6 +1038,12 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
         )
 
     role = _role_for(talk, body.invite_token, client_request)
+    # Older talks have no mark: both answers being there says the same.
+    if talk.check_ins_final or len(talk.check_ins) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You've both checked in on this call, so the answers can't change",
+        )
 
     check_in = CheckIn(
         role=role,
@@ -1046,6 +1053,7 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
         created_at=datetime.utcnow().isoformat(),
     )
     talk.check_ins = [c for c in talk.check_ins if c.role != role] + [check_in]
+    talk.check_ins_final = len(talk.check_ins) > 1
     update_talk(talk.id, talk)
     return CheckInResponse(
         talk_id=talk.id, role=role, check_ins_recorded=len(talk.check_ins)
@@ -1126,7 +1134,6 @@ def _health_model(result) -> RelationshipHealth:
             for r in result.reasons
         ],
         talks_considered=result.talks_considered,
-        signals=result.signals,
     )
 
 
