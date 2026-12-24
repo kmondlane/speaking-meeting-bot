@@ -41,9 +41,7 @@ END = "end"
 STEPS = (CALL_OUT, GROUND_RULES, REFRAME, BREAK, END)
 
 # The ground rules, as the facilitator says them.
-GROUND_RULES_SPOKEN = (
-    "one person speaks at a time, speak for yourself, and no name-calling or put-downs"
-)
+GROUND_RULES_SPOKEN = "one at a time, and no put-downs"
 
 # The kinds of call (FacilitatorConfig.kind). A disagreement is what every
 # call was before there were kinds, so it is the default and adds no guide.
@@ -71,6 +69,19 @@ KIND_GUIDES = {
         "theirs: don't choose for them, argue for an option or rush them."
     ),
 }
+
+# Added for every kind: who it is, and how long its answers are.
+DIADI_GUIDE = (
+    "You are Diadi, an AI facilitator, and both people know it: say so plainly "
+    "if asked. Answer in one or two short sentences. Ask rather than lecture, "
+    "and take no side."
+)
+
+
+def guide_for(kind: str) -> str:
+    """What the bot answers by when it is called on, in this kind of call."""
+    return " ".join(part for part in (DIADI_GUIDE, KIND_GUIDES.get(kind, "")) if part)
+
 
 PROMPT = """You are checking one line of a live conversation between two people, A and B, \
 for a facilitator who must step in when someone is hostile to the other person.
@@ -203,9 +214,10 @@ def step_for(count: int) -> str:
     return STEPS[min(max(count, 1), len(STEPS)) - 1]
 
 
-_BEHAVIOUR = {
-    INSULT: "that was name-calling",
-    CONTEMPT: "that came across as a put-down",
+# What a hostile remark was about, said without labelling the person.
+_ABOUT = {
+    INSULT: "that was about {them}, not the problem",
+    CONTEMPT: "that was about {them}, not the problem",
     THREAT: "that sounded like a threat",
 }
 
@@ -240,53 +252,39 @@ SAFETY_NOTE = "Diadi has stopped facilitating. It's okay to end this call."
 
 
 def line_for(step: str, kind: str, name: str = "", other: str = "") -> str:
-    """What the facilitator says for a hostile remark.
+    """What the facilitator says for a hostile remark: a few words and one
+    question, never a speech.
 
-    Each line names what was done, not what the person is, treats the other
-    person as owed respect, and asks for a second try. ``name`` is who said
-    it and ``other`` who it was said to; either may be empty. The reframe
-    keeps a ``{need}`` slot that the bot fills from what it heard, so the
-    server never holds a paraphrase of anyone's words.
+    Each line names what was done, not what the person is, and asks for a
+    second try. ``name`` is who said it and ``other`` who it was said to;
+    either may be empty. The reframe keeps a ``{need}`` slot that the bot fills
+    from what it heard, so the server never holds a paraphrase of anyone's
+    words. The last step takes Diadi out of the call; the call itself is the
+    two people's and goes on.
     """
-    them = other or "the person you're talking to"
-    behaviour = _BEHAVIOUR.get(kind, _BEHAVIOUR[CONTEMPT])
-    # "Ana, that was name-calling" or, without a name, "That was name-calling".
-    said = f"{name}, {behaviour}" if name else behaviour[0].upper() + behaviour[1:]
+    them = other or "the person"
+    about = _ABOUT.get(kind, _ABOUT[CONTEMPT]).format(them=them)
+    hang_on = f"{name}, hang on." if name else "Hang on."
     to_name = f"{name}, " if name else ""
     if step == CALL_OUT:
-        ask = (
-            "Could you say what you need instead?"
-            if kind == THREAT
-            else "Could you say what's bothering you without the label?"
-        )
-        return (
-            f"Let me pause us there. {said}, and that isn't okay here. "
-            f"{them[0].upper() + them[1:]} deserves respect, even when you disagree. {ask}"
-        )
+        ask = "What do you need instead?" if kind == THREAT else "What's the problem?"
+        return f"{hang_on} {about[0].upper() + about[1:]}. {ask}"
     if step == GROUND_RULES:
         return (
-            f"I need to step in again. {said}. The same goes for both of you: "
-            f"{GROUND_RULES_SPOKEN}. Please try that again, starting with 'I'."
+            f"{hang_on} Same for both of you: {GROUND_RULES_SPOKEN}. "
+            "Try again, starting with 'I'?"
         )
     if step == REFRAME:
         return (
-            f"Let me slow this down and try it another way. {to_name}{{need}} "
-            f"Can you say that to {them} in your own words, starting with 'I'?"
+            f"Let me try. {to_name}{{need}} "
+            f"Can you tell {other or 'them'} that, starting with 'I'?"
         )
     if step == BREAK:
         return (
-            "This has turned hurtful more than once, so I'm asking for a break. "
-            "Say 'Diadi, take a break' to stop the call's timer, and I'll wait "
-            f"up to {BREAK_WAIT_WORDS}. Breathe, and try not to rehearse the "
-            "argument. If either of you is too worked up to come back today, it's "
-            "fine to stop here. When you're both ready, say 'Diadi, we're ready'."
+            f"Let's stop. Say 'Diadi, take a break' and I'll wait {BREAK_WAIT_WORDS}. "
+            "'Diadi, we're ready' brings me back. It's fine if that isn't today."
         )
-    return (
-        "I'm going to end this call here. The put-downs have kept coming, and "
-        "carrying on like this isn't fair to either of you. That's about how this "
-        "call has gone, not about who either of you is. Come back to it when "
-        "things are calmer. Take care."
-    )
+    return "I'm not helping any more, so I'm leaving. The call is still yours."
 
 
 def fill_need(text: str, need: str) -> str:
@@ -302,7 +300,7 @@ def fill_need(text: str, need: str) -> str:
     return text.replace("{need}", filled)
 
 
-# The question each person is asked as a call opens.
+# The question each person is asked as a call opens, when it leads.
 _OPENING_QUESTIONS = {
     CATCH_UP: "what's been on your mind lately?",
     DECIDE: "what are you deciding, as you see it, and what matters most to you?",
@@ -310,41 +308,22 @@ _OPENING_QUESTIONS = {
 }
 
 
-def _opening_rules(kind: str, goal: str) -> str:
-    """What is said before the first question; nothing for a catch-up."""
-    if kind == CATCH_UP:
-        return ""
-    if kind != DECIDE:
-        return (
-            "A few ground rules so this stays fair: "
-            f"{GROUND_RULES_SPOKEN}. If it gets heated I'll step in, and either of "
-            "you can ask for a pause."
-        )
-    turns = "To keep this easy: one of you speaks at a time, and either of you can ask for a break."
-    goal = (goal or "").strip().rstrip(".!?")
-    if not goal or goal == DEFAULT_GOAL:
-        return turns
-    return f"{turns} The goal for this call is: {goal}."
-
-
 def opening_lines(
     first: str = "", second: str = "", kind: str = DISAGREEMENT, goal: str = ""
 ) -> dict:
-    """What a facilitator who leads says to open: how the call will go, then
-    each person in turn. Without names (anonymous talks) it asks who will start."""
+    """What a facilitator who leads says to open, one short line each: the
+    first person's question, the second's, then the hand-over. Without names
+    (anonymous talks) it asks who will start. ``goal`` is not read out."""
     question = _OPENING_QUESTIONS.get(kind, _OPENING_QUESTIONS[DISAGREEMENT])
-    rules = _opening_rules(kind, goal)
-    close = "Thank you both. Go ahead, and I'll make sure you each get your say."
+    close = "Thanks. Over to you both."
     if first and second:
         return {
-            "rules": rules,
-            "first": f"{first}, to start us off: {question}",
-            "second": f"Thank you, {first}. {second}, how about you: {question}",
+            "first": f"{first}, {question}",
+            "second": f"{second}, same question to you.",
             "close": close,
         }
     return {
-        "rules": rules,
-        "first": f"Who'd like to start: {question}",
-        "second": f"Thank you. And for the other one of you: {question}",
+        "first": f"Who'd like to start? {question[0].upper() + question[1:]}",
+        "second": "Same question for the other one of you.",
         "close": close,
     }

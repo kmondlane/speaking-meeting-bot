@@ -12,6 +12,70 @@ crisis service, and no line it speaks says otherwise.
 On Google Meet and Teams each card also shows on the facilitator's video, and
 people answer it by voice: [diadi-video-cards.md](diadi-video-cards.md).
 
+## When Diadi may step in: both people choose
+
+Diadi's only authority on a call is what the two people lend it. So each of
+them answers the same question on their own page, "When may Diadi step in
+without being asked?", and it uses only what both ticked (`core/step_in.py`).
+The person setting up the call answers on the setup screen; the invited person
+answers when accepting. Either can change their own answer on call prep or the
+invite page until the call starts (`PUT /talks/{id}/step-in`). Neither sees the
+other's answer, only what both picked (`Talk.step_in_view`).
+
+| Choice | Ticked to start with | What it does when both tick it |
+|---|---|---|
+| If it gets insulting | Yes | A short call-out, then the steps below |
+| When five minutes are left | Yes | "Five minutes left. What do you want settled before you go?" |
+| After a long silence | No | One short line into a pause over 30 seconds (below) |
+| If one of us is doing most of the talking | No | One short question to the quieter person |
+| If we drift from what we came to talk about | No | One short question about going back |
+| To open the call by asking each of us a question | No | The opening round: the kind of call's question to each person |
+
+Not choices: it always answers when someone says "Diadi", and a mention of
+violence, abuse or self-harm always stops the mediating (safety, below; never a
+helpline aloud). Someone who hasn't answered counts as the defaults, so one
+person can never turn on more than the other agreed to. Nothing that wasn't
+picked is said or shown on the video, and rising tension isn't offered at all:
+the tension reading is a word list that scores friendly swearing above a real
+quarrel. The short prompts (time, silence, talking time, drift) come at most
+twice in 30 minutes (`step_in.MOST_PROMPTS`); call-outs and safety aren't
+counted.
+
+This replaces, for calls set up from now on, both the kind of call presetting
+"Lead from the start" and Silence Detection deciding whether Diadi speaks into
+a pause: quiet is the default, even in a disagreement. Calls set up before the
+choice keep their "How active it is" setting and work as described under "The
+setting" below.
+
+**The opening** is a few short sentences: who it is and that it's an AI, what
+both picked, how to call on it, the recording notice, then one question
+(`talk_service.opening_message`). With the defaults, in a disagreement:
+
+> Hi, I'm Diadi, an AI. You've both said I can step in if it gets insulting and
+> when five minutes are left. Otherwise I'll stay quiet. Say my name if you want
+> me. This call is being transcribed. Its sound is recorded for that, and
+> deleted afterwards. If you don't agree to that, please leave the call now.
+> Ben, do you want to start?
+
+The design's version uses a shorter recording line ("This call is being
+transcribed, so say now if that's a problem."), which makes it 45 words with
+only insults ticked. That line hasn't been checked against the legal read, so
+the recording notice in use (`recording_choice.notice`) is kept; swapping it
+needs a `recording_choice.WORDING` bump ([diadi-recording.md](diadi-recording.md)).
+No ground rules are read out at the start; they come only after a hostile
+remark. Every facilitator opens the same way: the personas' own greetings
+aren't used on a call.
+
+**Talking over Diadi stops it**, whatever it is saying: the greeting, a
+call-out, a prompt, or an answer when called on (`FacilitationGate`). Someone
+talking for 0.4 seconds over it stops it; a cough doesn't. Only the safety line
+and the recording notice for someone who joins late are said to the end. If the
+greeting is cut before its recording notice was heard, the notice is said again
+on its own once it's quiet.
+
+**The voice** speaks at Cartesia's normal speed, 1.0, on every Diadi call (it
+was 1.2). `DIADI_TTS_SPEED` changes it; `CARTESIA_TTS_SPEED` is for other bots.
+
 ## The kind of call
 
 Chosen first when setting up a call (`FacilitatorConfig.kind`). It presets how
@@ -36,14 +100,14 @@ background "Back to the goal" can still show on screen in a catch-up. The
 opening is not a guided closing: Diadi asks about who does what by when only if
 it is called on.
 
-## The setting
+## The setting, on calls set up before both were asked
 
 Chosen for each call, under "How active it is" when setting it up
-(`FacilitatorConfig.activity`):
+(`FacilitatorConfig.activity`). Newer calls use what both picked instead (above):
 
 | | Lead from the start (default) | Stay in the background |
 |---|---|---|
-| Greeting | Greets, says the call is recorded, says how the call will go and asks the invited person the opening question (see the kinds above) | Greets, says the call is recorded, says how to call on it |
+| Greeting | Says who it is, how to call on it, that the call is recorded, and asks the invited person the opening question (see the kinds above) | Says who it is, that it will stay quiet, how to call on it, and that the call is recorded |
 | Opening round | After the first answer and a pause, asks the other person, then hands over | None |
 | One-sided talk | Spoken at 65/35 for 3 minutes | On screen at 65/35 for 3 minutes, spoken at 70/30 for 5 |
 | 5 minutes left, drifting from the goal | Spoken | On screen |
@@ -66,7 +130,7 @@ all of them.
 - **It does not react to** jokes and teasing both people are in on, quoted or
   reported speech, swearing aimed at nobody, insults about people who are not
   in the call, or a heated but fair point.
-- **It does not take over.** Call-outs are two or three sentences. A second
+- **It does not take over.** Every line is a few words and one question. A second
   flagged line inside 20 seconds is the same outburst. Prompts that are not
   urgent are spoken at most once every 90 seconds; otherwise they are shown.
 - **Safety first.** A mention of violence, abuse, fear for one's safety or
@@ -76,15 +140,14 @@ all of them.
 
 | Intervention | When | Spoken / shown | Frame |
 |---|---|---|---|
-| Ground rules at the start | Lead, in a disagreement: in the greeting. Deciding says only one at a time and breaks | Spoken | Mediator practice: behavioural ground rules are agreed early, such as talking one at a time and treating each other with respect [1] |
 | Each person's aim, in turn | Lead: opening round | Spoken, shown | Mediation opens by asking each side for its view of the problem [2]; equal turns are part of impartiality [3] |
 | Call-out (step 1) | First hostile remark | Spoken, shown | Gottman: contempt is mockery, sarcasm, ridicule and name-calling; criticism attacks the person where a complaint is about a specific issue [4]. So the line names what was done, not what the person is. Ground rule "no put-downs" [1] |
 | Ground rules reminder (step 2) | Second hostile remark | Spoken, shown | Ground rules exist to be pointed back to [1]; the line states them, so it holds where none were read out. "Starting with 'I'" is Gottman's antidote to criticism: complain without blame, with a gentle start-up and "I" statements [5] |
 | Reframe (step 3) | Third | Spoken, shown | Reframing keeps the point and changes how it is put [2]. The form is Nonviolent Communication's feelings and needs [6]: "it sounds like you ..." then asking the person to say it in their own words |
 | Break (step 4) | Fourth | Spoken, shown with Pause | Gottman: once someone is flooded, talking on doesn't work; take a break and self-soothe, and the break should last at least twenty minutes [5]. So the line also says it is fine to stop for today. It asks them to say "Diadi, take a break", which stops the call's timer, and says it will wait up to twenty-five minutes |
-| Ending the call (step 5) | Fifth | Spoken, shown, then the call ends | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
+| Leaving the call (step 5) | Fifth | Spoken ("I'm not helping any more, so I'm leaving. The call is still yours."), shown, then Diadi leaves; the call is the two people's and goes on | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
 | Safety response | Violence, abuse, fear for safety or self-harm is mentioned | Spoken without any helpline; numbers on each person's own page | Model Standards VI.B: on learning of domestic abuse or violence, take appropriate steps including postponing, withdrawing from or terminating the mediation [3]. Resources: 988 Lifeline [8], National Domestic Violence Hotline [9] |
-| Tension, offer of a pause | Tension stays high for 30 seconds | Spoken, shown | Gottman's four horsemen as cues, and self-soothing as the antidote to flooding [4][5] |
+| Tension, offer of a pause | Tension stays high for 30 seconds. Older calls only | Spoken, shown | Gottman's four horsemen as cues, and self-soothing as the antidote to flooding [4][5] |
 | Making room | One person has most of the talk time | Shown, then spoken | Impartiality and each person's free choice in the process [3] |
 | Back to the goal | Off the agreed goal for 2 minutes | Lead: spoken. Background: shown | The agenda both people set is theirs to keep or change (self-determination) [3] |
 | Time check | 5, 2 and 1 minutes left | 5: spoken when it leads. Others shown | Process ground rules [1] |
@@ -93,8 +156,8 @@ all of them.
 
 Emotionally focused work shapes the wording more than any single line: EFT
 treats the pattern between two people as the problem, not either person [10].
-That is why the ending line says it is "about how this call has gone, not
-about who either of you is", and why no line labels a person.
+That is why no line labels a person: a call-out says the remark "was about
+Ben, not the problem".
 
 ### What this does not do
 
@@ -186,8 +249,9 @@ the end of the last thing anyone said, Diadi included. It stays quiet:
   again;
 - when it spoke into a pause too recently, or nobody answered (the table at
   the top); two seconds of talk count as an answer;
-- when Silence Detection is off in the call's setup. Setting up a call switches it on;
-  a call made through the API without it has it off.
+- unless both people picked "After a long silence" (calls set up before that
+  choice: when Silence Detection is off in the call's setup);
+- once two short prompts have been spoken in the last 30 minutes.
 
 "Interrupt Authority" doesn't affect it, because nobody is speaking.
 
@@ -272,24 +336,27 @@ a new one.
 
 In a real call (staging, never production while testing):
 
-1. Start a disagreement call with "Lead from the start". After the greeting it should set
-   the ground rules and ask the invited person what they want from the call;
-   after they answer and pause, it asks the other person, then hands over.
+1. Start a disagreement call where both tick "To open the call by asking each of
+   us a question". The greeting is short and asks the invited person what they
+   want from the call; after they answer and pause, it asks the other person,
+   then hands over. With the defaults it asks the invited person to start instead.
 2. Say something friendly and teasing ("you'd burn the salad"), quote someone
    ("my sister called us both idiots"), and swear at the situation. It should
    stay quiet.
 3. Call the other person a name. Within a second or two of finishing, it
-   should say what was done, that the other person deserves respect, and ask
-   you to try again.
+   should say it was about the person, not the problem, and ask what the
+   problem is. Talk over it: it stops.
 4. Do it again, a minute apart each time: ground rules, a reframe, a break,
-   then it ends the call about 20 seconds after saying so.
-5. Start another call with "Stay in the background". No opening round; step 3
-   still happens in the first minute.
+   then it leaves the call about 20 seconds after saying so.
+5. Start another call where either of you unticks "If it gets insulting". Step 3
+   gets no call-out; a mention of being afraid for your safety still stops it.
 6. Say "Diadi, we're ready" after a break: it welcomes you back. The other
    things to say are in [diadi-video-cards.md](diadi-video-cards.md).
-7. Talk about something for a minute, then both stop. After about 30 seconds it
-   should say one short thing about what you said. Start talking over it: it
-   should stop. Say "give me a second" and go quiet: it should wait.
+7. With "After a long silence" ticked by both: talk about something for a
+   minute, then both stop. After about 30 seconds it should say one short thing
+   about what you said. Start talking over it: it should stop. Say "give me a
+   second" and go quiet: it should wait. Without it ticked by both, it stays
+   quiet.
 
 ## Sources
 

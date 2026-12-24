@@ -344,8 +344,20 @@ def _coerce_float(value, default=None):
         return default
 
 
+# Cartesia's own normal speed. A Diadi call speaks at it: 1.2 sounded rushed
+# for someone keeping a hard conversation calm.
+DIADI_TTS_SPEED = 1.0
+# Every other bot keeps the speed it always had.
+DEFAULT_TTS_SPEED = 1.2
+
+
 def resolve_tts_speed(persona: dict | None) -> float:
-    """Resolve TTS speed with request data taking precedence over env defaults."""
+    """Resolve TTS speed with request data taking precedence over env defaults.
+
+    A Diadi call (persona with ``diadi_talk_id``) reads DIADI_TTS_SPEED from
+    the environment instead, and otherwise speaks at Cartesia's normal 1.0,
+    so a local CARTESIA_TTS_SPEED meant for other bots doesn't speed it up.
+    """
     persona = persona or {}
     speech_config = persona.get("speech") or persona.get("tts") or {}
     persona_speed = None
@@ -362,12 +374,14 @@ def resolve_tts_speed(persona: dict | None) -> float:
         or persona.get("speed")
     )
     speed = _coerce_float(persona_speed)
+    if speed is None and persona.get("diadi_talk_id"):
+        speed = _coerce_float(os.getenv("DIADI_TTS_SPEED"), DIADI_TTS_SPEED)
     if speed is None:
         speed = _coerce_float(
             os.getenv("CARTESIA_TTS_SPEED")
             or os.getenv("TTS_SPEED")
             or os.getenv("SPEECH_SPEED"),
-            1.2,
+            DEFAULT_TTS_SPEED,
         )
     return min(max(speed, 0.6), 1.5)
 
@@ -1622,6 +1636,7 @@ async def main(
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
             names=wake_phrases,
             state=diadi_state,
+            notice=str(persona_data.get("diadi_notice") or ""),
         )
         if talk_id
         else ([], [], [])

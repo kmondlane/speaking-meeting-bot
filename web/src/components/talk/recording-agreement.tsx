@@ -64,7 +64,7 @@ export function RecordingDeletion() {
   );
 }
 
-interface TickBoxProps {
+export interface TickBoxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -93,7 +93,8 @@ export function RememberCheckbox(props: TickBoxProps) {
   );
 }
 
-function TickBox({
+/** A tick box with a 44x44 tap target. */
+export function TickBox({
   checked,
   onChange,
   disabled,

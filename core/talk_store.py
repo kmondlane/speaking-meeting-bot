@@ -16,7 +16,7 @@ from fastapi import WebSocket
 from loguru import logger
 
 from app.diadi_models import Talk, TalkSummary
-from core import pause_prompt, referee
+from core import pause_prompt, referee, step_in
 from core.balance_tracker import BalanceTracker
 from core.intervention_engine import (
     Intervention,
@@ -443,6 +443,9 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
         # Hold the line until nobody is mid-sentence.
         "wait": True,
     }
+    if intervention.type == InterventionType.SAFETY:
+        # Heard to the end, even if someone talks over it.
+        message["keep"] = True
     if intervention.metadata.get("step") == referee.BREAK:
         # The bot waits longer through a silence it asked for.
         message["break"] = True
@@ -712,6 +715,8 @@ def start_intervention_engine(talk: Talk) -> None:
             "dialogue_equity": talk.facilitator.dialogue_equity,
             "activity": talk.facilitator.activity,
             "kind": talk.facilitator.kind,
+            # What both people let it step in for; None on older calls.
+            "step_in": step_in.agreed(talk),
         },
     )
     engine.set_participant_names(display_names(talk))

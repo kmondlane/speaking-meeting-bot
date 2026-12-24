@@ -162,6 +162,7 @@ class ControlMessageProcessor(FrameProcessor):
                     text,
                     wait=bool(data.get("wait")),
                     while_paused=bool(data.get("while_paused")),
+                    keep=bool(data.get("keep")),
                 )
         elif action == "speak_into_pause":
             # The bot finds the words itself (scripts/diadi_pause.py).
@@ -298,32 +299,46 @@ class TensionProcessor(FrameProcessor):
 
 
 class FacilitationGate(FrameProcessor):
-    """Keeps the facilitator quiet while the talk is paused.
+    """Keeps the facilitator quiet while the talk is paused, and lets anyone
+    talk over it.
 
     Sits between the LLM and TTS. While paused, the bot's words (LLM text and
     TTSSpeakFrame) are dropped, so pausing a talk stops the bot speaking;
     timing and system frames still pass, so the pipeline stays healthy. It
     is also where interventions the server asks the bot to speak come in.
+
+    Whatever it says (the greeting, a line from the server, an answer when
+    called on, a line into a pause) stops when someone talks over it for
+    longer than a cough, as a person would. The wake-phrase turn strategy
+    only lets someone who says "Diadi" interrupt, so this is what stops the
+    rest. A line the server marks ``keep`` (a safety concern, the recording
+    notice) is said to the end; if the greeting is cut before the recording
+    notice in it is heard, the notice is said again on its own.
     """
 
     # How long the room must be quiet before a held line is spoken, and how
     # long a line is held before it is dropped as out of date.
     QUIET_SECS = 0.4
     HOLD_SECS = 45.0
-    # How long someone talks over a line spoken into a pause before it stops.
-    # Long enough that a cough doesn't cut it off.
+    # How long someone talks over the facilitator before it stops. Long
+    # enough that a cough doesn't cut it off.
     YIELD_AFTER_SECS = 0.4
+    # A line sent to the voice counts as being said for this long, even before
+    # the voice reports it has started (or if it never does).
+    LINE_START_SECS = 10.0
 
     def __init__(
         self,
         state: FacilitationState,
         emitter: "EventEmitter | None" = None,
         on_said: Callable[[str], None] = lambda text: None,
+        notice: str = "",
     ):
         super().__init__()
         self._state = state
         self._emitter = emitter
         self._on_said = on_said
+        self._notice = (notice or "").strip()
         self._someone_speaking = False
         self._bot_speaking = False
         self._quiet_since = time.monotonic()
@@ -331,7 +346,11 @@ class FacilitationGate(FrameProcessor):
         # Counts every start of speech, by anyone, so a line written for a
         # pause can tell whether that pause is still going.
         self._speech_starts = 0
-        self._in_pause_line = False
+        # The line being said: when it went to the voice, its words, and
+        # whether it is said to the end whatever happens.
+        self._line_out_at: Optional[float] = None
+        self._line = ""
+        self._keep = False
         self._yielding: Optional[asyncio.Task] = None
         self._reply: List[str] = []
 
@@ -352,8 +371,13 @@ class FacilitationGate(FrameProcessor):
             if started and not self._bot_speaking:
                 self._speech_starts += 1
             self._bot_speaking = started
-            if not started:
-                self._in_pause_line = False
+            if started:
+                # Someone already talking when it starts is talking over it.
+                if self._someone_speaking:
+                    self._yield_soon()
+            else:
+                self._line_out_at = None
+                self._keep = False
             # Seen once per direction; the server only needs to know which.
             if direction == FrameDirection.UPSTREAM and self._emitter is not None:
                 await self._emitter.emit(
@@ -373,16 +397,26 @@ class FacilitationGate(FrameProcessor):
         await self.push_frame(frame, direction)
 
     def _note_own_words(self, frame) -> None:
-        """Pass on what the facilitator says, so a pause line can follow it."""
+        """Pass on what the facilitator says, so a pause line can follow it,
+        and note that a line is on its way to the voice."""
         if isinstance(frame, TTSSpeakFrame):
+            self._line_going_out(frame.text)
             self._on_said(frame.text)
         elif isinstance(frame, LLMFullResponseStartFrame):
+            self._line_going_out("")
             self._reply = []
         elif isinstance(frame, LLMTextFrame):
             self._reply.append(frame.text)
         elif isinstance(frame, LLMFullResponseEndFrame) and self._reply:
             self._on_said("".join(self._reply))
             self._reply = []
+
+    def _line_going_out(self, text: str, keep: bool = False) -> None:
+        self._line_out_at = time.monotonic()
+        self._line = text
+        self._keep = keep
+        if self._someone_speaking:
+            self._yield_soon()
 
     def is_quiet(self) -> bool:
         """Nobody is speaking and hasn't been for a moment."""
@@ -391,7 +425,13 @@ class FacilitationGate(FrameProcessor):
             and time.monotonic() - self._quiet_since >= self.QUIET_SECS
         )
 
-    async def say(self, text: str, wait: bool = False, while_paused: bool = False) -> None:
+    async def say(
+        self,
+        text: str,
+        wait: bool = False,
+        while_paused: bool = False,
+        keep: bool = False,
+    ) -> None:
         """Speak a line from the server (an intervention), unless paused.
 
         The line enters the pipeline here, after the LLM, so it is spoken as
@@ -399,6 +439,7 @@ class FacilitationGate(FrameProcessor):
         held until nobody is mid-sentence, so the facilitator never cuts in;
         a newer held line replaces an older one. ``while_paused`` is for an
         answer to something asked of it, which is spoken during a pause too.
+        With ``keep`` it is said to the end even if someone talks over it.
         """
         if self._state.paused and not while_paused:
             logger.info("[DIADI] Not speaking an intervention: facilitation is paused")
@@ -407,13 +448,15 @@ class FacilitationGate(FrameProcessor):
         # at the same moment gives way to it.
         self._speech_starts += 1
         if not wait or self.is_quiet():
-            await self._speak(text)
+            await self._speak(text, keep)
             return
         if self._held is not None and not self._held.done():
             self._held.cancel()
-        self._held = asyncio.create_task(self._say_when_quiet(text, while_paused))
+        self._held = asyncio.create_task(self._say_when_quiet(text, while_paused, keep))
 
-    async def _say_when_quiet(self, text: str, while_paused: bool = False) -> None:
+    async def _say_when_quiet(
+        self, text: str, while_paused: bool = False, keep: bool = False
+    ) -> None:
         started = time.monotonic()
         while not self.is_quiet():
             if time.monotonic() - started > self.HOLD_SECS:
@@ -421,11 +464,11 @@ class FacilitationGate(FrameProcessor):
                 return
             await asyncio.sleep(0.1)
         if while_paused or not self._state.paused:
-            await self._speak(text)
+            await self._speak(text, keep)
 
-    async def _speak(self, text: str) -> None:
-        self._in_pause_line = False
+    async def _speak(self, text: str, keep: bool = False) -> None:
         self._on_said(text)
+        self._line_going_out(text, keep)
         await self.push_frame(TTSSpeakFrame(text), FrameDirection.DOWNSTREAM)
 
     def speech_marker(self) -> int:
@@ -437,8 +480,8 @@ class FacilitationGate(FrameProcessor):
 
         ``since`` is the ``speech_marker`` from when the line was asked for.
         Unlike ``say`` it is never held for later: once someone has spoken, a
-        line about the silence is out of date. It also stops if someone talks
-        over it.
+        line about the silence is out of date. Like every line, it stops if
+        someone talks over it.
         """
         if (
             self._state.paused
@@ -449,21 +492,37 @@ class FacilitationGate(FrameProcessor):
             logger.info("[DIADI] Not speaking into the pause: it is over")
             return False
         await self._speak(text)
-        self._in_pause_line = True
-        if self._someone_speaking:
-            self._yield_soon()
         return True
 
+    def _saying_something(self) -> bool:
+        if self._keep:
+            return False
+        if self._bot_speaking:
+            return True
+        return (
+            self._line_out_at is not None
+            and time.monotonic() - self._line_out_at < self.LINE_START_SECS
+        )
+
     def _yield_soon(self) -> None:
-        if self._in_pause_line and (self._yielding is None or self._yielding.done()):
+        if self._saying_something() and (
+            self._yielding is None or self._yielding.done()
+        ):
             self._yielding = asyncio.create_task(self._yield_to_speaker())
 
     async def _yield_to_speaker(self) -> None:
         await asyncio.sleep(self.YIELD_AFTER_SECS)
-        if self._in_pause_line and self._someone_speaking:
-            self._in_pause_line = False
-            logger.info("[DIADI] Someone started talking: stopping the pause line")
-            await self.broadcast_interruption()
+        if not (self._saying_something() and self._someone_speaking):
+            return
+        cut = self._line
+        self._line_out_at = None
+        self._line = ""
+        logger.info("[DIADI] Someone started talking: the facilitator stops")
+        await self.broadcast_interruption()
+        if self._notice and self._notice in cut:
+            # The greeting was cut, and with it the recording notice: that
+            # one is said again, on its own and to the end, once it's quiet.
+            await self.say(self._notice, wait=True, while_paused=True, keep=True)
 
     async def cleanup(self):
         for task in (self._held, self._yielding):
@@ -481,6 +540,7 @@ def build_diadi_processors(
     speaker_of=None,
     names=(),
     state: Optional[FacilitationState] = None,
+    notice: str = "",
 ):
     """Processors for a Diadi bot: (before STT, after STT, before TTS).
 
@@ -493,6 +553,8 @@ def build_diadi_processors(
     ``speaker_of`` gives the meeting's name for whoever just spoke, if known.
     ``names`` are what the facilitator answers to, for requests said to it
     (scripts/diadi_commands.py). ``state`` lets the caller see a break.
+    ``notice`` is the recording notice in the greeting, said again if the
+    greeting is talked over.
     """
     from scripts.diadi_commands import CommandProcessor
     from scripts.diadi_conduct import ConductProcessor
@@ -502,7 +564,9 @@ def build_diadi_processors(
     emitter = EventEmitter(output_transport, talk_id)
     state = state or FacilitationState()
     voices = VoiceNames()
-    gate = FacilitationGate(state, emitter, on_said=lambda text: pause.writer.said(text))
+    gate = FacilitationGate(
+        state, emitter, on_said=lambda text: pause.writer.said(text), notice=notice
+    )
     pause = PauseProcessor(
         emitter,
         gate,

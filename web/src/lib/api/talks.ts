@@ -13,6 +13,7 @@ import type {
   PauseResumeResponse,
   RecordingChoice,
   RecordingDeletions,
+  StepInChoice,
   StartTalkRequest,
   StartTalkResponse,
   Talk,
@@ -61,6 +62,19 @@ export function agreeToRecording(
 /** The creator changes what a call keeps, before it starts. */
 export function changeRecording(talkId: string, choice: RecordingChoice): Promise<Talk> {
   return apiRequest<Talk>(talkPath(talkId, "/recording"), { method: "PUT", body: choice });
+}
+
+/** Your own answer to when Diadi may step in, before the call starts. The
+ * partner passes their invite token. */
+export function changeStepIn(
+  talkId: string,
+  choices: StepInChoice[],
+  inviteToken?: string,
+): Promise<Talk> {
+  return apiRequest<Talk>(talkPath(talkId, "/step-in"), {
+    method: "PUT",
+    body: { choices, invite_token: inviteToken },
+  });
 }
 
 /** Whether this Diadi offers a choice of what a call keeps. */

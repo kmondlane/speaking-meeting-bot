@@ -14,6 +14,7 @@ import {
 import { parseError } from "@/lib/api";
 import { givenName } from "@/lib/names";
 import { ConsentForm } from "@/components/talk/consent-form";
+import { StepInCard } from "@/components/talk/step-in-choice";
 import { RecordingAgreement } from "@/components/talk/recording-agreement";
 import { AfterTalk, HealthBadge, HealthReasons, WhatsAppChat } from "@/components/partners";
 import { getHealthByInviteToken } from "@/lib/api/partners";
@@ -28,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { KeepOnAccount } from "@/components/account";
 import { TalkPrep } from "@/components/prep/talk-prep";
 import Link from "next/link";
-import type { Talk, ConsentRequest } from "@/lib/api/types";
+import type { Talk, ConsentRequest, StepInChoice } from "@/lib/api/types";
 
 /**
  * InvitePage - Partner invitation landing page.
@@ -123,7 +124,11 @@ export default function InvitePage() {
   };
 
   // Handle accept
-  const handleAccept = async (inviteeName: string, remember: boolean) => {
+  const handleAccept = async (
+    inviteeName: string,
+    remember: boolean,
+    stepIn?: StepInChoice[],
+  ) => {
     if (!talk) return;
 
     consentMutation.mutate({
@@ -136,6 +141,7 @@ export default function InvitePage() {
         recording_agreed: true,
         agreed_to: talk.recording_terms?.key,
         remember,
+        step_in: stepIn,
       },
     });
   };
@@ -322,6 +328,16 @@ export default function InvitePage() {
               terms={talk.recording_terms}
             />
           )}
+          {/* Before the call: what you both picked, and your own answer to change. */}
+          {talk.step_in_view && (talk.status === "pending_consent" || talk.status === "ready") && (
+            <StepInCard
+              talkId={talk.id}
+              view={talk.step_in_view}
+              inviteToken={token}
+              partnerName={getCreatorName()}
+              onChanged={() => refetch()}
+            />
+          )}
           {/* Nothing to fill in while the call runs. */}
           {running ? (
             <SafetyFold />
@@ -381,6 +397,7 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            asksStepIn={!!talk.step_in_view}
             terms={talk.recording_terms}
             failure={failure}
             kind={talk.facilitator?.kind}
@@ -425,6 +442,7 @@ export default function InvitePage() {
             durationMinutes={talk.duration_minutes}
             meetingUrl={talk.meeting_url}
             activity={talk.facilitator?.activity}
+            asksStepIn={!!talk.step_in_view}
             terms={talk.recording_terms}
             failure={failure}
             kind={talk.facilitator?.kind}

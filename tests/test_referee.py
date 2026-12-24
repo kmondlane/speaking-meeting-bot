@@ -101,17 +101,18 @@ class VerdictTest(unittest.TestCase):
 class LineTest(unittest.TestCase):
     def test_the_call_out_names_the_behaviour_protects_and_asks_again(self):
         line = referee.line_for(referee.CALL_OUT, referee.INSULT, "Ana", "Ben")
-        self.assertIn("Ana, that was name-calling", line)
-        self.assertIn("Ben deserves respect", line)
-        self.assertTrue(line.endswith("?"))
+        self.assertEqual(
+            line, "Ana, hang on. That was about Ben, not the problem. What's the problem?"
+        )
         # About what was done, never what the person is.
         for word in ("you are", "you're a", "rude", "abusive", "toxic"):
             self.assertNotIn(word, line.lower())
 
     def test_it_works_without_names(self):
         line = referee.line_for(referee.CALL_OUT, referee.CONTEMPT)
-        self.assertIn("That came across as a put-down", line)
-        self.assertIn("The person you're talking to deserves respect", line)
+        self.assertEqual(
+            line, "Hang on. That was about the person, not the problem. What's the problem?"
+        )
 
     def test_the_steps_go_up_and_stop_at_ending_the_call(self):
         self.assertEqual(
@@ -147,8 +148,7 @@ class ConductTest(unittest.TestCase):
             self.assertEqual(found.type, InterventionType.CONDUCT)
             self.assertEqual(found.modality, InterventionModality.VOICE)
             self.assertEqual(found.metadata["step"], "call_out")
-            self.assertIn("Ana, that was name-calling", found.message)
-            self.assertIn("Ben deserves respect", found.message)
+            self.assertIn("Ana, hang on. That was about Ben", found.message)
 
     def test_both_people_go_up_the_same_steps(self):
         made = engine()
@@ -244,11 +244,11 @@ class ActivityTest(unittest.TestCase):
         self.assertIsNone(self.tick(made, 12, speaking=True))
         second = self.tick(made, 4)
         self.assertEqual(second.type, InterventionType.OPENING)
-        self.assertIn("Ana, how about you", second.message)
+        self.assertIn("Ana, same question to you.", second.message)
         self.assertIsNone(self.tick(made, 3, bot=True))
         self.assertIsNone(self.tick(made, 9, speaking=True))
         close = self.tick(made, 4)
-        self.assertIn("Thank you both", close.message)
+        self.assertIn("Over to you both", close.message)
         self.assertIsNone(self.tick(made, 30))
 
     def test_it_never_asks_the_next_question_while_someone_is_speaking(self):
@@ -283,17 +283,18 @@ class ActivityTest(unittest.TestCase):
         made.on_conduct(referee.INSULT, "a")
         self.assertIsNone(self.tick(made, 60))
 
-    def test_the_greeting_carries_the_ground_rules_only_when_it_leads(self):
+    def test_the_greeting_has_no_ground_rules_whether_or_not_it_leads(self):
         from app.services.talk_service import opening_message
 
+        # Ground rules come only if someone is hostile (tests/test_step_in.py).
         lead = opening_message("Hello.", "lead", ["Ben", "Ana"])
-        self.assertIn("ground rules", lead)
-        self.assertIn("no name-calling or put-downs", lead)
-        self.assertIn("Ben, to start us off", lead)
-        self.assertIn("say Diadi", lead)
+        self.assertNotIn("ground rules", lead)
+        self.assertNotIn("put-downs", lead)
+        self.assertIn("Ben, what do you most want", lead)
+        self.assertIn("Say my name", lead)
         background = opening_message("Hello.", "background", ["Ben", "Ana"])
         self.assertNotIn("ground rules", background)
-        self.assertIn("say Diadi", background)
+        self.assertIn("Say my name", background)
         # Anonymous talks have no names to ask by.
         self.assertIn("Who'd like to start", opening_message("Hello.", "lead", []))
 
@@ -305,23 +306,19 @@ class ActivityTest(unittest.TestCase):
 
         self.assertEqual(said("disagreement"), opening_message("Hello.", "lead", ["Ben", "Ana"]))
         decide = said("decide")
-        self.assertIn("one of you speaks at a time", decide)
-        self.assertIn("ask for a break", decide)
-        self.assertIn("The goal for this call is: Where we spend Christmas.", decide)
-        self.assertIn("Ben, to start us off: what are you deciding", decide)
+        self.assertIn("Ben, what are you deciding", decide)
         for absent in ("ground rules", "name-calling", "put-downs"):
             self.assertNotIn(absent, decide)
-        self.assertNotIn("The goal", said("decide", goal=referee.DEFAULT_GOAL))
         catch_up = said("catch_up")
         self.assertEqual(
             catch_up,
-            "Hello. If you'd like me to join in, just say Diadi. "
-            "Ben, to start us off: what's been on your mind lately?",
+            "Hi, I'm Diadi, an AI. Say my name if you want me. Hello. "
+            "Ben, what's been on your mind lately?",
         )
         for kind in ("catch_up", "decide", "disagreement"):
             self.assertEqual(said(kind, "background"), said("disagreement", "background"))
 
-    def test_the_opening_rounds_second_question_suits_the_kind(self):
+    def test_the_opening_rounds_second_question_is_short_and_its_card_suits_the_kind(self):
         for kind, asked, card in (
             ("catch_up", "what's been on your mind", "opening_catch_up"),
             ("decide", "what are you deciding", "opening_decide"),
@@ -334,7 +331,7 @@ class ActivityTest(unittest.TestCase):
             made.bot_has_greeted = True
             self.tick(made, 1)
             second = self.tick(made, 60)
-            self.assertIn(f"Ana, how about you: {asked}", second.message)
+            self.assertEqual("Ana, same question to you.", second.message)
             self.assertEqual(stage.card_for(second.to_dict()).kind, card)
 
     def test_hostile_remarks_are_handled_the_same_in_every_kind(self):
@@ -347,6 +344,7 @@ class ActivityTest(unittest.TestCase):
         line = referee.line_for(referee.GROUND_RULES, referee.INSULT)
         self.assertIn(referee.GROUND_RULES_SPOKEN, line)
         self.assertNotIn("The ground rules", line)
+        self.assertNotIn("name-calling", line)
 
     def test_leading_it_speaks_the_balance_prompt_and_not_twice_in_a_row(self):
         made = engine("lead", started_secs_ago=400)
@@ -701,14 +699,13 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             said = notify.await_args.args[1]
             self.assertEqual(said["action"], "speak")
             self.assertTrue(said["wait"])
-            self.assertIn("Ana, that was name-calling", said["text"])
-            self.assertIn("Ben deserves respect", said["text"])
+            self.assertIn("Ana, hang on. That was about Ben", said["text"])
             self.assertEqual(shown.await_args.args[1], "intervention")
 
             for _ in range(4):
                 later(made, 60)
                 await talk_store.record_conduct("talk-1", "insult", "Ana L.")
-            self.assertIn("end this call", notify.await_args.args[1]["text"])
+            self.assertIn("I'm leaving", notify.await_args.args[1]["text"])
             await asyncio.sleep(0.1)
             ended.assert_awaited_once()
 
@@ -735,7 +732,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             await talk_store.record_conduct("talk-1", "contempt", "iPhone")
         text = notify.await_args.args[1]["text"]
         self.assertTrue(
-            text.startswith("Let me pause us there. That came across"), text
+            text.startswith("Hang on. That was about the person"), text
         )
 
 

@@ -21,6 +21,7 @@ import { CallLinks } from '@/components/talk/call-links';
 import { WaitingRoom, type ReadinessItem } from '@/components/talk/waiting-room';
 import { RecordingAgreement } from '@/components/talk/recording-agreement';
 import { RecordingChoiceCard } from '@/components/talk/recording-choice';
+import { StepInCard } from '@/components/talk/step-in-choice';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -205,10 +206,13 @@ function PreTalkView({
   onAgreed,
   recording,
   terms,
+  stepIn,
 }: {
   talk: Talk;
   recording?: ApiTalk['recording'];
   terms?: ApiTalk['recording_terms'];
+  /** When Diadi may step in; none on calls set up before both were asked. */
+  stepIn?: ApiTalk['step_in_view'];
   onStartTalk: () => void;
   onAgreed: () => void;
   isStarting: boolean;
@@ -283,6 +287,14 @@ function PreTalkView({
           <RecordingChoiceCard
             talkId={talk.id}
             value={recording}
+            partnerName={partner.name}
+            onChanged={onAgreed}
+          />
+        )}
+        {stepIn && (
+          <StepInCard
+            talkId={talk.id}
+            view={stepIn}
             partnerName={partner.name}
             onChanged={onAgreed}
           />
@@ -685,9 +697,9 @@ export default function TalkDetailPage() {
 
   // Render based on talk status
   const statusViews: Record<TalkStatus, JSX.Element> = {
-    draft: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
-    pending_consent: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
-    ready: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    draft: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} stepIn={apiTalk?.step_in_view} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    pending_consent: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} stepIn={apiTalk?.step_in_view} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
+    ready: <PreTalkView talk={talk} recording={apiTalk?.recording} terms={apiTalk?.recording_terms} stepIn={apiTalk?.step_in_view} onStartTalk={handleStartTalk} isStarting={isStarting} startError={startError} onAgreed={() => refetch()} />,
     in_progress: <TalkDetailSkeleton />, // Will redirect via useEffect
     paused: <TalkDetailSkeleton />, // Will redirect via useEffect
     ended: (

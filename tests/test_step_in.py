@@ -1,0 +1,617 @@
+"""Diadi on a call earns the right to speak.
+
+Each person picks when Diadi may step in without being asked, and it uses only
+what both picked: quiet by default, short lines, safety always on. Calls set
+up before the choice keep working as they did. The names are made up.
+"""
+
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+import core.recording_notice as notice
+from app.diadi_models import RecordingChoice
+from app.services.talk_service import GREETING, opening_message
+from core import recording_choice, referee, step_in
+from core.intervention_engine import (
+    InterventionEngine,
+    InterventionModality,
+    InterventionType,
+)
+
+ZOOM = "https://zoom.us/j/123456789"
+TALK = {
+    "goal": "Where we spend the holidays",
+    "relationship_context": "Siblings",
+    "partner_name": "Ben",
+    "creator_name": "Ana",
+    "platform": "zoom",
+    "meeting_url": ZOOM,
+}
+CHOSEN = recording_choice.key(RecordingChoice())
+# The shorter recording line in the design, not yet checked against the legal
+# read: used here only to show the rest of the opening is the design's.
+DESIGN_NOTICE = "This call is being transcribed, so say now if that's a problem."
+
+
+def words(text: str) -> int:
+    return len(text.split())
+
+
+def people(creator=None, invitee=None, *, invited=True):
+    """A talk's two people with their answers (None: not answered)."""
+    found = [SimpleNamespace(role="creator", step_in=creator)]
+    if invited:
+        found.append(SimpleNamespace(role="invitee", step_in=invitee))
+    return SimpleNamespace(participants=found)
+
+
+# --- what both picked ---
+
+
+def test_only_what_both_picked_counts():
+    talk = people(["insults", "time", "silence"], ["insults", "silence", "lead"])
+    assert step_in.agreed(talk) == {"insults", "silence"}
+
+
+def test_someone_who_has_not_answered_counts_as_the_defaults():
+    talk = people(["insults", "time", "silence", "lead"], None)
+    assert step_in.agreed(talk) == set(step_in.DEFAULTS)
+    # Before anyone accepts, one person alone can't turn on more.
+    alone = people(["silence", "balance", "insults"], invited=False)
+    assert step_in.agreed(alone) == {"insults"}
+
+
+def test_a_call_set_up_before_the_choice_has_none():
+    assert step_in.agreed(people(None, None)) is None
+    assert not step_in.chosen(people(None, None))
+
+
+def test_unknown_choices_are_dropped_and_the_order_is_fixed():
+    assert step_in.clean(["lead", "nonsense", "INSULTS", "lead"]) == ["insults", "lead"]
+    assert step_in.clean(None) is None
+    assert step_in.clean([]) == []
+
+
+def test_quiet_unless_called_on_is_a_choice():
+    assert step_in.agreed(people([], ["insults"])) == set()
+
+
+# --- the opening ---
+
+
+def test_the_disagreement_opening_is_the_designs_45_words():
+    said = opening_message(
+        DESIGN_NOTICE, "lead", ["Ana", "Ben"], kind="disagreement", step_in={"insults"}
+    )
+    assert said == (
+        "Hi, I'm Diadi, an AI. You've both said I can step in if it gets insulting. "
+        "Otherwise I'll stay quiet. Say my name if you want me. This call is being "
+        "transcribed, so say now if that's a problem. Ana, do you want to start?"
+    )
+    assert words(said) == 45
+
+
+def test_the_opening_with_the_recording_notice_in_use_is_short():
+    notice_now = recording_choice.notice(RecordingChoice())
+    said = opening_message(
+        notice_now, "lead", ["Ana", "Ben"], step_in=set(step_in.DEFAULTS)
+    )
+    assert said.startswith(GREETING)
+    assert notice_now in said
+    assert "ground rules" not in said and "Take your time" not in said
+    # About 106 words before; the notice alone is 23 of these.
+    assert words(said) <= 70
+
+
+def test_it_opens_with_a_question_only_if_both_let_it_lead():
+    leads = opening_message(
+        DESIGN_NOTICE, "background", ["Ana", "Ben"], step_in={"lead"}
+    )
+    assert leads.endswith("Ana, what do you most want from this call?")
+    assert "stay quiet" not in leads
+    quiet = opening_message(DESIGN_NOTICE, "lead", ["Ana", "Ben"], step_in=set())
+    assert quiet.endswith("Ana, do you want to start?")
+    nameless = opening_message(DESIGN_NOTICE, "lead", [], step_in=set())
+    assert nameless.endswith("Who'd like to start?")
+
+
+def test_the_agreement_lists_what_both_picked_in_one_sentence():
+    said = step_in.agreement_sentence({"time", "insults", "silence"})
+    assert said == (
+        "You've both said I can step in if it gets insulting, when five minutes are "
+        "left and after a long silence. Otherwise I'll stay quiet."
+    )
+
+
+def test_an_older_call_opens_short_too_and_as_it_was_set_up():
+    lead = opening_message(DESIGN_NOTICE, "lead", ["Ana", "Ben"])
+    assert lead.startswith(GREETING) and "ground rules" not in lead
+    assert lead.endswith("Ana, what do you most want from this call?")
+    background = opening_message(DESIGN_NOTICE, "background", ["Ana", "Ben"])
+    assert "I'll stay quiet unless you need me." in background
+    assert "?" not in background.replace("that's a problem.", "")
+
+
+# --- short lines ---
+
+
+def test_every_line_it_says_is_short():
+    lines = [
+        referee.line_for(step, kind, "Ana", "Ben")
+        for step in referee.STEPS
+        for kind in referee.HOSTILE
+    ]
+    lines += list(referee.opening_lines("Ana", "Ben").values())
+    from core.intervention_engine import InterventionTemplates as T
+
+    lines += [
+        T.BALANCE_VOICE.format(name="Ben"),
+        T.BALANCE_VOICE_GENTLE.format(name="Ben"),
+        T.TIME_5_MIN_TOPIC,
+        T.GOAL_DRIFT_VOICE,
+        T.ESCALATION_PAUSE,
+    ]
+    for line in lines:
+        assert words(line) <= 26, line
+
+
+def test_the_call_out_is_the_designs():
+    said = referee.line_for(referee.CALL_OUT, referee.INSULT, "Ana", "Ben")
+    assert (
+        said == "Ana, hang on. That was about Ben, not the problem. What's the problem?"
+    )
+
+
+def test_the_last_step_says_diadi_leaves_and_the_call_goes_on():
+    said = referee.line_for(referee.END, referee.INSULT, "Ana", "Ben")
+    assert said == "I'm not helping any more, so I'm leaving. The call is still yours."
+
+
+def test_no_line_says_a_helpline():
+    for text in (referee.SAFETY_LINE, referee.SAFETY_LINE_SHORT, referee.SAFETY_NOTE):
+        assert "helpline" not in text.lower() and "hotline" not in text.lower()
+        assert not any(ch.isdigit() for ch in text)
+
+
+# --- the engine uses only what both picked ---
+
+
+def engine(picked=step_in.DEFAULTS, **config):
+    made = InterventionEngine(
+        "talk-1",
+        datetime.utcnow() - timedelta(minutes=10),
+        30,
+        {"step_in": set(picked), "silence_detection": True, **config},
+    )
+    made.set_participant_names({"a": "Ana", "b": "Ben"})
+    made.bot_has_greeted = True
+    return made
+
+
+SEVERE = {
+    "quiet_speaker": "b",
+    "participantA": {"name": "Ana", "percentage": 85},
+    "participantB": {"name": "Ben", "percentage": 15},
+}
+
+
+def test_by_default_it_stays_quiet_through_a_lopsided_tense_drifting_call():
+    made = engine()
+    assert not made.leads and made.opening_state == "done"
+    for _ in range(3):
+        found = made.evaluate(
+            "severe_imbalance", SEVERE, timedelta(seconds=40), 0.95, False, "x"
+        )
+        assert found is None
+        made.last_intervention = None
+    # Tension isn't a choice: nothing, not even a card.
+    made.tension_start = datetime.utcnow() - timedelta(minutes=1)
+    assert made.evaluate("balanced", None, None, 0.95) is None
+
+
+def test_a_long_silence_gets_a_line_only_if_both_picked_it():
+    quiet_at = datetime.utcnow() - timedelta(minutes=2)
+    made = engine(step_in.DEFAULTS)
+    made.someone_has_spoken = True
+    assert not made.pause_tick(1, False, False, quiet_at)
+    both = engine({*step_in.DEFAULTS, "silence"}, silence_detection=False)
+    both.someone_has_spoken = True
+    assert both.pause_tick(1, False, False, quiet_at)
+
+
+def test_five_minutes_left_is_one_spoken_line_by_default():
+    made = engine()
+    made.talk_start = datetime.utcnow() - timedelta(minutes=26)
+    found = made.evaluate("balanced", None, None, 0.0, True, "x")
+    assert found.type == InterventionType.TIME_WARNING
+    assert found.modality == InterventionModality.VOICE
+    assert found.message == "Five minutes left. What do you want settled before you go?"
+    unticked = engine({"insults"})
+    unticked.talk_start = made.talk_start
+    assert unticked.evaluate("balanced", None, None, 0.0, True, "x") is None
+
+
+def test_an_insult_is_called_out_only_if_both_picked_that():
+    assert engine().on_conduct(referee.INSULT, "a").type == InterventionType.CONDUCT
+    assert engine(set()).on_conduct(referee.INSULT, "a") is None
+
+
+def test_safety_is_always_on():
+    found = engine(set()).on_conduct(referee.SAFETY, "a")
+    assert found.type == InterventionType.SAFETY
+    assert found.modality == InterventionModality.VOICE
+
+
+def test_at_most_two_short_prompts_in_thirty_minutes():
+    made = engine({"insults", "balance", "drift", "time"})
+    spoken = []
+    for _ in range(4):
+        made.last_intervention = None
+        made.last_intervention_by_type.clear()
+        made.last_voice_prompt = None
+        found = made.evaluate("severe_imbalance", SEVERE, None, 0.0, True, "x")
+        spoken.append(found.modality)
+    assert spoken.count(InterventionModality.VOICE) == 2
+    assert spoken[2:] == [InterventionModality.VISUAL] * 2
+    # A hostile remark isn't one of them.
+    assert made.on_conduct(referee.INSULT, "a").modality == InterventionModality.VOICE
+
+
+def test_it_leads_only_if_both_picked_that():
+    assert engine({"lead"}).leads
+    assert not engine({"insults"}).leads
+
+
+def test_an_older_call_works_as_it_was_set_up():
+    made = InterventionEngine(
+        "t", datetime.utcnow() - timedelta(minutes=10), 30, {"activity": "lead"}
+    )
+    assert made.step_in is None and made.leads
+    found = made.evaluate("severe_imbalance", SEVERE)
+    assert found.modality == InterventionModality.VOICE
+
+
+# --- the voice ---
+
+
+def test_a_diadi_call_speaks_at_cartesias_normal_speed():
+    # The bot's module can't share a process with the API's (test_tts_config.py).
+    from tests.test_tts_config import run_snippet
+
+    speeds = (
+        "print(m.resolve_tts_speed({'diadi_talk_id': 't-1'}), m.resolve_tts_speed({}))"
+    )
+    assert run_snippet(speeds) == "1.0 1.2"
+    # A speed set for other bots doesn't speed Diadi up; its own setting does.
+    assert run_snippet(speeds, CARTESIA_TTS_SPEED="1.3") == "1.0 1.3"
+    assert run_snippet(speeds, DIADI_TTS_SPEED="0.9") == "0.9 1.2"
+
+
+def test_a_diadi_call_is_never_told_to_speak_fast_or_hide_that_it_is_an_ai():
+    from utils.system_prompt import build_system_prompt
+
+    persona = {
+        "prompt": "Be calm.",
+        "additional_content": "# notes.md\nBoth like walks.",
+        "diadi_talk_id": "t-1",
+        "diadi_guide": referee.guide_for(referee.DISAGREEMENT),
+    }
+    prompt = build_system_prompt(persona, "neutral_mediator")
+    assert "Both like walks." in prompt
+    assert "SPEAK FAST" not in prompt and "TOO POLITE" not in prompt
+    assert "do not say you are an AI" not in prompt
+    assert "say so plainly if asked" in prompt
+    other = build_system_prompt({**persona, "diadi_talk_id": None}, "x")
+    assert "SPEAK FAST" in other and "do not say you are an AI" in other
+
+
+# --- both people choose, through the API ---
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def diadi_db(tmp_path, monkeypatch):
+    from core import database
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    monkeypatch.setenv("MEETING_BAAS_API_KEY", "test-api-key")
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "diadi-test.db"))
+    await database.init_db()
+    yield
+    from core.connection import MEETING_DETAILS
+    from core.process import PIPECAT_PROCESSES
+    from core.talk_store import TALK_STORE, stop_talk_timer
+
+    for talk_id in list(TALK_STORE):
+        stop_talk_timer(talk_id)
+        notice.forget(talk_id)
+    TALK_STORE.clear()
+    MEETING_DETAILS.clear()
+    PIPECAT_PROCESSES.clear()
+    await database.close_db()
+
+
+@pytest.fixture
+def app():
+    with patch("config.validation.run_startup_validation"):
+        from app.main import create_app
+
+        return create_app()
+
+
+@pytest.fixture
+def create_bot():
+    with (
+        patch("app.routes._poll_bot_admission", new=AsyncMock()),
+        patch("app.routes.start_pipecat_process", return_value=MagicMock()),
+        patch("app.routes.create_meeting_bot", return_value="bot-1") as made,
+    ):
+        yield made
+
+
+def _browser(app) -> AsyncClient:
+    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+
+
+async def _accept(browser, talk, **answer):
+    return await browser.post(
+        f"/talks/{talk['id']}/consent",
+        json={
+            "invite_token": talk["invite_token"],
+            "invitee_name": "Ben",
+            "consented": True,
+            "recording_agreed": True,
+            "agreed_to": CHOSEN,
+            **answer,
+        },
+    )
+
+
+def _said() -> str:
+    from core.connection import MEETING_DETAILS
+
+    return list(MEETING_DETAILS.values())[-1][5]["entry_message"]
+
+
+@pytest.mark.asyncio
+async def test_each_answers_for_themselves_and_sees_only_what_both_picked(app):
+    async with _browser(app) as ana, _browser(app) as ben:
+        made = await ana.post(
+            "/talks", json={**TALK, "step_in": ["insults", "time", "silence"]}
+        )
+        talk = made.json()
+        mine = (await ana.get(f"/talks/{talk['id']}")).json()["step_in_view"]
+        assert mine == {
+            "mine": ["insults", "time", "silence"],
+            "agreed": ["insults", "time"],
+            "both_answered": False,
+        }
+        accepted = await _accept(ben, talk, step_in=["silence", "lead"])
+        assert accepted.status_code == 200
+        # Neither answer goes to the other person, here or anywhere.
+        assert all(p["step_in"] is None for p in accepted.json()["participants"])
+        theirs = (await ben.get(f"/talks/invite/{talk['invite_token']}")).json()
+        assert theirs["step_in_view"] == {
+            "mine": ["silence", "lead"],
+            "agreed": ["silence"],
+            "both_answered": True,
+        }
+        assert all(p["step_in"] is None for p in theirs["participants"])
+        shown = (await ana.get(f"/talks/{talk['id']}")).json()
+        assert shown["step_in_view"]["agreed"] == ["silence"]
+
+
+@pytest.mark.asyncio
+async def test_each_can_change_their_answer_until_the_call_starts(app, create_bot):
+    async with _browser(app) as ana, _browser(app) as ben:
+        talk = (await ana.post("/talks", json=TALK)).json()
+        # Not in the call yet.
+        early = await ben.put(
+            f"/talks/{talk['id']}/step-in",
+            json={"choices": ["lead"], "invite_token": talk["invite_token"]},
+        )
+        assert early.status_code == 400
+        await _accept(ben, talk, step_in=["insults", "time", "lead"])
+        changed = await ben.put(
+            f"/talks/{talk['id']}/step-in",
+            json={"choices": ["insults", "lead"], "invite_token": talk["invite_token"]},
+        )
+        assert changed.status_code == 200
+        assert changed.json()["step_in_view"]["mine"] == ["insults", "lead"]
+        wrong = await ben.put(
+            f"/talks/{talk['id']}/step-in",
+            json={"choices": [], "invite_token": "not-the-token"},
+        )
+        assert wrong.status_code == 403
+        ana_now = await ana.put(
+            f"/talks/{talk['id']}/step-in", json={"choices": ["insults", "lead"]}
+        )
+        assert ana_now.json()["step_in_view"]["agreed"] == ["insults", "lead"]
+        await ana.post(
+            f"/talks/{talk['id']}/recording-agreement",
+            json={"agreed": True, "agreed_to": CHOSEN},
+        )
+        started = await ana.post(
+            f"/talks/{talk['id']}/start", json={"meeting_url": ZOOM}
+        )
+        assert started.status_code == 200, started.text
+        late = await ana.put(f"/talks/{talk['id']}/step-in", json={"choices": []})
+        assert late.status_code == 400
+    said = _said()
+    assert said.startswith(GREETING)
+    assert "You've both said I can step in if it gets insulting." in said
+    assert said.endswith("Ben, what do you most want from this call?")
+    assert "ground rules" not in said
+
+
+@pytest.mark.asyncio
+async def test_a_new_call_is_quiet_by_default_even_in_a_disagreement(app, create_bot):
+    async with _browser(app) as ana, _browser(app) as ben:
+        talk = (
+            await ana.post(
+                "/talks",
+                json={
+                    **TALK,
+                    "facilitator": {"kind": "disagreement", "activity": "lead"},
+                },
+            )
+        ).json()
+        await _accept(ben, talk, step_in=list(step_in.DEFAULTS))
+        await ana.post(
+            f"/talks/{talk['id']}/recording-agreement",
+            json={"agreed": True, "agreed_to": CHOSEN},
+        )
+        assert (
+            await ana.post(f"/talks/{talk['id']}/start", json={"meeting_url": ZOOM})
+        ).status_code == 200
+    from core.talk_store import TALK_INTERVENTION_ENGINES
+
+    made = TALK_INTERVENTION_ENGINES[talk["id"]]
+    assert made.step_in == set(step_in.DEFAULTS)
+    assert not made.leads and not made.allows(step_in.SILENCE)
+    said = _said()
+    assert said.endswith("Ben, do you want to start?")
+    assert words(said) <= 70
+    # The bot gets the notice, to say again if the greeting is talked over.
+    from core.connection import MEETING_DETAILS
+
+    persona = list(MEETING_DETAILS.values())[-1][5]
+    assert persona["diadi_notice"] == recording_choice.notice(RecordingChoice())
+    assert persona["diadi_notice"] in said
+
+
+# --- talking over Diadi stops it, whatever it is saying ---
+
+
+class _Gate:
+    """A FacilitationGate with its outputs caught, and short waits."""
+
+    def __init__(self, notice_text=""):
+        from scripts.diadi_pipeline import FacilitationGate, FacilitationState
+
+        self.gate = FacilitationGate(
+            FacilitationState(), SimpleNamespace(emit=AsyncMock()), notice=notice_text
+        )
+        self.gate.YIELD_AFTER_SECS = 0.05
+        self.gate.QUIET_SECS = 0.05
+        self.gate.push_frame = AsyncMock()
+        self.gate.broadcast_interruption = AsyncMock()
+
+    async def frame(self, frame):
+        from pipecat.processors.frame_processor import FrameDirection
+
+        await self.gate.process_frame(frame, FrameDirection.DOWNSTREAM)
+
+    async def talk(self, seconds):
+        import asyncio
+
+        from pipecat.frames.frames import (
+            VADUserStartedSpeakingFrame,
+            VADUserStoppedSpeakingFrame,
+        )
+
+        await self.frame(VADUserStartedSpeakingFrame())
+        await asyncio.sleep(seconds)
+        await self.frame(VADUserStoppedSpeakingFrame())
+        await asyncio.sleep(0.15)
+
+    @property
+    def stops(self):
+        return self.gate.broadcast_interruption.await_count
+
+    def spoken(self):
+        from pipecat.frames.frames import TTSSpeakFrame
+
+        return [
+            call.args[0].text
+            for call in self.gate.push_frame.await_args_list
+            if isinstance(call.args[0], TTSSpeakFrame)
+        ]
+
+
+@pytest.mark.asyncio
+async def test_a_line_from_the_server_stops_for_a_speaker_not_a_cough():
+    caught = _Gate()
+    await caught.gate.say("Five minutes left. What do you want settled before you go?")
+    await caught.talk(0.01)
+    assert caught.stops == 0
+    await caught.talk(0.2)
+    assert caught.stops == 1
+
+
+@pytest.mark.asyncio
+async def test_an_answer_when_called_on_stops_too():
+    from pipecat.frames.frames import (
+        BotStartedSpeakingFrame,
+        LLMFullResponseStartFrame,
+        LLMTextFrame,
+    )
+
+    caught = _Gate()
+    await caught.frame(LLMFullResponseStartFrame())
+    await caught.frame(LLMTextFrame("You could each say what you need."))
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.talk(0.2)
+    assert caught.stops == 1
+
+
+@pytest.mark.asyncio
+async def test_once_it_has_finished_talking_stops_nothing():
+    from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
+
+    caught = _Gate()
+    await caught.gate.say("Ana, hang on.")
+    await caught.frame(BotStartedSpeakingFrame())
+    await caught.frame(BotStoppedSpeakingFrame())
+    await caught.talk(0.2)
+    assert caught.stops == 0
+
+
+@pytest.mark.asyncio
+async def test_safety_and_the_recording_notice_are_said_to_the_end():
+    caught = _Gate()
+    await caught.gate.say(referee.SAFETY_LINE_SHORT, keep=True)
+    await caught.talk(0.2)
+    assert caught.stops == 0
+
+
+@pytest.mark.asyncio
+async def test_a_greeting_cut_before_its_notice_says_the_notice_again():
+    from pipecat.frames.frames import TTSSpeakFrame
+
+    told = recording_choice.notice(RecordingChoice())
+    caught = _Gate(told)
+    greeting = opening_message(told, "lead", ["Ben", "Ana"], step_in={"insults"})
+    await caught.frame(TTSSpeakFrame(greeting))
+    await caught.talk(0.2)
+    assert caught.stops == 1
+    import asyncio
+
+    await asyncio.sleep(0.3)
+    assert caught.spoken()[-1] == told
+    # That one isn't cut.
+    await caught.talk(0.2)
+    assert caught.stops == 1
+
+
+@pytest.mark.asyncio
+async def test_the_server_marks_safety_and_the_late_notice_to_be_kept():
+    from core.talk_store import speak_intervention
+
+    made = engine(set())
+    safety = made.on_conduct(referee.SAFETY, "a")
+    talk = SimpleNamespace(
+        id="t-1", client_id="c-1", facilitator=SimpleNamespace(interrupt_authority=True)
+    )
+    with patch(
+        "app.services.talk_service.talk_service._notify_pipecat", new=AsyncMock()
+    ) as sent:
+        await speak_intervention(talk, safety)
+        assert sent.await_args.args[1]["keep"] is True
+        call_out = engine().on_conduct(referee.INSULT, "a")
+        await speak_intervention(talk, call_out)
+        assert "keep" not in sent.await_args.args[1]

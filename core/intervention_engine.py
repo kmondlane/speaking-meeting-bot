@@ -9,7 +9,15 @@ Intervention Policy (from requirements):
 - Visual-first, voice only for severe cases
 - Respects blockers (mid-sentence, emotional disclosure, etc.)
 
-How active the facilitator is comes from the talk's setup ("activity"):
+On a call where both people were asked when it may step in (core/step_in.py),
+it uses only what both picked ("step_in"): a hostile remark, five minutes
+left, a long silence, one person doing most of the talking, drift, and
+whether it opens by asking each person. Nothing else is said or shown, and
+the short prompts (time, silence, balance, drift) come at most
+step_in.MOST_PROMPTS times in step_in.PROMPTS_PER. Safety is always on.
+
+On a call set up before that choice, how active the facilitator is comes from
+the talk's setup ("activity"):
 - "lead": it opens the call and asks each person in turn (what, and whether
   ground rules come first, depends on the kind of call), then speaks its
   balance, time and drift prompts.
@@ -39,7 +47,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 import uuid
 
-from core import pause_prompt, referee
+from core import pause_prompt, referee, step_in as step_in_choice
 
 LEAD = "lead"
 BACKGROUND = "background"
@@ -131,13 +139,8 @@ class InterventionTemplates:
     # Balance interventions
     BALANCE_VISUAL = "{name} hasn't shared their perspective yet"
     BALANCE_VISUAL_ALT = "I notice {name} has been quieter - would you like to share?"
-    BALANCE_VOICE = (
-        "I notice the conversation has been a bit one-sided. "
-        "{name}, would you like to share your thoughts?"
-    )
-    BALANCE_VOICE_GENTLE = (
-        "Thank you for sharing. {name}, what's your perspective on this?"
-    )
+    BALANCE_VOICE = "{name}, we haven't heard much from you. What do you think?"
+    BALANCE_VOICE_GENTLE = "{name}, what's your take?"
 
     # Silence interventions
     SILENCE_VISUAL = "Taking a moment..."
@@ -145,22 +148,19 @@ class InterventionTemplates:
 
     # Time warning interventions
     TIME_5_MIN = "You have about 5 minutes left."
-    TIME_5_MIN_TOPIC = (
-        "You have about 5 minutes left. You mentioned wanting to discuss "
-        "{topic} - would you like to touch on that?"
-    )
+    TIME_5_MIN_TOPIC = "Five minutes left. What do you want settled before you go?"
     TIME_2_MIN = "About 2 minutes remaining."
     TIME_1_MIN = "One minute left to wrap up."
 
     # Goal drift interventions
     GOAL_DRIFT_VISUAL = "Shall we return to the topic?"
+    # The goal isn't read out: it can be long, and they both know it.
     GOAL_DRIFT_VOICE = (
-        "I notice we've drifted a bit from the original goal. "
-        "Would you like to return to discussing {topic}?"
+        "You've moved off what you came to talk about. Back to it, or stay here?"
     )
 
     # Escalation interventions
-    ESCALATION_PAUSE = "I sense some tension rising. Would a 2-minute break help?"
+    ESCALATION_PAUSE = "Would a short break help?"
     ESCALATION_GROUNDING = (
         "Let's take a moment. Would a brief breathing exercise help before continuing?"
     )
@@ -215,6 +215,14 @@ class InterventionEngine:
     SILENCE_THRESHOLD = timedelta(seconds=15)
     FIRST_MINUTES_QUIET = timedelta(minutes=3)
     QUIET_AT_FIRST = (InterventionType.SILENCE, InterventionType.GOAL_DRIFT)
+    # The prompts that count towards step_in.MOST_PROMPTS. Hostile remarks,
+    # safety and the opening round don't.
+    SHORT_PROMPTS = (
+        InterventionType.TIME_WARNING,
+        InterventionType.SILENCE,
+        InterventionType.BALANCE,
+        InterventionType.GOAL_DRIFT,
+    )
     # A second flagged line inside this is the same outburst, not a repeat.
     CONDUCT_GAP = timedelta(seconds=20)
     # At most one spoken prompt that isn't urgent in this long, so it doesn't
@@ -295,6 +303,11 @@ class InterventionEngine:
         self.activity = getattr(activity, "value", activity) or LEAD
         kind = config.get("kind", referee.DISAGREEMENT)
         self.kind = getattr(kind, "value", kind) or referee.DISAGREEMENT
+        # What both people picked, or None on a call set up before the choice.
+        picked = config.get("step_in")
+        self.step_in = None if picked is None else set(picked)
+        # When the short prompts it may speak were spoken.
+        self.prompts_spoken: List[datetime] = []
 
         # Hostile remarks so far, and when the facilitator last answered one.
         self.conduct_count = 0
@@ -353,7 +366,29 @@ class InterventionEngine:
     @property
     def leads(self) -> bool:
         """Whether the facilitator leads from the start."""
+        if self.step_in is not None:
+            return step_in_choice.LEAD in self.step_in
         return self.activity != BACKGROUND
+
+    def allows(self, choice: str) -> bool:
+        """Whether both people let it step in for this. A call set up before
+        they were asked allows everything its setup turned on."""
+        return self.step_in is None or choice in self.step_in
+
+    def _speaks_into_pauses(self) -> bool:
+        """Both picked a long silence; before the choice, Silence Detection."""
+        if self.step_in is None:
+            return bool(self.silence_detection)
+        return step_in_choice.SILENCE in self.step_in
+
+    def prompts_left(self) -> bool:
+        """Whether a short prompt may still be spoken: at most MOST_PROMPTS in
+        PROMPTS_PER, on a call where both were asked."""
+        if self.step_in is None:
+            return True
+        since = datetime.utcnow() - step_in_choice.PROMPTS_PER
+        recent = [at for at in self.prompts_spoken if at > since]
+        return len(recent) < step_in_choice.MOST_PROMPTS
 
     def set_participant_names(self, names: Dict[str, str]) -> None:
         """Set participant ID to name mapping for message templates.
@@ -492,39 +527,46 @@ class InterventionEngine:
             return None
 
         # Priority order evaluation
-        # 1. Escalation (highest priority)
-        if self.tension_alerts:
+        # 1. Escalation (highest priority). Not a choice on the newer calls:
+        # the tension reading is a word list, and nobody agreed to it.
+        if self.tension_alerts and self.step_in is None:
             intervention = self._check_escalation(tension_score)
             if intervention:
                 return intervention
 
         # 2. Severe balance (voice intervention)
-        if self.dialogue_equity:
+        if self.dialogue_equity and self.allows(step_in_choice.BALANCE):
             intervention = self._check_severe_balance(balance_status, balance_result)
             if intervention:
                 return intervention
 
         # 3. Time warnings
-        intervention = self._check_time_warning(session_goal)
-        if intervention:
-            return intervention
+        if self.allows(step_in_choice.TIME):
+            intervention = self._check_time_warning(session_goal)
+            if intervention:
+                return intervention
 
         # 4. Silence detection
-        if self.silence_detection and silence_duration:
+        if (
+            self.silence_detection
+            and self.allows(step_in_choice.SILENCE)
+            and silence_duration
+        ):
             intervention = self._check_silence(silence_duration)
             if intervention:
                 return intervention
 
         # 5. Mild balance (visual intervention)
-        if self.dialogue_equity:
+        if self.dialogue_equity and self.allows(step_in_choice.BALANCE):
             intervention = self._check_mild_balance(balance_status, balance_result)
             if intervention:
                 return intervention
 
         # 6. Goal drift
-        intervention = self._check_goal_drift(is_on_goal, session_goal)
-        if intervention:
-            return intervention
+        if self.allows(step_in_choice.DRIFT):
+            intervention = self._check_goal_drift(is_on_goal, session_goal)
+            if intervention:
+                return intervention
 
         return None
 
@@ -570,11 +612,22 @@ class InterventionEngine:
 
         # Get quiet participant name for personalized message
         quiet_name = self._get_quiet_participant_name(balance_result)
-        message = InterventionTemplates.BALANCE_VOICE.format(name=quiet_name)
+        # Where both were asked, it is spoken only while prompts are left.
+        modality = (
+            InterventionModality.VOICE
+            if self.step_in is None
+            else self._prompt_modality()
+        )
+        template = (
+            InterventionTemplates.BALANCE_VOICE
+            if modality == InterventionModality.VOICE
+            else InterventionTemplates.BALANCE_VISUAL
+        )
+        message = template.format(name=quiet_name)
 
         return self._create_intervention(
             InterventionType.BALANCE,
-            InterventionModality.VOICE,
+            modality,
             message,
             target_participant=balance_result.get("quiet_speaker")
             if balance_result
@@ -708,11 +761,16 @@ class InterventionEngine:
         return None
 
     def _prompt_modality(self) -> InterventionModality:
-        """Spoken when it leads and hasn't just spoken; on screen otherwise.
+        """Spoken when it may speak and hasn't just spoken; on screen otherwise.
 
-        Also on screen when nobody answered the last thing said into a pause.
+        It may speak when it leads, on a call set up before the choice, or
+        while short prompts are left on one where both picked this prompt (the
+        caller only asks then). Also on screen when nobody answered the last
+        thing said into a pause.
         """
-        if not self.leads or self.pauses_unanswered:
+        if self.step_in is None and not self.leads:
+            return InterventionModality.VISUAL
+        if self.pauses_unanswered or not self.prompts_left():
             return InterventionModality.VISUAL
         now = datetime.utcnow()
         if (
@@ -759,6 +817,8 @@ class InterventionEngine:
                 },
             )
         if kind not in referee.HOSTILE:
+            return None
+        if not self.allows(step_in_choice.INSULTS):
             return None
         if self.last_conduct_at and (now - self.last_conduct_at) < self.CONDUCT_GAP:
             return None
@@ -879,7 +939,7 @@ class InterventionEngine:
         """
         if self.is_paused or self.crisis_detected or self.end_requested:
             return False
-        if not self.silence_detection:
+        if not self._speaks_into_pauses():
             return False
         if someone_speaking:
             if self.turn_quiet > self.TURN_BREATH_SECS or (
@@ -927,6 +987,8 @@ class InterventionEngine:
             self.last_pause_prompt
             and now - self.last_pause_prompt < self.PAUSE_PROMPT_GAP[activity]
         ):
+            return False
+        if not self.prompts_left():
             return False
 
         self.last_pause_prompt = now
@@ -1005,6 +1067,8 @@ class InterventionEngine:
         self.intervention_history.append(intervention)
         if modality == InterventionModality.VOICE:
             self.last_voice_prompt = now
+            if intervention_type in self.SHORT_PROMPTS:
+                self.prompts_spoken.append(now)
 
         return intervention
 
