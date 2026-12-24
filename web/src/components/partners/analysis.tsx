@@ -126,7 +126,7 @@ export function Sources({
                 {conversation && q.cited && <span className="sr-only"> (this is what it comes from)</span>}
               </span>
               {q.text === null ? (
-                <span className="block italic">Not shown here</span>
+                <span className="block italic">A message Diadi doesn&apos;t repeat here</span>
               ) : (
                 <span className="block">&ldquo;{q.text}&rdquo;</span>
               )}
