@@ -863,7 +863,13 @@ class TalkService:
         # =====================================================================
         # STEP 3: Call MeetingBaas API to make the bot leave FIRST
         # =====================================================================
-        if bot_id and not bot_already_gone:
+        # A database copied from another deployment holds that one's running
+        # calls: they end here, and their bots stay where they are.
+        if bot_id and not bot_already_gone and await recording_deletion.made_elsewhere(
+            bot_id
+        ):
+            logger.warning(f"Bot {bot_id} belongs to another deployment: not removed")
+        elif bot_id and not bot_already_gone:
             try:
                 result = leave_meeting_bot(bot_id=bot_id, api_key=api_key)
                 if result:

@@ -1070,7 +1070,7 @@ async def _unreadable_script(partner_id: str) -> bool:
         # The messages a read would see, those with words in them.
         texts = [
             m["text"].replace(chat_media.PLAIN, "")
-            for m in (await chat_store.messages_for(partner_id))[-MAX_MESSAGES:]
+            for m in await chat_store.newest_messages(partner_id, MAX_MESSAGES)
         ]
         texts = [text for text in texts if any(c.isalpha() for c in text)]
         kept = mark, sum(map(keep_rules.unreadable, texts)) * 2 > len(texts)
