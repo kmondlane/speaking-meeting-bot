@@ -116,10 +116,25 @@ export default function HubPage() {
     );
   }
 
-  // One graph and one list, put in order by CSS, so neither starts over (nor
-  // the graph closes) when the first days arrive while Home is open.
+  // One graph and one list, keyed, so when the first days arrive while Home is
+  // open they swap places without starting over (nor the graph closing). Their
+  // order on the page is their order in the page, for screen readers and Tab.
+  const graph = (
+    <div key="graph" className={graphFirst ? "mt-8" : undefined}>
+      {/* Right across the screen, past the page's own width. */}
+      <ActivityGraph small={graphFirst} />
+    </div>
+  );
+  const list = (
+    <div
+      key="list"
+      className={cn("page-wide mx-auto w-full px-6 pt-8 md:px-10", !graphFirst && "pb-8")}
+    >
+      <ComingUpList shownAbove={primaryActiveTalk?.id} />
+    </div>
+  );
   return (
-    <div className="flex flex-col">
+    <>
       <div className="page page-wide pb-0 md:pb-0">
         <HubHeader />
         <RecordingDeletions className="mt-6 lg:max-w-xl" />
@@ -135,14 +150,8 @@ export default function HubPage() {
           </section>
         )}
       </div>
-      {/* Right across the screen, past the page's own width. */}
-      <div className={graphFirst ? "order-1 mt-8" : "order-3"}>
-        <ActivityGraph small={graphFirst} />
-      </div>
-      <div className={cn("page-wide order-2 mx-auto w-full px-6 pt-8 md:px-10", !graphFirst && "pb-8")}>
-        <ComingUpList shownAbove={primaryActiveTalk?.id} />
-      </div>
-      <div className="page page-wide order-4">
+      {graphFirst ? [graph, list] : [list, graph]}
+      <div className="page page-wide">
         {talks.length > 0 && (
           <Link
             href="/talks"
@@ -153,7 +162,7 @@ export default function HubPage() {
           </Link>
         )}
       </div>
-    </div>
+    </>
   );
 }
 

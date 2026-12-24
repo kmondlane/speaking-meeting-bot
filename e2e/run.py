@@ -1815,11 +1815,11 @@ def export_time_zone(at: int = 1741860000) -> str:
     return DST_ZONES[0]
 
 
-async def open_graph(page: Page):
+async def open_graph(page: Page, timeout: int = WAIT):
     """Home's graph, opened from the small one at the top to a day at a time."""
     graph = page.get_by_test_id("activity-graph")
     toggle = graph.get_by_role("button", name="Your past 90 days", exact=True)
-    await expect(toggle).to_be_visible(timeout=WAIT)
+    await expect(toggle).to_be_visible(timeout=timeout)
     if await toggle.get_attribute("aria-expanded") != "true":
         await toggle.click()
     await expect(toggle).to_have_attribute("aria-expanded", "true")
@@ -2584,7 +2584,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         home = await alice.context.new_page()
         walk.watch("alice-home", home)
         await home.goto(f"{WEB}/hub")
-        home_graph = await open_graph(home)
+        home_graph = home.get_by_test_id("activity-graph")
+        await expect(home_graph).to_be_visible(timeout=WAIT)
+        # Her first day may be the one Dana is about to write: until then Home
+        # says there are none, and has no small graph to open.
+        if await home_graph.get_by_role("button", name="Your past 90 days", exact=True).count():
+            await open_graph(home)
         leaves = home_graph.locator('button[data-day]:not([data-level="0"])')
         before = await leaves.count()
         await alice.goto(f"{WEB}/partners")
@@ -2597,6 +2602,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # The page finds out by itself too: no reload, no "Sync again".
         await expect(chat.get_by_test_id("chat-kept")).to_have_text("13", timeout=60_000)
         # And so does Home's graph, in the other tab, with no reload.
+        await open_graph(home, timeout=60_000)
         await expect(leaves).to_have_count(before + 1, timeout=60_000)
         walk.pages.pop("alice-home", None)
         await home.close()
