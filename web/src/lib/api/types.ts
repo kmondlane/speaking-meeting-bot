@@ -563,7 +563,7 @@ export interface PrepNote {
 
 // WhatsApp sync between talks (docs/diadi-whatsapp.md)
 
-export type WhatsAppState = "off" | "not_joined" | "waiting" | "chat_created" | "busy" | "trouble";
+export type WhatsAppState = "off" | "not_joined" | "confirm" | "waiting" | "chat_created" | "busy" | "trouble";
 
 export interface WhatsAppPerson {
   name: string;
@@ -582,6 +582,8 @@ export interface WhatsAppStatus {
   state: WhatsAppState;
   /** The invited partner can join once they've accepted the invitation. */
   can_join: boolean;
+  /** Set while your own number waits to be confirmed: send this from it. */
+  proof?: { text: string; link: string; number: string } | null;
   you: WhatsAppPerson;
   other: WhatsAppPerson;
 }
