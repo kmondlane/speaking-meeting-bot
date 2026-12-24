@@ -825,6 +825,10 @@ export interface ComingUpItem {
   by?: "contact" | "call" | null;
   suggestion_id?: string | null;
   way?: StepWay | null;
+  /** Their unanswered message asks something of you about today. */
+  today?: boolean;
+  /** When today is over for you; it leaves the list then. */
+  ends_at?: string | null;
 }
 
 /** One day you were in touch with someone. Days with nothing aren't listed. */

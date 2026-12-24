@@ -121,6 +121,26 @@ const comingUp = partners.slice(0, 3).map((partner, i) => ({
   date: dayAgo(-2 - i * 4),
   yearly: i === 0,
 }));
+// An invitation for tonight, still unanswered: Home shows it first.
+if (amount !== "none") {
+  const now = new Date();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  comingUp.push({
+    id: "message:sample-tonight",
+    type: "open_thread",
+    kind: "message",
+    partner_id: partners[0].id,
+    partner_name: partners[0].name,
+    has_photo: false,
+    can_write: true,
+    title: "Board games at mine tonight at 8, can you make it?",
+    at: new Date(now.getTime() - 5 * 60_000).toISOString(),
+    yearly: false,
+    way: "message",
+    today: true,
+    ends_at: tomorrow.toISOString(),
+  });
+}
 
 const ANSWERS = {
   "/activity": { days: sampleDays() },
