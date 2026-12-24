@@ -6,20 +6,24 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActivityGraph } from "@/components/activity/activity-graph";
+import { recentDays } from "@/components/activity/days";
 import { ComingUpList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
 import { StartMenu } from "@/components/navigation/start-menu";
 import { RecordingDeletions } from "@/components/talk/recording-deletions";
-import { listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
+import { getActivity, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
+import { cn } from "@/lib/utils";
 
 /**
- * HubPage is home: a call that is live or ready first, then what needs you
- * across everyone, in time order, then the past 90 days a day at a time. How
- * things stand with each person is on People. A new account with
- * nobody and no talks gets the welcome instead.
+ * HubPage is home: a call that is live or ready first, then the past 90 days
+ * as a small graph that opens to a day at a time, then what needs you across
+ * everyone, in time order. With no days to show yet, what needs you comes
+ * first and the graph, saying how days get there, after it. How things stand
+ * with each person is on People. A new account with nobody and no talks gets
+ * the welcome instead.
  *
  * The graph and the list stay current by themselves as messages arrive
  * (hooks/use-people-changes.ts).
@@ -40,6 +44,25 @@ export default function HubPage() {
     retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
   });
   const partners = partnersQuery.data?.partners ?? [];
+
+  // The same answer the graph draws (the cache is shared), to know where it goes.
+  const activityQuery = useQuery({
+    queryKey: ["activity"],
+    queryFn: getActivity,
+    retry: (failureCount, err) => shouldRetryQuery(failureCount, err, 2),
+  });
+  const { data: activity, dataUpdatedAt: activityAt } = activityQuery;
+  // As of the latest answer, as the graph counts them, so the two agree.
+  const hasDays = React.useMemo(
+    () =>
+      recentDays(activity?.days ?? [], activityAt ? new Date(activityAt) : new Date()).some(
+        (day) => day.level > 0,
+      ),
+    [activity, activityAt],
+  );
+  // Until the days are in, the small graph's place is kept at the top: most
+  // people coming back have days, and the rest of Home doesn't wait for them.
+  const graphFirst = hasDays || activityQuery.isLoading;
 
   const talks = data || [];
 
@@ -93,9 +116,26 @@ export default function HubPage() {
     );
   }
 
+  // One graph and one list, keyed, so when the first days arrive while Home is
+  // open they swap places without starting over (nor the graph closing). Their
+  // order on the page is their order in the page, for screen readers and Tab.
+  const graph = (
+    <div key="graph" className={graphFirst ? "mt-8" : undefined}>
+      {/* Right across the screen, past the page's own width. */}
+      <ActivityGraph small={graphFirst} />
+    </div>
+  );
+  const list = (
+    <div
+      key="list"
+      className={cn("page-wide mx-auto w-full px-6 pt-8 md:px-10", !graphFirst && "pb-8")}
+    >
+      <ComingUpList shownAbove={primaryActiveTalk?.id} />
+    </div>
+  );
   return (
     <>
-      <div className="page page-wide pb-8 md:pb-8">
+      <div className="page page-wide pb-0 md:pb-0">
         <HubHeader />
         <RecordingDeletions className="mt-6 lg:max-w-xl" />
         {primaryActiveTalk && (
@@ -109,12 +149,8 @@ export default function HubPage() {
             <ActiveTalkCard talk={primaryActiveTalk} />
           </section>
         )}
-        <div className="mt-8">
-          <ComingUpList shownAbove={primaryActiveTalk?.id} />
-        </div>
       </div>
-      {/* Right across the screen, past the page's own width. */}
-      <ActivityGraph />
+      {graphFirst ? [graph, list] : [list, graph]}
       <div className="page page-wide">
         {talks.length > 0 && (
           <Link

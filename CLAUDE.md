@@ -146,8 +146,8 @@ FastAPI Server (app/main.py:7014)
 │       the pair's own rhythm, never a fixed number of days), open threads and
 │       new insights. The web page orders it, by the reader's own calendar
 │       ("Waiting for you" is only replies and call requests; insights have their
-│       own section). It is on Home (/hub), above the graph; /coming-up and
-│       /events redirect there
+│       own section). It is on Home (/hub), under the graph once there are days
+│       to show and above it until then; /coming-up and /events redirect there
 ├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
 │   └── opt-in per account in Settings, Mondays: counts by kind and a link to
 │       Home, never a name, message or status; muted and at-risk people left
@@ -156,8 +156,10 @@ FastAPI Server (app/main.py:7014)
 ├── Home's graph (app/activity_routes.py, core/activity.py, GET /activity)
 │   └── messages and calls per day for the past 90 days, across everyone, in
 │       the reader's time zone. Counts only what is kept; at-risk people are left
-│       out. A leaf's colour is the average status of the people you were in
-│       touch with that day, by core/health.py:as_of (the same rules, from what
+│       out. With days to show it sits above Coming up as a small strip that
+│       opens to the full graph (ActivityGraph small); with none it comes after
+│       the list and says how days get there. A leaf's colour is the average
+│       status of the people you were in touch with that day, by core/health.py:as_of (the same rules, from what
 │       had happened by then; no model call); its size is how much. Drawn by web/src/components/activity/ in the wreath's palette.
 │       The leaves bend as the cursor or a finger goes through them (breeze.ts):
 │       one rule for every leaf, whatever its status, and it stops by itself.
@@ -251,7 +253,7 @@ Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui
 web/src/
 ├── app/
 │   ├── (dashboard)/           # Dashboard layout group
-│   │   ├── hub/page.tsx       # Home: active talk, Coming up, the activity graph
+│   │   ├── hub/page.tsx       # Home: active talk, the activity graph, Coming up
 │   │   ├── account/page.tsx   # Settings, the one page; /settings and /you redirect
 │   │   ├── partners/page.tsx  # People: the wreaths and your people
 │   │   ├── talks/new/         # Set up a call: one screen, then talks/[id]
