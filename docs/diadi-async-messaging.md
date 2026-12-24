@@ -94,10 +94,15 @@ Follow-ups on agreements, from Dec 12:
 - Diadi does not read notes for the health status.
 - With no transcript there is no model call: the summary states only who,
   the goal and, when both were heard speaking, how long from the first words,
-  and lists nothing agreed (also when the model fails). Summaries stored before Dec 23 were written from the call's details
-  alone, so their wording, agreements and action items weren't said by
-  anyone; any summary with agreements or action items dated before then is
-  one of them.
+  and lists nothing agreed (also when the model fails).
+- Older stored summaries were written from the call's details alone
+  (`TalkSummary.unheard`: neither facts only nor from a transcript, or the old
+  stand-in for a failed model). They are kept as they were and labelled
+  "Written without hearing the call". No follow-ups are made from them. Ones
+  made earlier are kept, and labelled until someone writes a note on one or
+  marks it; from then it counts as open until done. It counts as agreed only
+  once marked done, since a note or "needs a change" may be disputing it.
+  Agreements people added by hand always count.
 
 Notifications, also from Dec 12:
 

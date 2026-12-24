@@ -76,8 +76,9 @@ the summary both people see, as long as both are told first.
   emptied this way, or by the quote check, is not counted as a call that ended
   without an agreement, and agreements either person wrote down are counted.
   The summary's sentences can't be edited.
-- The invite page shows a stored summary only if it is facts only or written
-  from the transcript, so older ones written without one don't appear there.
+- Older summaries written without hearing the call (`TalkSummary.unheard`)
+  don't appear on the invite page. The recap labels them "Written without
+  hearing the call", and their agreements and action items aren't counted.
 - Claimed before the model is asked, tried 3 times, then left as facts. Until
   then the recap says it is being written. The WhatsApp "summary is ready"
   message goes once, after that is settled.

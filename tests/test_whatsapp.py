@@ -115,6 +115,7 @@ async def _end_with_summary(talk_id: str) -> None:
         duration_minutes=15,
         consensus_summary="They agreed on a date.",
         action_items=["Bob drafts the launch post"],
+        from_transcript=True,
         balance=TalkBalanceMetrics(
             participant_a={"id": "a", "name": "Alice", "percentage": 50},
             participant_b={"id": "b", "name": "Bob", "percentage": 50},

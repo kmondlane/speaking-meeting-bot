@@ -190,6 +190,12 @@ FastAPI Server (app/main.py:7014)
 │       on the way out (core/chat_analysis.py:_held_back). The chat is still
 │       read: only that notices someone at risk. message_times counts each
 │       message once
+├── Older summaries (TalkSummary.unheard, app/diadi_models.py)
+│   └── written without hearing the call: labelled so, kept as they are, and
+│       an item nobody has acted on counts nowhere (app/diadi_access.py:
+│       unheard_follow_ups), and only one added by hand or marked done counts
+│       as agreed (counts_as_agreed). Check it wherever a summary or a
+│       follow-up is counted
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough

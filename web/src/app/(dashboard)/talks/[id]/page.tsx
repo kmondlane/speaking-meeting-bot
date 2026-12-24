@@ -14,7 +14,7 @@ import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, startTalk } from '@/lib/api/talks';
-import { SummaryNote } from '@/components/recap/summary-note';
+import { SummaryNote, UnheardLabel } from '@/components/recap/summary-note';
 import { useCallSummary } from '@/components/recap/use-call-summary';
 import { TalkPrep } from '@/components/prep/talk-prep';
 import { CallLinks } from '@/components/talk/call-links';
@@ -101,6 +101,7 @@ function transformSummary(apiSummary: ApiTalkSummary): TalkSummary {
     keyAgreements: apiSummary.key_agreements,
     fromTranscript: apiSummary.from_transcript,
     writing: apiSummary.writing,
+    unheard: apiSummary.unheard,
   };
 }
 
@@ -338,6 +339,7 @@ function PostTalkView({
   const handleShare = useCallback(() => {
     const text = [
       `Call with ${partner.name}`,
+      summary?.unheard && 'Written without hearing the call',
       summary?.consensusSummary,
       ...(summary?.keyAgreements ?? []).map((a) => `Agreed: ${a.title}`),
       summary?.fromTranscript && "AI wrote this from the call's transcript. It can be wrong.",
@@ -349,7 +351,7 @@ function PostTalkView({
     } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => undefined);
     }
-  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements, summary?.fromTranscript]);
+  }, [partner.name, summary?.consensusSummary, summary?.keyAgreements, summary?.fromTranscript, summary?.unheard]);
 
   // The browser's print dialog also saves as PDF.
   const handleDownload = useCallback(() => {
@@ -488,6 +490,8 @@ function PostTalkView({
         >
           {hasLists && (
             <div className="min-w-0 space-y-6 lg:sticky lg:top-10">
+              {summary.unheard && <UnheardLabel />}
+
               {/* Key Agreements Section */}
               {hasAgreements && <KeyAgreements agreements={summary.keyAgreements} />}
 

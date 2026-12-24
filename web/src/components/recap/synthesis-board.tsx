@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import type { TalkSummary, TalkBalanceMetrics } from '@/types/talk';
+import { UnheardLabel } from './summary-note';
 
 // =============================================================================
 // Types
@@ -278,6 +279,7 @@ export function SynthesisBoard({
       />
 
       {/* Main consensus summary card */}
+      {summary.unheard && <UnheardLabel />}
       <ConsensusSummaryCard summary={summary.consensusSummary} />
 
       {/* Session metrics */}

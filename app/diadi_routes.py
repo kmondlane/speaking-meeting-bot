@@ -87,6 +87,7 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     role_of as _role_of,
     stored_partners as _stored,
     talk_record as _talk_record,
+    unheard_follow_ups,
 )
 from app.services.talk_service import (
     ALREADY_STARTING,
@@ -1257,6 +1258,7 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
     )
     if not with_talks:
         return PartnerSummary(**fields)
+    untouched = {t.id: await unheard_follow_ups(t) for t in talks}
     return PartnerDetail(
         **fields,
         talks=[
@@ -1272,7 +1274,11 @@ async def _partner(partner_id: str, talks, with_talks: bool, roles=None, seen=No
                 agreements=records[t.id].agreements,
                 remembered=_is_remembered(t),
                 open_follow_ups=sum(
-                    1 for f in t.follow_ups if f.status != "done" and f.kind != "whatsapp"
+                    1
+                    for f in t.follow_ups
+                    if f.status != "done"
+                    and f.kind != "whatsapp"
+                    and f.id not in untouched[t.id]
                 ),
                 unread_follow_ups=_unread_for(t, role(t)),
                 role=role(t),
@@ -1850,14 +1856,14 @@ async def set_partner_memory(
 async def _seed_follow_ups(talk: Talk) -> Talk:
     """Create follow-ups from the summary's agreements and action items, once.
 
-    Only a summary made from what was said counts: one that states facts only
-    has nothing anyone agreed to (older stored ones hold generic items)."""
+    Only a summary made from what was said counts: one that states facts only,
+    or was written without hearing the call, has nothing anyone agreed to."""
     from core.talk_store import get_summary_async, update_talk
 
     if talk.follow_ups_seeded or talk.status != TalkStatus.ENDED:
         return talk
     summary = await get_summary_async(talk.id)
-    if not summary or summary.fallback:
+    if not summary or summary.fallback or summary.unheard:
         return talk
     items = [
         FollowUp(
@@ -1901,17 +1907,22 @@ async def list_follow_ups(
         raise HTTPException(status_code=404, detail="Call not found")
     role = _role_for(talk, invite_token, client_request)
     talk = await _seed_follow_ups(talk)
-    return _follow_up_list(talk, role)
+    return await _follow_up_list(talk, role)
 
 
-def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
+async def _follow_up_list(talk: Talk, role: str) -> FollowUpListResponse:
     from core.notify import email_configured
+
+    untouched = await unheard_follow_ups(talk)
 
     return FollowUpListResponse(
         talk_id=talk.id,
         ready=talk.follow_ups_seeded,
         words_kept=talk.recording is not None,
-        follow_ups=talk.follow_ups,
+        follow_ups=[
+            f.model_copy(update={"unheard": True}) if f.id in untouched else f
+            for f in talk.follow_ups
+        ],
         role=role,
         unread=_unread_for(talk, role),
         email_notices=bool(talk.notify_emails.get(role)),
@@ -2045,7 +2056,7 @@ async def mark_follow_ups_seen(
     role = _role_for(talk, body.invite_token, client_request)
     talk.follow_ups_seen[role] = datetime.utcnow().isoformat()
     update_talk(talk.id, talk)
-    return _follow_up_list(talk, role)
+    return await _follow_up_list(talk, role)
 
 
 @router.post(

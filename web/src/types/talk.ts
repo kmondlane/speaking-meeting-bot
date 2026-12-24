@@ -160,6 +160,7 @@ export interface TalkSummary {
   keyAgreements: KeyAgreement[];
   fromTranscript: boolean;
   writing: boolean;
+  unheard: boolean;
 }
 
 // =============================================================================

@@ -128,7 +128,9 @@ async def people_changes_now(client_request: Request):
                     t.status.value,
                     tuple(sorted(t.remembered_by)),
                     len(t.check_ins),
-                    tuple(f.status for f in t.follow_ups),
+                    # A first note moves the open count of an item from a summary
+                    # written without hearing the call.
+                    tuple((f.status, bool(f.messages)) for f in t.follow_ups),
                     None if summary is None else bool(summary.fallback),
                 )
             )
