@@ -8,7 +8,7 @@ import os
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
 from app.diadi_models import (
     CheckIn,
@@ -89,7 +89,12 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
     talk_record as _talk_record,
     unheard_follow_ups,
 )
-from app.services.talk_service import talk_service
+from app.services.talk_service import (
+    ALREADY_STARTING,
+    deleting,
+    is_starting,
+    talk_service,
+)
 from core import call_summary, kept_transcripts, recording_choice, stage
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
@@ -1616,6 +1621,14 @@ async def get_partner(partner_id: str, client_request: Request):
     raise HTTPException(status_code=404, detail="Partner not found")
 
 
+async def _not_while_starting(talk_id: str):
+    """A delete waits for a start to finish, and no start begins during it."""
+    if is_starting(talk_id):
+        raise HTTPException(status_code=409, detail=ALREADY_STARTING)
+    with deleting(talk_id):
+        yield
+
+
 @router.delete(
     "/talks/{talk_id}",
     tags=["talks"],
@@ -1626,6 +1639,7 @@ async def get_partner(partner_id: str, client_request: Request):
         404: {"description": "Talk not found"},
         409: {"description": "End the talk first"},
     },
+    dependencies=[Depends(_not_while_starting)],
 )
 async def delete_talk(talk_id: str, client_request: Request):
     """Delete a talk and everything Diadi kept from it: summary, follow-ups,
@@ -1638,7 +1652,8 @@ async def delete_talk(talk_id: str, client_request: Request):
     MeetingBaas are deleted too. When
     MeetingBaas doesn't confirm that, the call is still deleted here and Diadi
     keeps asking (core/recording_deletion.py). A recording another deployment
-    made isn't asked for: the answer is 'not_asked'."""
+    made isn't asked for: the answer is 'not_asked'. A call that had more than
+    one bot is 'deleted' only when every recording is."""
     from core import recording_deletion
     from core.talk_store import forget_talk, get_talk_async
 
@@ -1650,13 +1665,12 @@ async def delete_talk(talk_id: str, client_request: Request):
     if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
     me = _me(client_request)
-    gone = False
-    if talk.bot_id:
-        gone = await kept_transcripts.already_gone(talk.bot_id)
-        if not gone:
-            # First, so the recording can't be lost track of.
-            await recording_deletion.ask(talk.bot_id, *me)
-        await kept_transcripts.drop(talk.bot_id)
+    ask, left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)
+    # First, so no recording can be lost track of.
+    for bot_id in ask:
+        await recording_deletion.ask(bot_id, *me)
+    for bot_id in {talk.bot_id, *ask, *left} - {None}:
+        await kept_transcripts.drop(bot_id)
     await forget_talk(talk_id)
     # Someone known only from this talk (an older one, so never saved as one of
     # your people) is gone with it, and so are the goals kept for them.
@@ -1665,13 +1679,26 @@ async def delete_talk(talk_id: str, client_request: Request):
     partner_id = _partner_id_of(talk)
     if partner_id not in await _people(*me) and partner_id not in await _stored(*me):
         await goal_proposals.forget(*me, partner_id)
-    if not talk.bot_id:
+    if not (talk.bot_id or ask or left):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
-    if gone:
-        return DeleteTalkResponse(recording=recording_deletion.DELETED)
+    outcomes = {recording_deletion.NOT_ASKED} if left else set()
+    for bot_id in ask:
+        outcome = await recording_deletion.attempt(
+            bot_id, getattr(client_request.state, "api_key", None)
+        )
+        # It was written down above, so no row means confirmed since then.
+        if outcome == recording_deletion.NOT_ASKED:
+            outcome = recording_deletion.DELETED
+        outcomes.add(outcome)
+    # The least finished of them; 'deleted' only when all are.
+    unfinished = (
+        recording_deletion.NOT_ASKED,
+        recording_deletion.NOT_FOUND,
+        recording_deletion.WAITING,
+    )
     return DeleteTalkResponse(
-        recording=await recording_deletion.attempt(
-            talk.bot_id, getattr(client_request.state, "api_key", None)
+        recording=next(
+            (o for o in unfinished if o in outcomes), recording_deletion.DELETED
         )
     )
 

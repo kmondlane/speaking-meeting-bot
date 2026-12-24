@@ -7,10 +7,11 @@ import asyncio
 import hmac
 import json
 from collections import Counter
+from contextlib import contextmanager
 import secrets
 import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
@@ -82,8 +83,33 @@ RECORDING_CHANGED = (
     "What this call records has changed, or this page is old. Reload it, read "
     "what's kept and agree again"
 )
-# Calls being started: their recording choice can no longer change.
+ALREADY_STARTING = "This call is already starting. Give it a moment"
+# Calls being started: no second start, and their recording choice can no
+# longer change.
 _STARTING: set = set()
+BEING_DELETED = "This call is being deleted"
+# How many requests are deleting each call: none of those may start, or a bot
+# would join a call that is gone.
+_DELETING: Dict[str, int] = {}
+
+
+def is_starting(talk_id: str) -> bool:
+    return talk_id in _STARTING
+
+
+@contextmanager
+def deleting(*talk_ids: str) -> Iterator[None]:
+    """Keep these calls from starting while they are deleted. Check
+    is_starting first, with no await in between."""
+    for talk_id in talk_ids:
+        _DELETING[talk_id] = _DELETING.get(talk_id, 0) + 1
+    try:
+        yield
+    finally:
+        for talk_id in talk_ids:
+            _DELETING[talk_id] -= 1
+            if not _DELETING[talk_id]:
+                del _DELETING[talk_id]
 HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
 
 
@@ -505,24 +531,30 @@ class TalkService:
             ValueError: If talk not found or not ready.
             RuntimeError: If bot creation fails.
         """
-        talk = await store_get_talk_async(talk_id)
-        if not talk:
-            raise ValueError("Call not found")
-        if talk.status != TalkStatus.READY:
-            raise ValueError(
-                f"Call not ready to start (current status: {talk.status.value})"
-            )
-        if talk.platform == Platform.DIADI:
-            raise ValueError("Diadi platform is coming soon")
-        if not all(
-            recording_choice.agreed(talk.recording, p) for p in talk.participants
-        ):
-            raise ValueError(RECORDING_NOT_AGREED)
-
-        meeting_url = meeting_url or talk.meeting_url
-        meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
+        # Each start sends a bot, so one at a time. Taken before the call is
+        # read, with no await between the check and the add.
+        if talk_id in _STARTING:
+            raise ValueError(ALREADY_STARTING)
+        if talk_id in _DELETING:
+            raise ValueError(BEING_DELETED)
         _STARTING.add(talk_id)
         try:
+            talk = await store_get_talk_async(talk_id)
+            if not talk:
+                raise ValueError("Call not found")
+            if talk.status != TalkStatus.READY:
+                raise ValueError(
+                    f"Call not ready to start (current status: {talk.status.value})"
+                )
+            if talk.platform == Platform.DIADI:
+                raise ValueError("Diadi platform is coming soon")
+            if not all(
+                recording_choice.agreed(talk.recording, p) for p in talk.participants
+            ):
+                raise ValueError(RECORDING_NOT_AGREED)
+
+            meeting_url = meeting_url or talk.meeting_url
+            meeting_url = self._validate_meeting_url(talk.platform, meeting_url)
             return await self._send_bot(talk, meeting_url, api_key, client_request)
         finally:
             _STARTING.discard(talk_id)
@@ -831,7 +863,13 @@ class TalkService:
         # =====================================================================
         # STEP 3: Call MeetingBaas API to make the bot leave FIRST
         # =====================================================================
-        if bot_id and not bot_already_gone:
+        # A database copied from another deployment holds that one's running
+        # calls: they end here, and their bots stay where they are.
+        if bot_id and not bot_already_gone and await recording_deletion.made_elsewhere(
+            bot_id
+        ):
+            logger.warning(f"Bot {bot_id} belongs to another deployment: not removed")
+        elif bot_id and not bot_already_gone:
             try:
                 result = leave_meeting_bot(bot_id=bot_id, api_key=api_key)
                 if result:
