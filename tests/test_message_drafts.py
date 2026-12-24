@@ -11,7 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, talk_coach
+from datetime import datetime, timezone
+
+from core import chat_analysis, moments, talk_coach
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ready, few_messages_will_do
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
@@ -81,8 +83,13 @@ class Drafting:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+# The day these made-up chats are read: Sunday is still ahead.
+CHAT_DAY = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+
+
 @pytest.fixture
 def model(monkeypatch, phone):
+    monkeypatch.setattr(moments, "now", lambda: CHAT_DAY)
     fake = Drafting()
     monkeypatch.setattr(chat_analysis, "client", fake)
     monkeypatch.delenv("DIADI_CHAT_ANALYSIS", raising=False)
@@ -322,9 +329,15 @@ def test_a_draft_says_which_message_it_answers(client, phone, model, writer):
         {"text": "Hello", "why": "New", "reply_to": None},
     ]
     body = client.post(path, json={"about": "yes to Sunday"}).json()
-    assert "m5 [2026-12-15] Ana: Are we still on" in writer.calls[-1]["messages"][1]["content"]
+    # Sent when, by the reader's clock (UTC when the browser didn't say).
+    assert (
+        "m5 [Tue 2026-12-15 19:00] Ana: Are we still on"
+        in writer.calls[-1]["messages"][1]["content"]
+    )
     assert [d["reply_to"] for d in body["drafts"]] == ["a5", None]
-    assert list(body["quotes"]) == ["a5"]
+    # The message answered, with the conversation around it, both sides.
+    assert body["drafts"][0]["around"] == ["a3", "a4", "a5", "a6"]
+    assert sorted(body["quotes"]) == ["a3", "a4", "a5", "a6"]
     assert body["quotes"]["a5"]["text"] == "Are we still on for Sunday?"
 
     writer.answer["drafts"] = [
