@@ -80,8 +80,18 @@ def test_time_words_give_the_last_day_they_point_at(text, said, day):
 def test_without_the_reader_s_zone_a_day_ends_once_it_has_ended_everywhere():
     moments.set_zone(None)
     said = datetime(2026, 12, 22, 17, 0, tzinfo=timezone.utc)
-    # Ended everywhere: midday UTC the next day.
-    assert moments.ends("tonight", said) == datetime(2026, 12, 23, 12, 0, tzinfo=timezone.utc)
+    # Ended everywhere: at UTC+7 it was midnight, the 23rd just begun, and
+    # that day ends 24 hours later.
+    assert moments.ends("tonight", said) == datetime(2026, 12, 23, 17, 0, tzinfo=timezone.utc)
+    # Said in a European morning: never over before that evening has ended
+    # there (the day said at UTC-12 would end it at 12:00 UTC).
+    morning = datetime(2026, 12, 24, 11, 0, tzinfo=timezone.utc)
+    end = moments.ends("tonight", morning)
+    assert end == datetime(2026, 12, 25, 11, 0, tzinfo=timezone.utc)
+    for zone in ("Europe/London", "Pacific/Auckland", "America/Los_Angeles", "Pacific/Kiritimati"):
+        moments.set_zone(zone)
+        assert moments.ends("tonight", morning) <= end
+    moments.set_zone(None)
     moments.set_zone("Europe/London")
     try:
         assert moments.ends("tonight", said) == datetime(2026, 12, 23, 0, 0, tzinfo=timezone.utc)

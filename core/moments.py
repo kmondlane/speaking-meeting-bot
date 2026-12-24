@@ -41,8 +41,6 @@ _ZONE: ContextVar[Optional[str]] = ContextVar("diadi_reader_zone", default=None)
 
 # The last time zone on Earth to end a day: UTC-12.
 _LAST = timezone(timedelta(hours=-12))
-# And the first to start one: UTC+14.
-_FIRST = timezone(timedelta(hours=14))
 
 
 def set_zone(name: Optional[str]) -> None:
@@ -162,19 +160,32 @@ def _end_of(day: date) -> datetime:
 
 
 def _day_said(at: datetime) -> date:
-    """The day something was said, as the reader's calendar has it. Without a
-    zone, the earliest day it could have been anywhere: so the end found from
-    it, with _end_of's latest end, can't come early. A day off at most."""
-    zone = reader_zone()
-    if zone is not None:
-        return at.astimezone(zone).date()
-    return at.astimezone(_LAST).date()
+    """The day something was said, as the reader's calendar has it (UTC when
+    the zone isn't known)."""
+    return at.astimezone(reader_zone() or timezone.utc).date()
+
+
+# Every UTC offset in use, from UTC-12 to UTC+14, in quarter hours.
+_OFFSETS = [timedelta(minutes=15 * n) for n in range(-12 * 4, 14 * 4 + 1)]
 
 
 def ends(text: str, said_at: datetime) -> Optional[datetime]:
-    """When the moment `text` speaks of is over, from when it was said."""
-    day = last_day(text, _day_said(said_at))
-    return _end_of(day) if day else None
+    """When the moment `text` speaks of is over, from when it was said.
+    Without the reader's zone, once it is over everywhere: the latest end over
+    every offset, each counting from its own day. (The day it was said at
+    UTC-12 with the end at UTC-12 would put "tonight" said at 11:00 UTC away
+    at 12:00 UTC, before the evening anywhere.)"""
+    if reader_zone() is not None:
+        day = last_day(text, _day_said(said_at))
+        return _end_of(day) if day else None
+    found: list[datetime] = []
+    for offset in _OFFSETS:
+        zone = timezone(offset)
+        day = last_day(text, said_at.astimezone(zone).date())
+        if day is None:
+            return None
+        found.append(datetime.combine(day + timedelta(days=1), time(), zone))
+    return max(found).astimezone(timezone.utc)
 
 
 def _date(value: Any) -> Optional[date]:
