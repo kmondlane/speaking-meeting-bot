@@ -141,6 +141,33 @@ def test_production_problems_name_what_breaks(monkeypatch):
     assert production_problems() == []
 
 
+@pytest.mark.parametrize(
+    "path, kept",
+    [
+        ("/hub", True),
+        ("/invite/abc-DEF_1?x=1&y=%20z#top", True),
+        ("//elsewhere.example", False),
+        ("/\\elsewhere.example", False),
+        ("/\t/elsewhere.example", False),
+        ("/\n/elsewhere.example", False),
+        ("/\r\n/elsewhere.example", False),
+        ("/ /elsewhere.example", False),
+        ("/..//elsewhere.example", False),
+        ("/%2e//elsewhere.example?x=1", False),
+        ("/hub/..//elsewhere.example", False),
+        ("/hub?back=https://app.example/x#a//b", True),
+        ("/\x7f/elsewhere.example", False),
+        ("https://elsewhere.example", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_signing_in_leads_only_to_a_page_of_the_app(path, kept):
+    from app.diadi_auth import _safe_next
+
+    assert _safe_next(path) == (path if kept else None)
+
+
 # --- Abuse limits ----------------------------------------------------------
 
 

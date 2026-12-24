@@ -63,5 +63,10 @@ export function safeNext(path: string | null | undefined): string | null {
   if (!path || !path.startsWith("/") || path.startsWith("//") || path.includes("\\")) {
     return null;
   }
-  return path;
+  // Browsers drop tabs and line breaks, so "/<tab>/site" would read as "//site".
+  if (/[\u0000-\u0020\u007f]/.test(path)) return null;
+  const app = "https://app.invalid";
+  const url = new URL(path, app);
+  // Dots are worked out here, so "/..//site" has become "//site".
+  return url.origin === app && !url.pathname.startsWith("//") ? path : null;
 }

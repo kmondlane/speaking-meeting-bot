@@ -13,6 +13,7 @@ sign-in link must reach only the owner of the email address.
 """
 
 import hashlib
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -72,6 +73,12 @@ def _hash(token: str) -> str:
 def _safe_next(path: Optional[str]) -> Optional[str]:
     """Only a path inside the app, so a link can't send anyone elsewhere."""
     if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return None
+    # Browsers drop tabs and line breaks, so "/<tab>/site" would read as "//site".
+    if any(c <= " " or c == "\x7f" for c in path):
+        return None
+    # And they work out dots, so "/..//site" would read as "//site" too.
+    if "//" in re.split(r"[?#]", path, maxsplit=1)[0]:
         return None
     return path
 
