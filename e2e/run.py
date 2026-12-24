@@ -61,6 +61,8 @@ OUT = Path(os.environ.get("E2E_OUT", "e2e-out")).resolve()
 RUN = str(int(time.time()))
 MEETING = "https://meet.google.com/abc-defg-hij"
 GOAL = "Agree on the launch date and who does what"
+# The hourly scheduler's token for the weekly note, made up for this run.
+REMINDERS_TOKEN = "standin-reminders-token"
 # Alice's account on the phone pass, apart from the desktop one.
 PHONE_ALICE = f"alice-phone-{RUN}@example.com"
 CHAT_KEY = base64.urlsafe_b64encode(os.urandom(32)).decode()
@@ -128,6 +130,8 @@ class Server:
         if MODE == "production":
             env.update(
                 STANDIN_EMAIL_PORT=INBOX_PORT,
+                DIADI_REMINDERS="on",
+                DIADI_REMINDERS_TOKEN=REMINDERS_TOKEN,
                 BOT_API_ENABLED="false",
                 DIADI_COOKIE_SAMESITE="lax",
                 DIADI_TRUSTED_PROXY_HOPS="2",
@@ -1557,6 +1561,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
 
 NEXT_GOAL = "Plan the March launch week together"
 NEXT_TIME = "2030-01-15T17:00"  # a datetime-local value; both pages share the browser's zone
+WEEKLY_SUBJECT = "Something in Diadi for this week"
 
 
 async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
@@ -1571,6 +1576,36 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         await bob.get_by_role("button", name="Send request").click()
         await expect(bob.get_by_text("Waiting for an answer")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("button", name="Withdraw")).to_be_visible()
+
+    async def weekly_note():
+        # Bob's request is waiting, so there is something to say.
+        email = state["alice_email"]
+        await alice.goto(f"{WEB}/account")
+        section = alice.get_by_role("region", name="Weekly note")
+        await expect(section).to_contain_text("never who or what", timeout=WAIT)
+        switch = section.get_by_role("switch", name="Send me the weekly note")
+        await expect(switch).to_have_attribute("aria-checked", "false")
+        await switch.click()
+        await expect(switch).to_have_attribute("aria-checked", "true", timeout=WAIT)
+        request = urllib.request.Request(
+            f"{API}/weekly-note/send",
+            data=b"",
+            headers={"x-reminders-token": REMINDERS_TOKEN},
+        )
+        with urllib.request.urlopen(request, timeout=30) as r:
+            assert json.loads(r.read()) == {"sent": 1, "failed": 0}
+        with urllib.request.urlopen(f"{INBOX}/emails?to={email}", timeout=5) as r:
+            note = [m for m in json.loads(r.read()) if m["subject"] == WEEKLY_SUBJECT][-1]
+        assert "1 request for a call" in note["text"], note["text"]
+        said = note["text"].split("See them on Home")[0]  # the links hold random letters
+        assert "Bob" not in said and NEXT_GOAL not in said, note["text"]
+        assert note["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
+        stop = note["headers"]["List-Unsubscribe"].strip("<>")
+        await alice.goto(stop)
+        await alice.get_by_role("button", name="Stop the weekly note").click()
+        await expect(alice.get_by_role("heading", name="Stopped")).to_be_visible(timeout=WAIT)
+        await alice.get_by_role("link", name="Open Settings").click()
+        await expect(switch).to_have_attribute("aria-checked", "false", timeout=WAIT)
 
     async def alice_accepts():
         await alice.goto(f"{WEB}/talks/{state['talk_id']}")
@@ -1607,6 +1642,9 @@ async def talk_request(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         )
 
     await walk.step("Bob asks Alice for the next talk, with a time and a note", bob_asks)
+    # Only the production pass has a mail inbox, and only Alice with an account.
+    if MODE == "production" and state.get("alice_email"):
+        await walk.step("Alice turns on the weekly note, gets one and stops it", weekly_note)
     await walk.step("Alice sees Bob's request and accepts the time", alice_accepts)
     await walk.step("Bob sees that Alice accepted", bob_sees_answer)
     await walk.step("Alice sets up the next talk with Bob's goal and time filled in", alice_sets_up)
@@ -3076,6 +3114,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
     state: dict = {}
     bot = StandinBot()
     alice_email = f"alice-{RUN}@example.com"
+    state["alice_email"] = alice_email
     bob_email = f"bob-{RUN}@example.com"
 
     async def alice_signs_in():

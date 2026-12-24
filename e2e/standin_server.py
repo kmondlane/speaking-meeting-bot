@@ -736,6 +736,8 @@ def main() -> None:
         os.environ.setdefault("DIADI_EMAIL_FROM", "Diadi <hello@example.com>")
         start_inbox(int(inbox_port))
         stand_ins.append(patch("core.notify.RESEND_URL", f"http://127.0.0.1:{inbox_port}/emails"))
+        # Time shortcut: the weekly note goes on a Monday; the walk is any day.
+        stand_ins.append(patch("core.weekly_note.due_week", return_value="2030-W01"))
     waha_port = os.environ.get("STANDIN_WAHA_PORT")
     if waha_port:
         os.environ["WAHA_URL"] = f"http://127.0.0.1:{waha_port}"

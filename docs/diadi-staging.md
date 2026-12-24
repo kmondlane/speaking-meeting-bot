@@ -25,6 +25,8 @@ hand, and never force-push.
   can be read, but no new messages, calls or imports arrive.
 - The facilitator's cards show on its video (`DIADI_VIDEO_CARDS=on`), which
   production doesn't have yet. See [diadi-video-cards.md](diadi-video-cards.md).
+- The weekly note is off and must stay off: the copy holds production's
+  accounts, so it would email real people ([diadi-deploy.md](diadi-deploy.md#the-weekly-note)).
 - Both services scale to zero, so the first visit after a quiet spell is slow.
 - Staging never copies or deletes by itself anything for a call production
   made.
