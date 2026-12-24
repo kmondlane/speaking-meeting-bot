@@ -21,6 +21,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.diadi_models import (
+    AccountRecordingsResponse,
     AccountResponse,
     ChangeEmailRequest,
     LinkPreviewResponse,
@@ -331,39 +332,74 @@ async def sign_out(response: Response):
     return await _account_view(None)
 
 
-@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_my_account(client_request: Request, response: Response):
-    """Delete the account and what's yours in Diadi: every talk you started
-    (with its summary, notes and check-ins) and, on talks you were invited
-    to, your private preparation, check-ins, email address, WhatsApp number
-    and 'Remember our talks'.
-    Your partner keeps their side of those talks and the notes you both
-    wrote. It can't be undone."""
-    from core.database import delete_account, delete_private_prep, sessions_for_account
-    from core.talk_store import forget_talk, talks_for_person, update_talk
-
-    session_id, account_id = _me(client_request)
-    if not account_id:
-        raise HTTPException(status_code=401, detail="Sign in first")
+async def _calls_of(account_id: str, session_id: str) -> tuple[list, list, set]:
+    """Every call of this account: all of them, those it started, and its
+    sessions."""
+    from core.database import sessions_for_account
+    from core.talk_store import talks_for_person
 
     sessions = set(await sessions_for_account(account_id)) | {session_id}
     talks = await talks_for_person(None, account_id)
     for s in sessions:
         talks += await talks_for_person(s, None)
     talks = list({t.id: t for t in talks}.values())
-
-    def started(t) -> bool:
-        return t.owner_account_id == account_id or t.owner_session_id in sessions
-
-    if any(
-        started(t) and t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
+    started = [
+        t
         for t in talks
-    ):
+        if t.owner_account_id == account_id or t.owner_session_id in sessions
+    ]
+    return talks, started, sessions
+
+
+@router.get("/me/recordings", response_model=AccountRecordingsResponse)
+async def recordings_of_my_calls(client_request: Request):
+    """What deleting the account would leave at MeetingBaas, so it can be said
+    before the person confirms."""
+    from core import kept_transcripts
+
+    session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+    _talks, started, _sessions = await _calls_of(account_id, session_id)
+    not_asked = 0
+    for talk in started:
+        _ask, left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)
+        not_asked += bool(left)
+    return AccountRecordingsResponse(not_asked=not_asked)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_account(client_request: Request, response: Response):
+    """Delete the account and what's yours in Diadi: every talk you started
+    (with its summary, notes and check-ins, and MeetingBaas is asked to delete
+    its recording and transcript; see kept_transcripts.recordings_of) and, on
+    talks you were invited to, your private preparation, check-ins, email address, WhatsApp number
+    and 'Remember our talks'.
+    Your partner keeps their side of those talks and the notes you both
+    wrote. It can't be undone."""
+    from core import kept_transcripts, recording_deletion
+    from core.database import delete_account, delete_private_prep
+    from core.talk_store import forget_talk, update_talk
+
+    session_id, account_id = _me(client_request)
+    if not account_id:
+        raise HTTPException(status_code=401, detail="Sign in first")
+
+    talks, started, sessions = await _calls_of(account_id, session_id)
+    if any(t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) for t in started):
         raise HTTPException(status_code=409, detail="End your call in progress first")
 
+    mine = {t.id for t in started}
     for talk in talks:
-        if started(talk):
+        if talk.id in mine:
+            ask, _left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)
+            for bot_id in ask:
+                # Written down before the call that names it goes, with nobody's
+                # id; the loop does the asking (core/recording_deletion.py).
+                await recording_deletion.ask(bot_id, None, None)
             await forget_talk(talk.id)
+            for bot_id in ask:
+                await kept_transcripts.drop(bot_id)
         elif _role_of(talk, None, account_id) == "invitee":
             talk.invitee_account_id = None
             talk.check_ins = [c for c in talk.check_ins if c.role != "invitee"]

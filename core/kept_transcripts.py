@@ -121,6 +121,32 @@ async def already_gone(bot_id: str) -> bool:
     return await cursor.fetchone() is not None
 
 
+async def recordings_of(
+    talk_id: str, bot_id: Optional[str]
+) -> tuple[list[str], list[str]]:
+    """For deleting the account of whoever started a call: the bots whose
+    recordings MeetingBaas is asked to delete, and those it isn't asked for.
+    Confirmed deleted ones are in neither.
+
+    Only this deployment's own are asked for, by the one rule in
+    core/recording_deletion.py.
+    """
+    db = get_db()
+    cursor = await db.execute(
+        "SELECT bot_id FROM call_recordings WHERE talk_id = ?", (talk_id,)
+    )
+    bots = {row["bot_id"] for row in await cursor.fetchall()}
+    if bot_id:
+        bots.add(bot_id)
+    ask: list[str] = []
+    left: list[str] = []
+    for bot in sorted(bots):
+        if not await already_gone(bot):
+            mine = await recording_deletion.may_ask_for(bot)
+            (ask if mine else left).append(bot)
+    return ask, left
+
+
 def open_transcript(blob: Optional[bytes]) -> Optional[list[dict[str, str]]]:
     fernet = chat_store._fernet()
     if not blob or fernet is None:

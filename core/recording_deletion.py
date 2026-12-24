@@ -21,8 +21,9 @@ production alone. attempt() is the only way to MeetingBaas's delete, and it
 refuses by the same rule.
 
 Deleting a call does this, and so does a call's recording choice once the
-transcript is copied or its days are up (core/kept_transcripts.py). Deleting
-an account doesn't by itself: the app says so (docs/diadi-recording.md).
+transcript is copied or its days are up (core/kept_transcripts.py), and
+deleting the account of whoever started it, with nobody's id on the row
+(docs/diadi-recording.md).
 """
 
 from __future__ import annotations
@@ -104,12 +105,17 @@ async def _maker(bot_id: str) -> Optional[str]:
     return None
 
 
+async def may_ask_for(bot_id: str) -> bool:
+    """Whether this deployment may ask for this bot's recording to go."""
+    return _may_ask(await _maker(bot_id))
+
+
 async def ask(bot_id: str, session_id: Optional[str], account_id: Optional[str]) -> None:
     """Write down that this recording has to go, before the call that names
     it is deleted. Writes nothing when it isn't this deployment's to delete."""
     now = _now()
     db = get_db()
-    if not _may_ask(await _maker(bot_id)):
+    if not await may_ask_for(bot_id):
         return
     # Diadi may have asked already, for a call's recording choice: whoever
     # now deletes the call is the one to tell.

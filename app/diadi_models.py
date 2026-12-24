@@ -1107,6 +1107,16 @@ class AccountResponse(BaseModel):
     )
 
 
+class AccountRecordingsResponse(BaseModel):
+    not_asked: int = Field(
+        ...,
+        description=(
+            "Calls you started whose recordings deleting the account won't ask "
+            "MeetingBaas to delete"
+        ),
+    )
+
+
 class RenameRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
 

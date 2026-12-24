@@ -52,8 +52,10 @@ Set by the deploy (no action needed): `DIADI_ENV=production`,
 `DIADI_TRUSTED_PROXY_HOPS=2`, `BASE_URL`, `CORS_ALLOW_ORIGINS`,
 `DIADI_APP_URL` (the web app's address unless you set your own),
 `DIADI_DELETE_OLD_RECORDINGS=on` (production only: calls with no record of who
-made their recording are production's own, so deleting one deletes its
-recording; see [diadi-recording.md](diadi-recording.md)).
+made their recording are production's own, so deleting one, or
+the account that started it, deletes its recording for good; never set it where
+a copy of production's database runs; see
+[diadi-recording.md](diadi-recording.md)).
 
 Secrets in Secret Manager:
 
