@@ -2055,7 +2055,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(steps.filter(has_text="Eli")).to_contain_text("1 message, back to")
         # Diadi reads each chat by itself once it is in: Dana's is read before
         # Alice has opened her page, and Eli's single message is too few.
-        await expect(steps.filter(has_text="Dana").get_by_test_id("import-read")).to_contain_text("Read.", timeout=WAIT)
+        await expect(steps.filter(has_text="Dana").get_by_test_id("import-read")).to_have_text("Diadi has read the chat.", timeout=WAIT)
         await expect(steps.filter(has_text="Eli").get_by_test_id("import-read")).to_contain_text("Too few messages")
         reads = await alice.evaluate(
             "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json())"
@@ -2634,7 +2634,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
 
         await alice.goto(f"{WEB}/account/whatsapp")
-        await expect(alice.get_by_test_id("sync-live")).to_contain_text("new messages are added as they arrive", timeout=WAIT)
+        await expect(alice.get_by_test_id("sync-live")).to_have_text("Live: new messages keep coming in", timeout=WAIT)
 
     async def alice_gets_help_writing_to_dana():
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the
