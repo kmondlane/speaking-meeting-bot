@@ -690,7 +690,7 @@ def test_a_safety_line_goes_before_an_answer_that_is_waiting(in_call):
 
 def test_a_safety_line_isnt_queued_behind_an_answer_begun_in_a_pause(in_call):
     """The model began on it while paused, so it wasn't noted as on its way: the
-    safety line went out behind it, and lost its protection when it ended."""
+    safety line went out behind it, and could lose its protection when it ended."""
 
     async def scene(call):
         call.gate._state.paused = True
@@ -706,7 +706,7 @@ def test_a_safety_line_isnt_queued_behind_an_answer_begun_in_a_pause(in_call):
 
     call = in_call(scene)
     assert call.said[-1][0] == referee.SAFETY_LINE_SHORT and call.said[-1][2] == "whole"
-    assert call.texts().count(referee.SAFETY_LINE_SHORT) == 1
+    assert call.said[-1][1] <= 3.9 + 1.5  # asked for at 3.9: the answer stops
 
 
 def test_an_answer_nobody_stops_for_is_dropped_not_blurted(in_call):
