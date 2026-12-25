@@ -113,6 +113,9 @@ jobs:
       - name: Type-check
         run: npm run type-check
 
+      - name: Forwarded calls don't share a connection
+        run: node ../e2e/forwarding.mjs
+
   # Two people walk through Diadi in real browsers (desktop Chromium and a
   # WebKit iPhone), against the real backend with stand-ins for MeetingBaas,
   # the bot process, OpenAI and email. See e2e/run.py.
