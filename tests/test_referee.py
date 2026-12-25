@@ -616,6 +616,13 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(got.passed[0].endswith("you hit me"))
         self.assertNotIn("okay so are", got.passed[0])
 
+    async def test_pausing_again_at_once_keeps_the_first_pause_private(self):
+        got = await self.call(
+            (0, "pause"), (7, "speak"), (10, "resume"), (10.4, "pause"),
+            (11.5, "arrives", "you hit me when we were young and nobody knew", 4),
+        )
+        self.assertEqual((got.flags, got.checked, got.passed), ([], "", []))
+
     async def test_a_line_that_runs_into_a_pause_is_cut_there(self):
         # Pressed after "me", in a sentence that goes on for 5 seconds more.
         got = await self.call(

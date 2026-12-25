@@ -88,6 +88,8 @@ class FacilitationState:
     # When someone last asked for a pause aloud, and when the speech that isn't
     # transcribed yet began (None if none is waiting).
     asked_pause_at: float = float("-inf")
+    # The pause before the newest one: someone may pause again at once.
+    last_pause: Tuple[float, float] = (float("-inf"), float("-inf"))
     speech_from: Optional[float] = None
 
     # A finished line usually arrives about this long after its last word. That
@@ -99,6 +101,8 @@ class FacilitationState:
     TRANSCRIBED_WITHIN_SECS = 3.0
 
     def pause(self, now: float) -> None:
+        if self.resumed_at > self.paused_at:
+            self.last_pause = (self.paused_at, self.resumed_at)
         self.paused = True
         self.paused_at = now
 
@@ -139,16 +143,15 @@ class FacilitationState:
             return began is not None and (
                 self.paused_at < began and (began + now) / 2 < self.resumed_at
             )
-        over = float("inf") if self.paused else self.resumed_at
+        newest = (self.paused_at, float("inf") if self.paused else self.resumed_at)
         # When the line's own clock read zero.
         zero = now - self.TRANSCRIBED_AFTER_SECS - words[-1][2]
         kept = [
             word
             for word, start, _end in words
-            if not (
-                self.paused_at + self.PAUSE_EDGE_SECS
-                < zero + start
-                < over - self.PAUSE_EDGE_SECS
+            if not any(
+                began + self.PAUSE_EDGE_SECS < zero + start < over - self.PAUSE_EDGE_SECS
+                for began, over in (self.last_pause, newest)
             )
         ]
         if len(kept) == len(words):
