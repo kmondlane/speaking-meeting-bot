@@ -71,19 +71,21 @@ export default function OccasionPageView() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["occasions"] }),
   });
+  const marking = mark.isPending;
   const [writing, setWriting] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
   const [circle, setCircle] = React.useState<string | null>(null);
   const [places, setPlaces] = React.useState<Record<string, Place>>({});
   React.useEffect(() => {
-    // An answer kept from an earlier visit is out of date: wait for a new one.
-    if (!data || !isFetchedAfterMount) return;
+    // An answer kept from an earlier visit is out of date: wait for a new one
+    // (a mark made meanwhile changes the kept one, and counts as an answer).
+    if (!data || !isFetchedAfterMount || marking) return;
     setPlaces((old) => {
       const fresh = data.people.filter((person) => !(person.partner_id in old));
       if (fresh.length === 0) return old;
       return { ...old, ...Object.fromEntries(fresh.map((p) => [p.partner_id, placeFor(p)])) };
     });
-  }, [data, isFetchedAfterMount]);
+  }, [data, isFetchedAfterMount, marking]);
 
   const people = data?.people ?? [];
   const circles = CIRCLES.filter((name) => people.some((p) => circlesOf(p).includes(name)));

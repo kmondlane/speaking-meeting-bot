@@ -49,9 +49,9 @@ function useKeptText(occasion: OccasionSummary, partnerId: string) {
 export function greetingTo(greeting: string, name: string): string {
   const first = firstNameOf(name);
   const callable =
-    /\p{L}/u.test(first) &&
+    /^[\p{L}\p{M}'’-]+$/u.test(first) &&
     !/^number ending\b/i.test(name.trim()) &&
-    !/^(dr|mr|mrs|ms|miss|mx|prof|professor|sir|rev|the)\.?$/i.test(first);
+    !/^(dr|mr|mrs|ms|miss|mx|prof|professor|sir|rev|father|capt|aunt|auntie|uncle|the)$/i.test(first);
   return callable ? `${greeting}, ${first}!` : `${greeting}!`;
 }
 

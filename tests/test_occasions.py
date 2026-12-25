@@ -123,6 +123,12 @@ def test_a_christmas_greeting_is_recognised(text):
         "I haven't said merry Christmas to anyone yet",
         "So happy, Christmas is finally here",
         "I'm so happy Christmas is here",
+        "Tell your parents merry Christmas from me",
+        "Please say Merry Christmas to your mum for me",
+        "Merry Christmas to me 😂",
+        "Not much of a merry Christmas this year",
+        "Happy everything went ok",
+        "Really happy holidays are finally here",
         # Theirs, quoted above an answer, isn't yours.
         "> Merry Christmas Sam\nthanks!",
     ],
@@ -148,7 +154,10 @@ def test_giving_a_greeting_back():
         "Likewise", "Thanks, and you!", "Você também", "Toi aussi",
     ):
         assert greetings.returns(text), text
-    for text in ("Thank you", "thanks!", "I'm well, and you?", "Love you too", "See you too"):
+    for text in (
+        "Thank you", "thanks!", "I'm well, and you?", "Love you too", "See you too",
+        "Can you also send me the address?", "Good to hear from you too", "Did you also get snow?",
+    ):
         assert not greetings.returns(text), text
 
 

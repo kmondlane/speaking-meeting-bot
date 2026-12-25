@@ -31,7 +31,8 @@ _NOT_THE_DAY = re.compile(
     r"^ (?:trees?|gifts?|presents?|part(?:y|ies)|dinner|lunch|breakfast|meal|shopping|plans?|"
     r"planned|leftovers|cards?|lights?|jumpers?|sweaters?|movies?|films?|songs?|music|playlist|"
     r"cookies|cake|break|holidays? plans|markets?|play|show|do|bonus|list|resolutions?|is|was|"
-    r"isnt|wasnt|has|finally|comes|came|starts|started|off)\b"
+    r"isnt|wasnt|are|has|finally|comes|came|starts|started|off|to me|pudding|chocolates?|"
+    r"concert|surprise|story|idea)\b"
 )
 # "Have a great Christmas" is a wish; with one of these before it, it tells or
 # asks ("we always have", "did the kids have").
@@ -41,10 +42,14 @@ _TELLS = re.compile(
 )
 _JOINS = re.compile(r"\b(?:and|please|pls|plz|x|xx|love|soon|now|then|so) $")
 # "I'm so happy | Christmas is here", and saying it to somebody else.
-_FEELS = re.compile(r"\b(?:so|not|not a|too|im|am|are|is|was|were|be|feel|make|makes|made) $")
+_FEELS = re.compile(r"\b(?:so|really|super|not|too|im|am|are|is|was|were|be|feel|make|makes|made) $")
 _REPORTS = re.compile(
-    r"\b(?:said|saying|wished|told|did|didnt|havent|hasnt|should|shouldnt|dont|who|whether)\b"
+    r"\b(?:said|says|saying|wished|told|did|didnt|havent|hasnt|should|shouldnt|dont|never|"
+    r"wouldnt|who|whether|tell(?! you\b)|wish (?:him|her|them|your|my|the))\b|"
+    r"(?:^|\b(?:please|pls) )say $|\b(?:not a|not a very|much of a) $"
 )
+# "Sorry I didn't write, but merry Christmas".
+_ANYWAY = re.compile(r"\b(?:but|so|anyway) $")
 
 
 @dataclass(frozen=True)
@@ -65,7 +70,7 @@ def _greeting(said: str, day: str, elsewhere: str) -> Greeting:
             rf"\b(?:hope (?!i |we |my )\w+(?: \w+){{0,5}} (?:had|having|have|has) {_NICE}{day}|"
             rf"hope (?!i |we |my )\w+(?: \w+){{0,3}} (?:enjoy|enjoyed|enjoying) (?:your |the )?{day}|"
             rf"hope your {day}|"
-            rf"wish(?:ing)? (?:you|u|yall|your)(?: \w+){{0,6}} {_NICE}{day})\b"
+            rf"(?:wish(?:ing)? (?:you|u|yall)|wishing your)(?: \w+){{0,6}} {_NICE}{day})\b"
         ),
         elsewhere=re.compile(elsewhere),
     )
@@ -75,7 +80,7 @@ _XMAS = r"(?:christmas+|xmas+|x mas|chrimbo|crimbo|chrissy|noel)"
 CHRISTMAS = _greeting(
     said=(
         rf"(?:mer+y+|hap+y+|blessed|jolly) ?(?:(?:little|belated|early|very|white) )?{_XMAS}|"
-        r"(?:mer+y+|hap+y+) (?:(?:belated|early) )?(?:holidays?|hols|everything)|"
+        r"(?:mer+y+|hap+y+) (?:(?:belated|early) )?(?:holidays?|hols)|mer+y+ everything|"
         r"seasons greetings|compliments of the season"
     ),
     day=_XMAS,
@@ -106,7 +111,9 @@ NEW_YEAR = _greeting(
 # An answer to someone's greeting that gives it back without naming it.
 _RETURNED = re.compile(
     r"(?<!love )(?<!loves )(?<!miss )(?<!see )(?<!hate )(?<!hug )(?<!thank )(?<!are )"
-    r"\b(?:you|u|ya|yours|yourself|yourselves|family) (?:too|2|as well|also)\b|"
+    r"(?<!from )(?<!seeing )(?<!missing )"
+    r"\b(?:you|u|ya|yours|yourself|yourselves|(?:you|u) and (?:the|your) family) "
+    r"(?:too|2|as well|also$)|"
     r"\b(?:(?:same|and|likewise) to (?:you|u|yours|your)|back at (?:you|u|ya)|right back at|"
     r"likewise|igualmente|(?:a|para) ti tambien|tambien para ti|(?:para )?voce tambem|"
     r"(?:anche|e) a (?:te|voi)|altrettanto|gleichfalls|ebenfalls|ebenso|(?:dir|euch) auch|"
@@ -150,7 +157,7 @@ def _wishes(words: str, asks: bool, greeting: Greeting) -> bool:
         if (
             not _NOT_THE_DAY.match(words[found.end() :])
             and not (found.group().startswith("hap") and _FEELS.search(before))
-            and not _REPORTS.search(before)
+            and (_ANYWAY.search(before) or not _REPORTS.search(before))
         ):
             return True
     if asks:
@@ -179,7 +186,7 @@ def says(text: str, greeting: Greeting) -> bool:
 def returns(text: str) -> bool:
     """Whether a message, right after a greeting, gives it back ("you too!")."""
     return any(
-        _RETURNED.search(words) or (not asks and _AND_YOU.match(words))
+        not asks and (_RETURNED.search(words) or _AND_YOU.match(words))
         for form in _forms(text)
         for words, asks in form
     )
