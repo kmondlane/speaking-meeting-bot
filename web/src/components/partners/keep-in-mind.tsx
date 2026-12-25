@@ -102,7 +102,7 @@ export function KeepInMind({ partner }: { partner: PartnerDetail }) {
 }
 
 /** The folded line: counts of what's already loaded. */
-function keptLine(analysis: ChatAnalysis | null, notes = 0): string {
+function keptLine(analysis: ChatAnalysis | null, notes = 0): string | undefined {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const dates = analysis ? analysis.dates.filter((d) => nextTime(d, today)).length : 0;
@@ -112,7 +112,7 @@ function keptLine(analysis: ChatAnalysis | null, notes = 0): string {
     points && `${points} from your chat`,
     notes && `${notes} of your own`,
   ].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : "Your own notes and links";
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 interface FromChat {

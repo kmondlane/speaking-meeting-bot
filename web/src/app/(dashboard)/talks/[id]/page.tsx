@@ -250,7 +250,6 @@ function PreTalkView({
       partnerAccepted={partner.hasConsented}
       inviteToken={yourRole === 'creator' ? talk.inviteToken : undefined}
       meetingUrl={talk.meetingUrl}
-      platform={talk.platform}
       linkLine={terms?.link_line}
     />
   );
@@ -388,10 +387,6 @@ function PostTalkView({
     return (
       <div className="page page-default space-y-4">
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Complete</h1>
-        <p className="text-muted-foreground mb-6">
-          Your call with {partner.name} has ended.
-        </p>
-
         <Card>
           <CardContent className="py-8 text-center">
             <div className="w-16 h-16 rounded-full bg-status-error/10 flex items-center justify-center mx-auto mb-4">
@@ -425,10 +420,6 @@ function PostTalkView({
     return (
       <div className="page page-default space-y-4">
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">Call Complete</h1>
-        <p className="text-muted-foreground mb-6">
-          Your call with {partner.name} has ended.
-        </p>
-
         <Card>
           <CardHeader>
             <CardTitle>Call Summary</CardTitle>

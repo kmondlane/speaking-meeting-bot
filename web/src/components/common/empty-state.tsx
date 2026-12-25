@@ -43,7 +43,7 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className="font-serif text-xl font-semibold text-foreground mb-2">
+      <h3 className={cn("font-serif text-xl font-semibold text-foreground", description ? "mb-2" : "mb-6")}>
         {title}
       </h3>
       {description && (

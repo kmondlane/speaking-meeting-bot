@@ -67,8 +67,7 @@ function Settings() {
                 <CardContent className="space-y-3">
                   <p className="text-sm text-muted-foreground">
                     Right now your calls live in this browser. Sign in with your email to keep them,
-                    your people and your check-ins on any device. If you lose this device, signing in
-                    again gets everything back.
+                    your people and your check-ins on any device.
                   </p>
                   {data.sign_in_available ? (
                     <SignInForm next="/account" askName />

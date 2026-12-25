@@ -200,7 +200,7 @@ function HubHeader() {
       </div>
       <p className="mt-2 text-sm font-medium text-muted-foreground">
         <span>{part ? `Good ${part}${firstName ? `, ${firstName}` : ""}.` : "\u00a0"}</span>{" "}
-        <span>What needs you, across everyone. Only you see this.</span>
+        <span>Only you see this.</span>
       </p>
       {account && !signedIn && (
         <div className="mt-2">

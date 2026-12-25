@@ -108,9 +108,6 @@ export default function ExportGuidePage() {
         <br />
         your chat
       </h1>
-      <p className="mt-3 text-base text-muted-foreground">
-        Four steps on your phone, then pick the file here.
-      </p>
 
       <ol className="mt-8 space-y-4">
         {steps.map((step, index) => (
@@ -144,10 +141,7 @@ export default function ExportGuidePage() {
       {senders && file && (
         <fieldset className="mt-8 rounded-[2rem] border border-primary/30 bg-card p-6">
           <legend className="px-2 font-serif text-xl font-bold">Which one is you?</legend>
-          <p className="text-sm text-muted-foreground">
-            The file has these names in it. Pick yours, so Diadi knows which side is {name}&apos;s.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             {senders.map((sender) => (
               <button
                 key={sender}

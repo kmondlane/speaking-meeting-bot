@@ -6,8 +6,7 @@ import { Check, Copy, ExternalLink, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { getWriteContext } from "@/lib/api/write";
-import { inviteLink, PLATFORM_NAMES } from "@/lib/call-links";
-import type { Platform } from "@/types/talk";
+import { inviteLink } from "@/lib/call-links";
 
 const ACTION = "w-full whitespace-nowrap px-4 normal-case tracking-normal";
 
@@ -20,7 +19,7 @@ function LinkField({
   children,
 }: {
   label: string;
-  hint: string;
+  hint?: string;
   url: string;
   /** A line copied after the link. */
   also?: string;
@@ -50,16 +49,18 @@ function LinkField({
         <label htmlFor={id} className="font-serif text-lg font-semibold">
           {label}
         </label>
-        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          {hint}
-        </p>
+        {hint && (
+          <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+            {hint}
+          </p>
+        )}
       </div>
       <input
         ref={field}
         id={id}
         readOnly
         value={url}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onFocus={(event) => event.target.select()}
         className="h-12 w-full text-ellipsis rounded-full bg-muted px-5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
@@ -123,7 +124,7 @@ function SendInvite({
           Message to {first}
         </label>
         <p id={`${id}-hint`} className="text-sm text-muted-foreground">
-          Change it if you like. It opens in WhatsApp, and you press send.
+          It opens in WhatsApp, and you press send.
         </p>
       </div>
       <Textarea
@@ -157,7 +158,6 @@ export function CallLinks({
   partnerAccepted,
   inviteToken,
   meetingUrl,
-  platform,
   linkLine,
 }: {
   partnerName: string;
@@ -167,7 +167,6 @@ export function CallLinks({
   /** Left out for the invited person, who has nobody to invite. */
   inviteToken?: string;
   meetingUrl?: string;
-  platform: Platform;
   /** What whoever gets the meeting link should know; copied with it. */
   linkLine?: string;
 }) {
@@ -196,13 +195,11 @@ export function CallLinks({
       {meeting && (
         <LinkField
           label="Meeting link"
-          hint={`Where you both talk, on ${PLATFORM_NAMES[platform]}. ${
-            inviteToken ? `${partnerName} finds it on their invite too.` : "Diadi joins you there."
-          }${
+          hint={
             linkLine
-              ? " Copying it adds a line about Diadi. Let Diadi in only when everyone there knows."
-              : ""
-          }`}
+              ? "Copying it adds a line about Diadi. Let Diadi in only when everyone there knows."
+              : undefined
+          }
           url={meeting}
           also={linkLine}
         >

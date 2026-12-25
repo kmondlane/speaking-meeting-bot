@@ -1001,7 +1001,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("button", name="Look for where it could get hard").click()
         point = alice.get_by_role("article", name="Timing")
         await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)
-        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("From your goal and your notes only")
+        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("Bob's own words aren't part of this")
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "get-ready")
 
@@ -1063,7 +1063,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(lines.first).to_contain_text("Diadi as Bob", timeout=WAIT)
         await expect(lines.first).to_contain_text("not sure March 3 works")
         await expect(alice.get_by_test_id("rehearsal-label")).to_contain_text(
-            "A rehearsal: Diadi is playing Bob, not Bob, from your goal and your notes only."
+            "A rehearsal: Diadi is playing Bob, not Bob."
         )
         await alice.get_by_label("What you say").fill("It matters to me that we pick a date today.")
         await alice.get_by_role("button", name="Send").click()
@@ -1953,7 +1953,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("link", name="Plan a call with Carol").click()
         await expect(alice.locator("#partnerName")).to_have_value("Carol", timeout=WAIT)
         await expect(alice.get_by_role("button", name="Carol", exact=True)).to_have_attribute("aria-pressed", "true")
-        await expect(alice.get_by_text("This is your first call with Carol.")).to_be_visible()
 
     async def hub_and_list_show_carol():
         # Somebody added, but nothing kept yet: Home says so, and draws no days.
@@ -2040,7 +2039,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         for name in ("Dana", "Eli", "Fran"):
             await expect(chats.get_by_role("switch", name=name)).not_to_be_checked()
         await expect(alice.get_by_role("button", name="Pick who to bring in")).to_be_disabled()
-        await expect(alice.get_by_text("as many as you like")).to_be_visible()
+        await expect(alice.get_by_text("nothing from the rest")).to_be_visible()
         await _midshot(alice, walk, "pick")
         await chats.get_by_role("switch", name="Dana").check()
         await chats.get_by_role("switch", name="Eli").check()
@@ -2092,7 +2091,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Brought in from the phone, so it stays current by itself.
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
         await assert_readable(whatsapp.get_by_test_id("chat-source"))
-        await expect(whatsapp.get_by_test_id("chat-live")).to_contain_text("Nothing to press")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
@@ -2632,7 +2630,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
 
         await alice.goto(f"{WEB}/account/whatsapp")
-        await expect(alice.get_by_test_id("sync-live")).to_contain_text("stay current by themselves", timeout=WAIT)
+        await expect(alice.get_by_test_id("sync-live")).to_have_text("Live", timeout=WAIT)
 
     async def alice_gets_help_writing_to_dana():
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the

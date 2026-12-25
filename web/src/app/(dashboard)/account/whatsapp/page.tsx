@@ -112,7 +112,7 @@ function Manage({ data }: { data: ManageSync }) {
         {data.live && data.people.length > 0 && (
           <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground" data-testid="sync-live">
             <span aria-hidden="true" className="h-2 w-2 rounded-full bg-status-active" />
-            Live: these chats stay current by themselves
+            Live
           </p>
         )}
         {!data.enabled && (

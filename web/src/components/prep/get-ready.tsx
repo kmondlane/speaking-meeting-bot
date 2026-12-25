@@ -121,10 +121,7 @@ export function GetReady({
         className="mt-5 flex min-h-14 items-center gap-3 rounded-3xl bg-[#1d1f21] px-5 py-4 text-white shadow-sm hover:bg-[#2a2d30] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Theater className="h-6 w-6 shrink-0" aria-hidden="true" />
-        <span className="flex-1">
-          <span className="block font-semibold">Rehearse with Diadi</span>
-          <span className="block text-xs text-white/70">Diadi plays {otherName} so you can practise. A rehearsal, not {otherName}.</span>
-        </span>
+        <span className="flex-1 font-semibold">Rehearse with Diadi</span>
         <ArrowRight className="h-5 w-5 shrink-0" aria-hidden="true" />
       </Link>
 
@@ -159,7 +156,7 @@ export function GetReady({
         >
           {t.id === "friction" && <Friction talkId={talkId} otherName={otherName} inviteToken={inviteToken} />}
           {t.id === "openers" && <Openers talkId={talkId} inviteToken={inviteToken} />}
-          {t.id === "draft" && <Draft talkId={talkId} otherName={otherName} inviteToken={inviteToken} />}
+          {t.id === "draft" && <Draft talkId={talkId} inviteToken={inviteToken} />}
         </div>
       ))}
     </div>
@@ -172,10 +169,6 @@ function Friction({ talkId, otherName, inviteToken }: { talkId: string; otherNam
 
   return (
     <section aria-label="Where it could get hard" className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Diadi looks at your goal and private notes, and at your WhatsApp chat with {otherName} if you
-        brought them in, for the places this call could get stuck and something you could say there.
-      </p>
       <Button type="button" onClick={() => ask.mutate()} disabled={ask.isPending}>
         {ask.isPending ? "Looking…" : result ? "Look again" : "Look for where it could get hard"}
       </Button>
@@ -187,11 +180,11 @@ function Friction({ talkId, otherName, inviteToken }: { talkId: string; otherNam
       {result && result.status !== "ready" && <Unavailable status={result.status} />}
       {result?.status === "ready" && (
         <>
-          <p className="text-sm text-muted-foreground" data-testid="friction-basis">
-            {result.uses_chat
-              ? `From your goal, your notes and your last ${result.messages_read} WhatsApp messages with ${otherName}.`
-              : `From your goal and your notes only. ${otherName}'s own words aren't part of this.`}
-          </p>
+          {!result.uses_chat && (
+            <p className="text-sm text-muted-foreground" data-testid="friction-basis">
+              {otherName}&apos;s own words aren&apos;t part of this.
+            </p>
+          )}
           {result.points.length === 0 && (
             <p className="text-sm text-muted-foreground">There wasn&apos;t enough to go on. Add to your notes and look again.</p>
           )}
@@ -276,9 +269,6 @@ function Openers({ talkId, inviteToken }: { talkId: string; inviteToken?: string
 
   return (
     <section aria-label="Opening lines" className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        The first words set the tone. Diadi suggests three ways to open, from your goal and your notes.
-      </p>
       <Button type="button" onClick={() => ask.mutate({})} disabled={ask.isPending}>
         {ask.isPending ? "Writing…" : lines.length ? "Suggest others" : "Suggest opening lines"}
       </Button>
@@ -371,7 +361,7 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
   );
 }
 
-function Draft({ talkId, otherName, inviteToken }: { talkId: string; otherName: string; inviteToken?: string }) {
+function Draft({ talkId, inviteToken }: { talkId: string; inviteToken?: string }) {
   const [draft, setDraft] = React.useState("");
   const [kept, setKept] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
@@ -396,9 +386,6 @@ function Draft({ talkId, otherName, inviteToken }: { talkId: string; otherName: 
 
   return (
     <section aria-label="Draft and check" className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Write what you want to say to {otherName}, then see how it might land. Only you see it.
-      </p>
       <div className="space-y-2">
         <Label htmlFor="coach-draft">What you want to say</Label>
         <Textarea

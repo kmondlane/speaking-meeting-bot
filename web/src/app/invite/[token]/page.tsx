@@ -467,8 +467,7 @@ function SharedHealth({ inviteToken, creatorName }: { inviteToken: string; creat
       </div>
       <HealthReasons reasons={data.reasons} />
       <p className="text-xs text-muted-foreground">
-        This comes from calls you both let Diadi remember. {creatorName} may see more on their
-        side. Neither of you sees the other&apos;s answers.
+        {creatorName} may see more on their side. Neither of you sees the other&apos;s answers.
       </p>
     </div>
   );

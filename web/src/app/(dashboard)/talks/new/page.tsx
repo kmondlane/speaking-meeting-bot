@@ -21,10 +21,7 @@ export default function NewCallPage() {
 
   return (
     <div className="page page-wide">
-      <h1 className="font-serif text-4xl font-bold leading-tight">Set up a call</h1>
-      <p className="mb-8 mt-2 text-muted-foreground">
-        Say who it&apos;s with and where you&apos;ll meet. The rest is ready.
-      </p>
+      <h1 className="mb-8 font-serif text-4xl font-bold leading-tight">Set up a call</h1>
       {begin.error && (
         <p
           role="alert"

@@ -79,7 +79,7 @@ export default function PartnerHistoryPage() {
         Sync history with <span className="text-primary">{name}</span>
       </h1>
       <p className="mt-3 max-w-prose text-base leading-relaxed text-muted-foreground">
-        The more of your chat Diadi has, the better it can help you prepare. Only you see it.
+        Only you see it.
       </p>
 
       {history.error && (
@@ -117,15 +117,8 @@ export default function PartnerHistoryPage() {
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-muted text-foreground">
                 <FileText className="h-6 w-6" aria-hidden="true" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-lg font-bold">
-                  {!data.from_phone && data.exported_at ? "Add a newer export" : "Add a chat export"}
-                </span>
-                <span className="block text-sm text-muted-foreground">
-                  {data.from_phone
-                    ? "For messages from before your phone was linked."
-                    : `Export your WhatsApp chat with ${name} and add it here.`}
-                </span>
+              <span className="min-w-0 flex-1 text-lg font-bold">
+                {!data.from_phone && data.exported_at ? "Add a newer export" : "Add a chat export"}
               </span>
             </Link>
 
@@ -196,13 +189,6 @@ function WhatsAppCard({
           </p>
         )}
       </div>
-
-      {history.live && (
-        <p className="mt-4 text-sm text-muted-foreground" data-testid="chat-live">
-          Diadi keeps this chat current by itself: new messages from either of you arrive within a
-          few minutes. Nothing to press.
-        </p>
-      )}
 
       {history.can_sync && (
         <button

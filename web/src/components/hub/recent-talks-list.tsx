@@ -142,7 +142,6 @@ export function RecentTalksList({
             </svg>
           }
           title="No calls yet"
-          description="A call is for the harder conversations. Diadi joins you both, keeps it fair, and sums up what you agreed. For everything else, a message is usually enough."
           action={{
             label: "Plan a call",
             href: "/talks/new",
@@ -155,10 +154,8 @@ export function RecentTalksList({
 
   return (
     <div className={className}>
-      {/* Section header */}
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="section-header">Most recent first</h2>
-        {showViewAll && hasMore && (
+      {showViewAll && hasMore && (
+        <div className="mb-4 flex justify-end">
           <button
             type="button"
             onClick={() => setShowAll((v) => !v)}
@@ -166,8 +163,8 @@ export function RecentTalksList({
           >
             {showAll ? "Show Fewer" : "View All"}
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Talks list */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 lg:gap-4">
