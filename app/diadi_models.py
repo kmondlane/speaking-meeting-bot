@@ -119,6 +119,14 @@ class Participant(BaseModel):
         description="The recording choice and wording version they agreed to; "
         "none on calls set up without a choice",
     )
+    step_in: Optional[List[str]] = Field(
+        None,
+        description=(
+            "When they let Diadi step in without being asked (core/step_in.py "
+            "CHOICES); none until they answer, and on calls set up before the "
+            "choice. Never shown to the other person"
+        ),
+    )
 
 
 class FacilitatorActivity(str, Enum):
@@ -208,6 +216,37 @@ class FacilitatorConfig(BaseModel):
     dialogue_equity: bool = Field(
         default=True,
         description="Show each person's speaking time and nudge when one dominates",
+    )
+
+
+StepInChoice = Literal["insults", "time", "silence", "balance", "drift", "lead"]
+
+
+class StepInView(BaseModel):
+    """When Diadi may step in, as one of the two people reads it. Each sees
+    their own answer, never the other's; and, once the call has started and
+    neither can change theirs, what both picked."""
+
+    mine: Optional[List[StepInChoice]] = Field(
+        None, description="What you picked; none until you answer"
+    )
+    agreed: List[StepInChoice] = Field(
+        default_factory=list,
+        description="What both picked; empty until the call has started",
+    )
+    both_answered: bool = Field(
+        False, description="Whether both of you have answered for yourselves"
+    )
+
+
+class StepInRequest(BaseModel):
+    """Your answer to "When may Diadi step in without being asked?"."""
+
+    choices: List[StepInChoice] = Field(
+        ..., max_length=6, description="What you tick; an empty list means only when called on"
+    )
+    invite_token: Optional[str] = Field(
+        None, description="For the invited partner: their invite token"
     )
 
 
@@ -349,6 +388,16 @@ class Talk(BaseModel):
     )
     recording_terms: Optional[RecordingTerms] = Field(
         None, description="Filled in when the call is read; never stored"
+    )
+    asks_step_in: bool = Field(
+        False,
+        description="Set up when each person was asked when Diadi may step in "
+        "(core/step_in.py); false on calls set up before that",
+    )
+    step_in_view: Optional[StepInView] = Field(
+        None,
+        description="When Diadi may step in, for whoever reads it; none on calls "
+        "set up before the choice. Never stored",
     )
     bot_id: Optional[str] = Field(
         None, description="MeetingBaas bot ID when talk is active"
@@ -571,6 +620,12 @@ class CreateTalkRequest(BaseModel):
     recording: RecordingChoice = Field(
         default_factory=RecordingChoice, description="What is recorded and kept"
     )
+    step_in: Optional[List[StepInChoice]] = Field(
+        None,
+        max_length=6,
+        description="When you let Diadi step in without being asked; none means "
+        "no answer yet, never the defaults",
+    )
     from_talk_id: Optional[str] = Field(
         None,
         max_length=64,
@@ -638,6 +693,11 @@ class ConsentRequest(BaseModel):
             "Whether the invitee also chose 'Remember our calls' for this call. "
             "Optional; false changes nothing"
         ),
+    )
+    step_in: Optional[List[StepInChoice]] = Field(
+        None,
+        max_length=6,
+        description="When the invitee lets Diadi step in without being asked",
     )
 
 

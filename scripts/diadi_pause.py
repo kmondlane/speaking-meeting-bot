@@ -170,8 +170,10 @@ class PauseProcessor(FrameProcessor):
         speaker_of: Callable[[], Optional[str]] = lambda: None,
         is_paused: Callable[[], bool] = lambda: False,
         voices: Optional[VoiceNames] = None,
+        said_in_pause: Optional[Callable[[TranscriptionFrame], bool]] = None,
     ):
         super().__init__()
+        self._said_in_pause = said_in_pause or (lambda frame: is_paused())
         self._emitter = emitter
         self._gate = gate
         self._speaker_of = speaker_of
@@ -212,7 +214,7 @@ class PauseProcessor(FrameProcessor):
         if (
             direction == FrameDirection.DOWNSTREAM
             and isinstance(frame, TranscriptionFrame)
-            and not self._is_paused()
+            and not self._said_in_pause(frame)
         ):
             self.writer.heard(
                 frame.text or "",

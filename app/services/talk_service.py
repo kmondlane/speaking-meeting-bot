@@ -30,6 +30,7 @@ from core import (
     recording_choice,
     recording_deletion,
     referee,
+    step_in as step_in_choice,
 )
 from core.recording_notice import RECORDING_NOTICE, forget as forget_people
 from core.talk_store import (
@@ -132,7 +133,12 @@ def deleting(*talk_ids: str) -> Iterator[None]:
             _DELETING[talk_id] -= 1
             if not _DELETING[talk_id]:
                 del _DELETING[talk_id]
-HOW_TO_CALL_ON_IT = "If you'd like me to join in, just say Diadi."
+# How every Diadi call opens: who it is, and that it is an AI. The invite says
+# so too, and a voice that doesn't sounds evasive.
+GREETING = "Hi, I'm Diadi, an AI."
+HOW_TO_CALL_ON_IT = "Say my name if you want me."
+# Said instead of what they agreed, on a call set up before they were asked.
+STAYS_QUIET = "I'll stay quiet unless you need me."
 
 
 # A call still "running" after this long was left open, so how long it really
@@ -156,26 +162,41 @@ def _now() -> str:
 
 
 def opening_message(
-    greeting: str,
+    notice: str,
     activity: Any,
     order: List[str],
     kind: str = referee.DISAGREEMENT,
     goal: str = "",
+    step_in: Optional[set] = None,
+    both_answered: bool = True,
 ) -> str:
-    """What the facilitator says when it joins.
+    """What the facilitator says when it joins: a few short sentences.
 
-    In the background it greets and says how to call on it, since it then
-    stays quiet. Leading, it also says how the call will go (nothing for a
-    catch-up) and asks the first person its question; the second question and
-    the hand-over follow from the intervention engine's opening round. Both
-    depend on the kind of call.
+    Who it is, what the two people agreed it may step in for, how to call on
+    it, the recording notice, then one question to start. ``step_in`` is what
+    both picked (core/step_in.py); None for a call set up before they were
+    asked, where ``activity`` says whether it leads. Leading, the first person
+    is asked the kind of call's question and the engine's opening round asks
+    the second; otherwise one person is simply asked to begin. No ground
+    rules: those come only if someone is hostile (core/referee.py).
     """
-    greeting = greeting.rstrip()
-    if getattr(activity, "value", activity) == FacilitatorActivity.BACKGROUND.value:
-        return f"{greeting} {HOW_TO_CALL_ON_IT}"
-    first, second = (order + ["", ""])[:2]
-    lines = referee.opening_lines(first, second, kind, goal)
-    said = (greeting, lines["rules"], HOW_TO_CALL_ON_IT, lines["first"])
+    if step_in is None:
+        leads = (
+            getattr(activity, "value", activity)
+            != FacilitatorActivity.BACKGROUND.value
+        )
+        agreed = "" if leads else STAYS_QUIET
+    else:
+        leads = step_in_choice.LEAD in step_in
+        agreed = step_in_choice.agreement_sentence(step_in, both_answered)
+    first = (order + [""])[0]
+    if leads:
+        begin = referee.opening_lines(*(order + ["", ""])[:2], kind, goal)["first"]
+    elif step_in is None:
+        begin = ""
+    else:
+        begin = f"{first}, do you want to start?" if first else "Who'd like to start?"
+    said = (GREETING, agreed, HOW_TO_CALL_ON_IT, notice.strip(), begin)
     return " ".join(part for part in said if part)
 
 
@@ -184,8 +205,8 @@ CHAT_MESSAGE_LIMIT = 500
 
 
 def joining_chat_message(greeting: str, notice: str) -> str:
-    """What is posted in the meeting chat: what is said, without the ground
-    rules and the first question, so that it fits."""
+    """What is posted in the meeting chat: who it is, the recording notice and
+    how to call on it, without the question, so that it fits."""
     message = f"{greeting.rstrip()} {notice} {HOW_TO_CALL_ON_IT}"
     if len(message) > CHAT_MESSAGE_LIMIT:
         message = f"{notice} {HOW_TO_CALL_ON_IT}"
@@ -295,6 +316,7 @@ class TalkService:
         skip_consent: bool = False,
         owner_session_id: Optional[str] = None,
         recording: Optional[RecordingChoice] = None,
+        step_in: Optional[List[str]] = None,
     ) -> Talk:
         """Create a new talk in pending_consent status (or ready in dev mode).
 
@@ -309,6 +331,9 @@ class TalkService:
             scheduled_at: Optional scheduled time (ISO format).
             meeting_url: Optional meeting URL for external platforms.
             skip_consent: Skip partner consent for testing (creates talk in ready status).
+            step_in: When the creator lets Diadi step in without being asked
+                (core/step_in.py); None until they answer. The partner answers
+                for themselves when they accept.
 
         Returns:
             The created Talk object.
@@ -330,6 +355,8 @@ class TalkService:
                 name=creator_name,
                 role="creator",
                 consented=True,  # Creator implicitly consents
+                # No answer stays no answer: it is never taken as the defaults.
+                step_in=step_in_choice.clean(step_in),
             )
         ]
 
@@ -342,6 +369,8 @@ class TalkService:
                     name=partner_name,
                     role="invitee",
                     consented=True,  # Test partner auto-consents
+                    # and answers as the creator did.
+                    step_in=step_in_choice.clean(step_in),
                 )
             )
             for person in participants:
@@ -370,6 +399,7 @@ class TalkService:
             invite_token=invite_token,
             owner_session_id=owner_session_id,
             recording=recording,
+            asks_step_in=True,
         )
 
         store_create_talk(talk)
@@ -419,6 +449,7 @@ class TalkService:
         recording_agreed: bool = False,
         agreed_to: Optional[str] = None,
         remember: bool = False,
+        step_in: Optional[List[str]] = None,
     ) -> Talk:
         """Record partner consent and transition status if both consented.
 
@@ -431,6 +462,8 @@ class TalkService:
                 transcribed. Accepting needs it; declining doesn't.
             agreed_to: The key of the recording terms they read.
             remember: Whether they also chose "Remember our calls". Optional.
+            step_in: When they let Diadi step in without being asked. None
+                (an older page) is no answer: they have agreed to nothing.
 
         Returns:
             The updated Talk object.
@@ -470,6 +503,13 @@ class TalkService:
                     consented=True,
                     recording_agreed_at=_now(),
                     recording_agreed_to=agreed_to if talk.recording else None,
+                    # A call set up before the choice stays as it was: the
+                    # creator never answered, and that is never a yes.
+                    step_in=(
+                        step_in_choice.clean(step_in)
+                        if step_in_choice.chosen(talk)
+                        else None
+                    ),
                 )
             )
             if remember:
@@ -525,6 +565,32 @@ class TalkService:
         store_update_talk(talk_id, talk)
         logger.info(f"Talk {talk_id}: the {role} agreed to the recording")
         return agreed_at
+
+    async def change_step_in(
+        self, talk_id: str, role: str, choices: List[str]
+    ) -> Talk:
+        """Change one person's answer to when Diadi may step in, before the call
+        starts. Only their own: Diadi uses what both picked.
+
+        Raises:
+            ValueError: If the call has started, or that person isn't in it yet.
+        """
+        talk = await store_get_talk_async(talk_id)
+        if not talk:
+            raise ValueError("Call not found")
+        if not step_in_choice.chosen(talk):
+            raise ValueError("This call was set up before there was a choice")
+        before_start = (TalkStatus.PENDING_CONSENT, TalkStatus.READY)
+        if talk_id in _STARTING or talk.status not in before_start:
+            raise ValueError("This can only be changed before the call starts")
+        people = [p for p in talk.participants if p.role == role]
+        if not people:
+            raise ValueError("Accept the invite first")
+        for person in people:
+            person.step_in = step_in_choice.clean(choices)
+        store_update_talk(talk_id, talk)
+        logger.info(f"Talk {talk_id}: the {role} changed when Diadi may step in")
+        return talk
 
     async def change_recording(self, talk_id: str, choice: RecordingChoice) -> Talk:
         """Change what a call records, before it starts. Both people are then
@@ -624,30 +690,28 @@ class TalkService:
                     )
                 persona_name = candidate
                 break
-        persona_data = persona_manager.get_persona(persona_name)
-        logger.info(f"Loaded persona '{persona_name}' for talk {talk_id}")
+        logger.info(f"Using persona '{persona_name}' for talk {talk_id}")
 
-        entry_message = persona_data.get("entry_message") or (
-            f"Hello, I'm {persona_data.get('name', 'AI Facilitator')}. "
-            f"I'm here to help facilitate your conversation about: {talk.goal}"
-        )
         # Someone who came straight from the meeting link hasn't been told it is
         # recorded. This is said aloud, and MeetingBaas posts it in the chat.
         # A call with a recording choice posts a shorter version; an earlier one
-        # posts what it says, as it always did.
+        # posts what it says, as it always did. Every facilitator opens the
+        # same short way; the persona's own greeting isn't used on a call.
         chat_message = (
-            joining_chat_message(entry_message, recording_choice.notice(choice))
+            joining_chat_message(GREETING, recording_choice.notice(choice))
             if choice
             else None
         )
         kind = talk.facilitator.kind.value
+        notice = recording_choice.notice(choice) if choice else RECORDING_NOTICE
         entry_message = opening_message(
-            f"{entry_message.rstrip()} "
-            f"{recording_choice.notice(choice) if choice else RECORDING_NOTICE}",
+            notice,
             talk.facilitator.activity,
             opening_order(talk),
             kind=kind,
             goal=talk.goal,
+            step_in=step_in_choice.agreed(talk),
+            both_answered=step_in_choice.both_answered(talk),
         )
 
         # Shared text files (chat exports, notes both people added) are
@@ -688,7 +752,9 @@ class TalkService:
             persona_extras={
                 "diadi_talk_id": talk_id,
                 "diadi_goal": talk.goal or "",
-                "diadi_guide": referee.KIND_GUIDES.get(kind, ""),
+                "diadi_guide": referee.guide_for(kind),
+                # Said again if the greeting is talked over before it is heard.
+                "diadi_notice": notice,
             },
             # The voice chosen for this call; none keeps the persona's own.
             voice_id=CHOICES[talk.facilitator.voice.value]

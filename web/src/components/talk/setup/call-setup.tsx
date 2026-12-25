@@ -7,7 +7,6 @@ import { ArrowRight, CircleCheck, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { PartnerAvatar } from "@/components/partners";
-import { ActivitySelector, activityName } from "@/components/talk/activity-selector";
 import { ParameterToggles } from "@/components/talk/parameter-toggles";
 import { PartnerNameInput } from "@/components/talk/partner-name-input";
 import {
@@ -16,19 +15,19 @@ import {
   recordingChoiceText,
 } from "@/components/talk/recording-choice";
 import { PERSONA_OPTIONS, PersonaSelector } from "@/components/talk/persona-selector";
+import {
+  DEFAULT_STEP_IN,
+  StepInFields,
+  stepInText,
+} from "@/components/talk/step-in-choice";
 import { currentVoice, VoicePreview, VoiceSelector } from "@/components/talk/voice-selector";
 import { createTalk, getPartnerAnalysis, parseError } from "@/lib/api";
 import { listPartners } from "@/lib/api/partners";
 import { getRecordingOptions } from "@/lib/api/talks";
-import type { PartnerSummary } from "@/lib/api/types";
+import type { PartnerSummary, StepInChoice } from "@/lib/api/types";
 import { PLATFORM_NAMES, readMeetingLink } from "@/lib/call-links";
 import { cn } from "@/lib/utils";
-import type {
-  CallKind,
-  FacilitatorActivity,
-  FacilitatorConfig,
-  FacilitatorPersona,
-} from "@/types/talk";
+import type { CallKind, FacilitatorConfig, FacilitatorPersona } from "@/types/talk";
 import { SettingRow } from "./setting-row";
 import type { CallStartState } from "./use-call-start";
 
@@ -50,7 +49,7 @@ const DEFAULT_GOAL = "Talk things through together";
 const DEFAULT_FACILITATOR: FacilitatorConfig = {
   kind: "disagreement",
   persona: "neutral_mediator",
-  activity: "lead",
+  activity: "background",
   interruptAuthority: true,
   directInquiry: true,
   silenceDetection: true,
@@ -60,21 +59,16 @@ const DEFAULT_FACILITATOR: FacilitatorConfig = {
   dialogueEquity: true,
 };
 
-/** The kinds of call, and what each one sets before you change anything. */
+/** The kinds of call, and the facilitator each one sets before you change it.
+ * None makes Diadi speak more: when it steps in is up to you both. */
 const CALL_KINDS: {
   id: CallKind;
   name: string;
   persona: FacilitatorPersona;
-  activity: FacilitatorActivity;
 }[] = [
-  { id: "catch_up", name: "Catching up", persona: "neutral_mediator", activity: "background" },
-  { id: "decide", name: "Deciding something", persona: "decision_catalyst", activity: "lead" },
-  {
-    id: "disagreement",
-    name: "Working through a disagreement",
-    persona: "neutral_mediator",
-    activity: "lead",
-  },
+  { id: "catch_up", name: "Catching up", persona: "neutral_mediator" },
+  { id: "decide", name: "Deciding something", persona: "decision_catalyst" },
+  { id: "disagreement", name: "Working through a disagreement", persona: "neutral_mediator" },
 ];
 
 const LIVE_ANALYSIS = [
@@ -84,14 +78,9 @@ const LIVE_ANALYSIS = [
     description: "Shows the room's tone, calm to tense, during the call.",
   },
   {
-    key: "tensionAlerts",
-    label: "Tension Alerts",
-    description: "The facilitator steps in when tension stays high.",
-  },
-  {
     key: "dialogueEquity",
     label: "Talking time",
-    description: "A speaking timer for each of you, and a nudge when one voice dominates.",
+    description: "A speaking timer for each of you.",
   },
 ] as const;
 
@@ -110,7 +99,7 @@ type Row =
   | "goal"
   | "when"
   | "facilitator"
-  | "activity"
+  | "stepIn"
   | "voice"
   | "context"
   | "name"
@@ -201,7 +190,9 @@ export function CallSetup({
     ...(persona ? { persona } : {}),
   });
   // What you chose yourself, here or in Settings: the kind of call leaves it.
-  const byHand = React.useRef({ persona: !!persona, activity: false });
+  const byHand = React.useRef({ persona: !!persona });
+  // Your own answer; they give theirs when they accept.
+  const [stepIn, setStepIn] = React.useState<StepInChoice[]>(DEFAULT_STEP_IN);
   const [link, setLink] = React.useState("");
   const [recording, setRecording] = React.useState(DEFAULT_RECORDING);
   // A server with no way to encrypt a transcript offers no choice.
@@ -296,7 +287,6 @@ export function CallSetup({
     change({
       kind: kind.id,
       ...(byHand.current.persona ? {} : { persona: kind.persona }),
-      ...(byHand.current.activity ? {} : { activity: kind.activity }),
     });
 
   const them = partnerName.trim();
@@ -355,6 +345,7 @@ export function CallSetup({
         facilitator: {
           kind: facilitator.kind,
           persona: facilitator.persona,
+          // For older calls only: here what you both pick is what counts.
           activity: facilitator.activity,
           voice: facilitator.voice,
           interrupt_authority: facilitator.interruptAuthority,
@@ -367,6 +358,7 @@ export function CallSetup({
         },
         duration_minutes: duration,
         recording,
+        step_in: stepIn,
         // With its time zone: they may be in another one.
         scheduled_at: at?.toISOString(),
         platform: meeting.platform,
@@ -523,7 +515,6 @@ export function CallSetup({
             className="flex flex-wrap gap-2"
             role="group"
             aria-labelledby="call-kind-label"
-            aria-describedby="call-kind-hint"
           >
             {CALL_KINDS.map((kind) => (
               <Button
@@ -538,10 +529,6 @@ export function CallSetup({
               </Button>
             ))}
           </div>
-          <p id="call-kind-hint" className="mt-2 text-sm text-muted-foreground">
-            It sets how Diadi starts and helps. You can still change the facilitator and how
-            active it is.
-          </p>
         </div>
       </div>
 
@@ -650,20 +637,11 @@ export function CallSetup({
           </SettingRow>
 
           <SettingRow
-            label="How active it is"
-            value={activityName(facilitator.activity)}
-            {...rowProps("activity")}
+            label="When Diadi may step in"
+            value={stepInText(stepIn)}
+            {...rowProps("stepIn")}
           >
-            <div className={PLAIN}>
-              <ActivitySelector
-                value={facilitator.activity}
-                kind={facilitator.kind}
-                onChange={(activity) => {
-                  byHand.current.activity = true;
-                  change({ activity });
-                }}
-              />
-            </div>
+            <StepInFields value={stepIn} onChange={setStepIn} />
           </SettingRow>
 
           <SettingRow

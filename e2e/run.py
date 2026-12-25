@@ -762,7 +762,10 @@ async def make_talk(
             page.get_by_role("button", name="What's kept: Transcript only, for 30 days")
         ).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
+        # Quiet by default: insults and the five-minute line, nothing else.
+        await expect(
+            page.get_by_role("button", name="When Diadi may step in: If it gets insulting, and 1 more")
+        ).to_be_visible()
         await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
         # There is no call yet, so there is no invite link to copy.
         assert "/invite/" not in await page.content(), "setup showed an invite link before there was a call"
@@ -792,23 +795,24 @@ async def make_talk(
         # The kind of call only presets the rows, and the default is what they show.
         disagreement = page.get_by_role("button", name="Working through a disagreement")
         await expect(disagreement).to_have_attribute("aria-pressed", "true")
-        await page.get_by_role("button", name="Catching up").click()
-        await expect(page.get_by_role("button", name="How active it is: Stay in the background")).to_be_visible()
         await page.get_by_role("button", name="Deciding something").click()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Decision Catalyst")).to_be_visible()
         await disagreement.click()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await open_setting(page, "How active it is")
-        # How active it is: it leads unless you choose otherwise, for each call.
-        lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
-        background = page.get_by_role("radio", name=re.compile("Stay in the background"))
-        await expect(lead).to_have_attribute("aria-checked", "true")
-        await background.click()
-        await expect(background).to_have_attribute("aria-checked", "true")
-        await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
-        await lead.click()
-        await expect(lead).to_have_attribute("aria-checked", "true")
+        # The kind of call never changes when Diadi may step in: each person picks.
+        await open_setting(page, "When Diadi may step in")
+        await expect(page.get_by_text("Neither of you sees the other")).to_be_visible()
+        for name, ticked in (
+            ("If it gets insulting", True),
+            ("When five minutes are left", True),
+            ("After a long silence", False),
+            ("To open the call by asking each of us a question", False),
+        ):
+            box = page.get_by_role("checkbox", name=name)
+            await (expect(box).to_be_checked() if ticked else expect(box).not_to_be_checked())
+        await page.get_by_role("checkbox", name="To open the call by asking each of us a question").check()
+        # A long silence too: Bob ticks it as well, so the quiet-moment card shows.
+        await page.get_by_role("checkbox", name="After a long silence").check()
         if sound:
             await open_setting(page, "What's kept")
             await page.get_by_role("button", name="Sound and transcript", exact=True).click()
@@ -820,10 +824,10 @@ async def make_talk(
         await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
         await open_setting(page, "Privacy and behaviour")
         # Privacy and live analysis switches: "Don't use our names" starts off, the
-        # three live analysis switches start on.
+        # two live analysis switches start on.
         anon = page.get_by_role("switch", name="Don't use our names")
         await expect(anon).to_have_attribute("aria-checked", "false")
-        for name in ("Room tone", "Tension Alerts", "Talking time"):
+        for name in ("Room tone", "Talking time"):
             await expect(page.get_by_role("switch", name=name)).to_have_attribute("aria-checked", "true")
         await anon.click()
         await expect(anon).to_have_attribute("aria-checked", "true")
@@ -842,7 +846,14 @@ async def make_talk(
         assert facilitator["anonymous_mode"] is anonymous, facilitator
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
-        assert facilitator["activity"] == "lead", facilitator
+        # For older calls only: what both pick is what counts.
+        assert facilitator["activity"] == "background", facilitator
+        assert (await created.value).request.post_data_json["step_in"] == [
+            "insults",
+            "time",
+            "silence",
+            "lead",
+        ]
         assert facilitator["kind"] == "disagreement", facilitator
         assert facilitator["voice"] == "ailsa", facilitator
         sent = (await created.value).request.post_data_json
@@ -928,8 +939,10 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.goto(state["invite_link"])
         await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("Diadi, an AI, joins the two of you")
-        # The call leads, and the invite says so.
-        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("asks each of you what you want")
+        # It stays quiet unless both let it step in, and Bob chooses for himself.
+        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text(
+            "It stays quiet unless you call on it, or you both let it step in."
+        )
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
         await answer_safety_question(bob, "They can see if you decline")
@@ -954,6 +967,13 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
         # "Remember our calls" is a box of its own: unticked, and not needed.
         await expect(shown(bob.get_by_role("checkbox", name=re.compile("Remember our calls")))).not_to_be_checked()
+        # Bob answers the step-in question for himself; Alice's answer isn't shown.
+        await expect(shown(bob.get_by_text("When may Diadi step in without being asked?"))).to_be_visible()
+        await expect(shown(bob.get_by_role("checkbox", name="If it gets insulting"))).to_be_checked()
+        await expect(
+            shown(bob.get_by_role("checkbox", name="To open the call by asking each of us a question"))
+        ).not_to_be_checked()
+        await shown(bob.get_by_role("checkbox", name="After a long silence")).check()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
@@ -1247,32 +1267,33 @@ async def spoken_nudge(
     alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot
 ) -> None:
     async def run():
-        since = len(bot.received)
-        deadline = time.time() + 70
-        got = False
-        while time.time() < deadline and not got:
-            # Both people keep talking (so no quiet-moment nudge) while tension stays high.
-            await bot.send(
-                {"type": "speech_activity", "data": {"is_speaking": True}, "session_id": state["talk_id"]},
-                {"type": "tension", "data": {"level": 0.9}, "session_id": state["talk_id"]},
-            )
-            got = await bot.wait_for(b"speak", since, 2)
-        assert got, "the bot was never asked to speak while tension stayed high"
+        # Both left put-downs ticked, the one thing it steps in for unasked here
+        # (rising tension is never offered). Each put-down is called out aloud,
+        # one step further each time; the fourth offers a break.
         dialog = alice.get_by_role("dialog")
-        # Clear any earlier nudge still on screen; the tension one is next in line.
-        for _ in range(3):
-            await expect(dialog).to_be_visible(timeout=WAIT)
-            if "tension" in (await dialog.inner_text()).lower():
-                break
-            await dialog.get_by_role("button", name=re.compile("^(Continue|Got it|Skip)$")).first.click()
-            await alice.wait_for_timeout(500)
-        await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        # The tension card (session_setup_identity_19) offers a breath or "We're okay".
-        await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
-        await _midshot(alice, walk, "tension-card")
-        # The breath really pauses Diadi, for both of them.
+        steps = (b"ang on", b"Same for both", b"Let me try", b"take a break")
+        for n, said in enumerate(steps):
+            if n:
+                await alice.wait_for_timeout(21_000)  # InterventionEngine.CONDUCT_GAP
+            since = len(bot.received)
+            await bot.send(
+                {"type": "conduct", "data": {"kind": "insult", "speaker": "Bob"}, "session_id": state["talk_id"]}
+            )
+            assert await bot.wait_for(said, since, 10), f"put-down {n + 1} wasn't called out aloud"
+            # Clear the cards before the break one.
+            for _ in range(3):
+                await expect(dialog).to_be_visible(timeout=WAIT)
+                if await dialog.get_by_role("button", name="Let's take a break").count():
+                    break
+                await dialog.get_by_role("button", name=re.compile("^(Understood|Continue|Got it|Skip)$")).first.click()
+                await alice.wait_for_timeout(500)
+                if not await dialog.count():
+                    break
+        await expect(dialog.get_by_role("button", name="Let's take a break")).to_be_visible(timeout=WAIT)
+        await _midshot(alice, walk, "break-card")
+        # The break really pauses Diadi, for both of them.
         since = len(bot.received)
-        await dialog.get_by_role("button", name="Let's take a breath").click()
+        await dialog.get_by_role("button", name="Let's take a break").click()
         assert await bot.wait_for(b"pause", since, 10), "the break button didn't pause Diadi"
         assert await bot.wait_for(b"take a break", since, 10), "Diadi never said it was a break"
         await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
@@ -1284,7 +1305,7 @@ async def spoken_nudge(
         assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
         await expect(alice.get_by_text("Diadi is listening")).to_be_visible(timeout=WAIT)
 
-    await walk.step("Rising tension makes the bot speak a nudge; its break button pauses Diadi", run)
+    await walk.step("Put-downs are called out aloud, step by step; the break card pauses Diadi", run)
 
 
 # What Alice writes down after the call.

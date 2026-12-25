@@ -58,6 +58,18 @@ export interface RecordingTerms {
   link_line: string;
 }
 
+/** When Diadi may step in without being asked (core/step_in.py). */
+export type StepInChoice = "insults" | "time" | "silence" | "balance" | "drift" | "lead";
+
+/** When Diadi may step in, as you read it: your answer, never the other person's. */
+export interface StepInView {
+  /** Your answer; null until you give one. */
+  mine: StepInChoice[] | null;
+  /** What you both picked; empty until the call has started. */
+  agreed: StepInChoice[];
+  both_answered: boolean;
+}
+
 export interface TalkTranscript {
   status: "not_offered" | "waiting" | "kept" | "deleted" | "none";
   lines: { speaker: string; text: string }[];
@@ -94,6 +106,8 @@ export interface Talk {
   /** None on calls set up before there was a choice. */
   recording?: RecordingChoice | null;
   recording_terms?: RecordingTerms | null;
+  /** None on calls set up before both people were asked. */
+  step_in_view?: StepInView | null;
 }
 
 export interface ParticipantBalance {
@@ -152,6 +166,8 @@ export interface CreateTalkRequest {
   from_goal_id?: string;
   /** What the call keeps; the server's default when left out. */
   recording?: RecordingChoice;
+  /** When you let Diadi step in without being asked; no answer when left out. */
+  step_in?: StepInChoice[];
 }
 
 export interface CreateTalkResponse {
@@ -173,6 +189,8 @@ export interface ConsentRequest {
   agreed_to?: string;
   /** They also chose "Remember our calls" for this call. */
   remember?: boolean;
+  /** When they let Diadi step in without being asked. */
+  step_in?: StepInChoice[];
 }
 
 export interface ConsentResponse {

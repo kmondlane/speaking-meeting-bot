@@ -6,6 +6,7 @@ scripts/diadi_referee_eval.py; here the model is faked.
 """
 
 import asyncio
+import json
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -101,17 +102,18 @@ class VerdictTest(unittest.TestCase):
 class LineTest(unittest.TestCase):
     def test_the_call_out_names_the_behaviour_protects_and_asks_again(self):
         line = referee.line_for(referee.CALL_OUT, referee.INSULT, "Ana", "Ben")
-        self.assertIn("Ana, that was name-calling", line)
-        self.assertIn("Ben deserves respect", line)
-        self.assertTrue(line.endswith("?"))
+        self.assertEqual(
+            line, "Ana, hang on. That was about Ben, not the problem. What's the problem?"
+        )
         # About what was done, never what the person is.
         for word in ("you are", "you're a", "rude", "abusive", "toxic"):
             self.assertNotIn(word, line.lower())
 
     def test_it_works_without_names(self):
         line = referee.line_for(referee.CALL_OUT, referee.CONTEMPT)
-        self.assertIn("That came across as a put-down", line)
-        self.assertIn("The person you're talking to deserves respect", line)
+        self.assertEqual(
+            line, "Hang on. That was about the person, not the problem. What's the problem?"
+        )
 
     def test_the_steps_go_up_and_stop_at_ending_the_call(self):
         self.assertEqual(
@@ -147,8 +149,7 @@ class ConductTest(unittest.TestCase):
             self.assertEqual(found.type, InterventionType.CONDUCT)
             self.assertEqual(found.modality, InterventionModality.VOICE)
             self.assertEqual(found.metadata["step"], "call_out")
-            self.assertIn("Ana, that was name-calling", found.message)
-            self.assertIn("Ben deserves respect", found.message)
+            self.assertIn("Ana, hang on. That was about Ben", found.message)
 
     def test_both_people_go_up_the_same_steps(self):
         made = engine()
@@ -244,11 +245,11 @@ class ActivityTest(unittest.TestCase):
         self.assertIsNone(self.tick(made, 12, speaking=True))
         second = self.tick(made, 4)
         self.assertEqual(second.type, InterventionType.OPENING)
-        self.assertIn("Ana, how about you", second.message)
+        self.assertIn("Ana, same question to you.", second.message)
         self.assertIsNone(self.tick(made, 3, bot=True))
         self.assertIsNone(self.tick(made, 9, speaking=True))
         close = self.tick(made, 4)
-        self.assertIn("Thank you both", close.message)
+        self.assertIn("Over to you both", close.message)
         self.assertIsNone(self.tick(made, 30))
 
     def test_it_never_asks_the_next_question_while_someone_is_speaking(self):
@@ -283,17 +284,18 @@ class ActivityTest(unittest.TestCase):
         made.on_conduct(referee.INSULT, "a")
         self.assertIsNone(self.tick(made, 60))
 
-    def test_the_greeting_carries_the_ground_rules_only_when_it_leads(self):
+    def test_the_greeting_has_no_ground_rules_whether_or_not_it_leads(self):
         from app.services.talk_service import opening_message
 
+        # Ground rules come only if someone is hostile (tests/test_step_in.py).
         lead = opening_message("Hello.", "lead", ["Ben", "Ana"])
-        self.assertIn("ground rules", lead)
-        self.assertIn("no name-calling or put-downs", lead)
-        self.assertIn("Ben, to start us off", lead)
-        self.assertIn("say Diadi", lead)
+        self.assertNotIn("ground rules", lead)
+        self.assertNotIn("put-downs", lead)
+        self.assertIn("Ben, what do you most want", lead)
+        self.assertIn("Say my name", lead)
         background = opening_message("Hello.", "background", ["Ben", "Ana"])
         self.assertNotIn("ground rules", background)
-        self.assertIn("say Diadi", background)
+        self.assertIn("Say my name", background)
         # Anonymous talks have no names to ask by.
         self.assertIn("Who'd like to start", opening_message("Hello.", "lead", []))
 
@@ -305,23 +307,19 @@ class ActivityTest(unittest.TestCase):
 
         self.assertEqual(said("disagreement"), opening_message("Hello.", "lead", ["Ben", "Ana"]))
         decide = said("decide")
-        self.assertIn("one of you speaks at a time", decide)
-        self.assertIn("ask for a break", decide)
-        self.assertIn("The goal for this call is: Where we spend Christmas.", decide)
-        self.assertIn("Ben, to start us off: what are you deciding", decide)
+        self.assertIn("Ben, what are you deciding", decide)
         for absent in ("ground rules", "name-calling", "put-downs"):
             self.assertNotIn(absent, decide)
-        self.assertNotIn("The goal", said("decide", goal=referee.DEFAULT_GOAL))
         catch_up = said("catch_up")
         self.assertEqual(
             catch_up,
-            "Hello. If you'd like me to join in, just say Diadi. "
-            "Ben, to start us off: what's been on your mind lately?",
+            "Hi, I'm Diadi, an AI. Say my name if you want me. Hello. "
+            "Ben, what's been on your mind lately?",
         )
         for kind in ("catch_up", "decide", "disagreement"):
             self.assertEqual(said(kind, "background"), said("disagreement", "background"))
 
-    def test_the_opening_rounds_second_question_suits_the_kind(self):
+    def test_the_opening_rounds_second_question_is_short_and_its_card_suits_the_kind(self):
         for kind, asked, card in (
             ("catch_up", "what's been on your mind", "opening_catch_up"),
             ("decide", "what are you deciding", "opening_decide"),
@@ -334,7 +332,7 @@ class ActivityTest(unittest.TestCase):
             made.bot_has_greeted = True
             self.tick(made, 1)
             second = self.tick(made, 60)
-            self.assertIn(f"Ana, how about you: {asked}", second.message)
+            self.assertEqual("Ana, same question to you.", second.message)
             self.assertEqual(stage.card_for(second.to_dict()).kind, card)
 
     def test_hostile_remarks_are_handled_the_same_in_every_kind(self):
@@ -347,6 +345,7 @@ class ActivityTest(unittest.TestCase):
         line = referee.line_for(referee.GROUND_RULES, referee.INSULT)
         self.assertIn(referee.GROUND_RULES_SPOKEN, line)
         self.assertNotIn("The ground rules", line)
+        self.assertNotIn("name-calling", line)
 
     def test_leading_it_speaks_the_balance_prompt_and_not_twice_in_a_row(self):
         made = engine("lead", started_secs_ago=400)
@@ -459,6 +458,235 @@ def line(voice, seconds=4.0, words=6):
     """A finished line's words: (voice label, start, end)."""
     each = seconds / words
     return [(voice, i * each, (i + 1) * each) for i in range(words)]
+
+
+class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
+    """ "You hit me. Diadi, take a break.": the pause works at once, and the
+    check that hears a safety concern takes a moment longer. What is said in
+    the pause itself stays between the two of them."""
+
+    async def call(self, *moments, flag="safety", times=True):
+        """Runs what happens in a call past the bot's own processors, in the
+        order the pipeline has them.
+
+        Each moment is ``(at, what, ...)``: someone starts to "speak", a line
+        "arrives" that took so many seconds to say, or the server says "pause"
+        or "resume". Returns what was reported, what was checked, and what went
+        on towards the model.
+        """
+        from pipecat.frames.frames import (
+            TextFrame,
+            TranscriptionFrame,
+            VADUserStartedSpeakingFrame,
+        )
+        from pipecat.processors.frame_processor import FrameDirection
+
+        import scripts.diadi_conduct as conduct
+        import scripts.diadi_pipeline as pipeline
+
+        clock = SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.now)
+        checked, sent, passed = [], [], []
+
+        async def ask(prompt):
+            checked.append(prompt)
+            await asyncio.sleep(0.02)
+            return f'{{"flag": "{flag}", "words": "you hit me", "need": ""}}'
+
+        async def send(frame):
+            sent.append(frame.message)
+
+        self.now = 1000.0
+        with patch.object(conduct, "time", clock), patch.object(pipeline, "time", clock):
+            before, after, gate = pipeline.build_diadi_processors(
+                SimpleNamespace(send_message=send),
+                "talk",
+                goal="the school runs",
+                ask=ask,
+                referee_ask=ask,
+                names=["diadi"],
+            )
+            gate[0].stop_answering = AsyncMock()
+            every = [*before, *after]
+            for processor in every:
+                processor.push_frame = AsyncMock()
+
+            async def through(processors, frame, direction):
+                for processor in processors:
+                    processor.push_frame.reset_mock()
+                    await processor.process_frame(frame, direction)
+                    if not processor.push_frame.await_count:
+                        return False
+                return True
+
+            for at, what, *more in moments:
+                self.now = 1000.0 + at
+                if what == "speak":
+                    await through(
+                        every[::-1], VADUserStartedSpeakingFrame(), FrameDirection.UPSTREAM
+                    )
+                elif what == "arrives":
+                    text, length = more
+                    each = length / len(text.split())
+                    words = [
+                        SimpleNamespace(
+                            word=word, speaker=0, start=5 + n * each, end=5 + (n + 1) * each
+                        )
+                        for n, word in enumerate(text.split())
+                    ]
+                    said = SimpleNamespace(alternatives=[SimpleNamespace(words=words)])
+                    frame = TranscriptionFrame(
+                        text, "user", "now",
+                        result=SimpleNamespace(channel=said) if times else None,
+                    )
+                    if await through(after, frame, FrameDirection.DOWNSTREAM):
+                        passed.append(frame.text)
+                else:
+                    message = json.dumps({"type": "control", "data": {"action": what}})
+                    await through(before, TextFrame(message), FrameDirection.DOWNSTREAM)
+            await asyncio.sleep(0.06)
+            heard = [text for p in after for _, text in getattr(p, "_heard", [])]
+            for processor in every:
+                await processor.cleanup()
+        self.stopped = gate[0].stop_answering
+        flags = [m["data"]["kind"] for m in sent if m["type"] == "conduct"]
+        asked = [m["data"]["command"] for m in sent if m["type"] == "command"]
+        return SimpleNamespace(
+            asked=asked, flags=flags, checked="\n".join(checked), passed=passed, kept=heard
+        )
+
+    async def test_it_is_reported_whether_the_pause_or_the_words_came_first(self):
+        line = "you hit me last week"
+        for times in (True, False):
+            # Already being checked when someone pauses.
+            got = await self.call(
+                (0, "speak"), (2, "arrives", line, 1.4), (2.0, "pause"), times=times
+            )
+            self.assertEqual(got.flags, ["safety"])
+            self.stopped.assert_called_once()
+            # Transcribed just after the pause, but said before it, though
+            # someone has begun to speak again.
+            got = await self.call(
+                (0, "speak"), (1.6, "pause"), (1.8, "speak"), (2, "arrives", line, 1.4),
+                times=times,
+            )
+            self.assertEqual(got.flags, ["safety"])
+
+    async def test_what_is_said_in_a_pause_goes_nowhere(self):
+        line = "you hit me when we were young"
+        for times in (True, False):
+            for moments in (
+                [(0, "pause"), (1, "speak"), (2.9, "arrives", line, 1.4)],
+                [(0, "pause"), (20, "speak"), (22, "arrives", line, 1.4)],
+                # Transcribed just after they come back.
+                [(0, "pause"), (20, "speak"), (21.5, "resume"),
+                 (22, "arrives", line, 1.4)],
+                # In one breath with asking for the pause.
+                [(0, "speak"), (2, "arrives", "Diadi, take a break.", 1.2),
+                 (2.2, "pause"), (3.5, "arrives", line, 1.4)],
+            ):
+                got = await self.call(*moments, times=times)
+                self.assertEqual((got.flags, got.passed), ([], []))
+                self.assertNotIn(line, got.kept)
+                self.assertNotIn(line, got.checked)
+
+    async def test_once_they_are_back_it_listens_again(self):
+        got = await self.call(
+            (0, "pause"), (5, "speak"), (10, "resume"),
+            (10.5, "speak"), (12.5, "arrives", "you hit me last week", 1.4),
+            (20, "speak"), (22, "arrives", "Diadi, what now?", 1),
+        )
+        self.assertIn("safety", got.flags)
+        self.assertEqual(got.passed, ["you hit me last week", "Diadi, what now?"])
+
+    async def test_the_first_thing_said_once_they_are_back_is_heard(self):
+        line = "last week you hit me"
+        for lag in (0.25, 0.5, 0.9):
+            for begins in (0, 0.2, 0.4):
+                got = await self.call(
+                    (0, "pause"), (10, "resume"), (10 + begins, "speak"),
+                    (10 + begins + 1.4 + lag, "arrives", line, 1.4),
+                )
+                self.assertEqual((got.flags, got.passed), (["safety"], [line]))
+        # Begun as the other person pressed the button: what came after counts.
+        got = await self.call(
+            (0, "pause"), (7, "speak"), (10, "resume"),
+            (12, "arrives", f"okay so are you ready to go on because {line}", 4),
+        )
+        self.assertEqual(got.flags, ["safety"])
+        self.assertTrue(got.passed[0].endswith("you hit me"))
+        self.assertNotIn("okay so are", got.passed[0])
+
+    async def test_pausing_again_at_once_keeps_the_first_pause_private(self):
+        got = await self.call(
+            (0, "pause"), (7, "speak"), (10, "resume"), (10.4, "pause"),
+            (11.5, "arrives", "you hit me when we were young and nobody knew", 4),
+        )
+        # Only what fell between the two, to within half a second, is heard.
+        self.assertEqual(got.flags, [])
+        for heard in (got.checked, *got.passed):
+            self.assertNotIn("hit me", heard)
+
+    async def test_a_line_that_runs_into_a_pause_is_cut_there(self):
+        # Pressed after "me", in a sentence that goes on for 5 seconds more.
+        got = await self.call(
+            (0, "speak"), (1.5, "pause"),
+            (7, "arrives", "last week you hit me and then I went out and I was "
+             "gone for hours and nobody knew where", 6.5),
+        )
+        self.assertEqual(got.flags, ["safety"])
+        self.assertIn("last week you hit me", got.checked)
+        for heard in (got.checked, *got.passed):
+            self.assertNotIn("gone for hours", heard)
+        # A request is heard wherever the cut falls.
+        got = await self.call(
+            (0, "pause"), (8, "speak"), (10, "resume"),
+            (12, "arrives", "I can't do this any more. Diadi, take a break.", 4),
+        )
+        self.assertEqual(got.passed, [])
+        self.assertIn("break", got.asked)
+
+    async def test_an_insult_from_before_the_pause_is_let_go(self):
+        got = await self.call(
+            (0, "speak"), (2, "arrives", "you idiot", 1), (2, "pause"), flag="insult"
+        )
+        self.assertEqual(got.flags, [])
+
+    def test_the_line_is_said_and_nothing_else_is(self):
+        made = engine()
+        made.pause()
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+        found = made.on_conduct(referee.SAFETY, "a")
+        self.assertEqual(found.type, InterventionType.SAFETY)
+        self.assertIsNone(made.on_conduct(referee.SAFETY, "a"))
+        made.resume()
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+
+    async def test_a_slow_check_doesnt_put_a_concern_behind_other_lines(self):
+        from pipecat.frames.frames import TranscriptionFrame
+        from pipecat.processors.frame_processor import FrameDirection
+
+        from scripts.diadi_conduct import ConductProcessor
+
+        asked = []
+
+        async def ask(prompt):
+            asked.append(prompt)
+            if "hit me" not in prompt.splitlines()[-1]:
+                await asyncio.sleep(5)
+            return '{"flag": "safety", "words": "you hit me", "need": ""}'
+
+        emitter = SimpleNamespace(emit=AsyncMock())
+        processor = ConductProcessor(emitter, ask)
+        processor.push_frame = AsyncMock()
+        for text in ("shall we go on", "I suppose so", "you hit me last week"):
+            await processor.process_frame(
+                TranscriptionFrame(text, "user", "now"), FrameDirection.DOWNSTREAM
+            )
+        await asyncio.sleep(0.05)
+        emitter.emit.assert_awaited_once_with("conduct", {"kind": "safety"})
+        # And it was judged with the lines before it.
+        self.assertIn("I suppose so", asked[-1])
+        await processor.cleanup()
 
 
 class VoiceNamesTest(unittest.TestCase):
@@ -618,7 +846,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
         await self.gate.process_frame(
             VADUserStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM
         )
-        await asyncio.sleep(self.gate.QUIET_SECS + 0.4)
+        await asyncio.sleep(self.gate.GAP_SECS + 0.4)
         self.assertEqual(self.spoken(), ["Let me pause us there."])
         await self.gate.cleanup()
 
@@ -701,16 +929,184 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             said = notify.await_args.args[1]
             self.assertEqual(said["action"], "speak")
             self.assertTrue(said["wait"])
-            self.assertIn("Ana, that was name-calling", said["text"])
-            self.assertIn("Ben deserves respect", said["text"])
+            self.assertIn("Ana, hang on. That was about Ben", said["text"])
             self.assertEqual(shown.await_args.args[1], "intervention")
 
             for _ in range(4):
                 later(made, 60)
                 await talk_store.record_conduct("talk-1", "insult", "Ana L.")
-            self.assertIn("end this call", notify.await_args.args[1]["text"])
+            leaving = notify.await_args.args[1]
+            self.assertIn("I'm leaving", leaving["text"])
+            self.assertTrue(leaving["closing"])
+            # It goes once the bot says those words were heard, not before.
+            await asyncio.sleep(0.1)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", "another-line", True)
+            await asyncio.sleep(0.1)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", leaving["line_id"], True)
             await asyncio.sleep(0.1)
             ended.assert_awaited_once()
+
+    async def test_unheard_lines_dont_count_and_it_doesnt_leave_unannounced(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[
+                SimpleNamespace(id="a", name="Ana Lopez", role="creator"),
+                SimpleNamespace(id="b", name="Ben Okoro", role="invitee"),
+            ],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        ended = AsyncMock()
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()) as shown,
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+
+            async def insult():
+                await talk_store.record_conduct("talk-1", "insult", "Ana L.")
+                return notify.await_args.args[1]
+
+            first = await insult()
+            self.assertTrue(first["soon"])
+            await talk_store.record_line_outcome("talk-1", first["line_id"], False)
+            # At once, and the same step again.
+            again = await insult()
+            self.assertNotEqual(again["line_id"], first["line_id"])
+            self.assertEqual(again["text"], first["text"])
+            for _ in range(4):
+                later(made, 60)
+                leaving = await insult()
+            self.assertIn("I'm leaving", leaving["text"])
+            await talk_store.record_line_outcome("talk-1", leaving["line_id"], False)
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            self.assertNotIn("talk-1", talk_store.TALK_END_TASKS)
+            # The card that said it was leaving comes down.
+            self.assertEqual(
+                shown.await_args.args,
+                (
+                    "talk-1",
+                    "intervention_closed",
+                    {"interventionId": leaving["line_id"]},
+                ),
+            )
+            self.assertIn("I'm leaving", (await insult())["text"])
+            # A mention of violence is still answered on the way out.
+            await talk_store.record_conduct("talk-1", "safety", "Ana L.")
+            self.assertTrue(notify.await_args.args[1]["while_paused"])
+            # And it stays, so that line is heard: the goodbye it stopped
+            # counts for nothing, even if most of it had been said.
+            self.assertFalse(made.end_requested)
+            self.assertEqual(talk_store.TALK_CLOSING, {})
+            await talk_store.record_line_outcome("talk-1", "the-goodbye", True)
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+
+    async def test_the_time_running_out_doesnt_cut_a_safety_line(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        ended = AsyncMock()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": engine()}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+        ):
+            await talk_store.record_conduct("talk-1", "safety")
+            line_id = notify.await_args.args[1]["line_id"]
+            time_up = asyncio.create_task(talk_store.end_talk_when_time_is_up("talk-1"))
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", line_id, True)
+            await time_up
+            ended.assert_awaited_once()
+
+            # No word from the bot: the call still ends.
+            made = talk_store.TALK_INTERVENTION_ENGINES["talk-1"] = engine()
+            await talk_store.record_conduct("talk-1", "safety")
+            self.assertTrue(made.crisis_detected)
+            with patch.object(talk_store, "SAFETY_LINE_WAIT_SECS", 0.05):
+                await talk_store.end_talk_when_time_is_up("talk-1")
+            self.assertEqual(ended.await_count, 2)
+        self.assertEqual(talk_store.TALK_SAFETY_LINES, {})
+
+    async def test_asking_to_end_counts_while_it_is_already_leaving(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        ended = AsyncMock()
+        with (
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+            talk_store.wait_for_closing_words("talk-1", "leaving", unless_unheard=True)
+            talk_store.wait_for_closing_words("talk-1", "bye", unless_unheard=False)
+            await talk_store._safety_comes_before_leaving("talk-1")
+            await talk_store.record_line_outcome("talk-1", "leaving", False)
+            await asyncio.sleep(0.05)
+            ended.assert_awaited_once()
+
+    async def test_a_safety_line_doesnt_call_off_the_end_of_the_time(self):
+        from core import talk_store
+
+        with patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()):
+            talk_store.wait_for_closing_words("talk-1", "bye", unless_unheard=True)
+            time_up = asyncio.create_task(asyncio.sleep(0.01))
+            talk_store.TALK_END_TASKS["talk-1"] = time_up
+            await talk_store._safety_comes_before_leaving("talk-1")
+            await time_up
+        self.assertFalse(time_up.cancelled())
+        self.assertIs(talk_store.TALK_END_TASKS.pop("talk-1"), time_up)
+
+    async def test_a_call_they_asked_to_end_waits_for_the_safety_line(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        ended = AsyncMock()
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+            talk_store.wait_for_closing_words("talk-1", "end-1", unless_unheard=False)
+            await talk_store.record_conduct("talk-1", "safety")
+            safety = notify.await_args.args[1]
+            await talk_store.record_line_outcome("talk-1", "end-1", False)
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", safety["line_id"], True)
+            await asyncio.sleep(0.05)
+            ended.assert_awaited_once()
+        self.assertNotIn("talk-1", talk_store.TALK_END_TASKS)
 
     async def test_a_name_that_cannot_be_placed_gets_a_nameless_call_out(self):
         from app.services.talk_service import talk_service
@@ -735,7 +1131,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             await talk_store.record_conduct("talk-1", "contempt", "iPhone")
         text = notify.await_args.args[1]["text"]
         self.assertTrue(
-            text.startswith("Let me pause us there. That came across"), text
+            text.startswith("Hang on. That was about the person"), text
         )
 
 

@@ -24,9 +24,11 @@ LINE = (
     "Hello, I'm Diadi. I'm here to help keep this call fair for both of you. "
     "To start us off, what do you most want from it?"
 )
-# What the bot speaks with (pipecat's Cartesia default and TTS_SPEED).
+# What a Diadi call speaks with (scripts/meetingbaas.py DIADI_TTS_SPEED).
+# The clips in web/public/voices were made at 1.2, before calls slowed down;
+# run this again to make them match.
 MODEL = "sonic-3.6"
-SPEED = 1.2
+SPEED = 1.0
 
 
 def clips() -> dict[str, str]:
