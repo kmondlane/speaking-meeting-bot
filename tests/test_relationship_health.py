@@ -60,6 +60,29 @@ def test_the_less_satisfied_partner_sets_the_check_in_score():
     assert record.check_in_score == 2
 
 
+def test_check_ins_count_only_once_both_have_answered():
+    """One person's answers alone would tell the other what they were."""
+
+    def seen(**answers):
+        records = [_talk(n) for n in (1, 2)]
+        for record in records:
+            record.check_ins = [CheckInScores(role, *a) for role, a in answers.items()]
+        result = assess(records)
+        return result.status, result.trend, result.reasons
+
+    alone = seen()
+    assert alone[0] == HealthStatus.TOO_EARLY
+    assert seen(invitee=(1, 2, 1)) == seen(invitee=(5, 5, 5)) == alone
+    assert seen(invitee=(1, 2, 1), creator=(5, 5, 5))[0] == HealthStatus.STRAINED
+
+
+def test_reasons_carry_no_check_in_numbers():
+    for scores in [(1, 5), (3, 3), (4, 5), (5, 5)]:
+        result = assess([_talk(1, scores), _talk(2, scores)])
+        about = [r.message for r in result.reasons if r.signal.startswith("check_in")]
+        assert about and not any(c.isdigit() for message in about for c in message)
+
+
 def test_low_check_ins_are_strained():
     result = assess([_talk(1, (2, 2)), _talk(2, (2, 1))])
     assert result.status == HealthStatus.STRAINED

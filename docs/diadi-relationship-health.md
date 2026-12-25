@@ -18,13 +18,17 @@ check-in on a talk's recap and on the partner's invite link.
 | Steady | Both of you felt heard lately and nothing in the talks is worrying. |
 | Needs care | One sign is off: middling check-ins, you rated the same talks very differently, one person did most of the talking twice, Diadi had to cool things down once, or two talks in a row ended with no agreement. |
 | Strained | Check-ins are low, or Diadi had to cool things down in two of the last three talks. |
-| Too early to tell | Fewer than two finished talks, or no one has checked in yet. |
+| Too early to tell | Fewer than two finished talks, or none yet that both of you checked in on. |
 
 Each status comes with one sentence per signal that drove it, and a trend
 (getting better, holding steady, getting harder) once there are at least
 four talks with check-ins. Both people see the same status: the creator on
 the Partners page, the partner on their invite link. Neither sees the
-other's individual answers.
+other's individual answers. So the status and its reasons never carry a
+check-in number, a talk's check-ins count only once both people have
+answered, and from then on neither can change theirs: with your own answers
+known, a number, or a status you could move by answering again, would show
+what the other person said.
 
 ### Everyone at a glance
 
@@ -110,7 +114,8 @@ none, no reason about "your last calls" reaches back past that call.
 Only the last three finished talks count, so old trouble fades once things
 improve. Fewer than two finished talks gives "too early to tell". Any
 strained sign gives "strained"; otherwise any care sign gives "needs care".
-"Steady" needs at least one check-in in the window: behaviour alone can
+"Steady" needs at least one talk in the window that both people checked in
+on: behaviour alone can
 show a concern, but only the two people can say things are going well.
 
 **Flourishing never comes from calls alone.** It is given by the one

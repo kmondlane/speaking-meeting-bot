@@ -73,6 +73,12 @@ def enforce(
             )
 
 
+def under_total(bucket: str, default_per_hour: int) -> bool:
+    """Count one use by the whole server, whoever asks; False when this hour's
+    are used up. Changed with DIADI_LIMIT_<BUCKET>, like the others."""
+    return hit(bucket, "all", _limit(bucket, default_per_hour), 3600)
+
+
 def reset() -> None:
     """Forget every count (tests)."""
     with _LOCK:

@@ -100,6 +100,10 @@ LLM_TIMEOUT_SECS = 90.0
 SEED = 20261220
 # Model calls running at the same time; the rest wait their turn.
 READS_AT_ONCE = 3
+# And how many an hour, for everyone together (DIADI_LIMIT_CHAT_READS_TOTAL).
+# Past it a read waits, looking again this often, and never fails for it.
+READS_AN_HOUR = 300
+WAIT_FOR_READ_SECS = 60.0
 
 # The OpenAI client; tests and the e2e stand-in replace it.
 client: Any = None
@@ -903,7 +907,11 @@ async def forget(partner_id: str) -> None:
 
 
 async def _run(partner_id: str, name: str, context: str) -> None:
+    from core import rate_limit
+
     try:
+        while not rate_limit.under_total("chat_reads_total", READS_AN_HOUR):
+            await asyncio.sleep(WAIT_FOR_READ_SECS)
         await _save(partner_id, attempted_at=_now())
         messages = await chat_store.messages_for(partner_id)
         window = _window(messages)
@@ -1504,7 +1512,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     dates, an insight not seen yet, and the suggested reply. None when the
     read is switched off. Never asks the model, and opens only the messages
     the dates and the insight cite, to check them. `unread` is a chat nobody
-    has looked through for signs that someone is at risk."""
+    has looked through for signs that someone is at risk; `read_until` the
+    newest message that was."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     from core import message_drafts
@@ -1516,6 +1525,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         "heated": False,
         "safety": False,
         "unread": False,
+        "read_until": None,
         "muted": message_drafts.MUTED in await message_drafts.marks_for(partner_id),
     }
     stored = await _stored(partner_id)
@@ -1532,6 +1542,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     ]
     kept = _still_true(stored["result"], {m["message_id"]: m for m in rows})
     out["heated"], out["safety"] = kept["heated"], kept["safety"]
+    # The newest message the read looked at for signs someone is at risk.
+    out["read_until"] = stored["result"].get("read_until") or stored["analysed_at"]
     if out["safety"]:
         return out
     if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):

@@ -147,7 +147,11 @@ FastAPI Server (app/main.py:7014)
 │       new insights. The web page orders it, by the reader's own calendar
 │       ("Waiting for you" is only replies and call requests; insights have their
 │       own section). It is on Home (/hub), under the graph once there are days
-│       to show and above it until then; /coming-up and /events redirect there
+│       to show and above it until then; /coming-up and /events redirect there.
+│       A message of theirs asking something about today ("tonight at 8?") is
+│       "For today", first on Home at once, without waiting your usual reply
+│       time or being the last message, until you answer or the day ends in
+│       your zone (coming_up._for_today, moments.today_ends)
 ├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
 │   └── opt-in per account in Settings, Mondays: counts by kind and a link to
 │       Home, never a name, message or status; muted and at-risk people left
@@ -219,7 +223,14 @@ FastAPI Server (app/main.py:7014)
 │       Coming up, Keep in mind and open goals (GET .../write/context), and a
 │       few things to say (POST .../write/ideas), each citing messages; none
 │       when at risk or muted, and none naming a person, place or day the
-│       messages don't (keep_rules.made_up_name)
+│       messages don't (keep_rules.made_up_name). When it's been quiet or
+│       tense, "Give them a ring" (a tel: link: an ordinary call, no invite,
+│       recording or Diadi) sits beside Open in WhatsApp (health.ring); only
+│       with their number, never at risk or muted
+├── Signs behind a status (core/health.py:assess)
+│   └── what's off first, then what's going well, under every status; good
+│       signs decide nothing. "You disagreed, then sorted it out" (signal
+│       "settled") rests on the read's tense moments and is never needed
 ├── WhatsApp pictures (core/profile_pictures.py)
 │   └── the server fills in missing pictures after an import and with each live
 │       sync sweep; never replaces one the owner chose

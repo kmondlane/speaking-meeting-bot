@@ -35,13 +35,30 @@ function time(iso?: string | null): number {
   return iso ? new Date(iso).getTime() : 0;
 }
 
+/** A message about today, still unanswered, while today lasts. Home shows
+ * these first, on their own, so they aren't missed. */
+export function isForToday(item: ComingUpItem, now: Date): boolean {
+  return Boolean(item.today && item.ends_at && new Date(item.ends_at) > now);
+}
+
+/** What is for today, newest first. */
+export function forToday(items: ComingUpItem[], now: Date): Placed[] {
+  return items
+    .filter((item) => isForToday(item, now))
+    .sort((a, b) => time(b.at) - time(a.at))
+    .map((item) => ({ item, when: null }));
+}
+
 /** The whole list: today, what's waiting and the days just ahead, then what's
- * new or worth a look, then what's further off. */
+ * new or worth a look, then what's further off. Messages about today aren't in
+ * it: Home shows them above everything (forToday). One whose day is over is
+ * left out until the next answer says what it is now. */
 export function inOrder(items: ComingUpItem[], now: Date): Section[] {
   const today = startOfDay(now);
   const dated: Placed[] = [];
   const waiting: Placed[] = [];
   for (const item of items) {
+    if (item.today) continue;
     if (item.type === "date" && item.date) {
       const when = nextTime({ date: item.date, yearly: item.yearly }, today);
       if (when && daysBetween(today, when) <= DATES_AHEAD_DAYS) dated.push({ item, when });

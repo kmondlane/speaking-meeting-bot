@@ -277,7 +277,6 @@ export interface RelationshipHealth {
   trend: HealthTrend;
   reasons: HealthReason[];
   talks_considered: number;
-  signals: Record<string, number | null>;
   /** One plain line on why. */
   reason?: string | null;
   basis?: "chat" | "calls" | "chat_and_calls" | "none";
@@ -827,6 +826,10 @@ export interface ComingUpItem {
   by?: "contact" | "call" | null;
   suggestion_id?: string | null;
   way?: StepWay | null;
+  /** Their unanswered message asks something of you about today. */
+  today?: boolean;
+  /** When today is over for you; it leaves the list then. */
+  ends_at?: string | null;
 }
 
 /** One day you were in touch with someone. Days with nothing aren't listed. */
@@ -1206,6 +1209,10 @@ export interface WriteContext {
   whatsapp_number: string | null;
   /** The read shows someone may be at risk: nothing is recommended. */
   at_risk: boolean;
+  /** Why an ordinary phone call might help now: it's been quieter than usual,
+   * or a tense exchange wasn't settled. Only with their number; never where
+   * someone may be at risk or suggestions are muted. */
+  ring?: "quiet" | "tense" | null;
   messages: LatestMessage[];
   coming_up: ComingUpItem[];
   goals: GoalItem[];

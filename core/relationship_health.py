@@ -15,7 +15,8 @@ and why the thresholds are where they are.
 
 Signals, per ended talk:
 - Check-in: each person answers three 1-5 questions after the talk (felt
-  heard, felt understood, made progress), modelled on perceived partner
+  heard, felt understood, made progress). They count once both have, and
+  can't change after that. Modelled on perceived partner
   responsiveness (Reis). Self-report is the most direct measure of how a
   relationship is going, so it carries the most weight.
 - Gap between the two check-ins: the pair seeing the same talk differently.
@@ -104,8 +105,9 @@ class TalkRecord:
     @property
     def check_in_score(self) -> Optional[float]:
         """The less satisfied partner's view: a pair is only as steady as
-        whoever is having the harder time."""
-        if not self.check_ins:
+        whoever is having the harder time. None until both have checked in: one
+        person's answers alone would tell the other what they were."""
+        if len(self.check_ins) < 2:
             return None
         return min(c.score for c in self.check_ins)
 
@@ -130,6 +132,7 @@ class HealthResult:
     trend: HealthTrend
     reasons: List[HealthReason]
     talks_considered: int
+    # Never shown: with your own answers known, these give away the other's.
     signals: Dict[str, Optional[float]]
 
     @property
@@ -141,10 +144,6 @@ def partner_key(partner_name: str) -> str:
     """Stable id for a partner, from their name as the creator typed it."""
     normalized = " ".join(partner_name.lower().split())
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
-
-
-def _fmt(value: float) -> str:
-    return f"{value:.1f}"
 
 
 def _trend(records: List[TalkRecord]) -> HealthTrend:
@@ -215,8 +214,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "concern",
-                    f"Check-ins after recent calls are low ({_fmt(avg)} of 5): "
-                    "at least one of you hasn't felt heard.",
+                    "Check-ins after recent calls are low: at least one of you hasn't felt heard.",
                 )
             )
         elif avg <= NEEDS_CARE_CHECK_IN:
@@ -224,7 +222,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "concern",
-                    f"Check-ins after recent calls are middling ({_fmt(avg)} of 5).",
+                    "Check-ins after recent calls are middling.",
                 )
             )
         elif avg >= STEADY_CHECK_IN:
@@ -232,7 +230,7 @@ def assess(records: List[TalkRecord]) -> HealthResult:
                 HealthReason(
                     "check_in",
                     "positive",
-                    f"You both felt heard in recent calls ({_fmt(avg)} of 5).",
+                    "You both felt heard in recent calls.",
                 )
             )
     if gaps and mean(gaps) >= GAP_LIMIT:
@@ -306,8 +304,8 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "check_in",
                 "info",
-                "Nothing worrying showed in your calls, but neither of you has "
-                "checked in yet, so Diadi can't call it steady.",
+                "Nothing worrying showed in your calls, but you haven't both "
+                "checked in on one yet, so Diadi can't call it steady.",
             )
         ]
         return HealthResult(
@@ -325,7 +323,8 @@ def assess(records: List[TalkRecord]) -> HealthResult:
             HealthReason(
                 "check_in",
                 "info",
-                "No check-ins yet, so this rests only on what Diadi saw in the calls.",
+                "No check-ins from both of you yet, so this rests only on what "
+                "Diadi saw in the calls.",
             )
         )
 

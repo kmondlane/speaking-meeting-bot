@@ -302,6 +302,21 @@ def test_a_failed_read_says_so_and_can_be_tried_again(client, phone, model, monk
     assert _ready(client, ana)["status"] == "ready"
 
 
+def test_past_the_hours_reads_a_read_waits_its_turn(client, phone, model, monkeypatch):
+    from core import rate_limit
+
+    monkeypatch.setenv("DIADI_LIMIT_CHAT_READS_TOTAL", "1")
+    monkeypatch.setattr(chat_analysis, "WAIT_FOR_READ_SECS", 0.05)
+    assert rate_limit.under_total("chat_reads_total", 1)  # the hour's one
+    ana = _ana(client)
+    time.sleep(0.3)
+    assert client.get(f"/partners/{ana}/analysis").json()["status"] == "reading"
+    assert model.calls == []
+    rate_limit.reset()
+    assert _ready(client, ana)["status"] == "ready"
+    assert len(model.calls) == 1
+
+
 def test_a_changed_chat_is_read_again(client, phone, model, monkeypatch):
     import base64
 
