@@ -1829,6 +1829,12 @@ class OccasionMark(BaseModel):
     mark: Literal["said", "not_said", "skipped"]
 
 
+class OccasionDraftAsk(BaseModel):
+    greeting: str = Field(..., max_length=80, description="One of the page's, as chosen")
+    about: str = Field("", max_length=1500, description="Your own words for it, if any")
+    not_this: str = Field("", max_length=1500, description="A draft you want something else than")
+
+
 class ActivityDay(BaseModel):
     date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
     messages: int = 0
