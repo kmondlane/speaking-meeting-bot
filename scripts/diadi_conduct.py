@@ -23,7 +23,7 @@ import time
 from collections import deque
 from typing import Awaitable, Callable, Deque, Dict, List, Optional, Set, Tuple
 
-from pipecat.frames.frames import TranscriptionFrame, VADUserStartedSpeakingFrame
+from pipecat.frames.frames import TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
 from core import referee
@@ -132,8 +132,6 @@ class ConductProcessor(FrameProcessor):
 
     # How often the meeting's speaker is noted, for learning whose voice is whose.
     NOTE_SECS = 0.25
-    # What was being said when someone paused is transcribed within this long.
-    TRANSCRIBED_WITHIN_SECS = 3.0
 
     def __init__(
         self,
@@ -141,7 +139,7 @@ class ConductProcessor(FrameProcessor):
         ask: Optional[Ask],
         speaker_of: Callable[[], Optional[str]] = lambda: None,
         is_paused: Callable[[], bool] = lambda: False,
-        paused_at: Callable[[], float] = lambda: float("-inf"),
+        said_in_pause: Optional[Callable[[TranscriptionFrame], bool]] = None,
         remember_need: Callable[[str], None] = lambda need: None,
         voices: Optional[VoiceNames] = None,
     ):
@@ -150,11 +148,9 @@ class ConductProcessor(FrameProcessor):
         self._checker = ConductChecker(ask)
         self._speaker_of = speaker_of
         self._is_paused = is_paused
-        self._paused_at = paused_at
+        self._said_in_pause = said_in_pause or (lambda frame: is_paused())
         self._remember_need = remember_need
         self._judging: Set[asyncio.Task] = set()
-        # When someone last began to speak.
-        self._speech_at = float("inf")
         self._voices = voices or VoiceNames()
         self._noting: Optional[asyncio.Task] = None
 
@@ -181,27 +177,17 @@ class ConductProcessor(FrameProcessor):
             data["speaker"] = speaker
         await self._emitter.emit("conduct", data)
 
-    def _said_before_the_pause(self) -> bool:
-        """A line that arrives during a pause, but was begun before it."""
-        paused_at = self._paused_at()
-        return (
-            self._speech_at <= paused_at
-            and time.monotonic() - paused_at <= self.TRANSCRIBED_WITHIN_SECS
-        )
-
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
         if self._noting is None:
             self._noting = asyncio.create_task(self._note())
-        if isinstance(frame, VADUserStartedSpeakingFrame):
-            self._speech_at = time.monotonic()  # Travels both ways.
 
         if direction == FrameDirection.DOWNSTREAM and isinstance(
             frame, TranscriptionFrame
         ):
             text = (frame.text or "").strip()
-            if text and (not self._is_paused() or self._said_before_the_pause()):
+            if text and not self._said_in_pause(frame):
                 # The transcriber's voice label keeps A and B apart for the
                 # model. The meeting's name goes to the server only when the
                 # voice is known to be theirs (core/speaker_match.py).

@@ -262,6 +262,21 @@ async def test_either_person_can_take_a_break_and_both_bring_it_back(call):
 
 
 @pytest.mark.asyncio
+async def test_after_a_pause_under_a_safety_card_all_can_be_asked_for_again(call):
+    await fire("safety")
+    before = set(call.offered())
+    assert vc.BREAK in before
+    await ask(vc.BREAK, "Ben Cole")
+    assert vc.READY in call.offered() and vc.BREAK not in call.offered()
+    await ask(vc.READY, "Ben Cole")
+    await ask(vc.READY, "Ana Silva")
+    assert call.talk.status == TalkStatus.IN_PROGRESS
+    # The safety card stays up, and the bot hears "take a break" once more.
+    assert call.shown()["kind"] == "safety"
+    assert set(call.offered()) == before
+
+
+@pytest.mark.asyncio
 async def test_the_cards_break_button_pauses_like_asking_aloud(call):
     await fire("escalation")
     await stage.take_break(TALK, "invitee")
@@ -342,6 +357,8 @@ async def test_ending_asks_first(call, monkeypatch):
     await asyncio.sleep(0.05)
     ended.assert_not_called()
     line_id = talk_store.TALK_CLOSING[TALK].line_id
+    said = [m for m in call.sent if m["action"] == "speak"][-1]
+    assert said["closing"] is True and said["line_id"] == line_id
     await talk_store.record_line_outcome(TALK, line_id, False)
     await asyncio.sleep(0.05)
     ended.assert_called_once()

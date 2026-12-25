@@ -457,6 +457,9 @@ async def on_talk_event(talk_id: str, event_type: str, data: Dict[str, Any]) -> 
     elif tile.paused:
         tile.paused, tile.on_break = None, False
         await _show(talk_id, CARDS["done_ready"])
+        if tile.card is not CARDS["done_ready"]:
+            # A safety card stays up. What can be said to Diadi is still new.
+            await _refresh(talk_id)
 
 
 async def acknowledge(talk_id: str, intervention_id: str) -> None:

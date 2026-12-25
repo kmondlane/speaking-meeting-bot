@@ -571,6 +571,9 @@ class _Gate:
         self.gate.SHORT_GAP_SECS = 0.05
         self.gate.GREETING_HEARD_SECS = 0
         self.gate.JOINED_AGO_SECS = 0
+        # The voice here is done in no time (tests/test_call_timings.py has the
+        # real lengths).
+        self.gate._stopped_too_soon = lambda: False
         self.gate.everyone_is_here()
         self.gate.push_frame = AsyncMock()
         self.gate.broadcast_interruption = AsyncMock()

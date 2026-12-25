@@ -68,10 +68,63 @@ class FacilitationState:
     resumed_at: float = float("-inf")
     # When the server last paused.
     paused_at: float = float("-inf")
+    # When someone last asked for a pause aloud, and when the speech that isn't
+    # transcribed yet began (None if none is waiting).
+    asked_pause_at: float = float("-inf")
+    speech_from: Optional[float] = None
+
+    # A finished line arrives within this long of being said, and usually about
+    # this long after.
+    TRANSCRIBED_WITHIN_SECS = 3.0
+    TRANSCRIBED_AFTER_SECS = 0.5
 
     def pause(self, now: float) -> None:
         self.paused = True
         self.paused_at = now
+
+    def said_in_pause(self, frame: TranscriptionFrame) -> bool:
+        """Whether this line was said during a pause, when Diadi listens only
+        for its name. Not the same as arriving in one: transcribing takes a
+        moment, and someone may press Pause, or resume, in that moment.
+
+        Decided once for each line, by the first who asks as it arrives.
+        """
+        known = getattr(frame, "diadi_said_in_pause", None)
+        if known is None:
+            known = self._was_said_in_pause(frame, time.monotonic())
+            frame.diadi_said_in_pause = known
+            self.speech_from = None
+        return known
+
+    def _was_said_in_pause(self, frame: TranscriptionFrame, now: float) -> bool:
+        from scripts.diadi_conduct import words_of
+
+        words = words_of(frame)
+        by_words = None
+        if words:
+            length = words[-1][2] - words[0][1]
+            by_words = now - length - self.TRANSCRIBED_AFTER_SECS
+        # The start of the talk heard since the last line is the surer of the
+        # two, but a cough counts as one. So each side of a pause takes the
+        # start that is less likely to miss a concern.
+        began = min(
+            (at for at in (self.speech_from, by_words) if at is not None), default=None
+        )
+        if not self.paused:
+            began = self.speech_from if by_words is None else by_words
+            return (
+                now - self.resumed_at <= self.TRANSCRIBED_WITHIN_SECS
+                and began is not None
+                and self.paused_at < began < self.resumed_at
+            )
+        if (
+            began is None
+            or now - self.paused_at > self.TRANSCRIBED_WITHIN_SECS
+            # Asked for aloud: lines come in order, so this one is after that.
+            or self.paused_at - self.asked_pause_at <= self.TRANSCRIBED_WITHIN_SECS
+        ):
+            return True
+        return began > self.paused_at
 
     def resume(self, now: float) -> None:
         self.paused = self.break_asked = False
@@ -233,6 +286,12 @@ class SpeechActivityProcessor(FrameProcessor):
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
 
+        if (
+            isinstance(frame, VADUserStartedSpeakingFrame)
+            and self._state is not None
+            and self._state.speech_from is None
+        ):
+            self._state.speech_from = time.monotonic()
         if isinstance(frame, VADUserStartedSpeakingFrame) and not self._is_speaking:
             self._is_speaking = True
             self._since = time.monotonic()
@@ -591,8 +650,11 @@ class FacilitationGate(FrameProcessor):
                 self._note_cut()
             elif isinstance(frame, LLMFullResponseStartFrame):
                 self._answer_cut = False
-            elif isinstance(frame, LLMTextFrame) and self._answer_cut:
-                return
+            elif isinstance(frame, LLMTextFrame):
+                if self._leaving() and not self._answer_open:
+                    self._drop_answer()
+                if self._answer_cut:
+                    return
             if isinstance(
                 frame,
                 (LLMFullResponseStartFrame, LLMTextFrame, LLMFullResponseEndFrame),
@@ -862,14 +924,16 @@ class FacilitationGate(FrameProcessor):
         if self._worker is None or self._worker.done():
             self._worker = asyncio.create_task(self._say_when_ready())
 
+    def _leaving(self) -> bool:
+        """Its last words were just heard: the call is about to end."""
+        return time.monotonic() - self._goodbye_at < self.LEAVING_SECS
+
     def _blocked(self, line: _Line) -> bool:
         """It can't be said yet whatever the talk does, so it holds up nothing
         that can."""
         if self._state.paused and not line.while_paused:
             return True
-        if not line.urgent and (
-            time.monotonic() - self._goodbye_at < self.LEAVING_SECS
-        ):
+        if not line.urgent and self._leaving():
             return True
         if line.greeting:
             return not self._everyone_here and (
@@ -1022,6 +1086,7 @@ class FacilitationGate(FrameProcessor):
         """An answer is waiting, and can be heard now."""
         return (
             bool(self._answer)
+            and not self._leaving()
             and not self._protected()
             and self.is_quiet(self.SHORT_GAP_SECS)
         )
@@ -1206,6 +1271,7 @@ def build_diadi_processors(
     ``notice`` is the recording notice in the greeting, said again if the
     greeting is talked over.
     """
+    from core import voice_commands
     from scripts.diadi_commands import CommandProcessor
     from scripts.diadi_conduct import ConductProcessor
     from scripts.diadi_pause import PauseProcessor
@@ -1224,6 +1290,7 @@ def build_diadi_processors(
         goal=goal,
         speaker_of=speaker_of or (lambda: None),
         is_paused=lambda: state.paused,
+        said_in_pause=state.said_in_pause,
         voices=voices,
     )
     before_stt = [
@@ -1242,7 +1309,7 @@ def build_diadi_processors(
             referee_ask,
             speaker_of=speaker_of or (lambda: None),
             is_paused=lambda: state.paused,
-            paused_at=lambda: state.paused_at,
+            said_in_pause=state.said_in_pause,
             remember_need=remember_need,
             voices=voices,
         ),
@@ -1252,15 +1319,30 @@ def build_diadi_processors(
         from scripts.diadi_goal import GoalDriftProcessor
 
         after_stt.append(
-            GoalDriftProcessor(emitter, goal, ask, is_paused=lambda: state.paused)
+            GoalDriftProcessor(
+                emitter,
+                goal,
+                ask,
+                is_paused=lambda: state.paused,
+                said_in_pause=state.said_in_pause,
+            )
         )
-    # Last, so a line that is also hostile has already been judged.
+
+    def heard_command(command: str) -> None:
+        if command in (voice_commands.BREAK, voice_commands.QUIET):
+            state.asked_pause_at = time.monotonic()
+
+    # Last, so a line that is also hostile has already been judged. Nothing said
+    # in a pause gets past it, to the model or to what the model is told later.
     after_stt.append(
         CommandProcessor(
             emitter,
             names,
             active=lambda: state.settings.get("commands"),
             speaker_of=speaker_of or (lambda: None),
+            said_in_pause=state.said_in_pause,
+            is_paused=lambda: state.paused,
+            on_command=heard_command,
         )
     )
     before_tts = [gate]

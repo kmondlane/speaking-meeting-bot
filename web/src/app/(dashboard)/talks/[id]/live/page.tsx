@@ -452,8 +452,9 @@ function TalkControls({
               Pause the facilitator?
             </h2>
             <p id="pause-ai-text" className="mt-2 text-sm text-[#16211a]/75">
-              It won&apos;t speak or show notes, and listens only for its name. It comes back when you
-              and {partnerName} both agree, here or by saying &ldquo;Diadi, I&apos;m ready&rdquo;.
+              It won&apos;t speak or show notes, unless something said just before sounded unsafe.
+              It listens only for its name, and comes back when you and {partnerName} both agree,
+              here or by saying &ldquo;Diadi, I&apos;m ready&rdquo;.
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3">
               <button

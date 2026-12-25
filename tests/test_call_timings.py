@@ -810,6 +810,18 @@ def test_nothing_begins_between_the_goodbye_and_leaving(in_call):
     assert in_call(scene).texts() == ["Take care, both of you.", JOINED]
 
 
+def test_no_answer_begins_between_the_goodbye_and_leaving(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        await call.gate.say("Take care, both of you.", wait=True, closing=True)
+        await asyncio.sleep(4)
+        assert call.texts() == ["Take care, both of you."]
+        written_slowly(call, "What matters most to you?")
+        await asyncio.sleep(30)
+
+    assert in_call(scene).texts() == ["Take care, both of you."]
+
+
 def test_a_call_out_waits_for_a_greeting_that_is_on_its_way(in_call):
     async def scene(call):
         call.gate.expect_greeting()

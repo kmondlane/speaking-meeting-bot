@@ -6,6 +6,7 @@ scripts/diadi_referee_eval.py; here the model is faked.
 """
 
 import asyncio
+import json
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -461,67 +462,140 @@ def line(voice, seconds=4.0, words=6):
 
 class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
     """ "You hit me. Diadi, take a break.": the pause works at once, and the
-    check that hears a safety concern takes a moment longer."""
+    check that hears a safety concern takes a moment longer. What is said in
+    the pause itself stays between the two of them."""
 
-    async def heard(self, line, *, began, paused, arrives, flag="safety", now=100.0):
+    async def call(self, *moments, flag="safety", times=True):
+        """Runs what happens in a call past the bot's own processors, in the
+        order the pipeline has them.
+
+        Each moment is ``(at, what, ...)``: someone starts to "speak", a line
+        "arrives" that took so many seconds to say, or the server says "pause"
+        or "resume". Returns what was reported, what was checked, and what went
+        on towards the model.
+        """
         from pipecat.frames.frames import (
+            TextFrame,
             TranscriptionFrame,
             VADUserStartedSpeakingFrame,
         )
         from pipecat.processors.frame_processor import FrameDirection
 
         import scripts.diadi_conduct as conduct
+        import scripts.diadi_pipeline as pipeline
 
-        clock = SimpleNamespace(monotonic=lambda: self.now)
-        state = SimpleNamespace(paused=False, at=float("-inf"))
+        clock = SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.now)
+        checked, sent, passed = [], [], []
 
         async def ask(prompt):
-            # Whatever else, it is paused by the time the model answers.
-            state.paused, state.at = True, now + paused
-            return f'{{"flag": "{flag}", "words": "{line}", "need": ""}}'
-
-        emitter = SimpleNamespace(emit=AsyncMock())
-        with patch.object(conduct, "time", clock):
-            processor = conduct.ConductProcessor(
-                emitter,
-                ask,
-                is_paused=lambda: state.paused,
-                paused_at=lambda: state.at,
-            )
-            processor.push_frame = AsyncMock()
-            self.now = now + began
-            await processor.process_frame(
-                VADUserStartedSpeakingFrame(), FrameDirection.UPSTREAM
-            )
-            self.now = now + arrives
-            if arrives >= paused:
-                state.paused, state.at = True, now + paused
-            await processor.process_frame(
-                TranscriptionFrame(line, "user", "now"), FrameDirection.DOWNSTREAM
-            )
+            checked.append(prompt)
             await asyncio.sleep(0.02)
-            await processor.cleanup()
-        return [call.args for call in emitter.emit.await_args_list]
+            return f'{{"flag": "{flag}", "words": "you hit me", "need": ""}}'
+
+        async def send(frame):
+            sent.append(frame.message)
+
+        self.now = 1000.0
+        with patch.object(conduct, "time", clock), patch.object(pipeline, "time", clock):
+            before, after, gate = pipeline.build_diadi_processors(
+                SimpleNamespace(send_message=send),
+                "talk",
+                goal="the school runs",
+                ask=ask,
+                referee_ask=ask,
+                names=["diadi"],
+            )
+            gate[0].stop_answering = AsyncMock()
+            every = [*before, *after]
+            for processor in every:
+                processor.push_frame = AsyncMock()
+
+            async def through(processors, frame, direction):
+                for processor in processors:
+                    processor.push_frame.reset_mock()
+                    await processor.process_frame(frame, direction)
+                    if not processor.push_frame.await_count:
+                        return False
+                return True
+
+            for at, what, *more in moments:
+                self.now = 1000.0 + at
+                if what == "speak":
+                    await through(
+                        every[::-1], VADUserStartedSpeakingFrame(), FrameDirection.UPSTREAM
+                    )
+                elif what == "arrives":
+                    text, length = more
+                    words = [SimpleNamespace(speaker=0, start=5.0, end=5.0 + length)]
+                    said = SimpleNamespace(alternatives=[SimpleNamespace(words=words)])
+                    frame = TranscriptionFrame(
+                        text, "user", "now",
+                        result=SimpleNamespace(channel=said) if times else None,
+                    )
+                    if await through(after, frame, FrameDirection.DOWNSTREAM):
+                        passed.append(text)
+                else:
+                    message = json.dumps({"type": "control", "data": {"action": what}})
+                    await through(before, TextFrame(message), FrameDirection.DOWNSTREAM)
+            await asyncio.sleep(0.06)
+            heard = [text for p in after for _, text in getattr(p, "_heard", [])]
+            for processor in every:
+                await processor.cleanup()
+        self.stopped = gate[0].stop_answering
+        flags = [m["data"]["kind"] for m in sent if m["type"] == "conduct"]
+        return SimpleNamespace(
+            flags=flags, checked="\n".join(checked), passed=passed, kept=heard
+        )
 
     async def test_it_is_reported_whether_the_pause_or_the_words_came_first(self):
-        safety = [("conduct", {"kind": "safety"})]
         line = "you hit me last week"
-        self.assertEqual(
-            await self.heard(line, began=0, arrives=2, paused=2.5), safety
-        )
-        # Transcribed just after the pause, but said before it.
-        self.assertEqual(
-            await self.heard(line, began=0, arrives=3, paused=2.5), safety
-        )
+        for times in (True, False):
+            # Already being checked when someone pauses.
+            got = await self.call(
+                (0, "speak"), (2, "arrives", line, 1.4), (2.0, "pause"), times=times
+            )
+            self.assertEqual(got.flags, ["safety"])
+            self.stopped.assert_called_once()
+            # Transcribed just after the pause, but said before it, though
+            # someone has begun to speak again.
+            got = await self.call(
+                (0, "speak"), (1.6, "pause"), (1.8, "speak"), (2, "arrives", line, 1.4),
+                times=times,
+            )
+            self.assertEqual(got.flags, ["safety"])
 
-    async def test_what_is_first_said_in_a_pause_isnt_checked(self):
-        line = "you hit me last week"
-        self.assertEqual(await self.heard(line, began=3, arrives=5, paused=2.5), [])
-        self.assertEqual(await self.heard(line, began=0, arrives=9, paused=2.5), [])
-        # And an insult said before it is let go.
-        self.assertEqual(
-            await self.heard(line, began=0, arrives=2, paused=2.5, flag="insult"), []
+    async def test_what_is_said_in_a_pause_goes_nowhere(self):
+        line = "you hit me when we were young"
+        for times in (True, False):
+            for moments in (
+                [(0, "pause"), (1, "speak"), (2.9, "arrives", line, 1.4)],
+                [(0, "pause"), (20, "speak"), (22, "arrives", line, 1.4)],
+                # Transcribed just after they come back.
+                [(0, "pause"), (20, "speak"), (21.5, "resume"),
+                 (22, "arrives", line, 1.4)],
+                # In one breath with asking for the pause.
+                [(0, "speak"), (2, "arrives", "Diadi, take a break.", 1.2),
+                 (2.2, "pause"), (3.5, "arrives", line, 1.4)],
+            ):
+                got = await self.call(*moments, times=times)
+                self.assertEqual((got.flags, got.passed), ([], []))
+                self.assertNotIn(line, got.kept)
+                self.assertNotIn(line, got.checked)
+
+    async def test_once_they_are_back_it_listens_again(self):
+        got = await self.call(
+            (0, "pause"), (5, "speak"), (10, "resume"),
+            (10.5, "speak"), (12.5, "arrives", "you hit me last week", 1.4),
+            (20, "speak"), (22, "arrives", "Diadi, what now?", 1),
         )
+        self.assertIn("safety", got.flags)
+        self.assertEqual(got.passed, ["you hit me last week", "Diadi, what now?"])
+
+    async def test_an_insult_from_before_the_pause_is_let_go(self):
+        got = await self.call(
+            (0, "speak"), (2, "arrives", "you idiot", 1), (2, "pause"), flag="insult"
+        )
+        self.assertEqual(got.flags, [])
 
     def test_the_line_is_said_and_nothing_else_is(self):
         made = engine()

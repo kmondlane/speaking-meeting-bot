@@ -65,6 +65,7 @@ class GoalDriftProcessor(FrameProcessor):
         ask: Ask,
         is_paused: Callable[[], bool] = lambda: False,
         clock: Callable[[], float] = time.monotonic,
+        said_in_pause: Callable[[TranscriptionFrame], bool] = lambda frame: False,
     ):
         super().__init__()
         self._emitter = emitter
@@ -72,6 +73,7 @@ class GoalDriftProcessor(FrameProcessor):
         self._ask = ask
         self._is_paused = is_paused
         self._clock = clock
+        self._said_in_pause = said_in_pause
         self._heard: Deque[Tuple[float, str]] = deque()
         self._first_heard_at: Optional[float] = None
         self._last_check_at: Optional[float] = None
@@ -117,7 +119,7 @@ class GoalDriftProcessor(FrameProcessor):
 
         if direction == FrameDirection.DOWNSTREAM and isinstance(frame, TranscriptionFrame):
             text = (frame.text or "").strip()
-            if text:
+            if text and not self._said_in_pause(frame):
                 now = self._clock()
                 if self._first_heard_at is None:
                     self._first_heard_at = now
