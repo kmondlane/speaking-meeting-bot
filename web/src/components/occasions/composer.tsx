@@ -4,14 +4,14 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Copy, MessageCircle, Sparkles } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
-import { useStartTalkWithGoal } from "@/components/partners/analysis";
+import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
 import { useWriteContext } from "@/components/write/context";
 import { Drafts } from "@/components/write/drafts";
 import { ReplyQuote, withQuote, type ReplyTarget } from "@/components/write/reply";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { firstNameOf } from "@/components/write/suggestions";
-import { draftMessage } from "@/lib/api";
-import type { OccasionPerson, OccasionSummary } from "@/lib/api/types";
+import { draftForOccasion } from "@/lib/api";
+import type { MessageDrafts, OccasionPerson, OccasionSummary } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 const MAX_MESSAGE = 1500;
@@ -55,10 +55,24 @@ export function greetingTo(greeting: string, name: string): string {
   return callable ? `${greeting}, ${first}!` : `${greeting}!`;
 }
 
+/** The greeting a message opens with, of those to choose from. */
+function openingOf(text: string, greetings: string[]): string | undefined {
+  const start = text.toLowerCase();
+  return greetings.find((greeting) => start.startsWith(greeting.toLowerCase()));
+}
+
+/** Another greeting on the same message: the words after it stay. */
+function withGreeting(text: string, greeting: string, occasion: OccasionSummary, name: string) {
+  const now = openingOf(text, occasion.greetings);
+  if (now) return greeting + text.slice(now.length);
+  return `${greetingTo(greeting, name)}${text.trim() && ` ${text.trimStart()}`}`;
+}
+
 /**
- * A message to one person, on the holiday's page: a greeting you choose, your
- * own words, and Diadi's help with them, the same as on Write. You send it
- * from your own WhatsApp.
+ * A message to one person, on the holiday's page. Opening it asks Diadi for one
+ * from your chat with them (core/holiday_messages.py), over a plain greeting
+ * that is there from the start and stays when there is nothing to go on. You
+ * choose the greeting, change the words, and send it from your own WhatsApp.
  */
 export function HolidayComposer({
   id,
@@ -78,24 +92,72 @@ export function HolidayComposer({
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   const [handedOver, setHandedOver] = React.useState(false);
+  // Diadi's message as it went into the box, with what it was made from.
+  const [filled, setFilled] = React.useState<{ text: string; from: MessageDrafts } | null>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
-  const draft = useMutation({
-    mutationFn: (words: string) => draftMessage(person.partner_id, words),
-  });
   const write = (next: string) => {
     setText(next);
     setCopied(null);
   };
-  // Choosing another greeting changes the greeting, not your own words.
+  // Only a greeting: nothing of yours in it yet.
+  const bare = (words: string) =>
+    !words.trim() ||
+    occasion.greetings.some((greeting) => words.trim() === greetingTo(greeting, person.name));
+  const latest = React.useRef(text);
+  React.useEffect(() => {
+    latest.current = text;
+  }, [text]);
+  const here = React.useRef(true);
+  React.useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const greetingNow = openingOf(text, occasion.greetings) ?? occasion.greetings[0];
+  const draft = useMutation({
+    mutationFn: (words: string) => {
+      const again = filled?.text === words;
+      return draftForOccasion(occasion.id, person.partner_id, {
+        greeting: greetingNow,
+        about: again || bare(words) ? "" : words,
+        notThis: again ? words : "",
+      });
+    },
+    onSuccess: (made) => {
+      // Into the box when nothing of yours is there; otherwise it's offered below it.
+      const first = made.drafts[0];
+      if (!first || !here.current || !bare(latest.current)) return;
+      const greeting = openingOf(latest.current, occasion.greetings) ?? occasion.greetings[0];
+      const words = openingOf(first.text, occasion.greetings)
+        ? withGreeting(first.text, greeting, occasion, person.name)
+        : first.text;
+      write(words);
+      setFilled({ text: words, from: made });
+      draft.reset();
+    },
+  });
+  // Asked for once, by opening this.
+  const asked = React.useRef(false);
+  const { mutate } = draft;
+  React.useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    if (!bare(latest.current)) return;
+    if (!latest.current.trim()) write(greetingTo(occasion.greetings[0], person.name));
+    mutate("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const greet = (greeting: string) => {
-    const opening = greetingTo(greeting, person.name);
-    const chosen = occasion.greetings
-      .map((other) => greetingTo(other, person.name))
-      .find((other) => text.startsWith(other));
-    const rest = chosen ? text.slice(chosen.length) : text.trim() && ` ${text.trimStart()}`;
-    write(`${opening}${rest}`.slice(0, MAX_MESSAGE));
+    const next = withGreeting(text, greeting, occasion, person.name).slice(0, MAX_MESSAGE);
+    if (filled?.text === text) setFilled({ ...filled, text: next });
+    write(next);
   };
+  // Nothing found and nothing to ask is no news: the greeting is there.
+  const result = draft.data;
+  const quiet =
+    result?.status === "ready" && !result.missing && !result.live && result.drafts.length === 0;
 
   const empty = !text.trim();
   const outgoing = withQuote(text, replyTo);
@@ -118,7 +180,7 @@ export function HolidayComposer({
           <button
             key={greeting}
             type="button"
-            aria-pressed={text.startsWith(greetingTo(greeting, person.name))}
+            aria-pressed={openingOf(text, occasion.greetings) === greeting}
             onClick={() => greet(greeting)}
             className={cn(OUTLINE_ACTION, "aria-pressed:border-primary aria-pressed:bg-primary/10")}
           >
@@ -141,30 +203,43 @@ export function HolidayComposer({
         rows={3}
         maxLength={MAX_MESSAGE}
         value={text}
-        onChange={(event) => write(event.target.value)}
+        onChange={(event) => {
+          write(event.target.value);
+          if (!event.target.value.trim()) setFilled(null);
+        }}
         aria-label={`Your message to ${first}`}
         placeholder={`What you'll send to ${first}`}
         className="mt-3 max-h-[50vh] min-h-24 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
       />
+      <span role="status" className="sr-only">
+        {filled?.text === text ? "Diadi wrote a message for you to check." : ""}
+      </span>
+      {filled && !empty && (
+        <Sources point={filled.from.drafts[0]} analysis={filled.from} name={person.name} />
+      )}
       <button
         type="button"
         className={cn(SOFT_ACTION, "mt-3")}
-        disabled={empty || draft.isPending}
-        onClick={() => draft.mutate(text.trim())}
+        disabled={draft.isPending}
+        onClick={() => draft.mutate(text)}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {draft.isPending ? "Finding the words…" : "Help me word it"}
       </button>
-      <Drafts
-        partner={{ id: person.partner_id, name: person.name }}
-        draft={draft}
-        onUse={(words, to) => {
-          write(words);
-          setReplyTo(to);
-          draft.reset();
-        }}
-        onCall={startTalk}
-      />
+      {!quiet && (
+        <Drafts
+          partner={{ id: person.partner_id, name: person.name }}
+          draft={draft}
+          onUse={(words, to) => {
+            const used = result?.drafts.find((item) => item.text === words);
+            write(words);
+            setFilled(used && result ? { text: words, from: { ...result, drafts: [used] } } : null);
+            setReplyTo(to);
+            draft.reset();
+          }}
+          onCall={startTalk}
+        />
+      )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a
           href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}

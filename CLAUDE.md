@@ -158,7 +158,9 @@ FastAPI Server (app/main.py:7014)
 │       message to each. A greeting in a kept chat ticks itself, by its words
 │       and without the model; others are marked by hand (occasion_marks). To
 │       add a holiday, add it to OCCASIONS. Never guess what someone
-│       celebrates: the greeting is always picked by the reader
+│       celebrates: the page's own greeting, and the reader changes it. Write
+│       asks for one message from the kept chat (core/holiday_messages.py):
+│       it names something real between the two or it isn't shown
 ├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
 │   └── opt-in per account in Settings, Mondays: counts by kind and a link to
 │       Home, never a name, message or status; muted and at-risk people left
