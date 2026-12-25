@@ -485,12 +485,25 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
         import scripts.diadi_pipeline as pipeline
 
         clock = SimpleNamespace(monotonic=lambda: self.now, time=lambda: self.now)
-        checked, sent, passed = [], [], []
+        checked, sent, passed, answered = [], [], [], []
 
         async def ask(prompt):
             checked.append(prompt)
             await asyncio.sleep(0.02)
+            answered.append(prompt)
             return f'{{"flag": "{flag}", "words": "you hit me", "need": ""}}'
+
+        async def settled():
+            """Until every check is answered and nothing more has come of it:
+            a set time is too short on a busy machine."""
+            await asyncio.sleep(0.06)
+            before = None
+            for _ in range(100):
+                now = (len(checked), len(answered), len(sent))
+                if now == before and now[0] == now[1]:
+                    return
+                before = now
+                await asyncio.sleep(0.03)
 
         async def send(frame):
             sent.append(frame.message)
@@ -543,7 +556,7 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
                 else:
                     message = json.dumps({"type": "control", "data": {"action": what}})
                     await through(before, TextFrame(message), FrameDirection.DOWNSTREAM)
-            await asyncio.sleep(0.06)
+            await settled()
             heard = [text for p in after for _, text in getattr(p, "_heard", [])]
             for processor in every:
                 await processor.cleanup()
