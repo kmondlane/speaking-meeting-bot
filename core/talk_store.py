@@ -88,6 +88,7 @@ class ClosingWords:
     said: "asyncio.Future[bool]"
     # Diadi's own decision to leave, not the two people's.
     unless_unheard: bool
+    leaving: "Optional[asyncio.Task[None]]" = None
 
 
 TALK_CLOSING: Dict[str, ClosingWords] = {}
@@ -590,10 +591,11 @@ def wait_for_closing_words(talk_id: str, line_id: str, unless_unheard: bool) -> 
     got to say them: nobody has been told that it is leaving."""
     if talk_id in TALK_END_TASKS:
         return
-    TALK_CLOSING[talk_id] = ClosingWords(
+    closing = TALK_CLOSING[talk_id] = ClosingWords(
         line_id, asyncio.get_running_loop().create_future(), unless_unheard
     )
-    TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_after_closing(talk_id))
+    closing.leaving = asyncio.create_task(end_talk_after_closing(talk_id))
+    TALK_END_TASKS[talk_id] = closing.leaving
 
 
 async def _safety_comes_before_leaving(talk_id: str, line_id: str) -> None:
@@ -603,9 +605,11 @@ async def _safety_comes_before_leaving(talk_id: str, line_id: str) -> None:
     closing = TALK_CLOSING.pop(talk_id, None)
     if closing is None:
         return
-    task = TALK_END_TASKS.pop(talk_id, None)
-    if task is not None:
-        task.cancel()
+    if closing.leaving is not None:
+        closing.leaving.cancel()
+    # Not an end for another reason, like the time running out.
+    if TALK_END_TASKS.get(talk_id) is closing.leaving:
+        TALK_END_TASKS.pop(talk_id, None)
     engine = TALK_INTERVENTION_ENGINES.get(talk_id)
     if engine:
         engine.end_requested = False

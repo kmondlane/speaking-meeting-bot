@@ -69,7 +69,7 @@ class Call:
 
     def __init__(self, clock, notice=NOTICE, everyone_here=True):
         self.clock = clock
-        self.outcomes, self.begun = {}, {}
+        self.outcomes, self.begun, self.reports = {}, {}, []
         self.said = []  # [text, when it started, "whole" or "cut"]
         self.gate = pipeline.FacilitationGate(
             pipeline.FacilitationState(), self, notice=notice
@@ -87,6 +87,7 @@ class Call:
     async def emit(self, kind, data):
         if kind == "line_outcome":
             self.outcomes[data["id"]] = data["heard"]
+            self.reports.append((data["id"], data["heard"]))
             self.begun[data["id"]] = data["begun"]
 
     async def _to_voice(self, frame, direction=FrameDirection.DOWNSTREAM):
@@ -490,7 +491,8 @@ def test_a_safety_line_the_voice_never_began_is_tried_once_more(in_call):
 
     call = in_call(scene)
     assert [how for _t, _w, how in call.said] == ["whole"]
-    assert call.outcomes["s"] is True
+    # One report, once it is over: the server may be waiting for it to leave.
+    assert call.reports == [("s", True)]
 
 
 # --- the greeting, and people arriving ---
@@ -636,6 +638,72 @@ def test_an_answer_isnt_lost_to_someone_talking_while_it_is_written(in_call, ove
     assert [(t, how) for t, _w, how in call.said] == [
         ("What matters most to you?", "whole")
     ]
+
+
+def written_slowly(call, *sentences):
+    """The answer to "Diadi", its sentences coming from the model one by one."""
+
+    async def write():
+        await call._hear(InterruptionFrame())
+        await call._hear(LLMFullResponseStartFrame())
+        for sentence in sentences:
+            await asyncio.sleep(0.8)
+            await call._hear(LLMTextFrame(sentence))
+        await call._hear(LLMFullResponseEndFrame())
+
+    return asyncio.create_task(write())
+
+
+def test_an_answer_talked_over_doesnt_go_on_from_the_middle(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        written_slowly(call, "What worries you most about the money?", "Ana?", "Ben?")
+        await asyncio.sleep(1.5)
+        await call.talk(2)
+        await asyncio.sleep(20)
+
+    call = in_call(scene)
+    assert [(t, how) for t, _w, how in call.said] == [
+        ("What worries you most about the money?", "cut")
+    ]
+
+
+def test_a_safety_line_goes_before_an_answer_that_is_waiting(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        written_slowly(call, "What matters most to you about the house?")
+        await asyncio.sleep(0.5)
+        asyncio.create_task(call.talk(3))
+        await asyncio.sleep(1.5)
+        await call.gate.say(referee.SAFETY_LINE_SHORT, **SAFETY)
+        await asyncio.sleep(40)
+
+    assert in_call(scene).texts() == [referee.SAFETY_LINE_SHORT]
+
+
+def test_an_answer_nobody_stops_for_is_dropped_not_blurted(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        written_slowly(call, "What matters most to you?")
+        await asyncio.sleep(0.5)
+        await call.talk(12)
+        await asyncio.sleep(20)
+
+    assert in_call(scene).said == []
+
+
+def test_a_call_out_passes_a_notice_that_finds_no_gap(in_call):
+    async def scene(call):
+        talking = asyncio.create_task(call.talk_on(1.0))
+        await asyncio.sleep(5)
+        await call.gate.say(JOINED, wait=True, keep=True)
+        await asyncio.sleep(2)
+        await call.gate.say("Ben, hang on.", wait=True, soon=True, line_id="1")
+        await asyncio.sleep(40)
+        talking.cancel()
+
+    call = in_call(scene)
+    assert call.texts()[0] == "Ben, hang on." and JOINED in call.texts()
 
 
 def test_being_told_to_stay_quiet_over_the_greeting_gets_a_reply(in_call):

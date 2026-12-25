@@ -89,7 +89,9 @@ voice ending starts the gap too, so nothing lands on the answer to a question it
 just asked.
 
 **An answer isn't lost.** If someone is talking when the answer to "Diadi" is
-ready, it waits for a gap of 0.4 seconds, for up to 6 (`ANSWER_WAIT_SECS`).
+ready, it waits for a gap of 0.4 seconds, for up to 10
+(`ANSWER_WAIT_SECS`); after that they have moved on. An answer talked over stops
+there: the rest of it isn't said later.
 
 **What nobody heard doesn't count.** The bot tells the server whether each line
 was heard (`line_outcome`: the line's id, no words). A line that was dropped, or

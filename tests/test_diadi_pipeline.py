@@ -210,7 +210,11 @@ class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.control.push_frame.await_count, 2)
 
     async def test_gate_drops_the_bots_words_only_while_paused(self):
-        from pipecat.frames.frames import LLMTextFrame, TTSSpeakFrame
+        from pipecat.frames.frames import (
+            LLMFullResponseStartFrame,
+            LLMTextFrame,
+            TTSSpeakFrame,
+        )
         from pipecat.processors.frame_processor import FrameDirection
 
         words = LLMTextFrame("Let's hear from Bob.")
@@ -223,9 +227,17 @@ class ControlAndGateTest(unittest.IsolatedAsyncioTestCase):
             await self.gate.process_frame(frame, FrameDirection.DOWNSTREAM)
         self.gate.push_frame.assert_not_awaited()
 
+        # The end of an answer whose start was dropped makes no sense alone.
         self.state.paused = False
         await self.gate.process_frame(words, FrameDirection.DOWNSTREAM)
-        self.gate.push_frame.assert_awaited_once_with(words, FrameDirection.DOWNSTREAM)
+        self.gate.push_frame.assert_not_awaited()
+        start = LLMFullResponseStartFrame()
+        for frame in (start, words):
+            await self.gate.process_frame(frame, FrameDirection.DOWNSTREAM)
+        self.assertEqual(
+            [call.args[0] for call in self.gate.push_frame.await_args_list],
+            [start, words],
+        )
 
 
 class EventProcessorsTest(unittest.IsolatedAsyncioTestCase):

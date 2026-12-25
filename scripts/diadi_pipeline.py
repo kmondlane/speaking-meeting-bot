@@ -408,9 +408,9 @@ class FacilitationGate(FrameProcessor):
     # Someone who said "Diadi" gets an answer first: a waiting line gives it
     # this long to begin.
     ANSWER_DUE_SECS = 4.0
-    # An answer that comes while someone is talking waits for a short gap, but
-    # no longer than this.
-    ANSWER_WAIT_SECS = 6.0
+    # An answer that comes while someone is talking waits for a short gap.
+    # After this long they have moved on, and it is dropped.
+    ANSWER_WAIT_SECS = 10.0
     # A safety line that gets no gap at all is said anyway after this long.
     URGENT_AFTER_SECS = 10.0
     # A greeting cut short is said again in full this many times.
@@ -480,6 +480,8 @@ class FacilitationGate(FrameProcessor):
         self._answer_since = 0.0
         # Whether the voice has been given words of the answer being written.
         self._answer_out = False
+        # The rest of the answer being written is dropped: its start was cut.
+        self._answer_cut = False
         # Something is queued behind what the voice is saying now.
         self._behind = False
 
@@ -516,6 +518,8 @@ class FacilitationGate(FrameProcessor):
                 pass
             else:
                 if self._keep:
+                    # An answer that waited for it starts its own wait now.
+                    self._answer_since = time.monotonic()
                     self._keep_until = min(
                         self._keep_until, time.monotonic() + self.KEEP_BREATH_SECS
                     )
@@ -541,6 +545,8 @@ class FacilitationGate(FrameProcessor):
             and not isinstance(frame, SystemFrame)
             and isinstance(frame, (TextFrame, TTSSpeakFrame))
         ):
+            if isinstance(frame, LLMTextFrame):
+                self._answer_cut = True
             return
         if direction == FrameDirection.DOWNSTREAM:
             if isinstance(frame, InterruptionFrame):
@@ -551,7 +557,11 @@ class FacilitationGate(FrameProcessor):
                 if self._protected():
                     return
                 self._note_cut()
-            elif isinstance(
+            elif isinstance(frame, LLMFullResponseStartFrame):
+                self._answer_cut = False
+            elif isinstance(frame, LLMTextFrame) and self._answer_cut:
+                return
+            if isinstance(
                 frame,
                 (LLMFullResponseStartFrame, LLMTextFrame, LLMFullResponseEndFrame),
             ) and (self._answer or self._protected() or self._answer_waits(frame)):
@@ -766,9 +776,12 @@ class FacilitationGate(FrameProcessor):
         """Without a word from the voice, a line wasn't heard."""
         await asyncio.sleep(self.LINE_START_SECS)
         if self._current is line and self._voice_started_at is None:
-            self._line_over(heard=False)
             if line.urgent and not line.again:
+                # The server hears of it once it is over: it may be leaving.
+                self._current = None
                 await self._hold(replace(line, again=True, at=time.monotonic()))
+            else:
+                self._line_over(heard=False)
 
     def _owe_notice(self, introduce: bool = False) -> None:
         """The recording notice hasn't been heard whole: say it on its own.
@@ -795,8 +808,23 @@ class FacilitationGate(FrameProcessor):
 
     def _next_line(self) -> Optional[_Line]:
         """Safety first, then its last words, the greeting, the recording
-        notice and the rest, oldest first. None if nothing can be said yet."""
+        notice and the rest, oldest first. None if nothing can be said yet.
+
+        A call-out takes a short gap sooner than an owed notice or a greeting
+        that was cut, and would go out of date behind them, so it may pass."""
         waiting = [line for line in self._waiting if not self._blocked(line)]
+        first = self._first_of(waiting)
+        if first is not None and (
+            first.is_notice or (first.greeting and self._greeting_starts)
+        ):
+            if not self._ready(first):
+                for line in waiting:
+                    if line.soon and self._ready(line):
+                        return line
+        return first
+
+    @staticmethod
+    def _first_of(waiting: List[_Line]) -> Optional[_Line]:
         for wanted in (
             lambda line: line.urgent,
             lambda line: line.closing,
@@ -831,6 +859,7 @@ class FacilitationGate(FrameProcessor):
 
     async def _say_when_ready(self) -> None:
         while self._waiting or self._answer:
+            self._drop_an_old_answer()
             if self._answer_ready():
                 await self._pass_on_answer()
                 continue
@@ -876,12 +905,27 @@ class FacilitationGate(FrameProcessor):
         self._keep_until = 0.0
         return True
 
+    def _drop_an_old_answer(self) -> None:
+        if not self._answer or self._protected():
+            return
+        if time.monotonic() - self._answer_since >= self.ANSWER_WAIT_SECS:
+            logger.info("[DIADI] Dropped an answer: nobody stopped to hear it")
+            self._drop_answer()
+            if not self._bot_speaking:
+                self._line_out_at = None
+
+    def _drop_answer(self) -> None:
+        """Nor the rest of it, if the model is still writing."""
+        self._answer.clear()
+        self._answer_cut = True
+
     def _answer_ready(self) -> bool:
         """An answer is waiting, and can be heard now."""
-        if not self._answer or self._protected():
-            return False
-        waited = time.monotonic() - self._answer_since
-        return self.is_quiet(self.SHORT_GAP_SECS) or waited >= self.ANSWER_WAIT_SECS
+        return (
+            bool(self._answer)
+            and not self._protected()
+            and self.is_quiet(self.SHORT_GAP_SECS)
+        )
 
     async def _pass_on_answer(self) -> None:
         """The answer that waited for a kept line, or for someone to finish."""
@@ -891,6 +935,7 @@ class FacilitationGate(FrameProcessor):
         while self._answer:
             frame = self._answer.pop(0)
             if self._state.paused and isinstance(frame, LLMTextFrame):
+                self._answer_cut = True
                 continue
             self._note_own_words(frame)
             await self.push_frame(frame, FrameDirection.DOWNSTREAM)
@@ -959,7 +1004,8 @@ class FacilitationGate(FrameProcessor):
         await self._stop_speaking()
 
     async def _stop_speaking(self) -> None:
-        """Stop what is being said."""
+        """Stop what is being said, and what is left of an answer with it."""
+        self._drop_answer()
         self._note_cut()
         await self.broadcast_interruption()
 
