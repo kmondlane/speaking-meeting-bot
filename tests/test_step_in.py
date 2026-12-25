@@ -254,7 +254,7 @@ def test_a_long_silence_gets_a_line_only_if_both_picked_it():
 
 def test_five_minutes_left_is_one_spoken_line_by_default():
     made = engine()
-    made.talk_start = datetime.utcnow() - timedelta(minutes=26)
+    made.talk_start = datetime.utcnow() - timedelta(minutes=25)
     found = made.evaluate("balanced", None, None, 0.0, True, "x")
     assert found.type == InterventionType.TIME_WARNING
     assert found.modality == InterventionModality.VOICE
@@ -262,6 +262,29 @@ def test_five_minutes_left_is_one_spoken_line_by_default():
     unticked = engine({"insults"})
     unticked.talk_start = made.talk_start
     assert unticked.evaluate("balanced", None, None, 0.0, True, "x") is None
+
+
+def test_five_minutes_left_is_true_after_a_break():
+    """The call's timer leaves a pause out, and so does this."""
+    made = engine()
+    made.talk_start = datetime.utcnow() - timedelta(minutes=25)
+    made.pause()
+    made.paused_at -= timedelta(minutes=20)  # paused five minutes in
+    assert made.get_time_remaining() > timedelta(minutes=24)
+    made.resume()
+    assert made.evaluate("balanced", None, None, 0.0, True, "x") is None
+    made.talk_start -= timedelta(minutes=20)
+    found = made.evaluate("balanced", None, None, 0.0, True, "x")
+    assert found.message.startswith("Five minutes left")
+
+
+def test_five_minutes_left_is_aloud_whatever_else_was_said():
+    made = engine({"time", "balance"})
+    made.talk_start = datetime.utcnow() - timedelta(minutes=25)
+    made.prompts_spoken = [datetime.utcnow()] * step_in.MOST_PROMPTS
+    made.last_voice_prompt = datetime.utcnow()
+    found = made.evaluate("balanced", None, None, 0.0, True, "x")
+    assert found.modality == InterventionModality.VOICE
 
 
 def test_what_both_picked_counts_whatever_the_setup_switches_say():

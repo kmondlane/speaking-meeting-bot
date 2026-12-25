@@ -774,11 +774,44 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             # A mention of violence is still answered on the way out.
             await talk_store.record_conduct("talk-1", "safety", "Ana L.")
             self.assertTrue(notify.await_args.args[1]["while_paused"])
-            await talk_store.record_line_outcome(
-                "talk-1", talk_store.TALK_CLOSING["talk-1"][0], False
-            )
+            # And it stays, so that line is heard: the goodbye it stopped
+            # counts for nothing, even if most of it had been said.
+            self.assertFalse(made.end_requested)
+            self.assertEqual(talk_store.TALK_CLOSING, {})
+            await talk_store.record_line_outcome("talk-1", "the-goodbye", True)
             await asyncio.sleep(0.05)
             ended.assert_not_awaited()
+
+    async def test_a_call_they_asked_to_end_waits_for_the_safety_line(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        ended = AsyncMock()
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+            talk_store.wait_for_closing_words("talk-1", "end-1", unless_unheard=False)
+            await talk_store.record_conduct("talk-1", "safety")
+            safety = notify.await_args.args[1]
+            await talk_store.record_line_outcome("talk-1", "end-1", False)
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", safety["line_id"], True)
+            await asyncio.sleep(0.05)
+            ended.assert_awaited_once()
+        self.assertNotIn("talk-1", talk_store.TALK_END_TASKS)
 
     async def test_a_name_that_cannot_be_placed_gets_a_nameless_call_out(self):
         from app.services.talk_service import talk_service

@@ -341,7 +341,7 @@ async def test_ending_asks_first(call, monkeypatch):
     # It goes when those words are over, said or talked over.
     await asyncio.sleep(0.05)
     ended.assert_not_called()
-    line_id, _said = talk_store.TALK_CLOSING[TALK]
+    line_id = talk_store.TALK_CLOSING[TALK].line_id
     await talk_store.record_line_outcome(TALK, line_id, False)
     await asyncio.sleep(0.05)
     ended.assert_called_once()

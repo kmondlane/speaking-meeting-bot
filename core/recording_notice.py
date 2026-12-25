@@ -116,8 +116,8 @@ def forget(talk_id: str) -> None:
 
 
 async def _tell(talk_id: str, client_id: Optional[str]) -> None:
-    """Say it aloud and post it in the chat. Aloud is skipped while Diadi is
-    paused (scripts/diadi_pipeline.py); the chat message still goes."""
+    """Say it aloud and post it in the chat. Aloud waits while Diadi is paused
+    (scripts/diadi_pipeline.py); the chat message goes at once."""
     from app.services.talk_service import talk_service
     from core import recording_choice
     from core.talk_store import get_talk

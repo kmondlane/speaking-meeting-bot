@@ -316,6 +316,8 @@ class InterventionEngine:
         self.conduct_count = 0
         self.last_conduct_at: Optional[datetime] = None
         self.last_flagged_at: Optional[datetime] = None
+        # The step that was talked over as it began, if the last one was.
+        self.step_talked_over: Optional[str] = None
         self.last_voice_prompt: Optional[datetime] = None
         self.end_requested = False
 
@@ -352,6 +354,7 @@ class InterventionEngine:
         self.repair_in_progress = False
         self.crisis_detected = False
         self.is_paused = False
+        self.paused_at: Optional[datetime] = None
 
         # Tracking state for duration-based triggers
         self.tension_start: Optional[datetime] = None
@@ -431,11 +434,18 @@ class InterventionEngine:
 
     def pause(self) -> None:
         """Pause the intervention engine (kill switch activated)."""
+        if self.paused_at is None:
+            self.paused_at = datetime.utcnow()
         self.is_paused = True
 
     def resume(self) -> None:
         """Resume the intervention engine."""
         self.is_paused = False
+        if self.paused_at is not None:
+            # The call's timer leaves a pause out, and so does this clock:
+            # "five minutes left" has to be true.
+            self.talk_start += datetime.utcnow() - self.paused_at
+            self.paused_at = None
         # Reset duration trackers to avoid immediate interventions
         self.tension_start = None
         self.goal_drift_start = None
@@ -444,8 +454,8 @@ class InterventionEngine:
         self.resumed_at = datetime.utcnow()
 
     def get_talk_elapsed(self) -> timedelta:
-        """Get time elapsed since talk start."""
-        return datetime.utcnow() - self.talk_start
+        """Get time elapsed since talk start, pauses left out."""
+        return (self.paused_at or datetime.utcnow()) - self.talk_start
 
     def get_time_remaining(self) -> timedelta:
         """Get time remaining in the talk."""
@@ -662,6 +672,12 @@ class InterventionEngine:
             return None
 
         remaining = self.get_time_remaining()
+        if (
+            remaining <= self.TIME_WARNING_TOO_LATE
+            and self.TIME_WARNING_5_MIN not in self.time_warnings_sent
+        ):
+            # Something held it up: "five minutes left" is no longer true.
+            self.time_warnings_sent.append(self.TIME_WARNING_5_MIN)
 
         # Check thresholds in order (only one per threshold)
         for threshold, template in [
@@ -677,7 +693,7 @@ class InterventionEngine:
 
                 return self._create_intervention(
                     InterventionType.TIME_WARNING,
-                    self._prompt_modality()
+                    self._time_modality()
                     if threshold == self.TIME_WARNING_5_MIN
                     else InterventionModality.VISUAL,
                     message,
@@ -779,6 +795,13 @@ class InterventionEngine:
 
         return None
 
+    def _time_modality(self) -> InterventionModality:
+        """The five-minute line. Where both picked it the opening promised it,
+        so other prompts never use up its turn; it comes once a call."""
+        if self.step_in is not None:
+            return InterventionModality.VOICE
+        return self._prompt_modality()
+
     def _prompt_modality(self) -> InterventionModality:
         """Spoken when it may speak and hasn't just spoken; on screen otherwise.
 
@@ -868,11 +891,14 @@ class InterventionEngine:
             },
         )
 
-    def line_unheard(self, intervention_id: str) -> None:
-        """The bot never got to say this line, or it was cut at the start.
+    def line_unheard(self, intervention_id: str, begun: bool = False) -> None:
+        """The bot never got to say this line, or it was cut at the start
+        (``begun``).
 
         Nobody heard it, so it doesn't count: the next hostile remark gets the
-        same step, not the one after, and a short prompt is given back. The
+        same step, not the one after, and a short prompt is given back. But a
+        step talked over twice as it began does count: otherwise two people who
+        never let it finish would hear the same first words for ever. The
         five-minute line may be tried again while it is still about true.
         """
         line = next(
@@ -883,11 +909,17 @@ class InterventionEngine:
             return
         line.metadata["unheard"] = True
         if line.type == InterventionType.CONDUCT:
+            step = line.metadata.get("step")
+            if begun and step != referee.END:
+                if self.step_talked_over == step:
+                    self.step_talked_over = None
+                    return
+                self.step_talked_over = step
             self.conduct_count = max(self.conduct_count - 1, 0)
             self.last_conduct_at = None
-            if line.metadata.get("step") == referee.END:
+            if step == referee.END:
                 self.end_requested = False
-            elif line.metadata.get("step") == referee.BREAK:
+            elif step == referee.BREAK:
                 self.on_break = False
         elif line.type in self.SHORT_PROMPTS:
             if self.last_voice_prompt == line.created_at:

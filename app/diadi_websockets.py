@@ -169,10 +169,13 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
         return True
 
     if event_type == "line_outcome":
-        # Whether a line the server asked for was heard: its id, no words.
+        # Whether a line the server asked for was heard, or at least begun: its
+        # id, no words.
         line_id, heard = event_data.get("id"), event_data.get("heard")
         if isinstance(line_id, str) and isinstance(heard, bool):
-            await record_line_outcome(talk_id, line_id, heard)
+            await record_line_outcome(
+                talk_id, line_id, heard, event_data.get("begun") is True
+            )
         return True
 
     if event_type == "bot_speaking":

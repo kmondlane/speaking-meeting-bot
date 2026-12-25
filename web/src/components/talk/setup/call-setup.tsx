@@ -540,8 +540,8 @@ export function CallSetup({
             ))}
           </div>
           <p id="call-kind-hint" className="mt-2 text-sm text-muted-foreground">
-            It sets the question Diadi asks and the facilitator. Diadi stays quiet unless you
-            both let it step in.
+            It sets the facilitator, and the question Diadi asks if you both let it open the
+            call. Diadi stays quiet unless you both let it step in.
           </p>
         </div>
       </div>

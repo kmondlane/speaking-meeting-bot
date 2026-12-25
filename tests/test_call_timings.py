@@ -69,7 +69,7 @@ class Call:
 
     def __init__(self, clock, notice=NOTICE, everyone_here=True):
         self.clock = clock
-        self.outcomes = {}
+        self.outcomes, self.begun = {}, {}
         self.said = []  # [text, when it started, "whole" or "cut"]
         self.gate = pipeline.FacilitationGate(
             pipeline.FacilitationState(), self, notice=notice
@@ -87,6 +87,7 @@ class Call:
     async def emit(self, kind, data):
         if kind == "line_outcome":
             self.outcomes[data["id"]] = data["heard"]
+            self.begun[data["id"]] = data["begun"]
 
     async def _to_voice(self, frame, direction=FrameDirection.DOWNSTREAM):
         if isinstance(frame, InterruptionFrame):
@@ -111,6 +112,7 @@ class Call:
         self._queue.clear()
         if self._speaking is not None and not self._speaking.done():
             self._speaking.cancel()
+            self._speaking = None
             asyncio.get_running_loop().call_later(
                 0.05,
                 lambda: asyncio.ensure_future(self._report(BotStoppedSpeakingFrame())),
@@ -138,8 +140,8 @@ class Call:
     async def says_diadi(self, answer=""):
         await self.talk(0.6)
         await self._hear(InterruptionFrame())
-        await asyncio.sleep(0.8)
         await self._hear(LLMFullResponseStartFrame())
+        await asyncio.sleep(0.8)  # the model finds its words
         if answer:
             await self._hear(LLMTextFrame(answer))
         await self._hear(LLMFullResponseEndFrame())
@@ -208,26 +210,49 @@ async def insults(call, made, times, every=26.0):
             )
         await asyncio.sleep(every)
         if found is not None and call.outcomes.get(found.id) is False:
-            made.line_unheard(found.id)
+            made.line_unheard(found.id, call.begun[found.id])
 
 
 # --- insults ---
 
 
-@pytest.mark.parametrize("pause", [0.8, 1.2, 1.6, 2.5])
-def test_an_insult_in_an_argument_with_no_real_gap_is_still_answered(in_call, pause):
-    """Pauses too short for a real gap (1.5 s) used to mean five counted steps,
-    not one of them said, and then Diadi left."""
+def test_an_insult_in_an_argument_with_no_real_gap_is_still_answered(in_call):
+    """Pauses too short for a real gap (1.5 s) used to mean silence. If they
+    stop for it, the call-out is heard whole and soon."""
 
     async def scene(call):
-        asyncio.create_task(call.talk_on(pause))
+        talking = asyncio.create_task(call.talk_on(1.2))
         await asyncio.sleep(10)
-        await insults(call, engine(), 1)
+        await call.gate.say(
+            "Ben, hang on. That was about Ana.", wait=True, soon=True, line_id="1"
+        )
+        while not call.said and call.now() < 60:
+            await asyncio.sleep(0.1)
+        talking.cancel()
+        await asyncio.sleep(10)
 
     call = in_call(scene)
-    assert "What's the problem?" in call.texts()[0]
-    # Within a few seconds of the insult, not a quarter of a minute.
-    assert call.said[0][1] <= 10 + 9
+    assert call.outcomes == {"1": True}
+    assert call.said[0][1] <= 10 + 9 and call.said[0][2] == "whole"
+
+
+def test_two_people_who_talk_over_every_call_out_still_move_the_steps_on(in_call):
+    """Nobody stops for Diadi here. It gives way each time, as it should, but
+    doesn't begin the same call-out for ever, and ends by leaving, aloud."""
+    made = {}
+
+    async def scene(call):
+        asyncio.create_task(call.talk_on(1.2))
+        made["engine"] = engine()
+        await asyncio.sleep(10)
+        await insults(call, made["engine"], 10)
+
+    call = in_call(scene)
+    said_whole = [text for text, _when, how in call.said if how == "whole"]
+    assert said_whole == [referee.line_for(referee.END, referee.INSULT)]
+    begun = [text for text, _when, how in call.said if how == "cut"]
+    assert sum("What's the problem?" in text for text in begun) == 2
+    assert made["engine"].end_requested
 
 
 def test_a_call_out_nobody_heard_isnt_counted(in_call):
@@ -289,8 +314,9 @@ def test_its_last_words_are_said_before_it_goes(in_call):
             await asyncio.sleep(1)
 
     call = in_call(fast_talk)
+    # Talked over the first time, so the second it is said to the end.
     assert call.outcomes["bye"] is True
-    assert call.texts()[0] == leaving
+    assert [t for t, _w, how in call.said if how == "whole"] == [leaving]
 
     async def paused(call):
         asyncio.create_task(call.talk_on(0.3))
@@ -411,6 +437,60 @@ def test_after_a_safety_line_only_the_recording_notice_is_still_said(in_call):
 
     call = in_call(scene)
     assert call.texts() == [GREETING, referee.SAFETY_LINE_SHORT, NOTICE]
+    assert [how for _t, _w, how in call.said] == ["cut", "whole", "whole"]
+    assert call.said[1][1] <= 8  # asked for at 7
+
+
+@pytest.mark.parametrize("closing", [True, False])
+def test_a_safety_line_stops_whatever_is_being_said(in_call, closing):
+    """Its last words, which then go unsaid, or a recording notice, which is
+    said again afterwards."""
+    first = "I'm not helping any more, so I'm leaving." if closing else JOINED
+
+    async def scene(call):
+        await asyncio.sleep(3)
+        await call.gate.say(
+            first, wait=True, closing=closing, keep=not closing, line_id="first"
+        )
+        await asyncio.sleep(1.5)
+        await call.gate.say(referee.SAFETY_LINE_SHORT, line_id="safety", **SAFETY)
+        await asyncio.sleep(60)
+
+    call = in_call(scene)
+    assert call.texts() == [first, referee.SAFETY_LINE_SHORT] + [NOTICE] * (not closing)
+    assert call.said[1][1] <= 4.5 + 1 and call.said[1][2] == "whole"
+    assert call.outcomes == {"first": False, "safety": True}
+
+
+def test_a_safety_line_is_said_even_if_nobody_ever_pauses(in_call):
+    async def scene(call):
+        asyncio.create_task(call.talk(120))
+        await asyncio.sleep(5)
+        await call.gate.say(referee.SAFETY_LINE_SHORT, **SAFETY)
+        await asyncio.sleep(40)
+
+    call = in_call(scene)
+    assert [how for _t, _w, how in call.said] == ["whole"]
+    assert call.said[0][1] <= 5 + 11
+
+
+def test_a_safety_line_the_voice_never_began_is_tried_once_more(in_call):
+    async def scene(call):
+        to_voice, lost = call.gate.push_frame, []
+
+        async def lose_the_first(frame, direction=None):
+            if lost:
+                await to_voice(frame)
+            lost.append(frame)
+
+        call.gate.push_frame = lose_the_first
+        await asyncio.sleep(3)
+        await call.gate.say(referee.SAFETY_LINE_SHORT, line_id="s", **SAFETY)
+        await asyncio.sleep(60)
+
+    call = in_call(scene)
+    assert [how for _t, _w, how in call.said] == ["whole"]
+    assert call.outcomes["s"] is True
 
 
 # --- the greeting, and people arriving ---
@@ -477,6 +557,25 @@ def test_in_a_lively_room_everyone_still_hears_that_it_is_an_ai(in_call):
     assert len(call.said) <= 4
 
 
+def test_answering_the_greeting_a_little_early_doesnt_replay_it(in_call):
+    def told(cut_after):
+        async def scene(call):
+            await call.gate.greet(GREETING)
+            await asyncio.sleep(2 + cut_after)
+            await call.talk(3)
+            await asyncio.sleep(60)
+
+        call = in_call(scene)
+        return [(text, how) for text, _when, how in call.said]
+
+    # Over the question: that is an answer, not a greeting nobody heard.
+    assert told(21.8) == [(GREETING, "cut")]
+    # Over the recording notice: only that is still owed.
+    assert told(17.0) == [(GREETING, "cut"), (NOTICE, "whole")]
+    # Over what they agreed: all of it again.
+    assert told(8.0) == [(GREETING, "cut"), (GREETING, "whole")]
+
+
 def test_a_greeting_cut_at_hello_still_gets_its_whole_repeat(in_call):
     async def scene(call):
         await call.gate.greet(GREETING)
@@ -522,6 +621,44 @@ def test_an_ordinary_line_never_lands_in_a_short_pause(in_call):
 
     call = in_call(scene)
     assert call.said == [] and call.outcomes == {"time": False}
+
+
+@pytest.mark.parametrize("over", [0.3, 0.7, 1.5, 3.0])
+def test_an_answer_isnt_lost_to_someone_talking_while_it_is_written(in_call, over):
+    async def scene(call):
+        await asyncio.sleep(3)
+        asyncio.create_task(call.says_diadi("What matters most to you?"))
+        await asyncio.sleep(1.0)
+        await call.talk(over)
+        await asyncio.sleep(20)
+
+    call = in_call(scene)
+    assert [(t, how) for t, _w, how in call.said] == [
+        ("What matters most to you?", "whole")
+    ]
+
+
+def test_being_told_to_stay_quiet_over_the_greeting_gets_a_reply(in_call):
+    """An owed greeting or notice can't be said while paused. It doesn't hold
+    up what can."""
+
+    async def scene(call):
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(5)
+        await call.talk(1.5)
+        call.gate._state.paused = True
+        await call.gate.say(JOINED, wait=True, keep=True)
+        await call.gate.say(
+            "Okay, I'll stay quiet.", wait=True, while_paused=True, line_id="ok"
+        )
+        await asyncio.sleep(30)
+        assert call.texts()[1:] == ["Okay, I'll stay quiet."]
+        call.gate._state.paused = False
+        await asyncio.sleep(40)
+
+    call = in_call(scene)
+    assert call.outcomes == {"ok": True}
+    assert call.texts()[2:] == [GREETING]
 
 
 @pytest.mark.parametrize("paused", [True, False])

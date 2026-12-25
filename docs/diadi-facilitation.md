@@ -81,16 +81,31 @@ or in a pause meant for the other person. An ordinary line that has waited 15
 seconds (`STALE_SECS`) is out of date and dropped, and a newer one replaces it.
 The greeting and kept lines are never replaced or dropped; after 20 seconds
 with no real gap they take a short one (0.4 seconds). The safety line takes the
-first short one: in fast talk a real gap may not come. A call-out, and the words
+first short one: in fast talk a real gap may not come. If there is none for 10
+seconds it is said anyway (`URGENT_AFTER_SECS`), and if the voice never starts on
+it, it is tried once more. A call-out, and the words
 Diadi leaves with, take a short one after 4 seconds (`SOON_SECS`). Diadi's own
 voice ending starts the gap too, so nothing lands on the answer to a question it
 just asked.
+
+**An answer isn't lost.** If someone is talking when the answer to "Diadi" is
+ready, it waits for a gap of 0.4 seconds, for up to 6 (`ANSWER_WAIT_SECS`).
 
 **What nobody heard doesn't count.** The bot tells the server whether each line
 was heard (`line_outcome`: the line's id, no words). A line that was dropped, or
 cut before half of it was said, wasn't. Then the next hostile remark gets the
 same step, not the one after, and a short prompt is given back; the five-minute
-line is tried again while more than four minutes are left.
+line is tried again while more than four minutes are left. A call-out that was
+begun and talked over is given back once: talked over again at the same step, it
+counts, or two people who never stop for it would hear the same first words for
+ever. The words Diadi leaves with, talked over, are said again to the end. Lines
+into a long silence are not given back. The time a call is paused doesn't count
+toward its length, here or on the page, so "five minutes left" is true after a
+pause.
+
+**A safety line comes before leaving.** If Diadi was on its way out because of
+the remarks, it stays, silent. If the two people asked it to end the call, it
+does, once the safety line is over (`_safety_comes_before_leaving`).
 
 **The greeting waits for both people** to be in the meeting, by the meeting's own
 list, for up to 30 seconds (`WAIT_FOR_BOTH_SECS`): it says what they both agreed.
@@ -102,15 +117,17 @@ call-out, a prompt, or an answer when called on (`FacilitationGate`). Someone
 talking for 0.4 seconds over it stops it; a cough doesn't. Only the safety line
 and the recording notice for someone who joins late are said to the end, even
 when someone says "Diadi" over them: the answer comes after. A line that is
-speaking when a safety line is due stops for it, and of what was waiting only
-the recording notice is still said. The notice for someone who joins late
+speaking when a safety line is due stops for it, that notice too, and of what
+was waiting or stopped only the recording notice is still said. The notice for someone who joins late
 stops nothing and waits its turn; if the greeting hasn't started yet, the
 greeting says it. A greeting that is cut is said again in full at the next gap
 (who it is, what was agreed, how to call on it, the notice), after the answer
 if someone called on Diadi; cut a second time, "I'm Diadi, an AI." and its
 recording notice are said on their own, to the end. A greeting cut in its first
 4 seconds was hardly heard, so that doesn't count as a time, up to three starts
-in all. While the call is paused neither is said: they wait.
+in all. Cut during its notice, only the notice is said again; cut during the
+question after it, nothing is, since that is someone answering. While the call
+is paused neither is said: they wait, and hold up nothing else.
 
 **The voice** speaks at Cartesia's normal speed, 1.0, on every Diadi call (it
 was 1.2). `DIADI_TTS_SPEED` changes it; `CARTESIA_TTS_SPEED` is for other bots.
@@ -127,13 +144,12 @@ and calls made without one, are disagreements.
 | | Catching up | Deciding something | Working through a disagreement (default) |
 |---|---|---|---|
 | Defaults | Background, Neutral | Lead, Decision Catalyst | Lead, Neutral |
-| Opening, when it leads | No rules speech; asks each what's been on their mind | One at a time, either can ask for a break; the goal, if one was written; asks each what they are deciding and what matters to them | Ground rules; asks each what they want from the call |
+| Opening, when it leads | No rules speech; asks each what's been on their mind | No rules speech; asks each what they are deciding and what matters to them | No rules speech; asks each what they want from the call |
 | Opening, in the background | Greets, says the call is recorded, says how to call on it | The same | The same |
 | Guide when called on | Answer when asked, one curious question, no agenda | What is being decided; each person's options and what matters to them; what is agreed and still open; whether both can live with it; who does what by when. Diadi doesn't choose | None added |
 | Frames | None claimed. That the call is theirs is self-determination [3] | Self-determination [3]; looking behind positions to what matters to each person [11]. The order of the steps is ordinary meeting practice, not from a source | The frames in the table below |
 | The same in every kind | Call-outs and their steps, safety, tension, making room, speaking into a pause, breaks and pausing | | |
 
-A catch-up someone sets to "Lead from the start" still gets no rules speech.
 The other prompts follow how active it is, whatever the kind, so in the
 background "Back to the goal" can still show on screen in a catch-up. The
 opening is not a guided closing: Diadi asks about who does what by when only if
