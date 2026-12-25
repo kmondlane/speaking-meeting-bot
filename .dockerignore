@@ -4,6 +4,7 @@ __pycache__/
 *.so
 .env
 .env_clean
+gha-creds-*.json
 .venv
 venv/
 ENV/

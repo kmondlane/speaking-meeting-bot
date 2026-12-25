@@ -22,7 +22,7 @@ from fastapi import HTTPException, Request, status
 
 from app.diadi_models import Talk, TalkStatus
 from core.diadi_env import app_url, client_ip, is_development
-from core.rate_limit import enforce
+from core.rate_limit import enforce, under_total
 from meetingbaas_pipecat.utils.logger import logger
 
 BOTH_ROLES = {"creator", "invitee"}
@@ -118,6 +118,26 @@ def limit(client_request: Request, bucket: str, per_hour: int, message: str) -> 
         default_per_hour=per_hour,
         message=message,
     )
+
+
+def limit_model_calls(about: str) -> None:
+    """How often Diadi asks the model for people, per hour: about one call or
+    one person (its id), and in all. A new browser is free and the address can
+    be made up by calling the backend directly, so these count neither."""
+    message = "Diadi has helped a lot just now. Try again in an hour."
+    enforce(
+        "model_calls_each",
+        [("about", about)],
+        default_per_hour=200,
+        message=message,
+    )
+    if not under_total("model_calls_total", 600):
+        logger.warning("[DIADI] This hour's model calls are used up")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=message,
+            headers={"Retry-After": "600"},
+        )
 
 
 def app_url_for(client_request: Request) -> str:

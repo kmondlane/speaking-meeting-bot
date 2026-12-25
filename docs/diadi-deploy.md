@@ -189,8 +189,13 @@ On every start the backend logs one warning per missing setting
   memory and CPU in a busy hour.
 - Limits are kept in memory, so a restart resets them. Someone who calls the
   backend address directly (not through the web app) can make the per-address
-  limit count the wrong address; the per-browser limits and the running-talks
-  cap still hold, and the cap is the hard bound on spend.
+  limit count the wrong address, and a new browser each time gets past the
+  per-browser ones. What is spent has limits that count neither: the cap on
+  bots running at once, and per hour the model calls people ask for about one
+  call or person (`DIADI_LIMIT_MODEL_CALLS_EACH`, 200) and in all
+  (`DIADI_LIMIT_MODEL_CALLS_TOTAL`, 600), and the chats read
+  (`DIADI_LIMIT_CHAT_READS_TOTAL`, 300; more wait their turn). For any limit,
+  0 means none. Keep a spending limit on the provider accounts as well.
 - Long talks: Cloud Run closes a request after 60 minutes, so a live screen
   open longer than that reconnects on its own.
 - If the live screen can't reconnect within about 30 seconds (five tries), it

@@ -88,6 +88,7 @@ ALREADY_STARTING = "This call is already starting. Give it a moment"
 # longer change.
 _STARTING: set = set()
 BEING_DELETED = "This call is being deleted"
+ALREADY_ANSWERED = "This invite can't be answered any more: the call was started or cancelled"
 # How many requests are deleting each call: none of those may start, or a bot
 # would join a call that is gone.
 _DELETING: Dict[str, int] = {}
@@ -95,6 +96,27 @@ _DELETING: Dict[str, int] = {}
 
 def is_starting(talk_id: str) -> bool:
     return talk_id in _STARTING
+
+
+def starting_besides(talk_id: str) -> int:
+    """How many other calls are being started."""
+    return len(_STARTING - {talk_id})
+
+
+def live_bots() -> set:
+    """The client ids of the bots running in this process, whatever their
+    calls' statuses say."""
+    from core.connection import PIPECAT_PROCESSES
+
+    return {
+        client_id
+        for client_id, process in PIPECAT_PROCESSES.items()
+        if process and process.poll() is None
+    }
+
+
+def has_live_bot(talk: Talk) -> bool:
+    return bool(talk.client_id) and talk.client_id in live_bots()
 
 
 @contextmanager
@@ -414,7 +436,8 @@ class TalkService:
             The updated Talk object.
 
         Raises:
-            ValueError: If talk not found or invalid token.
+            ValueError: If talk not found, invalid token, or the call has
+                started or was cancelled.
         """
         talk = await store_get_talk_async(talk_id)
         if not talk:
@@ -423,6 +446,11 @@ class TalkService:
             str(invite_token or "").encode(), talk.invite_token.encode()
         ):
             raise ValueError("Invalid invite token")
+        # An answer sets the status, so only before the call starts.
+        if talk_id in _STARTING:
+            raise ValueError(ALREADY_STARTING)
+        if talk.status not in (TalkStatus.PENDING_CONSENT, TalkStatus.READY):
+            raise ValueError(ALREADY_ANSWERED)
 
         if consented and not recording_agreed:
             raise ValueError(
@@ -771,7 +799,8 @@ class TalkService:
             raise ValueError("Call not found")
 
         # Idempotency: If already ended, return cached result
-        if talk.status == TalkStatus.ENDED:
+        live = has_live_bot(talk)
+        if talk.status == TalkStatus.ENDED and not live:
             logger.info(f"Talk {talk_id} already ended, returning cached result")
             return {
                 "status": talk.status,
@@ -786,8 +815,9 @@ class TalkService:
                 "summary_available": False,
             }
 
-        # Talk can be ended from in_progress or paused states
-        if talk.status not in [TalkStatus.IN_PROGRESS, TalkStatus.PAUSED]:
+        # Talk can be ended from in_progress or paused states, and from any
+        # other while its bot is still running
+        if talk.status not in [TalkStatus.IN_PROGRESS, TalkStatus.PAUSED] and not live:
             raise ValueError(
                 f"Call cannot be ended (current status: {talk.status.value})"
             )

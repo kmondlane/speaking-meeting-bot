@@ -15,7 +15,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Request
 
-from app.diadi_access import your_name_for
+from app.diadi_access import limit_model_calls, your_name_for
 from app.diadi_models import (
     CoachAsk,
     OpenersAsk,
@@ -45,6 +45,7 @@ async def _ready(talk_id: str, invite_token: Optional[str], client_request: Requ
         40,
         "Diadi has helped a lot just now. Try again in an hour.",
     )
+    limit_model_calls(talk.id)
     row = await get_private_note(talk.id, _author(role, client_request))
     return talk, role, (row["text"] if row else "")
 
@@ -139,6 +140,7 @@ async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
 
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
     _limit(client_request, "rehearsal", 150, "That's a lot of practice for one hour. Try again soon.")
+    limit_model_calls(talk.id)
     if not talk_coach.model_available():
         return RehearsalReply(status="no_model")
     row = await get_private_note(talk.id, _author(role, client_request))

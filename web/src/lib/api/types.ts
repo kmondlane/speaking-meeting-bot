@@ -277,7 +277,6 @@ export interface RelationshipHealth {
   trend: HealthTrend;
   reasons: HealthReason[];
   talks_considered: number;
-  signals: Record<string, number | null>;
   /** One plain line on why. */
   reason?: string | null;
   basis?: "chat" | "calls" | "chat_and_calls" | "none";

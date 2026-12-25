@@ -453,6 +453,10 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     assert client.get(f"/talks/{first}/check-in").json()["checked_in"] is True
     seen = client.get(f"/talks/{first}/check-in", params={"invite_token": token}).json()
     assert seen == {"talk_id": first, "role": "invitee", "check_ins_recorded": 2, "checked_in": True}
+    # Until then answers can change; now neither person's can.
+    for who in ({}, {"invite_token": token}):
+        again = client.post(f"/talks/{first}/check-in", json={**answers, **who})
+        assert again.status_code == 409, again.text
     forged = client.post(
         f"/talks/{first}/check-in", json={**answers, "invite_token": "not-the-token"}
     )
@@ -504,7 +508,11 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     pending = _create_talk(client)
     assert client.post(f"/talks/{pending}/check-in", json=answers).status_code == 409
     assert client.get(f"/talks/{second}/check-in").json()["checked_in"] is False
-    client.post(f"/talks/{second}/check-in", json=answers)
+    low = {"felt_heard": 1, "understood": 1, "progress": 1}
+    client.post(f"/talks/{second}/check-in", json=low)
+    # Changed while they haven't answered, and not counted until they do.
+    changed = client.post(f"/talks/{second}/check-in", json=answers)
+    assert changed.status_code == 200 and changed.json()["check_ins_recorded"] == 1
 
     partner = client.get("/partners").json()["partners"][0]
     # The one still waiting for an answer isn't a talk you had.
@@ -512,6 +520,7 @@ def test_check_ins_after_talks_give_the_pair_a_health_status(
     assert partner["last_talk_at"] == client.get(f"/talks/{second}").json()["started_at"]
     assert partner["health"]["status"] == "steady", partner["health"]
     assert partner["health"]["label"] == "Steady"
+    assert "signals" not in partner["health"]
 
     detail = client.get(f"/partners/{partner['id']}").json()
     assert [t["id"] for t in detail["talks"]][1:] == [second, first]
@@ -967,6 +976,13 @@ def test_deleting_an_account_removes_what_is_yours(client, many_links):
     )
     assert noted.status_code == 200, noted.text
     client.post(f"/talks/{invited}/remember", json={"remember": True, **claim})
+    from app.diadi_models import TalkStatus
+    from core.talk_store import TALK_STORE
+
+    TALK_STORE[invited].status = TalkStatus.ENDED
+    answers = {"felt_heard": 4, "understood": 4, "progress": 4}
+    assert client.post(f"/talks/{invited}/check-in", json={**answers, **claim}).status_code == 200
+    assert carol.post(f"/talks/{invited}/check-in", json=answers).status_code == 200
 
     assert client.delete("/auth/me").status_code == 204
     assert client.get("/auth/me").json()["signed_in"] is False
@@ -976,9 +992,11 @@ def test_deleting_an_account_removes_what_is_yours(client, many_links):
     kept = carol.get(f"/talks/{invited}")
     assert kept.status_code == 200
     assert kept.json()["remembered_by"] == []
-    from core.talk_store import TALK_STORE
-
     assert "invitee" not in TALK_STORE[invited].notify_emails
+    # Her answers are gone, and nobody can answer again in their place.
+    assert [c.role for c in TALK_STORE[invited].check_ins] == ["creator"]
+    again = client.post(f"/talks/{invited}/check-in", json={**answers, **claim})
+    assert again.status_code == 409, again.text
 
     # Signing in again starts a new, empty account.
     _sign_in(client, "ana@example.com")

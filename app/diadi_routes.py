@@ -92,7 +92,10 @@ from app.diadi_access import (  # noqa: F401  (old names, kept for other modules
 from app.services.talk_service import (
     ALREADY_STARTING,
     deleting,
+    has_live_bot,
     is_starting,
+    live_bots,
+    starting_besides,
     talk_service,
 )
 from core import call_summary, kept_transcripts, recording_choice, stage
@@ -187,9 +190,11 @@ def _meetingbaas_api_key(client_request: Request) -> str:
         )
     return api_key
 
-def _check_capacity() -> None:
+def _check_capacity(talk_id: str) -> None:
     """Cap the bots running at once (DIADI_MAX_ACTIVE_TALKS), so a burst of
-    talks can't run up the meeting, voice and AI bills without limit."""
+    talks can't run up the meeting, voice and AI bills without limit. Counts
+    the calls under way, any other bot still running, and the other calls
+    being started."""
     from core.talk_store import TALK_STORE
 
     try:
@@ -198,11 +203,12 @@ def _check_capacity() -> None:
         cap = 10
     if cap <= 0:
         return
-    running = sum(
-        1
+    under_way = {
+        talk.client_id or talk.id
         for talk in TALK_STORE.values()
         if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED)
-    )
+    }
+    running = len(under_way | live_bots()) + starting_besides(talk_id)
     if running >= cap:
         logger.warning(f"[DIADI] At capacity: {running} talks running (cap {cap})")
         raise HTTPException(
@@ -679,7 +685,7 @@ async def start_talk(
     api_key = _meetingbaas_api_key(client_request)
     # Each start sends a paid bot into a meeting.
     _limit(client_request, "start_talk", 6, "You've started a lot of calls in the last hour. Try again later.")
-    _check_capacity()
+    _check_capacity(talk_id)
 
     try:
         result = await talk_service.start_talk(
@@ -1009,14 +1015,15 @@ async def get_check_in(
     responses={
         403: {"description": "Not the talk's creator or invited partner"},
         404: {"description": "Talk not found"},
-        409: {"description": "Talk has not ended"},
+        409: {"description": "Talk has not ended, or both have checked in"},
     },
 )
 async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Request):
     """Record one person's check-in after a talk (how heard, understood and
     moved forward they felt). The partner proves who they are with their invite
     token; the creator with their session. Checking in again replaces the
-    earlier answers."""
+    earlier answers until both have checked in. After that they are final:
+    changing yours and watching the shared status would show the other's."""
     from datetime import datetime
 
     from core.talk_store import get_talk_async, update_talk
@@ -1031,6 +1038,12 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
         )
 
     role = _role_for(talk, body.invite_token, client_request)
+    # Older talks have no mark: both answers being there says the same.
+    if talk.check_ins_final or len(talk.check_ins) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You've both checked in on this call, so the answers can't change",
+        )
 
     check_in = CheckIn(
         role=role,
@@ -1040,6 +1053,7 @@ async def record_check_in(talk_id: str, body: CheckInRequest, client_request: Re
         created_at=datetime.utcnow().isoformat(),
     )
     talk.check_ins = [c for c in talk.check_ins if c.role != role] + [check_in]
+    talk.check_ins_final = len(talk.check_ins) > 1
     update_talk(talk.id, talk)
     return CheckInResponse(
         talk_id=talk.id, role=role, check_ins_recorded=len(talk.check_ins)
@@ -1120,7 +1134,6 @@ def _health_model(result) -> RelationshipHealth:
             for r in result.reasons
         ],
         talks_considered=result.talks_considered,
-        signals=result.signals,
     )
 
 
@@ -1663,7 +1676,7 @@ async def delete_talk(talk_id: str, client_request: Request):
         raise HTTPException(status_code=404, detail="Call not found")
     if _role_for(talk, None, client_request) != "creator":
         raise HTTPException(status_code=403, detail="Only the call's creator can delete it")
-    if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED):
+    if talk.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) or has_live_bot(talk):
         raise HTTPException(status_code=409, detail="End the call before deleting it")
     me = _me(client_request)
     ask, left = await kept_transcripts.recordings_of(talk.id, talk.bot_id)

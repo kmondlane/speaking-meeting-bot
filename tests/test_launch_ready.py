@@ -141,6 +141,33 @@ def test_production_problems_name_what_breaks(monkeypatch):
     assert production_problems() == []
 
 
+@pytest.mark.parametrize(
+    "path, kept",
+    [
+        ("/hub", True),
+        ("/invite/abc-DEF_1?x=1&y=%20z#top", True),
+        ("//elsewhere.example", False),
+        ("/\\elsewhere.example", False),
+        ("/\t/elsewhere.example", False),
+        ("/\n/elsewhere.example", False),
+        ("/\r\n/elsewhere.example", False),
+        ("/ /elsewhere.example", False),
+        ("/..//elsewhere.example", False),
+        ("/%2e//elsewhere.example?x=1", False),
+        ("/hub/..//elsewhere.example", False),
+        ("/hub?back=https://app.example/x#a//b", True),
+        ("/\x7f/elsewhere.example", False),
+        ("https://elsewhere.example", False),
+        ("", False),
+        (None, False),
+    ],
+)
+def test_signing_in_leads_only_to_a_page_of_the_app(path, kept):
+    from app.diadi_auth import _safe_next
+
+    assert _safe_next(path) == (path if kept else None)
+
+
 # --- Abuse limits ----------------------------------------------------------
 
 
@@ -168,6 +195,79 @@ async def test_starting_talks_stops_at_the_capacity_cap(_bot, _process, app, mon
     assert refused.headers.get("retry-after") == "120"
 
 
+def _running_child() -> MagicMock:
+    child = MagicMock()
+    child.poll.return_value = None  # still running
+    return child
+
+
+async def _answer(client: AsyncClient, talk: dict, consented: bool):
+    return await client.post(
+        f"/talks/{talk['id']}/consent",
+        json={
+            "invite_token": talk["invite_token"],
+            "invitee_name": "Bob",
+            "consented": consented,
+            "recording_agreed": consented,
+            "agreed_to": "transcript:30:2",
+        },
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["in_progress", "paused", "ending", "ended", "archived"])
+async def test_an_invite_is_answered_only_before_the_call_starts(app, status):
+    from core.talk_store import TALK_STORE
+
+    async with _client(app) as client:
+        talk = await _ready_talk(client)
+        TALK_STORE[talk["id"]].status = TalkStatus(status)
+        for consented in (True, False):
+            refused = await _answer(client, talk, consented)
+            assert refused.status_code == 400
+            assert "started or cancelled" in refused.json()["detail"]
+        shown = (await client.get(f"/talks/{talk['id']}")).json()
+    assert shown["status"] == status
+    assert len(shown["participants"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_partner_can_still_back_out_before_the_call_starts(app):
+    async with _client(app) as client:
+        talk = await _ready_talk(client)
+        declined = await _answer(client, talk, False)
+    assert declined.status_code == 200 and declined.json()["status"] == "archived"
+
+
+@pytest.mark.asyncio
+@patch("scripts.meetingbaas_api.leave_meeting_bot", return_value=True)
+@patch("core.process.terminate_process_gracefully", return_value=True)
+@patch("app.routes._poll_bot_admission", new=AsyncMock())
+@patch("app.routes.start_pipecat_process")
+@patch("app.routes.create_meeting_bot", return_value="mock-bot-id")
+async def test_a_running_bot_counts_and_can_be_ended_whatever_its_call_says(
+    _bot, process, _terminate, leave_bot, app, monkeypatch
+):
+    from core.talk_store import TALK_STORE
+
+    process.return_value = _running_child()
+    monkeypatch.setenv("DIADI_MAX_ACTIVE_TALKS", "1")
+    async with _client(app) as client:
+        first, second = await _ready_talk(client), await _ready_talk(client)
+        started = await client.post(f"/talks/{first['id']}/start", json={"meeting_url": ZOOM})
+        assert started.status_code == 200
+        # However it came about, the call no longer says it is running.
+        TALK_STORE[first["id"]].status = TalkStatus.ARCHIVED
+        refused = await client.post(f"/talks/{second['id']}/start", json={"meeting_url": ZOOM})
+        assert refused.status_code == 503
+        assert (await client.delete(f"/talks/{first['id']}")).status_code == 409
+        ended = await client.post(f"/talks/{first['id']}/end")
+        assert ended.status_code == 200 and ended.json()["status"] == "ended"
+        leave_bot.assert_called_once()
+        again = await client.post(f"/talks/{second['id']}/start", json={"meeting_url": ZOOM})
+        assert again.status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_sign_in_links_are_rate_limited_per_browser(app, monkeypatch):
     monkeypatch.setenv("DIADI_LIMIT_SIGN_IN_LINKS", "2")
@@ -177,6 +277,41 @@ async def test_sign_in_links_are_rate_limited_per_browser(app, monkeypatch):
             for i in range(3)
         ]
     assert codes == [202, 202, 429]
+
+
+async def _openers(app, talk: dict) -> int:
+    """Asked from a browser never seen before, at an address never seen before."""
+    import uuid
+
+    async with _client(app) as fresh:
+        return (
+            await fresh.post(
+                f"/talks/{talk['id']}/coach/openers",
+                json={"invite_token": talk["invite_token"]},
+                headers={"x-forwarded-for": f"{uuid.uuid4()}, 203.0.113.9"},
+            )
+        ).status_code
+
+
+@pytest.mark.asyncio
+async def test_model_calls_are_limited_whoever_asks(app, monkeypatch):
+    monkeypatch.setenv("DIADI_TRUSTED_PROXY_HOPS", "2")
+    monkeypatch.setenv("DIADI_LIMIT_MODEL_CALLS_EACH", "2")
+    monkeypatch.setenv("DIADI_LIMIT_MODEL_CALLS_TOTAL", "3")
+    lines = AsyncMock(return_value={"lines": []})
+    monkeypatch.setattr("core.talk_coach.openers", lines)
+    async with _client(app) as client:
+        first, second, third = [await _ready_talk(client) for _ in range(3)]
+        assert [await _openers(app, first) for _ in range(3)] == [200, 200, 429]
+        assert [await _openers(app, second), await _openers(app, third)] == [200, 429]
+        # Rehearsing and writing to someone draw on the same total.
+        rehearsed = await client.post(
+            f"/talks/{third['id']}/rehearse", json={"turns": [{"from": "you", "text": "Hi"}]}
+        )
+        ana = (await client.post("/partners", json={"name": "Ana"})).json()["id"]
+        drafted = await client.post(f"/partners/{ana}/write/draft", json={"about": "Thanks"})
+    assert [rehearsed.status_code, drafted.status_code] == [429, 429]
+    assert lines.await_count == 3
 
 
 @pytest.mark.asyncio

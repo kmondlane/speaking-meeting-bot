@@ -375,6 +375,11 @@ class Talk(BaseModel):
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
     )
+    check_ins_final: bool = Field(
+        False,
+        description="Both have checked in, so neither can again, even once an "
+        "answer is gone with a deleted account",
+    )
     intervention_counts: Dict[str, int] = Field(
         default_factory=dict,
         description="How often each kind of intervention fired, recorded at the end",
@@ -875,7 +880,6 @@ class RelationshipHealth(BaseModel):
     )
     reasons: List[HealthReasonModel]
     talks_considered: int
-    signals: Dict[str, Optional[float]]
 
 
 class PartnerTalk(BaseModel):

@@ -13,6 +13,7 @@ sign-in link must reach only the owner of the email address.
 """
 
 import hashlib
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -32,7 +33,7 @@ from app.diadi_models import (
     VerifyRequest,
 )
 from app.diadi_routes import _app_url, _me, _role_of
-from app.services.talk_service import ALREADY_STARTING, deleting, is_starting
+from app.services.talk_service import ALREADY_STARTING, deleting, has_live_bot, is_starting
 from core.diadi_env import client_ip, is_development
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
@@ -72,6 +73,12 @@ def _hash(token: str) -> str:
 def _safe_next(path: Optional[str]) -> Optional[str]:
     """Only a path inside the app, so a link can't send anyone elsewhere."""
     if not path or not path.startswith("/") or path.startswith("//") or "\\" in path:
+        return None
+    # Browsers drop tabs and line breaks, so "/<tab>/site" would read as "//site".
+    if any(c <= " " or c == "\x7f" for c in path):
+        return None
+    # And they work out dots, so "/..//site" would read as "//site" too.
+    if "//" in re.split(r"[?#]", path, maxsplit=1)[0]:
         return None
     return path
 
@@ -418,7 +425,10 @@ async def delete_my_account(client_request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Sign in first")
 
     talks, started, sessions = await _calls_of(account_id, session_id)
-    if any(t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) for t in started):
+    if any(
+        t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) or has_live_bot(t)
+        for t in started
+    ):
         raise HTTPException(status_code=409, detail="End your call in progress first")
     mine = {t.id for t in started}
     if any(is_starting(talk_id) for talk_id in mine):
