@@ -35,6 +35,8 @@ TIMEOUT_SECS = 60.0
 # A model that thinks first spends the same allowance on thinking. OpenAI
 # advises keeping at least this much for it.
 THINKING_ROOM = 25_000
+# And it takes longer. The web app gives up on a request after two minutes.
+THINKING_SECS = 50.0
 
 # Shut off by OpenAI on this day (developers.openai.com/api/docs/deprecations).
 ENDS = "14 January 2027"
@@ -199,12 +201,14 @@ def _refusal(exc: Exception, sent: Mapping[str, Any]) -> Optional[str]:
     it said no. A value out of range, or a chat too long, is not that."""
     if getattr(exc, "status_code", None) not in (400, 422):
         return None
+    # OpenAI names it; a nested one reads "response_format.type".
+    named = str(getattr(exc, "param", None) or "").split(".")[0]
+    if named == "reasoning_effort" and named in sent:
+        return named
     code, said = str(getattr(exc, "code", None) or ""), str(exc)
     if not (code.startswith("unsupported") or _NOT_TAKEN.search(said)):
         return None
     ours = [n for n in (*_LIMITS, *_OPTIONAL, "reasoning_effort") if n in sent]
-    # OpenAI names it; a nested one reads "response_format.type".
-    named = str(getattr(exc, "param", None) or "").split(".")[0]
     if named:
         return named if named in ours else None
     found = [name for name in ours if re.search(rf"\b{name}\b", said)]
@@ -217,7 +221,6 @@ def _make_client(now: Settings, timeout: float) -> Any:
     is not followed: it could take a chat to an address nobody chose."""
     import openai
 
-    slower = {"max_retries": 0} if now.thinks else {}
     return openai.AsyncOpenAI(
         api_key=now.key or "no-key",
         base_url=now.url,
@@ -225,7 +228,6 @@ def _make_client(now: Settings, timeout: float) -> Any:
         http_client=openai.DefaultAsyncHttpxClient(
             follow_redirects=False, timeout=timeout
         ),
-        **slower,
     )
 
 
@@ -250,9 +252,8 @@ async def ask(
         wrong = problem()
         if wrong:
             raise TextModelError(wrong)
-        # Thinking takes longer, so it gets one long try instead of three.
         if now.thinks:
-            timeout *= 3
+            timeout += THINKING_SECS
         async with _make_client(now, timeout) as made:
             return await _answer(
                 made, now, messages, max_tokens, temperature, seed, as_json
@@ -306,28 +307,35 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
 _STRING_OR_ID = re.compile(r'"(?:\\.|[^"\\])*"|\b[mk]\d+\b', re.DOTALL)
 # Not the words of the question said back ('"safety": true or false').
 _SAID_AT_RISK = re.compile(
-    r'"safety"\s*:\s*(?:true|"true"|"yes")\s*(?:[,}\]]|$)', re.IGNORECASE
+    r'"safety"\s*:\s*(?:true\b|"(?:true|yes)\b(?![^"]*\bfalse\b)[^"]*")'
+    r"(?!\s*(?:[a-z|]|/(?!/)))",
+    re.IGNORECASE,
 )
 
 
 def read_object(text: str) -> dict[str, Any]:
     """The JSON object in an answer. Ids written without quotes (m12) are
-    given them, and thinking shown before the answer is passed over. An answer
-    that can't be read raises ValueError, unless it says that someone may be at
-    risk: then that is all it says."""
-    text = text or ""
-    answer = text.rpartition("</think>")[2]
-    for part in dict.fromkeys((text, answer)):
-        match = re.search(r"\{.*\}", part, re.DOTALL)
-        found = match.group(0) if match else part
-        for written in (found, _STRING_OR_ID.sub(_quoted, found)):
-            try:
-                data = json.loads(written)
-            except ValueError:
-                continue
-            if isinstance(data, dict):
-                return data
-    if _SAID_AT_RISK.search(answer):
+    given them. Thinking shown before the answer is never read as the answer.
+    An answer that can't be read raises ValueError, unless it says that someone
+    may be at risk: then that is all it says."""
+    text = (text or "").strip()
+    # In what starts as the answer, "</think>" can only be a chat's own words.
+    if not text.startswith(("{", "```")):
+        before, over, after = text.partition("</think>")
+        if over:
+            text = after
+        elif before.startswith("<think>"):
+            text = ""
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    found = match.group(0) if match else text
+    for written in (found, _STRING_OR_ID.sub(_quoted, found)):
+        try:
+            data = json.loads(written)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            return data
+    if _SAID_AT_RISK.search(text):
         return {"safety": True}
     # From nothing: a parser's own error holds the text it couldn't read.
     raise ValueError("not a JSON object")
@@ -343,9 +351,10 @@ def at_risk(data: Mapping[str, Any]) -> bool:
     Raises ValueError when it leaves the question open, which is not a no."""
     said = data.get("safety")
     if isinstance(said, str):
-        said = {"false": False, "no": False, "none": None, "null": None}.get(
-            said.strip().lower(), said.strip() or None
-        )
+        word = said.strip(" .!\n").lower()
+        said = word not in ("false", "no", "0")
+        if word in ("", "none", "null"):
+            said = None
     if said is None or said == [] or said == {}:
         raise ValueError("no word on whether someone may be at risk")
     return said is not False and said != 0
@@ -355,13 +364,12 @@ def cited(value: Any, ids: Collection[str]) -> list[str]:
     """The ids an answer cites that are real, once each. A message's bare
     number (12 or "12") is its id (m12), unless it could as well be one of the
     things to keep in mind (k12)."""
-    only_messages = not any(name.startswith("k") for name in ids)
     out = []
     for item in value if isinstance(value, list) else []:
         if isinstance(item, bool) or not isinstance(item, (str, int)):
             continue
         name = str(item).strip()
-        if only_messages and name.isdecimal():
+        if name.isdecimal() and f"k{name}" not in ids:
             name = f"m{name}"
         if name in ids and name not in out:
             out.append(name)

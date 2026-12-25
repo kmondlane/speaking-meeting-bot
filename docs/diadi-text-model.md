@@ -15,7 +15,7 @@ model. Production logs a warning at every start until it does.
 | `DIADI_TEXT_MODEL` | `gpt-4o` | The model's name. `DIADI_ANALYSIS_MODEL`, the older name, is used when this is blank |
 | `DIADI_TEXT_MODEL_URL` | OpenAI | A server that speaks OpenAI's chat completions, such as vLLM or Ollama, up to `/v1`. `https://`, except on a private network. `DIADI_TEXT_MODEL` has to be set with it |
 | `DIADI_TEXT_MODEL_KEY` | none | That server's key, used only with `DIADI_TEXT_MODEL_URL`. `OPENAI_API_KEY` is only ever sent to OpenAI |
-| `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it, and one try of three times the length replaces three tries. A server of your own needs room for that in its context |
+| `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it, and 50 seconds. A server of your own needs room for that in its context |
 
 The first two and the last are repository variables that both deploys pass on;
 the key is a Secret Manager secret of the same name, mounted when the address is
@@ -53,8 +53,8 @@ post-meeting briefing (`utils/briefing.py`) take their model from
   isn't offered again until a restart. `DIADI_TEXT_MODEL_EFFORT` is never left
   out: if the model refuses that value, asking fails and the log says so.
 - **An answer in the wrong form.** Message ids without quotes (`m12`) are read as
-  ids, and bare numbers (`12`) too where only messages are numbered. Thinking
-  shown before the answer, up to `</think>`, is passed over. Anything else that
+  ids, and bare numbers (`12`) too unless they could mean something else. Thinking
+  shown before the answer, up to `</think>`, is never read as the answer. Anything else that
   isn't JSON fails.
 - **Someone may be at risk.** An unreadable answer that still says so counts as
   saying so. A read, draft, idea or summary that leaves the question out has

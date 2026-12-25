@@ -117,8 +117,9 @@ if [ "$DEPLOY_BACKEND" = true ]; then
       echo "WARNING: secret ${NAME} not found; see docs/diadi-deploy.md"
     fi
   done
-  # Only a model that isn't OpenAI's needs a key of its own.
-  if [ -n "${DIADI_TEXT_MODEL_URL:-}" ] && gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
+  # Whenever it exists: the service may already have the address this key is
+  # for, and without an address the key isn't used.
+  if gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
     SECRETS="${SECRETS},DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
   fi
 

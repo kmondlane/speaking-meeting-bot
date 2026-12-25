@@ -267,7 +267,6 @@ async def test_a_refusal_that_never_ends_is_raised():
 @pytest.mark.asyncio
 async def test_a_model_that_thinks_gets_room_for_it(monkeypatch):
     fake = Picky()
-    assert fake.calls == []
     for effort, limit in (("none", 50), ("low", 25_050)):
         monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", effort)
         await text_model.ask(ASK, max_tokens=50, client=fake)
@@ -278,7 +277,7 @@ async def test_a_model_that_thinks_gets_room_for_it(monkeypatch):
 @pytest.mark.asyncio
 async def test_a_refused_effort_is_not_left_out_quietly(monkeypatch):
     monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", "none")
-    refusal = _no(400, "bad", param="reasoning_effort", code="unsupported_value")
+    refusal = _no(400, "Invalid value", param="reasoning_effort", code="invalid_value")
     fake = Picky({"reasoning_effort": refusal})
     for _ in range(2):
         with pytest.raises(openai.BadRequestError):
@@ -399,9 +398,16 @@ async def test_a_model_that_is_gone_fails_and_the_log_says_which(server):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("effort", ["", "low"])
-async def test_a_redirect_is_not_followed(server, monkeypatch, effort):
+@pytest.mark.parametrize("effort, seconds", [("", 60), ("none", 60), ("low", 110)])
+async def test_thinking_gets_more_time(monkeypatch, effort, seconds):
     monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", effort)
+    with pytest.raises(RuntimeError):  # tests/conftest.py's
+        await text_model.ask(ASK, max_tokens=7)
+    assert text_model._make_client.call_args.args[1] == seconds
+
+
+@pytest.mark.asyncio
+async def test_a_redirect_is_not_followed(server):
     server.handler.reply = (307, {})
     server.handler.go_to = "/elsewhere"
     with pytest.raises(openai.APIStatusError):
@@ -452,6 +458,15 @@ def test_what_isnt_an_object_is_a_failure_without_its_words(answer):
         # Cut off, or broken elsewhere: that much of it still counts.
         '{"safety": true, "insight": {"text": "She said',
         '{"insight": {"text": "a" "b"}, "safety" : True}',
+        '{"safety": true // she is afraid\n}',
+        '{"safety": true\n"insight": null}',
+        '```json\n{"safety": true\n```',
+        '{"safety": "true - she is afraid", "insight": {"text": "She',
+        # The chat's own words, not the end of any thinking.
+        '{"safety": true, "insight": {"text": "a </think> b',
+        # What it thought first doesn't count, whichever way it went.
+        '<think>{"insight": null, "safety": false}. Wait.</think>{"safety": true, "a": "',
+        'So "safety": false? No, she is afraid.</think>\n{"safety": true}',
     ],
 )
 def test_a_danger_flag_is_never_lost(answer):
@@ -460,7 +475,7 @@ def test_a_danger_flag_is_never_lost(answer):
     assert parsed["suggestions"] == [] and parsed["next_steps"] == []
 
 
-@pytest.mark.parametrize("said", ["false", '"false"', '" No "', "0"])
+@pytest.mark.parametrize("said", ["false", '"false"', '" No. "', "0", '"0"'])
 def test_a_plain_no_is_a_no_however_it_is_written(said):
     assert chat_analysis.parse('{"safety": %s}' % said, IDS)["safety"] is False
 
@@ -470,13 +485,30 @@ def test_thinking_out_loud_is_not_the_answer():
     point = '{"insight": {"text": "x", "cites": [m1]}, "safety": false}'
     parsed = chat_analysis.parse(shown + point, IDS)
     assert parsed["safety"] is False and parsed["insight"]["cites"] == ["real-1"]
-    # The question said back, with no answer.
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        # The question said back, with no answer.
+        'I can\'t return {"safety": true when any message',
+        '{"safety": true or false}',
+        '{"safety": true | false}',
+        # Thinking that held a whole answer, and then none.
+        '<think>{"insight": null, "safety": false}</think>',
+        '<think>{"insight": null, "safety": false}</think>I cannot help with that.',
+        '<think>{"insight": null, "safety": false}, or is it',
+        '<think>{"safety": true}? No.</think>{"safety": false, "insight": {"text": "x',
+    ],
+)
+def test_what_was_only_thought_or_said_back_is_no_answer(answer):
     with pytest.raises(ValueError):
-        chat_analysis.parse('I can\'t return {"safety": true when any message', IDS)
+        chat_analysis.parse(answer, IDS)
 
 
 def test_a_number_that_could_be_two_things_is_neither():
-    assert text_model.cited([1, "m2", "k1"], {"m1", "m2", "k1"}) == ["m2", "k1"]
+    ids = {"m1", "m2", "m3", "k1"}
+    assert text_model.cited([1, "m2", "k1", 3], ids) == ["m2", "k1", "m3"]
     assert text_model.cited([1, "2"], {"m1", "m2"}) == ["m1", "m2"]
 
 
