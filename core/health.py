@@ -252,7 +252,10 @@ class Evidence:
 
 @dataclass
 class Reason:
-    signal: str  # tone | two_way | rhythm | plans | unresolved | calls | chat, or a call signal
+    # tone | settled | two_way | rhythm | plans | unresolved | calls | chat, or a
+    # call signal. "settled" is a tense exchange put right: a good sign that
+    # rests on the read's tense moments.
+    signal: str
     tone: str  # concern | positive | info
     message: str
     cites: list[str] = field(default_factory=list)
@@ -264,6 +267,8 @@ class Reason:
             return None
         if self.signal == "plans":
             return "plans"
+        if self.signal == "settled":
+            return "tense"
         return "warm" if self.tone == "positive" else "tense"
 
     @property
@@ -621,13 +626,36 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
         signs["tone"] = "tense"
     elif warm_both:
         signs["tone"] = "warm"
+    else:
+        signs["tone"] = "plain"
+    # What went well is worked out whatever else there is: an unsettled
+    # exchange doesn't undo the warm words, which are listed after it.
+    if warm_both:
         good.append(
             Reason(
                 "tone", "positive", "Warm words both ways lately.", [c for m in warm for c in m.cites]
             )
         )
-    else:
-        signs["tone"] = "plain"
+    # A disagreement the read saw put right later in the chat. Credit only:
+    # Flourishing never asks for one. All of the exchange was put right: not
+    # one with a part left unsettled, or that the read says is still going.
+    settled = [
+        m
+        for exchange in _exchanges(sorted(e.tense, key=lambda m: m.at))
+        if all(m.settled for m in exchange)
+        and not (e.heated and last - exchange[-1].at <= timedelta(hours=SAME_EXCHANGE_HOURS))
+        for m in exchange
+        if m.at >= since
+    ]
+    if settled:
+        good.append(
+            Reason(
+                "settled",
+                "positive",
+                "You disagreed, then sorted it out.",
+                [c for m in settled for c in m.cites],
+            )
+        )
 
     # Plans made and kept.
     plans = [p for p in e.plans if p.made_at >= since]
@@ -670,8 +698,9 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
                 Reason("calls", r.tone, r.message) for r in e.calls.reasons if r.tone == "positive"
             ]
 
+    # What's going well is listed after what's off, whatever the status.
     if strained:
-        status, reasons = HealthStatus.STRAINED, strained + care
+        status, reasons = HealthStatus.STRAINED, strained + care + good
         lead = strained[0].message
         if len(exchanges) == 1 and not arguing and drift:
             lead = (
@@ -679,7 +708,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
                 f"been in touch for {_ago((now - last_contact).days)}."
             )
     elif care:
-        status, reasons, lead = HealthStatus.NEEDS_CARE, care, care[0].message
+        status, reasons, lead = HealthStatus.NEEDS_CARE, care + good, care[0].message
     elif warm_both and two_way and regular and plans_kept and not (unresolved or unsure):
         status, reasons = HealthStatus.FLOURISHING, good
         plural = "plan" if len(kept) == 1 else "plans"
@@ -702,6 +731,21 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
             parts.append("nothing is left hanging")
         lead = _sentence(parts) or "Nothing stands out either way."
     return Standing(status, lead, reasons + notes, drift, basis, signs)
+
+
+def ring(found: Standing) -> Optional[str]:
+    """Why a phone call might do more than a message now, or None: "tense"
+    after a tense exchange not settled, "quiet" when it's been quieter than
+    usual for these two. Never where Diadi gives no status, and only from the
+    chat's own signs. The caller still needs their number, and says nothing
+    for someone at risk or whose suggestions are muted."""
+    if found.status is None or found.uncovered:
+        return None
+    if found.signs.get("tone") == "tense":
+        return "tense"
+    if found.signs.get("rhythm") == "drifting":
+        return "quiet"
+    return None
 
 
 # ---------------------------------------------------------------------------

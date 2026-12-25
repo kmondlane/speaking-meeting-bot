@@ -209,6 +209,42 @@ def test_a_read_made_late_keeps_no_draft_that_treats_the_evening_as_ahead(
     assert _ready(client, ana) and len(model.calls) == calls
 
 
+@pytest.mark.parametrize("why", ["wrong", "not_diadis_business"])
+def test_a_suggestion_turned_down_never_asks_for_another_read(
+    client, phone, model, monkeypatch, why
+):
+    # "not_diadis_business" mutes suggestions for this person too.
+    phone.messages[ANA] = list(HOSTING)
+    _clock(monkeypatch, EVENING)
+    _answering(model, WHAT_TIME)
+    ana = _ana(client)
+    (shown,) = _ready(client, ana)["suggestions"]
+    client.post(
+        f"/partners/{ana}/suggestions/{shown['id']}/mark",
+        json={"action": "dismissed", "why": why, "kind": "reply"},
+    )
+    calls = len(model.calls)
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    _clock(monkeypatch, TWO_DAYS_ON)
+    client.get(f"/partners/{ana}/analysis")
+    client.get("/chats/glances")
+    client.portal.call(chat_analysis.for_coming_up, ana)
+    _ready(client, ana)
+    client.portal.call(chat_analysis.wait)
+    assert len(model.calls) == calls
+
+
+@pytest.mark.parametrize("until", ["9999-12-31", "0001-01-01"])
+def test_a_last_day_off_the_calendar_doesn_t_fail_the_read(
+    client, phone, model, monkeypatch, until
+):
+    phone.messages[ANA] = list(HOSTING)
+    _clock(monkeypatch, EVENING)
+    _answering(model, {**WHAT_TIME, "until": until})
+    (shown,) = _ready(client, _ana(client))["suggestions"]
+    assert shown["draft"] == "Sounds fun! What time?"
+
+
 def test_today_is_the_reader_s_own_day(client, phone, model, monkeypatch):
     # 13:30 UTC on the 24th is still the 24th in London, but already
     # Christmas morning in Auckland.

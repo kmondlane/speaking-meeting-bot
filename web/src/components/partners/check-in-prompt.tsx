@@ -113,18 +113,20 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
               ? "You've both checked in on this call."
               : `Diadi will combine this with ${partnerName}'s answers when they check in.`}
           </p>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-3"
-            onClick={() => {
-              mutation.reset();
-              setAnswers({});
-              setChanging(true);
-            }}
-          >
-            Change my answers
-          </Button>
+          {done.check_ins_recorded < 2 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-3"
+              onClick={() => {
+                mutation.reset();
+                setAnswers({});
+                setChanging(true);
+              }}
+            >
+              Change my answers
+            </Button>
+          )}
         </CardContent>
       </Card>
     );
@@ -136,7 +138,8 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
         <CardTitle className="font-serif text-xl">How did this call feel?</CardTitle>
         <CardDescription>
           Three quick questions. They shape the status you both see for how you two are doing.
-          Neither of you sees the other&apos;s answers.
+          Neither of you sees the other&apos;s answers. Once you&apos;ve both answered, they can&apos;t be
+          changed.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

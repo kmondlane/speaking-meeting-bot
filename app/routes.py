@@ -10,7 +10,6 @@ from datetime import datetime
 from typing import Any, Dict, Optional
 import random
 
-import openai
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import JSONResponse
@@ -52,6 +51,7 @@ from utils.llm_config import (
 )
 from utils.llm_key_check import llm_key_rejected
 from utils.provider_usage_report import schedule_provider_usage_report
+from utils import text_model
 from utils.usage_meter import key_sources, load_usage, save_usage, usage_dir
 from utils.mcp_client import split_mcp_runtime_headers
 from config.cartesia_voices import voice_id_or_none, working_voice_id
@@ -247,7 +247,7 @@ async def launch_bot(
                 f"Dynamically created persona '{persona_name_for_logging}' from prompt."
             )
         else:
-            # No server OpenAI key, or the extraction failed: the caller still
+            # No server text model, or the extraction failed: the caller still
             # gets the persona they wrote. Falling back to the onboarder persona
             # here used to put a random character in the meeting.
             prompt_derived_details = None
@@ -361,10 +361,10 @@ async def launch_bot(
                 )
 
     # Populate voice ID if not present. Matching a voice to the persona is a
-    # server-side OpenAI call; without that key the bot speaks with the
+    # server-side text model call; without a model the bot speaks with the
     # server's default voice (CARTESIA_VOICE_ID) instead of failing to start.
     if not resolved_persona_data.get("cartesia_voice_id"):
-        if os.getenv("OPENAI_API_KEY"):
+        if text_model.available():
             from config.voice_utils import (
                 VoiceUtils,
             )  # Import here to avoid circular dependency issues
@@ -381,7 +381,7 @@ async def launch_bot(
                 f"Resolved Cartesia voice ID for '{persona_name_for_logging}': {cartesia_voice_id}"
             )
         else:
-            logger.info("No server OpenAI key: using the default voice")
+            logger.info("No server text model: using the default voice")
 
     # A voice Cartesia has retired would leave the bot silent in the meeting.
     resolved_persona_data["cartesia_voice_id"] = await working_voice_id(
@@ -1229,10 +1229,10 @@ async def meetingbaas_webhook(request: Request):
                 elif not transcript_file:
                     logger.warning(f"No transcript file found for bot {bot_id}")
                 briefing = briefing or load_briefing(get_state_dir(), bot_id)
-            elif transcript_file and not os.getenv("OPENAI_API_KEY"):
-                logger.info("No server OpenAI key: skipping the call summary")
+            elif transcript_file and not text_model.available():
+                logger.info("No server text model: skipping the call summary")
             elif transcript_file and _claim_summary(bot_id):
-                # Summary generation makes a blocking OpenAI call; run it off the
+                # Summary generation makes a blocking model call; run it off the
                 # event loop so it can't stall floor refresh / admission polling
                 # (and so a slow model can't make MeetingBaas retry the webhook).
                 # _claim_summary gave us the exclusive claim; _generate_summary_sync
@@ -1657,7 +1657,7 @@ def _release_summary_claim(bot_id: str | None) -> None:
 
 
 def _generate_summary_sync(transcript_file: str, bot_id: str | None = None) -> None:
-    """Generate a call summary from a transcript file using OpenAI.
+    """Generate a call summary from a transcript file, off the event loop.
 
     Uses bot_id in filename to prevent duplicate summaries when multiple
     call_ended webhooks are received for the same bot.
@@ -1694,9 +1694,6 @@ def _generate_summary_sync(transcript_file: str, bot_id: str | None = None) -> N
             if content:
                 conversation_text += f"{role}: {content}\n"
 
-        # Generate summary using OpenAI
-        client = openai.OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-
         summary_prompt = f"""You are analyzing a sales discovery call transcript. Please extract the following information and provide a structured summary:
 
 TRANSCRIPT:
@@ -1711,19 +1708,20 @@ Please provide:
 
 Format your response as JSON with these keys: prospect_name, company_name, summary, qualified, next_steps"""
 
-        response = client.chat.completions.create(
-            model="gpt-4o",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a helpful assistant that analyzes sales call transcripts. Always respond with valid JSON.",
-                },
-                {"role": "user", "content": summary_prompt},
-            ],
-            temperature=0.3,
+        summary_text = asyncio.run(
+            text_model.ask(
+                [
+                    {
+                        "role": "system",
+                        "content": "You are a helpful assistant that analyzes sales call transcripts. Always respond with valid JSON.",
+                    },
+                    {"role": "user", "content": summary_prompt},
+                ],
+                max_tokens=4000,
+                temperature=0.3,
+                as_json=False,
+            )
         )
-
-        summary_text = response.choices[0].message.content
 
         # Try to parse as JSON, otherwise use as-is
         try:

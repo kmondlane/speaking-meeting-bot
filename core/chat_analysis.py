@@ -58,6 +58,7 @@ from typing import Any, Collection, Optional
 from loguru import logger
 
 from core import chat_media, chat_store, database, health, keep_rules, moments, personal
+from utils import text_model
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -100,8 +101,13 @@ LLM_TIMEOUT_SECS = 90.0
 SEED = 20261220
 # Model calls running at the same time; the rest wait their turn.
 READS_AT_ONCE = 3
+# And how many an hour, for everyone together (DIADI_LIMIT_CHAT_READS_TOTAL).
+# Past it a read waits, looking again this often, and never fails for it.
+READS_AN_HOUR = 300
+WAIT_FOR_READ_SECS = 60.0
 
-# The OpenAI client; tests and the e2e stand-in replace it.
+# A stand-in for the model's client, for tests and the e2e walk-through. Unset,
+# utils/text_model.py makes the real one.
 client: Any = None
 
 _tasks: dict[str, asyncio.Task] = {}
@@ -132,20 +138,7 @@ def drafts_enabled() -> bool:
 
 
 def model_available() -> bool:
-    return client is not None or bool(os.getenv("OPENAI_API_KEY"))
-
-
-def _client():
-    global client
-    if client is None:
-        import openai
-
-        client = openai.AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=LLM_TIMEOUT_SECS)
-    return client
-
-
-def _model() -> str:
-    return os.getenv("DIADI_ANALYSIS_MODEL", "").strip() or "gpt-4o"
+    return client is not None or text_model.available()
 
 
 def _now() -> str:
@@ -446,7 +439,7 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
     cites = item.get("cites")
     if not isinstance(cites, list):
         return None
-    real = list(dict.fromkeys(ids[c] for c in cites if isinstance(c, str) and c in ids))
+    real = list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))
     if not real:
         return None
     point: dict[str, Any] = {"cites": real[:8]}
@@ -460,10 +453,7 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
 
 def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     """The model's answer, keeping only points with real citations."""
-    match = re.search(r"\{.*\}", content or "", re.DOTALL)
-    data = json.loads(match.group(0) if match else content)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
+    data = text_model.read_object(content)
 
     def many(key: str, fields: dict[str, int], cap: int) -> list[dict[str, Any]]:
         items = data.get(key)
@@ -472,7 +462,8 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
 
     heated = data.get("heated") is True
     # Anything but a plain "no" is taken as "someone may be at risk".
-    safety = data.get("safety") not in (False, None)
+    # Silence isn't a no: a read that left this out has failed.
+    safety = text_model.at_risk(data)
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
@@ -568,8 +559,7 @@ def _standing(item: Any, ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]
     item = item if isinstance(item, dict) else {}
 
     def real(cites: Any) -> list[str]:
-        cites = cites if isinstance(cites, list) else []
-        return list(dict.fromkeys(ids[c] for c in cites if isinstance(c, str) and c in ids))[:8]
+        return list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))[:8]
 
     def many(key: str, fields: dict[str, int], most: int) -> list[tuple[dict[str, Any], Any]]:
         out = []
@@ -819,18 +809,17 @@ def _relationship(item: Any, ids: dict[str, str]) -> Optional[dict[str, Any]]:
 
 
 async def _ask(user: str) -> str:
-    response = await _client().chat.completions.create(
-        model=_model(),
-        response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+    return await text_model.ask(
+        [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
         max_tokens=4500,
         # As steady as the model allows: on real chats two statuses moved
         # between two reads at 0.3 (docs/diadi-health-model.md).
         temperature=0,
         # Asks for the same answer to the same question; not a promise.
         seed=SEED,
+        timeout=LLM_TIMEOUT_SECS,
+        client=client,
     )
-    return response.choices[0].message.content or ""
 
 
 # ---------------------------------------------------------------------------
@@ -903,7 +892,11 @@ async def forget(partner_id: str) -> None:
 
 
 async def _run(partner_id: str, name: str, context: str) -> None:
+    from core import rate_limit
+
     try:
+        while not rate_limit.under_total("chat_reads_total", READS_AN_HOUR):
+            await asyncio.sleep(WAIT_FOR_READ_SECS)
         await _save(partner_id, attempted_at=_now())
         messages = await chat_store.messages_for(partner_id)
         window = _window(messages)
@@ -1248,7 +1241,9 @@ async def read(
     # A quiet chat isn't read again by itself, so a suggestion whose moment
     # is over would stay up for good: that counts as a change too.
     over = bool(stored and stored["result"]) and bool(
-        _expired(_still_true(stored["result"], by_id), by_id, stored["analysed_at"])
+        await _put_away(
+            partner_id, _still_true(stored["result"], by_id), by_id, stored["analysed_at"]
+        )
     )
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if wanted and not running(partner_id):
@@ -1502,7 +1497,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     dates, an insight not seen yet, and the suggested reply. None when the
     read is switched off. Never asks the model, and opens only the messages
     the dates and the insight cite, to check them. `unread` is a chat nobody
-    has looked through for signs that someone is at risk."""
+    has looked through for signs that someone is at risk; `read_until` the
+    newest message that was."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     from core import message_drafts
@@ -1514,6 +1510,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         "heated": False,
         "safety": False,
         "unread": False,
+        "read_until": None,
         "muted": message_drafts.MUTED in await message_drafts.marks_for(partner_id),
     }
     stored = await _stored(partner_id)
@@ -1530,6 +1527,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     ]
     kept = _still_true(stored["result"], {m["message_id"]: m for m in rows})
     out["heated"], out["safety"] = kept["heated"], kept["safety"]
+    # The newest message the read looked at for signs someone is at risk.
+    out["read_until"] = stored["result"].get("read_until") or stored["analysed_at"]
     if out["safety"]:
         return out
     if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
@@ -1703,6 +1702,28 @@ def _expired(
     ]
 
 
+async def _put_away(
+    partner_id: str,
+    kept: dict[str, Any],
+    opened: dict[str, dict[str, Any]],
+    made_at: Optional[str],
+) -> list[str]:
+    """The suggestions that were on show until their moment ended, so a new
+    read has something to replace. One the reader dismissed, or any while
+    suggestions are muted, wasn't: reading again for it would cost a read a
+    day and show nothing."""
+    from core import message_drafts
+
+    marks = await message_drafts.marks_for(partner_id)
+    if message_drafts.MUTED in marks:
+        return []
+    return [
+        i
+        for i in _expired(kept, opened, made_at)
+        if marks.get(i, {}).get("action") != "dismissed"
+    ]
+
+
 async def _shown_suggestions(
     partner_id: str,
     kept: dict[str, Any],
@@ -1734,7 +1755,7 @@ async def _shown_suggestions(
         "wrote_since": wrote and bool(kept.get("suggestions")),
         "muted": muted,
         "drafts": drafts_enabled(),
-        "expired": bool(over) and not wrote and not muted,
+        "expired": not wrote and bool(await _put_away(partner_id, kept, opened, made_at)),
     }
 
 

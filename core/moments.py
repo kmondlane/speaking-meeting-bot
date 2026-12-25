@@ -126,6 +126,13 @@ _AHEAD = re.compile(
 def last_day(text: str, said: date) -> Optional[date]:
     """The last day the time words in `text` point at, counted from the day it
     was said; None when it names no day."""
+    days = days_named(text, said)
+    return max(days) if days else None
+
+
+def days_named(text: str, said: date) -> list[date]:
+    """Every day the time words in `text` point at, counted from the day it
+    was said."""
     days: list[date] = []
     if _SAME_DAY.search(text):
         days.append(said)
@@ -144,7 +151,7 @@ def last_day(text: str, said: date) -> Optional[date]:
             # others: the later, so nothing is put away early.
             ahead = ahead + 7 if ahead else 7
         days.append(said + timedelta(days=ahead))
-    return max(days) if days else None
+    return days
 
 
 def _end_of(day: date) -> datetime:
@@ -188,13 +195,38 @@ def ends(text: str, said_at: datetime) -> Optional[datetime]:
     return max(found).astimezone(timezone.utc)
 
 
+def today_ends(text: str, said_at: datetime, at: Optional[datetime] = None) -> Optional[datetime]:
+    """When today is over for the reader, if `text` speaks of today ("come
+    round tonight", or "tomorrow" said yesterday) and today isn't over yet;
+    otherwise None. Same days as ends(): the reader's, or without a zone the
+    latest the day could end anywhere, so it doesn't go early: the latest
+    end over every offset where the day it names is today."""
+    at = at or now()
+    if reader_zone() is not None:
+        day = _day_said(at)
+        if day not in days_named(text, _day_said(said_at)):
+            return None
+        end = _end_of(day)
+        return end if at < end else None
+    found: list[datetime] = []
+    for offset in _OFFSETS:
+        zone = timezone(offset)
+        day = at.astimezone(zone).date()
+        if day in days_named(text, said_at.astimezone(zone).date()):
+            found.append(datetime.combine(day + timedelta(days=1), time(), zone))
+    return max(found).astimezone(timezone.utc) if found else None
+
+
 def _date(value: Any) -> Optional[date]:
     if not isinstance(value, str):
         return None
     try:
-        return date.fromisoformat(value.strip()[:10])
+        day = date.fromisoformat(value.strip()[:10])
     except ValueError:
         return None
+    # A year no message means ("9999-12-31") is no day, and would run off the
+    # end of the calendar when its end is worked out.
+    return day if 2000 <= day.year <= 2100 else None
 
 
 def over_at(

@@ -6,7 +6,8 @@ for running it with the backend.
 ```
 npm ci
 npm run dev        # http://localhost:3000
-npm run build      # production build (also lints and type-checks)
+npm run build      # production build (also type-checks)
+npm run lint       # ESLint; the build no longer runs it
 npm run type-check
 ```
 

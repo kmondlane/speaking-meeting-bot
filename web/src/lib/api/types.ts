@@ -295,7 +295,6 @@ export interface RelationshipHealth {
   trend: HealthTrend;
   reasons: HealthReason[];
   talks_considered: number;
-  signals: Record<string, number | null>;
   /** One plain line on why. */
   reason?: string | null;
   basis?: "chat" | "calls" | "chat_and_calls" | "none";
@@ -581,7 +580,7 @@ export interface PrepNote {
 
 // WhatsApp sync between talks (docs/diadi-whatsapp.md)
 
-export type WhatsAppState = "off" | "not_joined" | "waiting" | "chat_created" | "busy" | "trouble";
+export type WhatsAppState = "off" | "not_joined" | "confirm" | "waiting" | "chat_created" | "busy" | "trouble";
 
 export interface WhatsAppPerson {
   name: string;
@@ -600,6 +599,8 @@ export interface WhatsAppStatus {
   state: WhatsAppState;
   /** The invited partner can join once they've accepted the invitation. */
   can_join: boolean;
+  /** Set while your own number waits to be confirmed: send this from it. */
+  proof?: { text: string; link: string; number: string } | null;
   you: WhatsAppPerson;
   other: WhatsAppPerson;
 }
@@ -843,6 +844,10 @@ export interface ComingUpItem {
   by?: "contact" | "call" | null;
   suggestion_id?: string | null;
   way?: StepWay | null;
+  /** Their unanswered message asks something of you about today. */
+  today?: boolean;
+  /** When today is over for you; it leaves the list then. */
+  ends_at?: string | null;
 }
 
 /** One day you were in touch with someone. Days with nothing aren't listed. */
@@ -1222,6 +1227,10 @@ export interface WriteContext {
   whatsapp_number: string | null;
   /** The read shows someone may be at risk: nothing is recommended. */
   at_risk: boolean;
+  /** Why an ordinary phone call might help now: it's been quieter than usual,
+   * or a tense exchange wasn't settled. Only with their number; never where
+   * someone may be at risk or suggestions are muted. */
+  ring?: "quiet" | "tense" | null;
   messages: LatestMessage[];
   coming_up: ComingUpItem[];
   goals: GoalItem[];

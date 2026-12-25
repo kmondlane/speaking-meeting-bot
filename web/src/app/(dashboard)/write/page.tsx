@@ -14,6 +14,7 @@ import {
   MessageCircle,
   PenLine,
   Phone,
+  PhoneCall,
   RotateCcw,
   Sparkles,
   X,
@@ -400,6 +401,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // choose the chat there. Until Diadi knows which, the button waits.
   const number = context?.whatsapp_number ?? "";
   const cantOpen = empty || contextQuery.isLoading;
+  // When it's been quiet, or after a tense exchange, an ordinary phone call
+  // is another way to get in touch. Only with their number; the server says
+  // nothing where someone may be at risk or suggestions are muted.
+  const ring = number ? (context?.ring ?? null) : null;
   const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
 
   // The message comes first. The suggestion it started from stays with it,
@@ -646,7 +651,28 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             )}
             <span aria-live="polite">{copied === "yes" ? "Copied" : "Copy"}</span>
           </button>
+          {ring && (
+            <a
+              href={`tel:+${number}`}
+              aria-describedby="give-a-ring-why"
+              className={cn(OUTLINE_ACTION, "min-h-12 w-full justify-center sm:w-auto sm:px-5")}
+              data-testid="give-a-ring"
+            >
+              <PhoneCall className="h-4 w-4" aria-hidden="true" />
+              Give {first} a ring
+            </a>
+          )}
         </div>
+        {ring && (
+          <p id="give-a-ring-why" className="mt-2 text-sm" data-testid="give-a-ring-why">
+            {ring === "tense"
+              ? `After a tense exchange, hearing each other's voice often goes better than more messages.`
+              : `It's been quieter than usual with ${first}. A quick call can do more than a message.`}{" "}
+            <span className="text-muted-foreground">
+              An ordinary phone call: no invite, no recording, no Diadi.
+            </span>
+          </p>
+        )}
         {copied === "failed" && (
           <p role="alert" className="mt-2 text-sm text-destructive">
             Your browser didn&apos;t let Diadi copy it. Select the message and copy it yourself.

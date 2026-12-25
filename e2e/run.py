@@ -1511,11 +1511,18 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
 
     consent = re.compile(r"^Add me to a WhatsApp chat with ")
 
+    async def confirms(page: Page, digits: str):
+        """Send the message on screen from this phone, as WhatsApp would."""
+        text = await shown(page.get_by_test_id("whatsapp-proof")).inner_text()
+        assert waha_calls("create_group") == [], "a group was made before both numbers were confirmed"
+        assert whatsapp_message(f"{digits}@c.us", text)["outcome"] == "number confirmed"
+
     async def alice_joins():
         await alice.goto(f"{WEB}/talks/{state['talk_id']}")
         await shown(alice.get_by_label("Your WhatsApp number")).fill(ALICE_PHONE)
         await shown(alice.get_by_label(consent)).check()
         await shown(alice.get_by_role("button", name="Join the WhatsApp chat")).click()
+        await confirms(alice, "15550100001")
         await expect(alice.get_by_text("Waiting for Bob to join")).to_be_visible(timeout=WAIT)
         await expect(alice.get_by_text("Your number ending in 001")).to_be_visible()
         assert waha_calls("create_group") == [], "a group was made before both opted in"
@@ -1528,6 +1535,7 @@ async def whatsapp(alice: Page, bob: Page, walk: Walk, state: dict) -> None:
         await shown(bob.get_by_label("Your WhatsApp number")).fill(BOB_PHONE)
         await shown(bob.get_by_label(consent)).check()
         await shown(bob.get_by_role("button", name="Join the WhatsApp chat")).click()
+        await confirms(bob, "15550100002")
         await expect(bob.get_by_text("Chat created on WhatsApp")).to_be_visible(timeout=WAIT)
         made = waha_calls("create_group")
         assert len(made) == 1, made

@@ -41,6 +41,14 @@ const nextConfig = {
   // Standalone output for Docker deployment
   output: "standalone",
 
+  // Next takes the topmost lockfile it finds as the project's root. This app's
+  // root is web/, whatever sits in the folders above it.
+  outputFileTracingRoot: import.meta.dirname,
+  turbopack: { root: import.meta.dirname },
+
+  // The dev server would otherwise write its own AGENTS.md into web/.
+  agentRules: false,
+
   // Enable React strict mode for development
   reactStrictMode: true,
 
@@ -48,6 +56,10 @@ const nextConfig = {
   experimental: {
     // Forwarded API calls may wait on the AI for a summary; allow two minutes.
     proxyTimeout: 120_000,
+    // Bodies over 10 MB are cut off (proxyClientMaxBodySize); the backend's own
+    // largest limit is a chat export of about 8 MB.
+    // As agentRules above: no upgrade notes written into the repository.
+    agentUpgrade: false,
     // Optimize package imports for tree-shaking
     optimizePackageImports: [
       "lucide-react",

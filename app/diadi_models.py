@@ -423,6 +423,11 @@ class Talk(BaseModel):
     check_ins: List[CheckIn] = Field(
         default_factory=list, description="Post-talk check-ins, one per person"
     )
+    check_ins_final: bool = Field(
+        False,
+        description="Both have checked in, so neither can again, even once an "
+        "answer is gone with a deleted account",
+    )
     intervention_counts: Dict[str, int] = Field(
         default_factory=dict,
         description="How often each kind of intervention fired, recorded at the end",
@@ -934,7 +939,6 @@ class RelationshipHealth(BaseModel):
     )
     reasons: List[HealthReasonModel]
     talks_considered: int
-    signals: Dict[str, Optional[float]]
 
 
 class PartnerTalk(BaseModel):
@@ -1330,6 +1334,15 @@ class PrepNoteUpdate(BaseModel):
 # =============================================================================
 
 
+class WhatsAppPending(BaseModel):
+    """Someone asked to join and hasn't yet shown a number is theirs. The
+    number they typed isn't kept."""
+
+    code: str
+    asked_at: str
+    talk_id: str
+
+
 class WhatsAppPair(BaseModel):
     """What Diadi keeps to sync one pair with a WhatsApp group. Stored apart
     from talks (core/database.py whatsapp_pairs); never sent to a browser."""
@@ -1341,6 +1354,13 @@ class WhatsAppPair(BaseModel):
     phones: Dict[str, str] = Field(
         default_factory=dict,
         description="Role -> number (digits), only for people who opted in",
+    )
+    proven: List[str] = Field(
+        default_factory=list,
+        description="Roles whose number wrote to Diadi with the code they were shown",
+    )
+    pending: Dict[str, WhatsAppPending] = Field(
+        default_factory=dict, description="Role -> a number still to be shown to be theirs"
     )
     consented_at: Dict[str, str] = Field(default_factory=dict)
     group_id: Optional[str] = None
@@ -1378,18 +1398,31 @@ class WhatsAppPerson(BaseModel):
     )
 
 
+class WhatsAppProof(BaseModel):
+    """How to show a number is yours: send this from it, on WhatsApp."""
+
+    text: str
+    link: str = Field(..., description="Opens WhatsApp with the message written")
+    number: str = Field(..., description="Diadi's own WhatsApp number, to send it to")
+
+
 class WhatsAppStatus(BaseModel):
     enabled: bool = Field(..., description="This Diadi syncs with WhatsApp")
     talk_id: str
     role: str
     state: str = Field(
         ...,
-        description="'off', 'not_joined' (you haven't opted in), 'waiting' (for the "
+        description="'off', 'not_joined' (you haven't opted in), 'confirm' (send the "
+        "message in `proof` from your WhatsApp), 'waiting' (for the "
         "other person), 'chat_created', 'busy' (Diadi can't start new chats today) "
         "or 'trouble' (WhatsApp couldn't be reached; Diadi tries again)",
     )
     can_join: bool = Field(
-        False, description="You can opt in: the invited person must accept the talk first"
+        False, description="You can opt in: the invited person must accept the talk first, "
+        "and the creator must be in"
+    )
+    proof: Optional[WhatsAppProof] = Field(
+        None, description="Set while your own number waits to be confirmed"
     )
     you: WhatsAppPerson
     other: WhatsAppPerson
@@ -1720,7 +1753,9 @@ class ComingUpItem(BaseModel):
     - drifting: longer without contact than is usual for you two (last_at,
       usual_days, by; at is when it passed what's usual)
     - open_thread: kind message (theirs, unanswered; title is its words),
-      request (they asked for a call) or goal (one you set, with no call yet)
+      request (they asked for a call) or goal (one you set, with no call yet).
+      A message asking something of you about today has today and ends_at,
+      and is listed straight away; Home puts it first
     - insight: something new Diadi noticed in your chat (title)"""
 
     id: str
@@ -1742,6 +1777,8 @@ class ComingUpItem(BaseModel):
     by: Optional[str] = Field(None, description="contact, or call when only calls are known")
     suggestion_id: Optional[str] = Field(None, description="Diadi's drafted reply, if any")
     way: Optional[str] = Field(None, description="As AnalysisPoint.way")
+    today: bool = Field(False, description="Their message is about today, still unanswered")
+    ends_at: Optional[str] = Field(None, description="When today is over for you")
 
 
 class ComingUp(BaseModel):
@@ -2144,11 +2181,15 @@ class WriteContext(BaseModel):
     chat: none (no kept chat) or kept. at_risk: the read shows someone may
     be at risk, so nothing is recommended. whatsapp_number: their number, in
     digits, so your own WhatsApp opens at your chat with them; None when
-    Diadi doesn't know it."""
+    Diadi doesn't know it. ring: why an ordinary phone call might help now,
+    "quiet" (quieter than usual for you two) or "tense" (a tense exchange not
+    settled), or None. Only with their number, never where someone may be at
+    risk or while suggestions are muted (core/health.py:ring)."""
 
     chat: str = "none"
     whatsapp_number: Optional[str] = None
     at_risk: bool = False
+    ring: Optional[str] = None
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)
     goals: List[GoalItem] = Field(default_factory=list)

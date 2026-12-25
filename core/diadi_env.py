@@ -10,6 +10,8 @@ import os
 import socket
 from typing import Optional
 
+from utils import text_model
+
 
 def is_development() -> bool:
     return os.getenv("DIADI_ENV", "production").strip().lower() == "development"
@@ -107,6 +109,10 @@ def production_problems() -> list[str]:
     for name, effect in needs.items():
         if not os.getenv(name, "").strip():
             problems.append(f"{name} is not set: {effect}")
+    # Without a key the line above says so already.
+    for said in (text_model.problem(), text_model.ending()):
+        if said and said != "OPENAI_API_KEY is not set":
+            problems.append(said)
     if not (os.getenv("RESEND_API_KEY") and os.getenv("DIADI_EMAIL_FROM")):
         problems.append(
             "RESEND_API_KEY or DIADI_EMAIL_FROM is not set: nobody can sign in, "

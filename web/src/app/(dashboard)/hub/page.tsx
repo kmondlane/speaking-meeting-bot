@@ -7,7 +7,7 @@ import { ArrowRight } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActivityGraph } from "@/components/activity/activity-graph";
 import { recentDays } from "@/components/activity/days";
-import { ComingUpList } from "@/components/coming-up/list";
+import { ComingUpList, ForTodayList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
 import { StartMenu } from "@/components/navigation/start-menu";
@@ -18,7 +18,8 @@ import { transformTalk } from "@/lib/transform-talk";
 import { cn } from "@/lib/utils";
 
 /**
- * HubPage is home: a call that is live or ready first, then the past 90 days
+ * HubPage is home: a message about today you haven't answered first, while
+ * there's still time, then a call that is live or ready, then the past 90 days
  * as a small graph that opens to a day at a time, then what needs you across
  * everyone, in time order. With no days to show yet, what needs you comes
  * first and the graph, saying how days get there, after it. How things stand
@@ -138,6 +139,7 @@ export default function HubPage() {
       <div className="page page-wide pb-0 md:pb-0">
         <HubHeader />
         <RecordingDeletions className="mt-6 lg:max-w-xl" />
+        <ForTodayList className="mt-8 lg:max-w-3xl" />
         {primaryActiveTalk && (
           <section aria-labelledby="active-call-title" className="mt-8 lg:max-w-xl">
             <h2
