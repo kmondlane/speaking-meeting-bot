@@ -214,7 +214,7 @@ FastAPI Server (app/main.py:7014)
 ├── The text model (utils/text_model.py, docs/diadi-text-model.md)
 │   └── every model call outside a live call goes through ask(): one setting for
 │       the model, its address and key. Never make a client elsewhere, never
-│       fall back to another model, and treat a missing "safety" as a failure
+│       fall back to another model, and read "safety" only with at_risk(): left out is a failure, not a no
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
 │       agreements, action items or invented balance: it states who, the goal

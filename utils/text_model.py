@@ -66,6 +66,11 @@ class Settings:
         host = _host(self.url)
         return host == "api.openai.com" or host.endswith(".api.openai.com")
 
+    @property
+    def thinks(self) -> bool:
+        """Whether it was asked to think before it answers."""
+        return self.effort not in ("", "none")
+
 
 def _env(name: str) -> str:
     return os.getenv(name, "").strip()
@@ -84,10 +89,12 @@ def _named_model() -> str:
 
 def settings() -> Settings:
     """As the environment has it now."""
+    own = _env("DIADI_TEXT_MODEL_URL")
     found = Settings(
         model=_named_model() or DEFAULT_MODEL,
-        url=(_env("DIADI_TEXT_MODEL_URL") or OPENAI_URL).rstrip("/"),
-        key=_env("DIADI_TEXT_MODEL_KEY"),
+        url=(own or OPENAI_URL).rstrip("/"),
+        # The key belongs to the address: without one it isn't used.
+        key=_env("DIADI_TEXT_MODEL_KEY") if own else "",
         effort=_env("DIADI_TEXT_MODEL_EFFORT").lower(),
     )
     if found.openai and not found.key:
@@ -151,7 +158,7 @@ def ending() -> Optional[str]:
 _refused: dict[tuple[str, str], set[str]] = {}
 _LIMITS = ("max_completion_tokens", "max_tokens")
 # Left out when refused: the answer can differ, but it is still an answer.
-_OPTIONAL = ("temperature", "seed", "response_format", "reasoning_effort")
+_OPTIONAL = ("temperature", "seed", "response_format")
 _NOT_TAKEN = re.compile(
     r"unsupported|not support|n't support|unrecognized|unknown|not permitted|"
     r"not allowed|deprecated|extra inputs",
@@ -173,7 +180,6 @@ def _body(
     limit, other = _LIMITS if now.openai else _LIMITS[::-1]
     if limit in refused:
         limit = other
-    thinks = now.effort not in ("", "none")
     asked: dict[str, Any] = {
         "temperature": temperature,
         "seed": seed,
@@ -183,7 +189,7 @@ def _body(
     return {
         "model": now.model,
         "messages": list(messages),
-        limit: max_tokens + (THINKING_ROOM if thinks else 0),
+        limit: max_tokens + (THINKING_ROOM if now.thinks else 0),
         **{k: v for k, v in asked.items() if v is not None and k not in refused},
     }
 
@@ -196,7 +202,7 @@ def _refusal(exc: Exception, sent: Mapping[str, Any]) -> Optional[str]:
     code, said = str(getattr(exc, "code", None) or ""), str(exc)
     if not (code.startswith("unsupported") or _NOT_TAKEN.search(said)):
         return None
-    ours = [name for name in (*_LIMITS, *_OPTIONAL) if name in sent]
+    ours = [n for n in (*_LIMITS, *_OPTIONAL, "reasoning_effort") if n in sent]
     # OpenAI names it; a nested one reads "response_format.type".
     named = str(getattr(exc, "param", None) or "").split(".")[0]
     if named:
@@ -207,11 +213,19 @@ def _refusal(exc: Exception, sent: Mapping[str, Any]) -> Optional[str]:
 
 def _make_client(now: Settings, timeout: float) -> Any:
     """The only place that makes one. A server that takes no key still gets a
-    word, because the library asks for one, and never OpenAI's key."""
+    word, because the library asks for one, and never OpenAI's key. A redirect
+    is not followed: it could take a chat to an address nobody chose."""
     import openai
 
+    slower = {"max_retries": 0} if now.thinks else {}
     return openai.AsyncOpenAI(
-        api_key=now.key or "no-key", base_url=now.url, timeout=timeout
+        api_key=now.key or "no-key",
+        base_url=now.url,
+        timeout=timeout,
+        http_client=openai.DefaultAsyncHttpxClient(
+            follow_redirects=False, timeout=timeout
+        ),
+        **slower,
     )
 
 
@@ -236,6 +250,9 @@ async def ask(
         wrong = problem()
         if wrong:
             raise TextModelError(wrong)
+        # Thinking takes longer, so it gets one long try instead of three.
+        if now.thinks:
+            timeout *= 3
         async with _make_client(now, timeout) as made:
             return await _answer(
                 made, now, messages, max_tokens, temperature, seed, as_json
@@ -255,6 +272,12 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
             break
         except Exception as exc:
             name = _refusal(exc, body)
+            if name == "reasoning_effort":
+                # Asked for by whoever set it, so not left out behind their back.
+                logger.error(
+                    f"[TEXT MODEL] {where} doesn't take this DIADI_TEXT_MODEL_EFFORT"
+                )
+                raise
             if name is None or name in tried:
                 # The kind of error only: its message can hold what was sent.
                 logger.error(f"[TEXT MODEL] {where}: {type(exc).__name__}")
@@ -281,24 +304,30 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
 # ---------------------------------------------------------------------------
 
 _STRING_OR_ID = re.compile(r'"(?:\\.|[^"\\])*"|\b[mk]\d+\b', re.DOTALL)
-_SAID_AT_RISK = re.compile(r'"safety"\s*:\s*"?(?:true|yes)\b', re.IGNORECASE)
+# Not the words of the question said back ('"safety": true or false').
+_SAID_AT_RISK = re.compile(
+    r'"safety"\s*:\s*(?:true|"true"|"yes")\s*(?:[,}\]]|$)', re.IGNORECASE
+)
 
 
 def read_object(text: str) -> dict[str, Any]:
     """The JSON object in an answer. Ids written without quotes (m12) are
-    given them. An answer that can't be read raises ValueError, unless it says
-    that someone may be at risk: then that is all it says."""
-    match = re.search(r"\{.*\}", text or "", re.DOTALL)
-    found = match.group(0) if match else text or ""
-    for written in (found, _STRING_OR_ID.sub(_quoted, found)):
-        try:
-            data = json.loads(written)
-        except ValueError:
-            continue
-        if isinstance(data, dict):
-            return data
-        break
-    if _SAID_AT_RISK.search(text or ""):
+    given them, and thinking shown before the answer is passed over. An answer
+    that can't be read raises ValueError, unless it says that someone may be at
+    risk: then that is all it says."""
+    text = text or ""
+    answer = text.rpartition("</think>")[2]
+    for part in dict.fromkeys((text, answer)):
+        match = re.search(r"\{.*\}", part, re.DOTALL)
+        found = match.group(0) if match else part
+        for written in (found, _STRING_OR_ID.sub(_quoted, found)):
+            try:
+                data = json.loads(written)
+            except ValueError:
+                continue
+            if isinstance(data, dict):
+                return data
+    if _SAID_AT_RISK.search(answer):
         return {"safety": True}
     # From nothing: a parser's own error holds the text it couldn't read.
     raise ValueError("not a JSON object")
@@ -310,19 +339,30 @@ def _quoted(found: re.Match[str]) -> str:
 
 
 def at_risk(data: Mapping[str, Any]) -> bool:
-    """Whether an answer says someone may be at risk: anything but a plain no."""
-    return data.get("safety") not in (False, None)
+    """Whether an answer says someone may be at risk: anything but a plain no.
+    Raises ValueError when it leaves the question open, which is not a no."""
+    said = data.get("safety")
+    if isinstance(said, str):
+        said = {"false": False, "no": False, "none": None, "null": None}.get(
+            said.strip().lower(), said.strip() or None
+        )
+    if said is None or said == [] or said == {}:
+        raise ValueError("no word on whether someone may be at risk")
+    return said is not False and said != 0
 
 
 def cited(value: Any, ids: Collection[str]) -> list[str]:
     """The ids an answer cites that are real, once each. A message's bare
-    number (12 or "12") is its id (m12)."""
+    number (12 or "12") is its id (m12), unless it could as well be one of the
+    things to keep in mind (k12)."""
+    only_messages = not any(name.startswith("k") for name in ids)
     out = []
     for item in value if isinstance(value, list) else []:
         if isinstance(item, bool) or not isinstance(item, (str, int)):
             continue
         name = str(item).strip()
-        name = f"m{name}" if name.isdecimal() else name
+        if only_messages and name.isdecimal():
+            name = f"m{name}"
         if name in ids and name not in out:
             out.append(name)
     return out

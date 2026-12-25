@@ -131,6 +131,8 @@ jobs:
           if [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
             DIADI_TEXT_MODEL_KEY --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
             SECRETS="$SECRETS,DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
+          elif [ -n "$DIADI_TEXT_MODEL_URL" ]; then
+            echo "::warning::Secret DIADI_TEXT_MODEL_KEY not found; the text model is asked without a key"
           fi
 
           gcloud run deploy ${{ env.BACKEND_SERVICE }} "${BACKUP_FLAGS[@]}" \

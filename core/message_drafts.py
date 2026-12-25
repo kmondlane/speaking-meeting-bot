@@ -212,8 +212,7 @@ async def draft(
         made = talk_coach._plain(item, {"text": 700, "why": 80})
         if not made:
             return None
-        uses = item.get("uses") if isinstance(item.get("uses"), list) else []
-        uses = [u for u in uses if isinstance(u, str) and u in sources]
+        uses = text_model.cited(item.get("uses"), sources)
         words = [word for u in uses for word in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
         if needs_source:
@@ -224,8 +223,8 @@ async def draft(
             words += [by_id[c]["text"] for c in cites]
         if personal.made_up_number(made["text"], material):
             return None
-        named = item.get("reply_to")
-        real = ids.get(named) if isinstance(named, str) else None
+        named = text_model.cited([item.get("reply_to")], ids)
+        real = ids[named[0]] if named else None
         made["reply_to"] = reply_to if answering else real if real in theirs else None
         # Health comes up only when the reader or the message answered did.
         if not keep_rules.about_health(about, theirs.get(made["reply_to"] or "", "")):
@@ -442,8 +441,7 @@ async def ideas(
             return None
         if heated and kind not in chat_analysis.CALM_KINDS:
             return None
-        uses = item.get("uses") if isinstance(item.get("uses"), list) else []
-        uses = [u for u in uses if isinstance(u, str) and u in sources]
+        uses = text_model.cited(item.get("uses"), sources)
         words = [w for u in uses for w in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:6]
         if not cites:

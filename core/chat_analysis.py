@@ -454,9 +454,6 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
 def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     """The model's answer, keeping only points with real citations."""
     data = text_model.read_object(content)
-    if data.get("safety") is None:
-        # Silence isn't a no: a read that left it out has failed.
-        raise ValueError("no word on whether someone may be at risk")
 
     def many(key: str, fields: dict[str, int], cap: int) -> list[dict[str, Any]]:
         items = data.get(key)
@@ -465,6 +462,7 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
 
     heated = data.get("heated") is True
     # Anything but a plain "no" is taken as "someone may be at risk".
+    # Silence isn't a no: a read that left this out has failed.
     safety = text_model.at_risk(data)
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),

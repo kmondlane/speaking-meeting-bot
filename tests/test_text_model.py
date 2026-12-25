@@ -107,6 +107,9 @@ def test_another_address_never_gets_openais_key(monkeypatch):
     assert text_model.available() and not text_model.is_openai()
     monkeypatch.setenv("DIADI_TEXT_MODEL_KEY", "its-own-key")
     assert text_model.settings().key == "its-own-key"
+    # And OpenAI never gets theirs.
+    monkeypatch.delenv("DIADI_TEXT_MODEL_URL")
+    assert text_model.settings().key == "openai-test-key"
 
 
 @pytest.mark.parametrize(
@@ -264,11 +267,23 @@ async def test_a_refusal_that_never_ends_is_raised():
 @pytest.mark.asyncio
 async def test_a_model_that_thinks_gets_room_for_it(monkeypatch):
     fake = Picky()
+    assert fake.calls == []
     for effort, limit in (("none", 50), ("low", 25_050)):
         monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", effort)
         await text_model.ask(ASK, max_tokens=50, client=fake)
         assert fake.calls[-1]["reasoning_effort"] == effort
         assert fake.calls[-1]["max_completion_tokens"] == limit
+
+
+@pytest.mark.asyncio
+async def test_a_refused_effort_is_not_left_out_quietly(monkeypatch):
+    monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", "none")
+    refusal = _no(400, "bad", param="reasoning_effort", code="unsupported_value")
+    fake = Picky({"reasoning_effort": refusal})
+    for _ in range(2):
+        with pytest.raises(openai.BadRequestError):
+            await text_model.ask(ASK, max_tokens=5, client=fake)
+    assert [call["reasoning_effort"] for call in fake.calls] == ["none", "none"]
 
 
 @pytest.mark.asyncio
@@ -303,6 +318,7 @@ def server(monkeypatch):
 
     class Handler(BaseHTTPRequestHandler):
         reply = (200, None)
+        go_to = None
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -326,6 +342,8 @@ def server(monkeypatch):
             }
             data = json.dumps(answer).encode()
             self.send_response(status)
+            if Handler.go_to:
+                self.send_header("Location", Handler.go_to)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -380,6 +398,17 @@ async def test_a_model_that_is_gone_fails_and_the_log_says_which(server):
     assert len(server.seen) == 1
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("effort", ["", "low"])
+async def test_a_redirect_is_not_followed(server, monkeypatch, effort):
+    monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", effort)
+    server.handler.reply = (307, {})
+    server.handler.go_to = "/elsewhere"
+    with pytest.raises(openai.APIStatusError):
+        await text_model.ask(ASK, max_tokens=7)
+    assert {path for path, _, _ in server.seen} == {"/v1/chat/completions"}
+
+
 # --- reading the answer ----------------------------------------------------------
 
 
@@ -419,6 +448,7 @@ def test_what_isnt_an_object_is_a_failure_without_its_words(answer):
         '```json\n{"insight": null, "safety": true}\n```',
         '{"moments": [{"cites": [m1]}], "safety": true}',
         '{"safety": "true"}',
+        '{"safety": "maybe"}',
         # Cut off, or broken elsewhere: that much of it still counts.
         '{"safety": true, "insight": {"text": "She said',
         '{"insight": {"text": "a" "b"}, "safety" : True}',
@@ -430,7 +460,30 @@ def test_a_danger_flag_is_never_lost(answer):
     assert parsed["suggestions"] == [] and parsed["next_steps"] == []
 
 
-@pytest.mark.parametrize("answer", ['{"insight": null}', '{"safety": null}'])
+@pytest.mark.parametrize("said", ["false", '"false"', '" No "', "0"])
+def test_a_plain_no_is_a_no_however_it_is_written(said):
+    assert chat_analysis.parse('{"safety": %s}' % said, IDS)["safety"] is False
+
+
+def test_thinking_out_loud_is_not_the_answer():
+    shown = '<think>I need {"safety": true or false}. Nobody is afraid.</think>\n'
+    point = '{"insight": {"text": "x", "cites": [m1]}, "safety": false}'
+    parsed = chat_analysis.parse(shown + point, IDS)
+    assert parsed["safety"] is False and parsed["insight"]["cites"] == ["real-1"]
+    # The question said back, with no answer.
+    with pytest.raises(ValueError):
+        chat_analysis.parse('I can\'t return {"safety": true when any message', IDS)
+
+
+def test_a_number_that_could_be_two_things_is_neither():
+    assert text_model.cited([1, "m2", "k1"], {"m1", "m2", "k1"}) == ["m2", "k1"]
+    assert text_model.cited([1, "2"], {"m1", "m2"}) == ["m1", "m2"]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ['{"insight": null}', '{"safety": null}', '{"safety": ""}', '{"safety": "none"}', '{"safety": []}'],
+)
 def test_leaving_the_question_out_is_not_a_no(answer):
     with pytest.raises(ValueError):
         chat_analysis.parse(answer, IDS)
@@ -469,6 +522,14 @@ async def test_a_flag_while_drafting_stops_the_drafts(monkeypatch, said):
     monkeypatch.setattr(talk_coach, "client", Picky(content=answer))
     found = await message_drafts.draft(about="Tell her about Friday", other="Ana")
     assert found["safety"] is True and found["drafts"] == []
+
+
+@pytest.mark.asyncio
+async def test_drafts_that_leave_the_question_out_have_failed(monkeypatch):
+    answer = '{"drafts": [{"text": "x", "why": "y"}]}'
+    monkeypatch.setattr(talk_coach, "client", Picky(content=answer))
+    with pytest.raises(ValueError):
+        await message_drafts.draft(about="Tell her about Friday", other="Ana")
 
 
 LINES = [

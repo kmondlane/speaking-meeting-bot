@@ -14,8 +14,8 @@ model. Production logs a warning at every start until it does.
 |---|---|---|
 | `DIADI_TEXT_MODEL` | `gpt-4o` | The model's name. `DIADI_ANALYSIS_MODEL`, the older name, is used when this is blank |
 | `DIADI_TEXT_MODEL_URL` | OpenAI | A server that speaks OpenAI's chat completions, such as vLLM or Ollama, up to `/v1`. `https://`, except on a private network. `DIADI_TEXT_MODEL` has to be set with it |
-| `DIADI_TEXT_MODEL_KEY` | none | That server's key. `OPENAI_API_KEY` is only ever sent to OpenAI |
-| `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it |
+| `DIADI_TEXT_MODEL_KEY` | none | That server's key, used only with `DIADI_TEXT_MODEL_URL`. `OPENAI_API_KEY` is only ever sent to OpenAI |
+| `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it, and one try of three times the length replaces three tries. A server of your own needs room for that in its context |
 
 The first two and the last are repository variables that both deploys pass on;
 the key is a Secret Manager secret of the same name, mounted when the address is
@@ -44,18 +44,21 @@ post-meeting briefing (`utils/briefing.py`) take their model from
 - **There is no second choice.** A model that is down, gone or refuses the key
   means a failed read or a "couldn't" on the screen, and an error in the log
   that names the model and the kind of error, never what was sent. Nothing is
-  sent to another model instead. A chat that was read before keeps its older
+  sent to another model instead, and a redirect is not followed. A chat that was read before keeps its older
   read, marked as not up to date.
 - **Settings a model doesn't take.** OpenAI's newer models refuse `max_tokens`
   and take `max_completion_tokens`; while thinking they also refuse
   `temperature`. When a server names a setting it doesn't take, that one is
   left out (or sent by its other name), the same model is asked again, and it
-  isn't offered again until a restart.
-- **An answer in the wrong form.** Message ids without quotes (`m12`) or as bare
-  numbers (`12`) are read as ids. Anything else that isn't JSON fails.
+  isn't offered again until a restart. `DIADI_TEXT_MODEL_EFFORT` is never left
+  out: if the model refuses that value, asking fails and the log says so.
+- **An answer in the wrong form.** Message ids without quotes (`m12`) are read as
+  ids, and bare numbers (`12`) too where only messages are numbered. Thinking
+  shown before the answer, up to `</think>`, is passed over. Anything else that
+  isn't JSON fails.
 - **Someone may be at risk.** An unreadable answer that still says so counts as
-  saying so. A read or a summary that leaves the question out has failed: it
-  never counts as a no.
+  saying so. A read, draft, idea or summary that leaves the question out has
+  failed: it never counts as a no.
 
 ## Before moving away from OpenAI
 

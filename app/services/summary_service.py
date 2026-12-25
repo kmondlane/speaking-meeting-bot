@@ -161,9 +161,6 @@ class SummaryService:
             data = text_model.read_object(answer)
             if text_model.at_risk(data):
                 return None
-            if data.get("safety") is None:
-                # Silence isn't a no.
-                raise ValueError("no word on whether someone may be at risk")
             text = _text(data.get("summary"), 800)
             if not text:
                 return plain

@@ -118,7 +118,7 @@ if [ "$DEPLOY_BACKEND" = true ]; then
     fi
   done
   # Only a model that isn't OpenAI's needs a key of its own.
-  if gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
+  if [ -n "${DIADI_TEXT_MODEL_URL:-}" ] && gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
     SECRETS="${SECRETS},DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
   fi
 
