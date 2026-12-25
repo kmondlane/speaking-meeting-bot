@@ -138,17 +138,13 @@ export function Sources({
   );
 }
 
-/** The line every read carries: who sees it, and what it was made from. */
-export function OnlyYou({ name, analysis }: { name: string; analysis?: ChatAnalysis }) {
+/** The line every read carries: who sees it. */
+export function OnlyYou({ analysis }: { analysis?: ChatAnalysis }) {
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
       <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>
-        Only you see this. Diadi read{" "}
-        {analysis?.messages_read
-          ? `your last ${analysis.messages_read.toLocaleString()} WhatsApp messages`
-          : "your WhatsApp messages"}{" "}
-        with {name} to write it.
+        Only you see this.
         {analysis && !analysis.current && " Newer messages will be read soon."}
       </span>
     </p>
@@ -263,7 +259,7 @@ export function AnalysisInsightCard({
       )}
       {children && <div className="mt-5">{children}</div>}
       <div className="mt-4">
-        <OnlyYou name={partner.name} analysis={analysis} />
+        <OnlyYou analysis={analysis} />
       </div>
     </section>
   );

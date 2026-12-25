@@ -88,9 +88,8 @@ Follow-ups on agreements, from Dec 12:
 - Either person can mark one done, reopen it, say they're running late, ask
   to adjust it, or add a note of up to 500 characters. Every note and change
   shows who made it.
-- The note box says that working through a disagreement goes better in a
-  talk than in notes. Diadi does not suggest edits to a note in the shared
-  thread itself; help with wording is on the Write screen (below).
+- Diadi does not suggest edits to a note in the shared thread itself; help
+  with wording is on the Write screen (below).
 - Diadi does not read notes for the health status.
 - With no transcript there is no model call: the summary states only who,
   the goal and, when both were heard speaking, how long from the first words,

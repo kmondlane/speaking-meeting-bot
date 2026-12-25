@@ -108,11 +108,9 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
           <h3 className="mt-4 font-serif text-xl font-semibold">
             {mutation.isSuccess ? "Thanks for checking in" : "You've checked in"}
           </h3>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {done.check_ins_recorded === 2
-              ? "You've both checked in on this call."
-              : `Diadi will combine this with ${partnerName}'s answers when they check in.`}
-          </p>
+          {done.check_ins_recorded === 2 && (
+            <p className="mt-2 text-sm text-muted-foreground">You&apos;ve both checked in on this call.</p>
+          )}
           {done.check_ins_recorded < 2 && (
             <Button
               variant="ghost"
@@ -137,9 +135,8 @@ export function CheckInPrompt({ talkId, partnerName, inviteToken, className }: C
       <CardHeader>
         <CardTitle className="font-serif text-xl">How did this call feel?</CardTitle>
         <CardDescription>
-          Three quick questions. They shape the status you both see for how you two are doing.
-          Neither of you sees the other&apos;s answers. Once you&apos;ve both answered, they can&apos;t be
-          changed.
+          Your answers shape the status you both see for how you two are doing. Neither of you sees
+          the other&apos;s answers. Once you&apos;ve both answered, they can&apos;t be changed.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">

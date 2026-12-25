@@ -314,7 +314,6 @@ export function PeopleHealth({
     [status],
   );
   const inScope = open ? open.people : partners;
-  const early = partners.every((p) => statusOf(p) === "too_early");
 
   // The leaves bend as the cursor or a finger goes through a circle, as on
   // Home. The buttons they're in stay put, so a click lands where it was aimed.
@@ -355,12 +354,6 @@ export function PeopleHealth({
               </React.Fragment>
             ))}
           </h2>
-          {early && (
-            <p className="mt-1.5 max-w-[52ch] text-sm text-[#4A5148]">
-              A status needs a chat with some history that Diadi has read, or two finished calls
-              you’ve both agreed Diadi can remember.
-            </p>
-          )}
         </div>
         <Statuses
           className="hidden lg:mt-3 lg:flex lg:flex-wrap"

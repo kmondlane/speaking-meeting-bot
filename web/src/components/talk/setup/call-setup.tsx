@@ -436,13 +436,6 @@ export function CallSetup({
             describedBy={errors.partnerName ? "partnerName-error" : undefined}
           />
           <FieldError id="partnerName-error" text={errors.partnerName} />
-          {picked && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              {picked.talk_count > 0
-                ? `This call joins your earlier calls with ${picked.name}.`
-                : `This is your first call with ${picked.name}.`}
-            </p>
-          )}
           {sameName && (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
               <span>You already have a {sameName.name} in your people. Same person?</span>
@@ -509,7 +502,7 @@ export function CallSetup({
                 </a>
               </span>
             ) : (
-              "Paste a Google Meet, Zoom or Teams link. You both join there, and Diadi joins when you start the call."
+              "Paste a Google Meet, Zoom or Teams link."
             )}
           </div>
         </div>
@@ -566,7 +559,7 @@ export function CallSetup({
                   Suggested from your chat. They&apos;ll see this goal, so edit it to fit.
                 </span>
               ) : (
-                "They see this on the invite, and Diadi keeps the call to it."
+                "They see this on the invite."
               )}
             </p>
           </SettingRow>
@@ -688,7 +681,7 @@ export function CallSetup({
                   Filled in from your chat with {picked.name}. Edit it to fit.
                 </span>
               ) : (
-                "Your bond and any history. Optional."
+                "Optional."
               )}
             </p>
           </SettingRow>
@@ -764,9 +757,6 @@ export function CallSetup({
           {saving ? "Setting up…" : "Continue to call prep"}
           {!saving && <ArrowRight aria-hidden="true" />}
         </Button>
-        <p className="mt-3 px-4 text-center text-sm text-muted-foreground">
-          You&apos;ll get the invite link to send {them || "them"} on the next page.
-        </p>
       </div>
     </form>
   );

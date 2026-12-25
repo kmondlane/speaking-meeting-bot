@@ -356,7 +356,6 @@ function DayTip({ day }: { day: Day }) {
               </span>
             ))}
           </span>
-          <span className="mt-1.5 block">The bigger it is, the more in touch.</span>
         </span>
       )}
     </>
@@ -522,10 +521,6 @@ export function ActivityGraph({ small = false }: { small?: boolean }) {
       )}
       {!drawn && (
         <div className="page-wide mx-auto px-6 md:px-10">
-          <p className="mt-1.5 max-w-[60ch] text-sm text-[#4A5148]">
-            Each day you’re in touch with someone shows here as a leaf, from the chats you bring
-            in and the calls you have.
-          </p>
           <Link
             // Linking is the owner's; anyone else adds a chat on a person's page.
             href={link?.can_link ? "/account#whatsapp" : "/partners"}

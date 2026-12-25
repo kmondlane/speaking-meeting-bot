@@ -196,7 +196,7 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
           <p className="font-serif text-base leading-snug">{suggestion.reason}</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
             <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            From your WhatsApp chat. Only you see this.
+            Only you see this.
           </p>
         </div>
       )}
@@ -205,7 +205,7 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
           <p className="font-serif text-base leading-snug">{glance.insight}</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
             <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            From your WhatsApp chat. Only you see this.
+            Only you see this.
           </p>
         </div>
       )}

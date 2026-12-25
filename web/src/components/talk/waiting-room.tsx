@@ -190,14 +190,9 @@ export function WaitingRoom({
         />
 
         {/* Headline */}
-        <div className="space-y-2">
-          <h2 className="text-2xl font-serif font-medium">
-            {!partnerReady ? `Waiting for ${partnerName}...` : canStart ? "You are Ready." : "Almost ready."}
-          </h2>
-          <p className="text-sm text-muted-foreground uppercase tracking-wider">
-            {!partnerReady ? "WAITING FOR THEM" : canStart ? "READY TO BEGIN" : "SOMETHING IS LEFT TO DO"}
-          </p>
-        </div>
+        <h2 className="text-2xl font-serif font-medium">
+          {!partnerReady ? `Waiting for ${partnerName}...` : canStart ? "You are Ready." : "Almost ready."}
+        </h2>
 
         {/* Progress Indicator */}
         <div className="w-full space-y-2">
@@ -217,11 +212,6 @@ export function WaitingRoom({
             />
           </div>
         </div>
-
-        {/* Status Message */}
-        <p className="text-sm text-muted-foreground italic">
-          Preparing a neutral space for alignment.
-        </p>
 
         {/* Start Button */}
         {canStart && onStartSession && (
@@ -251,13 +241,13 @@ export function WaitingRoom({
             <CardTitle className="text-3xl font-serif">
               {!partnerReady ? `Waiting for ${partnerName}...` : canStart ? "You are Ready." : "Almost ready."}
             </CardTitle>
-            <CardDescription className="text-base">
-              {partnerReady
-                ? canStart
-                  ? "Both participants are ready. You can start the call."
-                  : "You can start the call once everything below is done."
-                : `${partnerName} hasn't accepted the invite yet. Send them the invite link.`}
-            </CardDescription>
+            {!canStart && (
+              <CardDescription className="text-base">
+                {partnerReady
+                  ? "You can start the call once everything below is done."
+                  : `${partnerName} hasn't accepted the invite yet. Send them the invite link.`}
+              </CardDescription>
+            )}
           </CardHeader>
 
           <CardContent className="space-y-6">

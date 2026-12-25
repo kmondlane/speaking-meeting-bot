@@ -39,8 +39,7 @@ function SignIn() {
       <div className="space-y-2">
         <h1 className="font-serif text-3xl font-semibold">Sign in to Diadi</h1>
         <p className="text-muted-foreground">
-          We&apos;ll email you a link. Your people, calls and check-ins then follow you to any
-          device where you sign in. There&apos;s no password.
+          We&apos;ll email you a link. There&apos;s no password.
         </p>
       </div>
       <SignInForm next={next} askName />

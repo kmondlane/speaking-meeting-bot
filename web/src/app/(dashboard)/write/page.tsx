@@ -133,8 +133,7 @@ function PickSomeone() {
       <header>
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">Write</h1>
         <p className="mt-2 max-w-prose text-muted-foreground">
-          Who do you want to write to? Diadi helps you find the words. You send the message
-          yourself, from your own WhatsApp.
+          Who do you want to write to?
         </p>
       </header>
 
@@ -156,7 +155,7 @@ function PickSomeone() {
         <EmptyState
           icon={<PenLine className="h-8 w-8" aria-hidden="true" />}
           title="Nobody to write to yet"
-          description="Add someone, or bring your people in from WhatsApp, and Diadi can help you write to them."
+          description="Add someone, or bring your people in from WhatsApp."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
@@ -432,12 +431,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           hasPhoto={partner.has_photo}
           className="h-16 w-16 shrink-0 text-2xl shadow-card ring-2 ring-card"
         />
-        <div className="min-w-0">
-          <h1 className="font-serif text-3xl font-semibold">Write to {first}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Diadi helps you find the words. You send the message yourself.
-          </p>
-        </div>
+        <h1 className="min-w-0 font-serif text-3xl font-semibold">Write to {first}</h1>
       </header>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -450,9 +444,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             Your message
           </Label>
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Write it as it comes. Diadi can help with the words.
-        </p>
         <div className="mt-4 space-y-4 empty:hidden">
           {ready && suggestions.length === 0 && <NoIdeas partner={partner} analysis={ready} />}
           {ready?.heated && suggestions.length > 0 && (
@@ -600,7 +591,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           onCall={startTalk}
         />
         {replyTo && (
-          <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+          <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
             <input
               type="checkbox"
               checked={quoting}
@@ -608,16 +599,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                 setQuoting(event.target.checked);
                 setCopied(null);
               }}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+              className="h-5 w-5 shrink-0 accent-primary"
             />
-            <span>
-              <span className="font-semibold">Quote {first}&apos;s message above mine</span>
-              <span className="block text-xs text-muted-foreground">
-                {quoting
-                  ? "A link can't start a WhatsApp reply, so their words go on top of yours as a quote."
-                  : `To make it a reply, choose Reply on ${first}'s message in WhatsApp before you send.`}
-              </span>
-            </span>
+            <span className="font-semibold">Quote {first}&apos;s message above mine</span>
           </label>
         )}
         <div className="mt-6 flex flex-wrap items-center gap-2">
@@ -678,13 +662,13 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             Your browser didn&apos;t let Diadi copy it. Select the message and copy it yourself.
           </p>
         )}
-        <p className="mt-2 text-xs text-muted-foreground">
-          {contextQuery.isLoading
-            ? `Finding your chat with ${first}…`
-            : number
-              ? `WhatsApp opens your chat with ${first}, with the message written; you press send.`
+        {(contextQuery.isLoading || !number) && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {contextQuery.isLoading
+              ? `Finding your chat with ${first}…`
               : `WhatsApp opens with the message written; you choose ${first}'s chat and press send.`}
-        </p>
+          </p>
+        )}
         <YouSend name={partner.name} className="mt-2" />
 
         <div className="mt-6 space-y-6 border-t border-border pt-6 empty:hidden">
@@ -753,7 +737,7 @@ function NoIdeas({ partner, analysis }: { partner: PartnerDetail; analysis: Chat
     return (
       <p className="text-sm text-muted-foreground" data-testid="suggestions-none">
         Diadi has nothing specific to suggest from your chat with {firstNameOf(partner.name)} right
-        now. Start from your own words, and it can help with the wording.
+        now. Start from your own words.
       </p>
     );
   }
@@ -939,11 +923,7 @@ function Drafts({
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">
-            {result.uses_chat
-              ? `Diadi read your latest messages with ${first} for what to say and how you say it. Nothing you asked here is kept.`
-              : "Written from your words alone. Nothing you asked here is kept."}
-          </p>
+          <p className="text-xs text-muted-foreground">Nothing you asked here is kept.</p>
         </div>
       )}
     </>
