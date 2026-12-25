@@ -11,6 +11,7 @@ import { ComingUpList, ForTodayList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
 import { StartMenu } from "@/components/navigation/start-menu";
+import { OccasionBanner } from "@/components/occasions/banner";
 import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { getActivity, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
@@ -20,7 +21,8 @@ import { cn } from "@/lib/utils";
 /**
  * HubPage is home: a message about today you haven't answered first, while
  * there's still time, then a call that is live or ready, then the past 90 days
- * as a small graph that opens to a day at a time, then what needs you across
+ * as a small graph that opens to a day at a time, with a banner under it around
+ * a holiday, then what needs you across
  * everyone, in time order. With no days to show yet, what needs you comes
  * first and the graph, saying how days get there, after it. How things stand
  * with each person is on People. A new account with nobody and no talks gets
@@ -126,6 +128,11 @@ export default function HubPage() {
       <ActivityGraph small={graphFirst} />
     </div>
   );
+  const holidays = (
+    <div key="holidays" className="page-wide mx-auto w-full px-6 md:px-10">
+      <OccasionBanner className="mt-6" />
+    </div>
+  );
   const list = (
     <div
       key="list"
@@ -152,7 +159,7 @@ export default function HubPage() {
           </section>
         )}
       </div>
-      {graphFirst ? [graph, list] : [list, graph]}
+      {graphFirst ? [graph, holidays, list] : [list, graph, holidays]}
       <div className="page page-wide">
         {talks.length > 0 && (
           <Link

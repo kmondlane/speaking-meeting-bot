@@ -1,0 +1,211 @@
+"use client";
+
+import * as React from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Check, Copy, MessageCircle, Sparkles } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { useStartTalkWithGoal } from "@/components/partners/analysis";
+import { useWriteContext } from "@/components/write/context";
+import { Drafts } from "@/components/write/drafts";
+import { ReplyQuote, withQuote, type ReplyTarget } from "@/components/write/reply";
+import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
+import { firstNameOf } from "@/components/write/suggestions";
+import { draftMessage } from "@/lib/api";
+import type { OccasionPerson, OccasionSummary } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
+
+const MAX_MESSAGE = 1500;
+
+/**
+ * What you've begun writing, kept in this tab: opening WhatsApp can reload the
+ * page. Under the holiday, its year and today's first greeting, so nothing
+ * written for the day comes back once it is over.
+ */
+function useKeptText(occasion: OccasionSummary, partnerId: string) {
+  const key = `diadi-holiday:${occasion.id}:${occasion.greetings[0]}:${partnerId}`;
+  const [text, setText] = React.useState(() => {
+    try {
+      return window.sessionStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const keep = (next: string) => {
+    setText(next);
+    try {
+      if (next) window.sessionStorage.setItem(key, next);
+      else window.sessionStorage.removeItem(key);
+    } catch {
+      // Private browsing without storage: it just isn't kept.
+    }
+  };
+  return [text, keep] as const;
+}
+
+/**
+ * A message to one person, on the holiday's page: a greeting you choose, your
+ * own words, and Diadi's help with them, the same as on Write. You send it
+ * from your own WhatsApp.
+ */
+export function HolidayComposer({
+  id,
+  occasion,
+  person,
+  onSaid,
+  onSkip,
+}: {
+  id: string;
+  occasion: OccasionSummary;
+  person: OccasionPerson;
+  onSaid: () => void;
+  onSkip: () => void;
+}) {
+  const first = firstNameOf(person.name);
+  const [text, setText] = useKeptText(occasion, person.partner_id);
+  const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
+  const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
+  const [handedOver, setHandedOver] = React.useState(false);
+  const contextQuery = useWriteContext(person.partner_id);
+  const startTalk = useStartTalkWithGoal(person.partner_id);
+  const draft = useMutation({
+    mutationFn: (words: string) => draftMessage(person.partner_id, words),
+  });
+  const write = (next: string) => {
+    setText(next);
+    setCopied(null);
+  };
+  // Choosing another greeting changes the greeting, not your own words.
+  const greet = (greeting: string) => {
+    const opening = `${greeting}, ${first}!`;
+    const chosen = occasion.greetings
+      .map((other) => `${other}, ${first}!`)
+      .find((other) => text.startsWith(other));
+    const rest = chosen ? text.slice(chosen.length) : text.trim() && ` ${text.trimStart()}`;
+    write(`${opening}${rest}`.slice(0, MAX_MESSAGE));
+  };
+
+  const empty = !text.trim();
+  const outgoing = withQuote(text, replyTo);
+  const number = contextQuery.data?.whatsapp_number ?? "";
+  const cantOpen = empty || contextQuery.isLoading;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(outgoing);
+      setCopied("yes");
+      setHandedOver(true);
+    } catch {
+      setCopied("failed");
+    }
+  };
+
+  return (
+    <div id={id} className="mt-4 border-t border-border pt-4" data-testid="holiday-composer">
+      <div role="group" aria-label="Greeting" className="flex flex-wrap gap-2">
+        {occasion.greetings.map((greeting) => (
+          <button
+            key={greeting}
+            type="button"
+            aria-pressed={text.startsWith(`${greeting}, ${first}!`)}
+            onClick={() => greet(greeting)}
+            className={cn(OUTLINE_ACTION, "aria-pressed:border-primary aria-pressed:bg-primary/10")}
+          >
+            {greeting}
+          </button>
+        ))}
+      </div>
+      {replyTo && (
+        <ReplyQuote
+          to={replyTo}
+          name={person.name}
+          className="mt-3"
+          onRemove={() => {
+            setReplyTo(null);
+            setCopied(null);
+          }}
+        />
+      )}
+      <Textarea
+        rows={3}
+        maxLength={MAX_MESSAGE}
+        value={text}
+        onChange={(event) => write(event.target.value)}
+        aria-label={`Your message to ${first}`}
+        placeholder={`What you'll send to ${first}`}
+        className="mt-3 max-h-[50vh] min-h-24 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
+      />
+      <button
+        type="button"
+        className={cn(SOFT_ACTION, "mt-3")}
+        disabled={empty || draft.isPending}
+        onClick={() => draft.mutate(text.trim())}
+      >
+        <Sparkles className="h-4 w-4" aria-hidden="true" />
+        {draft.isPending ? "Finding the words…" : "Help me word it"}
+      </button>
+      <Drafts
+        partner={{ id: person.partner_id, name: person.name }}
+        draft={draft}
+        onUse={(words, to) => {
+          write(words);
+          setReplyTo(to);
+          draft.reset();
+        }}
+        onCall={startTalk}
+      />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <a
+          href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-disabled={cantOpen}
+          onClick={(event) => {
+            if (cantOpen) event.preventDefault();
+            else setHandedOver(true);
+          }}
+          className={cn(
+            "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:flex-none sm:px-6",
+            cantOpen && "pointer-events-none opacity-50",
+          )}
+        >
+          <MessageCircle className="h-5 w-5" aria-hidden="true" />
+          Open in WhatsApp
+        </a>
+        <button
+          type="button"
+          className={cn(OUTLINE_ACTION, "min-h-12 sm:px-5")}
+          disabled={empty}
+          onClick={copy}
+        >
+          {copied === "yes" ? (
+            <Check className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Copy className="h-4 w-4" aria-hidden="true" />
+          )}
+          <span aria-live="polite">{copied === "yes" ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      {copied === "failed" && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          Your browser didn&apos;t let Diadi copy it. Select the message and copy it yourself.
+        </p>
+      )}
+      {contextQuery.data && !number && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Diadi has no number for {first}: choose the chat in WhatsApp.
+        </p>
+      )}
+      {handedOver && (
+        <p role="status" className="mt-3 flex flex-wrap items-center gap-x-3 text-sm">
+          Did you send it?
+          <button type="button" onClick={onSaid} className={TEXT_ACTION}>
+            <Check className="h-4 w-4" aria-hidden="true" />
+            Yes, sent
+          </button>
+        </p>
+      )}
+      <button type="button" onClick={onSkip} className={cn(TEXT_ACTION, "mt-1 text-sm")}>
+        Leave {first} out
+      </button>
+    </div>
+  );
+}

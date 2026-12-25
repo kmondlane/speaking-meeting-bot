@@ -30,8 +30,11 @@ const TYPES = ["Life Partner", "Co-Parent", "Family", "Friend", "Professional"].
   RELATIONSHIP_TAGS.includes(type),
 );
 
+/** Every circle there can be, in the order they are shown. */
+export const CIRCLES = [...TYPES, EVERYONE_ELSE];
+
 /** Every circle someone belongs in: a co-parent can be family too. */
-export function circlesOf(partner: PartnerSummary): string[] {
+export function circlesOf(partner: Pick<PartnerSummary, "tags">): string[] {
   const own = partner.tags.map((tag) => tag.trim().toLowerCase());
   const types = TYPES.filter((type) => own.includes(type.toLowerCase()));
   return types.length > 0 ? types : [EVERYONE_ELSE];
@@ -46,7 +49,7 @@ export function circlesOf(partner: PartnerSummary): string[] {
 export function circlesFor(
   partners: PartnerSummary[],
 ): { name: string; label: string; people: PartnerSummary[] }[] {
-  const all = [...TYPES, EVERYONE_ELSE]
+  const all = CIRCLES
     .map((name) => ({
       name,
       label: name,
