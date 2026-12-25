@@ -688,6 +688,27 @@ def test_a_safety_line_goes_before_an_answer_that_is_waiting(in_call):
     assert in_call(scene).texts() == [referee.SAFETY_LINE_SHORT]
 
 
+def test_a_safety_line_isnt_queued_behind_an_answer_begun_in_a_pause(in_call):
+    """The model began on it while paused, so it wasn't noted as on its way: the
+    safety line went out behind it, and lost its protection when it ended."""
+
+    async def scene(call):
+        call.gate._state.paused = True
+        await asyncio.sleep(3)
+        written_slowly(call, "What matters most to you?")
+        await asyncio.sleep(0.4)
+        call.gate._state.paused = False
+        await asyncio.sleep(0.5)  # the answer is on its way
+        await call.gate.say(referee.SAFETY_LINE_SHORT, line_id="s", **SAFETY)
+        await asyncio.sleep(4)
+        await call.talk(2)
+        await asyncio.sleep(40)
+
+    call = in_call(scene)
+    assert call.said[-1][0] == referee.SAFETY_LINE_SHORT and call.said[-1][2] == "whole"
+    assert call.texts().count(referee.SAFETY_LINE_SHORT) == 1
+
+
 def test_an_answer_nobody_stops_for_is_dropped_not_blurted(in_call):
     async def scene(call):
         await asyncio.sleep(3)

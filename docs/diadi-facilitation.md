@@ -118,6 +118,10 @@ starts at once with no pauses, the first ones can go unsaid, and then they don't
 count. After that a call-out may pass a greeting or notice that is still owed. A
 greeting, notice or goodbye the voice never starts on is tried once more.
 
+`tests/test_call_timings.py` checks single situations with these waits as they
+are. `tests/test_call_simulation.py` plays 2,000 random calls and checks what must
+hold in all of them, such as the safety line being said once, whole and soon.
+
 **The greeting waits for both people** to be in the meeting, by the meeting's own
 list, for up to 30 seconds (`WAIT_FOR_BOTH_SECS`): it says what they both agreed.
 Someone who comes later hears "For anyone who just joined: I'm Diadi, an AI." and

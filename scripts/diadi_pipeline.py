@@ -603,6 +603,9 @@ class FacilitationGate(FrameProcessor):
             self._reply = []
         elif isinstance(frame, LLMTextFrame):
             self._reply.append(frame.text)
+            if frame.text.strip() and self._voice_idle():
+                # The model began on it long ago, or during a pause.
+                self._line_going_out("")
         elif isinstance(frame, LLMFullResponseEndFrame):
             if self._reply:
                 self._on_said("".join(self._reply))
@@ -728,6 +731,7 @@ class FacilitationGate(FrameProcessor):
     async def _hold(self, line: _Line) -> None:
         if line.urgent:
             # Nothing else is worth saying after it, but the notice is owed.
+            self._drop_answer()
             owed = any(held.greeting for held in self._waiting)
             self._keep_waiting(lambda held: held.keep and not held.closing)
             if owed:
@@ -945,8 +949,9 @@ class FacilitationGate(FrameProcessor):
     async def _pass_on_answer(self) -> None:
         """The answer that waited for a kept line, or for someone to finish."""
         self._answer_out = True
-        if self._line_out_at is not None:
-            self._line_out_at = time.monotonic()
+        if not self._bot_speaking:
+            # On its way from now, however long ago the model began on it.
+            self._line_out_at = None
         while self._answer:
             frame = self._answer.pop(0)
             if self._state.paused and isinstance(frame, LLMTextFrame):
