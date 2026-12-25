@@ -111,6 +111,16 @@ def _painful(*texts: str) -> bool:
     )
 
 
+def _after_name(text: str, opening: str, messages: list[dict[str, Any]]) -> str:
+    """The message after what it calls them ("Merry Christmas, Bean!"), when
+    that is a name the reader has called them by in this chat."""
+    found = re.match(rf"\W*{re.escape(opening)}[\s,]+((?:[^\W_]+\s*){{1,3}})[.!?]", text, re.IGNORECASE)
+    if not found:
+        return text
+    own = personal.words_in(" ".join(m["text"] for m in messages if m["from_me"]))
+    return text[found.end() :].lstrip() if personal.words_in(found[1]) <= own else text
+
+
 def _over(message: dict[str, Any]) -> bool:
     """Whether the moment a message names has passed."""
     end = moments.ends(message["text"], moments.when(message["sent_at"]))
@@ -242,7 +252,9 @@ async def draft(
             lambda day: " " if day.group().casefold() in given else day.group(), text
         )
         if (
-            keep_rules.made_up_name(plain, cites, recent, known)
+            keep_rules.made_up_name(
+                _ANY_HOLIDAY.sub(" ", _after_name(text, opening, recent)), cites, recent, known
+            )
             or keep_rules.made_up_day(days, cites, recent)
             or personal.made_up_number(text, material)
         ):
