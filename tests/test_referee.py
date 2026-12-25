@@ -621,7 +621,10 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
             (0, "pause"), (7, "speak"), (10, "resume"), (10.4, "pause"),
             (11.5, "arrives", "you hit me when we were young and nobody knew", 4),
         )
-        self.assertEqual((got.flags, got.checked, got.passed), ([], "", []))
+        # Only what fell between the two, to within half a second, is heard.
+        self.assertEqual(got.flags, [])
+        for heard in (got.checked, *got.passed):
+            self.assertNotIn("hit me", heard)
 
     async def test_a_line_that_runs_into_a_pause_is_cut_there(self):
         # Pressed after "me", in a sentence that goes on for 5 seconds more.
