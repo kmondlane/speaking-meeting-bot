@@ -637,34 +637,89 @@ def test_the_inherited_call_summary_uses_the_same_model(monkeypatch, tmp_path):
     written = (tmp_path / "call_summaries" / "bot-1.md").read_text()
     assert "They said hello." in written
 
+CITED = ["m3", "m12", "m13", "m24", "k2"]
+
+
 @pytest.mark.parametrize(
     "written, read",
     [
         ("You both laughed (m23-m25).", "You both laughed."),
-        ("You planned it (m54\u2013m56, m66\u2013m67) and went.", "You planned it and went."),
+        ("You planned it (m54–m56, m66–m67) and went.", "You planned it and went."),
         ("Ana thanked you. (m12).", "Ana thanked you."),
+        ("“Thanks so much.” (m12).", "“Thanks so much.”"),
         ("Ana thanked you [m12, m13, and k2]!", "Ana thanked you!"),
         ("Ana thanked you (see messages m12 to m14).", "Ana thanked you."),
+        ("Ana thanked you (e.g. m12, 13).", "Ana thanked you."),
         ("You talk most days. [citation IDs omitted]", "You talk most days."),
+        ("Ça va ? (m3)", "Ça va ?"),
+        # Loose ones, among the ids the sentence cites.
         ("The plan moved, as she said in m12-m15.", "The plan moved, as she said."),
+        ("The plan moved, as she said in m12-15.", "The plan moved, as she said."),
         ("Ana thanked you, m12.", "Ana thanked you."),
-        ("m12-m15 show a plan. m3 shows it kept.", "These messages show a plan. This message shows it kept."),
-        ("\u00c7a va ? (m3)", "\u00c7a va ?"),
-        # Not message numbers.
-        ("Ana's new laptop is an m1.", None),
-        ("Stuck on the M25 (M25) again.", None),
-        ("The flat is 80 m2, 3m from the park (17:00).", None),
-        ("Say [yes or no] about the m1, m2 and m3 sizes.", None),
+        ("Ana thanked you, see m12.", "Ana thanked you."),
+        ("Ana asked twice, in m4 and m13, about the trip.", "Ana asked twice, about the trip."),
+        ("Her question, m12, m13, is open.", "Her question, is open."),
+        ("She was kind between m12 and m15.", "She was kind."),
+        ("In m12, she asked about the trip.", "She asked about the trip."),
+        ("Based on messages m12–m15, you talk often.", "You talk often."),
+        ("m12-m15 show a plan. Message m3 shows it kept.",
+         "These messages show a plan. This message shows it kept."),
+        # The sentence's own numbers stay.
+        ("Ana said yes in m12 and 2 days later she came.", "Ana said yes and 2 days later she came."),
+        ("You promised in m12, 3 tickets are still to buy.", "You promised, 3 tickets are still to buy."),
     ],
 )
 def test_message_numbers_are_not_read_out(written, read):
-    assert text_model.without_ids(written) == (read or written)
+    assert text_model.without_ids(written, CITED) == read
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Ana's new laptop is an m1.",
+        "Ana's new laptop is an m12.",
+        "Stuck on the M25 (M25) again.",
+        "m25 traffic made Ana late.",
+        "Ana was stuck in m25 traffic.",
+        "The tiles are 40 euros per m2.",
+        "The flat is 80 (m2) in all, 3m from the park (17:00).",
+        "She likes the hotel near the m4 and m5.",
+        "Say [yes or no] about the m1, m2 and m5 sizes.",
+        "A parking ticket (citation) came up.",
+    ],
+)
+def test_words_that_look_like_message_numbers_stay(words):
+    assert text_model.without_ids(words, CITED) == words
 
 
 def test_words_to_send_lose_only_numbers_in_brackets():
-    said = "The sizes are m1, m2, m3."
-    assert text_model.without_ids(said, to_send=True) == said
-    assert text_model.without_ids(said + " (m12)", to_send=True) == said
+    ids = {f"m{n}": f"real-{n}" for n in range(1, 5)}
+    sizes = "Which one, m1, m2, m3?"
+    item = {"kind": "reply", "reason": "She asked, m1.", "draft": sizes + " (m1)", "cites": ["m1"]}
+    (sent,) = chat_analysis._suggestions([item], ids)
+    assert (sent["draft"], sent["reason"]) == (sizes, "She asked.")
+    made = talk_coach._plain_numbered(
+        {"text": sizes + " (m1)", "why": "She asked, m1."}, {"text": 700, "why": 80}, ["m1"], "text"
+    )
+    assert made == {"text": sizes, "why": "She asked."}
+
+
+@pytest.mark.asyncio
+async def test_preparing_for_a_call_reads_without_message_numbers(monkeypatch):
+    async def ask(*_args, **_kwargs):
+        return {
+            "points": [{"title": "The trip", "text": "She was firm (m1).",
+                        "try_saying": "Can we look at m1, m2, m3? (m1)", "cites": ["m1"]}],
+            "motivators": [{"text": "Ana loves the sea, m1.", "cites": ["m1"]}],
+        }
+
+    monkeypatch.setattr(talk_coach, "_ask", ask)
+    said = [{"message_id": "a", "from_me": False, "sent_at": "2026-12-18T10:00:00+00:00", "text": "No"}]
+    found = await talk_coach.friction(goal="Plan the trip", other="Ana", messages=said)
+    (point,) = found["points"]
+    assert (point["text"], point["try_saying"], point["cites"]) == (
+        "She was firm.", "Can we look at m1, m2, m3?", ["a"])
+    assert found["motivators"][0]["text"] == "Ana loves the sea."
 
 
 def test_a_read_keeps_its_citations_and_loses_the_numbers_in_its_words():
@@ -688,8 +743,8 @@ def test_a_read_keeps_its_citations_and_loses_the_numbers_in_its_words():
     (sent,) = read["suggestions"]
     assert (sent["reason"], sent["draft"], sent["goal"]) == (
         "She asked.", "Can we talk?", "Settle the trip")
-    # The quoted words are someone's own, checked against the message.
-    assert (read["dates"][0]["title"], read["dates"][0]["said"]) == ("Ana's recital", "9 Jan (m5)")
+    # So that the quoted words can be found in the message.
+    assert (read["dates"][0]["title"], read["dates"][0]["said"]) == ("Ana's recital", "9 Jan")
 
 
 def test_a_warm_sentence_is_kept_without_its_message_number():
@@ -713,10 +768,10 @@ async def test_drafts_and_ideas_are_read_without_message_numbers(monkeypatch):
     answers = {
         "safety": False,
         "vague": False,
-        "drafts": [{"text": "The piano is here! (m2)", "why": "Answers her (m2)", "uses": ["m2"]}],
+        "drafts": [{"text": "The piano is here! (m2)", "why": "Answers her, m2", "uses": ["m2"]}],
         "ideas": [
             {"kind": "reply", "title": "The piano (m2)", "opener": "The piano is still on its way (m2).",
-             "why": "Ana asked about the piano (m2-m3).", "uses": ["m2"]}
+             "why": "Ana asked about the piano in m2-m3.", "uses": ["m2"]}
         ],
     }
 

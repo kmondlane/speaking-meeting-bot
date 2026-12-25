@@ -209,10 +209,12 @@ async def draft(
     material = [about, context, *(m["text"] for m in recent), *(f["text"] for f in facts)]
 
     def one(item: Any) -> Optional[dict[str, Any]]:
-        made = talk_coach._plain_numbered(item, {"text": 700, "why": 80}, "text")
-        if not made:
+        if not isinstance(item, dict):
             return None
         uses = text_model.cited(item.get("uses"), sources)
+        made = talk_coach._plain_numbered(item, {"text": 700, "why": 80}, uses, "text")
+        if not made:
+            return None
         words = [word for u in uses for word in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
         if needs_source:
@@ -437,15 +439,17 @@ async def ideas(
         return found
 
     def one(item: Any) -> Optional[dict[str, Any]]:
+        if not isinstance(item, dict):
+            return None
+        uses = text_model.cited(item.get("uses"), sources)
         made = talk_coach._plain_numbered(
-            item, {"title": 100, "opener": 300, "why": 240}, "opener"
+            item, {"title": 100, "opener": 300, "why": 240}, uses, "opener"
         )
-        kind = item.get("kind") if isinstance(item, dict) else None
+        kind = item.get("kind")
         if not made or kind not in chat_analysis.SUGGESTION_KINDS:
             return None
         if heated and kind not in chat_analysis.CALM_KINDS:
             return None
-        uses = text_model.cited(item.get("uses"), sources)
         words = [w for u in uses for w in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:6]
         if not cites:

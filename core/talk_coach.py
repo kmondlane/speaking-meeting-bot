@@ -19,7 +19,7 @@ DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off stops friction() from
 reading the chat.
 """
 
-from typing import Any, Optional
+from typing import Any, Collection, Optional
 
 from core import chat_analysis
 from utils import text_model
@@ -157,15 +157,17 @@ def _plain(item: Any, fields: dict[str, int]) -> Optional[dict[str, Any]]:
 
 
 def _plain_numbered(
-    item: Any, fields: dict[str, int], to_send: str = ""
+    item: Any, fields: dict[str, int], cites: Collection[str] = (), to_send: str = ""
 ) -> Optional[dict[str, Any]]:
-    """As _plain, for an answer to a prompt that numbers the messages: none of
-    those numbers stay in what is read. `to_send` is the field the reader may
-    send."""
+    """As _plain, for an answer to a prompt that numbers the messages: those
+    numbers don't stay in what is read. `cites` are the ids the answer rests
+    on, `to_send` the field the reader may send."""
     if not isinstance(item, dict):
         return None
     out = {
-        field: _unscored(chat_analysis._sentence(item.get(field), limit, field == to_send))
+        field: _unscored(
+            chat_analysis._sentence(item.get(field), limit, () if field == to_send else cites)
+        )
         for field, limit in fields.items()
     }
     return None if None in out.values() else out

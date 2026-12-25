@@ -427,15 +427,16 @@ def _text(value: Any, limit: int) -> Optional[str]:
     return cleaned[:limit] if cleaned else None
 
 
-# Words the reader may send as they are.
-_TO_SEND = frozenset({"draft", "try_saying"})
-
-
-def _sentence(value: Any, limit: int, to_send: bool = False) -> Optional[str]:
-    """The model's own words, without the message numbers it was given."""
+def _sentence(value: Any, limit: int, cites: Collection[str] = ()) -> Optional[str]:
+    """The model's own words, without the message numbers it was given.
+    `cites` are the ids they rest on; none for words the reader may send."""
     if not isinstance(value, str):
         return None
-    return _text(text_model.without_ids(" ".join(value.split()), to_send), limit)
+    return _text(text_model.without_ids(" ".join(value.split()), cites), limit)
+
+
+# Words the reader may send, or someone's own: only numbers in brackets go.
+_AS_WRITTEN = frozenset({"draft", "try_saying", "said"})
 
 
 # Percentages and scores aren't allowed, whatever the model says.
@@ -450,15 +451,13 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
     cites = item.get("cites")
     if not isinstance(cites, list):
         return None
-    real = list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))
+    named = text_model.cited(cites, ids)
+    real = list(dict.fromkeys(ids[c] for c in named))
     if not real:
         return None
     point: dict[str, Any] = {"cites": real[:8]}
     for field, limit in fields.items():
-        if field == "said":  # someone's own words, checked against the message
-            value = _text(item.get(field), limit)
-        else:
-            value = _sentence(item.get(field), limit, field in _TO_SEND)
+        value = _sentence(item.get(field), limit, () if field in _AS_WRITTEN else named)
         if value is None or _SCORE_RE.search(value):
             return None
         point[field] = value
@@ -703,7 +702,8 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         if point is None or item.get("kind") not in SUGGESTION_KINDS:
             continue
         kind = item["kind"]
-        goal = _sentence(item.get("goal"), 200) if kind in CALM_KINDS else None
+        named = text_model.cited(item["cites"], ids)
+        goal = _sentence(item.get("goal"), 200, named) if kind in CALM_KINDS else None
         point["kind"] = kind
         point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
         until = moments._date(item.get("until"))
