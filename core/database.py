@@ -228,6 +228,17 @@ async def init_db() -> None:
                 PRIMARY KEY (partner_id, suggestion_id)
             );
 
+            -- Who you marked for a holiday (core/occasions.py): wished well
+            -- some other way, not after all, or left out. occasion_id is the
+            -- holiday and its year ("christmas-2026").
+            CREATE TABLE IF NOT EXISTS occasion_marks (
+                partner_id TEXT NOT NULL,
+                occasion_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                at TEXT NOT NULL,
+                PRIMARY KEY (partner_id, occasion_id)
+            );
+
             -- Your own notes on what to keep in mind about a partner, text
             -- and link encrypted with the chat key (core/partner_notes.py).
             CREATE TABLE IF NOT EXISTS partner_notes (
@@ -1220,6 +1231,7 @@ PARTNER_TABLES = (
     "chat_imports",
     "chat_analyses",
     "chat_suggestion_marks",
+    "occasion_marks",
     "partner_notes",
     "whatsapp_calls",
 )

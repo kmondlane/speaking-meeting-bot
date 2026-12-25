@@ -14,3 +14,4 @@ export * from "./profile";
 export * from "./coach";
 export * from "./write";
 export * from "./notes";
+export * from "./occasions";

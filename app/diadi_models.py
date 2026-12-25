@@ -1786,6 +1786,49 @@ class ComingUp(BaseModel):
     items: List[ComingUpItem] = Field(default_factory=list)
 
 
+class OccasionPerson(BaseModel):
+    """Someone you added, and where they stand for a holiday (core/occasions.py)."""
+
+    partner_id: str
+    name: str
+    has_photo: bool = False
+    tags: List[str] = Field(default_factory=list)
+    said: bool = Field(False, description="You wished them well")
+    said_by: Optional[Literal["message", "you"]] = Field(
+        None, description="Seen in your chat, or marked by you"
+    )
+    said_at: Optional[str] = None
+    wished_you_at: Optional[str] = None
+    waiting: bool = Field(
+        False, description="They wished you well and you haven't written or reacted since"
+    )
+    skipped: bool = Field(False, description="You left them out")
+
+
+class OccasionSummary(BaseModel):
+    """A holiday whose page is open now."""
+
+    id: str
+    name: str
+    wish: str = Field(..., description="As in 'you wished them a merry Christmas'")
+    greetings: List[str] = Field(..., description="To choose from, for today")
+    people_count: int = Field(..., description="Everyone you added but those you left out")
+    said_count: int
+    waiting_count: int
+
+
+class Occasions(BaseModel):
+    occasions: List[OccasionSummary] = Field(default_factory=list)
+
+
+class OccasionPage(OccasionSummary):
+    people: List[OccasionPerson] = Field(default_factory=list)
+
+
+class OccasionMark(BaseModel):
+    mark: Literal["said", "not_said", "skipped"]
+
+
 class ActivityDay(BaseModel):
     date: str = Field(..., description="YYYY-MM-DD, a day in your own calendar")
     messages: int = 0
