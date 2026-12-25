@@ -2925,7 +2925,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await tamsin.get_by_role("button", name="Leave Tamsin out").click()
         await expect(progress).to_have_text("1 of 5 wished a merry Christmas")
         assert marks == [("Dana", "said"), ("Dana", "not_said"), ("Tamsin", "skipped")], marks
-        await alice.get_by_role("group", name="Show").get_by_role("button", name="Everyone").click()
+        await alice.get_by_role("group", name="Show").get_by_role("button", name="All", exact=True).click()
         # A picture of the whole page with a message being written.
         marlow = alice.get_by_test_id("holiday-Marlow Finch")
         await marlow.get_by_role("button", name="Write to Marlow").click()

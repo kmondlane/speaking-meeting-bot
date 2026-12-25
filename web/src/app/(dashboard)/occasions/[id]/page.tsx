@@ -182,7 +182,7 @@ export default function OccasionPageView() {
                 <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
                   {[null, ...circles].map((name) => (
                     <button
-                      key={name ?? "everyone"}
+                      key={name ?? "all"}
                       type="button"
                       aria-pressed={circle === name}
                       onClick={() => setCircle(name)}
@@ -191,7 +191,7 @@ export default function OccasionPageView() {
                         "aria-pressed:border-primary aria-pressed:bg-primary/10",
                       )}
                     >
-                      {name ?? "Everyone"}
+                      {name ?? "All"}
                     </button>
                   ))}
                 </div>
