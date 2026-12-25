@@ -2952,6 +2952,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         words = marlow.get_by_label("Your message to Marlow")
         await expect(marlow.get_by_test_id("draft-missing")).to_contain_text("What's a memory", timeout=WAIT)
         await expect(words).to_have_value("Merry Christmas, Marlow!")
+        # Closed and opened again, it isn't asked again.
+        before = len(asked)
+        await marlow.get_by_role("button", name="Write to Marlow").click()
+        await expect(words).to_have_count(0)
+        await marlow.get_by_role("button", name="Write to Marlow").click()
+        await expect(marlow.get_by_test_id("draft-missing")).to_be_visible(timeout=WAIT)
+        assert len(asked) == before, asked
         await words.press("End")
         await words.press_sequentially(" the map of the harbour")
         await marlow.get_by_role("button", name="Help me word it").click()

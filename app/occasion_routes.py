@@ -119,6 +119,11 @@ async def draft_for_person(
     since = found.since.isoformat()
     greeting = found.occasion.greeting
     mine, theirs = occasions.greeted([m for m in messages if m["sent_at"] >= since], greeting)
+    # How you described them, in your words and by the kind you picked; never
+    # Diadi's own guess (chat_analysis.own_words).
+    context = chat_analysis.own_words(row.get("relationship_context"), row.get("relationship_by"))
+    if row.get("relationship_by") != "diadi":
+        context = ". ".join(filter(None, [", ".join(row["tags"]), context]))
     answered = bool(mine and theirs and mine["sent_at"] >= theirs["sent_at"])
     try:
         made = await holiday_messages.draft(
@@ -129,9 +134,7 @@ async def draft_for_person(
             since=since,
             about=about,
             not_this=body.not_this,
-            context=chat_analysis.own_words(
-                row.get("relationship_context"), row.get("relationship_by")
-            ),
+            context=context,
             messages=messages,
             facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
             theirs=None if answered else theirs,
