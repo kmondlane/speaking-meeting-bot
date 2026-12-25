@@ -205,6 +205,42 @@ async def newest_messages(partner_id: str, limit: int) -> list[dict[str, Any]]:
     return found[-limit:]
 
 
+async def messages_since(
+    partner_ids: list[str], since: str
+) -> dict[str, list[dict[str, Any]]]:
+    """messages_for, for several people at once: only what was sent at `since`
+    (UTC) or later, by partner. Someone with nothing since isn't there."""
+    fernet = _fernet()
+    if fernet is None or not partner_ids:
+        return {}
+    marks = ",".join("?" for _ in partner_ids)
+    cursor = await database.get_db().execute(
+        "SELECT partner_id, message_id, from_me, sent_at, body, media FROM chat_messages "
+        f"WHERE partner_id IN ({marks}) AND sent_at >= ? ORDER BY sent_at",
+        (*partner_ids, since),
+    )
+    by_partner: dict[str, list[tuple]] = {}
+    for partner_id, *row in await cursor.fetchall():
+        by_partner.setdefault(partner_id, []).append(tuple(row))
+    return await asyncio.to_thread(
+        lambda: {pid: _opened(fernet, rows) for pid, rows in by_partner.items()}
+    )
+
+
+async def how_many_between(partner_ids: list[str], since: str, until: str) -> dict[str, int]:
+    """How many messages are kept from between two times (UTC), by partner.
+    Opens none."""
+    if not partner_ids:
+        return {}
+    marks = ",".join("?" for _ in partner_ids)
+    cursor = await database.get_db().execute(
+        f"SELECT partner_id, COUNT(*) FROM chat_messages WHERE partner_id IN ({marks}) "
+        "AND sent_at >= ? AND sent_at < ? GROUP BY partner_id",
+        (*partner_ids, since, until),
+    )
+    return {row[0]: row[1] for row in await cursor.fetchall()}
+
+
 def _opened(fernet: Any, rows: Any) -> list[dict[str, Any]]:
     """Rows of chat_messages, oldest first, as messages, each once. Touches no
     database, so it can run in a thread."""

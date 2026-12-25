@@ -2788,6 +2788,129 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners/{dana_id}")
         await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
 
+    async def wishes_people_a_merry_christmas():
+        # A holiday's page (core/occasions.py), from set answers so it is
+        # Christmas whatever the day: the banner on Home under the graph, then
+        # who wished Alice, who is left and who is done, and a message to Dana.
+        listed = await alice.evaluate(
+            "async () => (await (await fetch('/api/partners', {credentials: 'include'})).json()).partners"
+        )
+        dana_id = next(p["id"] for p in listed if p["name"] == "Dana")
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        def someone(partner_id: str, name: str, tag: str = "", **stands) -> dict:
+            return {
+                "partner_id": partner_id, "name": name, "has_photo": False,
+                "tags": [tag] if tag else [], "said": False, "said_by": None, "said_at": None,
+                "wished_you_at": None, "waiting": False, "skipped": False, **stands,
+            }
+
+        people = [
+            someone(dana_id, "Dana", "Family", wished_you_at=now, waiting=True),
+            someone("p_set1", "Marlow Finch", "Family"),
+            someone("p_set2", "Tamsin", "Friend"),
+            someone("p_set3", "Orrin Vale", "Professional"),
+            someone("p_set4", "Juniper", "Friend", said=True, said_by="message", said_at=now),
+            someone("p_set5", "Bram"),
+        ]
+        marks = []
+
+        async def set_holiday(route):
+            request = route.request
+            if request.method == "PUT":
+                person = next(p for p in people if p["partner_id"] == request.url.rsplit("/", 1)[-1])
+                mark = request.post_data_json["mark"]
+                marks.append((person["name"], mark))
+                person |= {
+                    "said": mark == "said", "said_by": "you" if mark == "said" else None,
+                    "skipped": mark == "skipped", "waiting": False,
+                }
+                await route.fulfill(status=204)
+                return
+            summary = {
+                "id": "christmas-2026", "name": "Christmas", "wish": "a merry Christmas",
+                "greetings": ["Merry Christmas", "Happy Christmas", "Happy holidays"],
+                "people_count": sum(not p["skipped"] for p in people),
+                "said_count": sum(p["said"] for p in people),
+                "waiting_count": sum(p["waiting"] for p in people),
+            }
+            whole = request.url.endswith("/occasions")
+            await route.fulfill(json={"occasions": [summary]} if whole else {**summary, "people": people})
+
+        holiday = re.compile(r"/api/occasions(/|$)")
+        await alice.route(holiday, set_holiday)
+        await alice.goto(f"{WEB}/hub")
+        banner = alice.get_by_test_id("occasion-banner")
+        await expect(banner).to_contain_text("1 person wished you a merry Christmas", timeout=WAIT)
+        graph = alice.get_by_test_id("activity-graph")
+        await expect(graph.get_by_test_id("activity-small")).to_be_visible(timeout=WAIT)
+        above, below = await graph.bounding_box(), await banner.bounding_box()
+        gap = below["y"] - (above["y"] + above["height"])
+        assert 0 <= gap < 60, f"the banner is {gap}px under the graph"
+        await walk._shoot("holiday-banner")
+        await banner.click()
+
+        await alice.wait_for_url("**/occasions/christmas-2026", timeout=WAIT)
+        await expect(alice.get_by_role("heading", name="Christmas", exact=True)).to_be_visible(timeout=WAIT)
+        progress = alice.get_by_test_id("holiday-progress")
+        await expect(progress).to_have_text("1 of 6 wished a merry Christmas")
+        waiting = alice.get_by_role("region", name="Wished you a merry Christmas")
+        await expect(waiting.get_by_role("listitem")).to_have_count(1)
+        dana = waiting.get_by_test_id("holiday-Dana")
+        rest = alice.get_by_role("region", name="Everyone else")
+        await expect(rest.get_by_role("listitem")).to_have_count(4)
+        await expect(alice.get_by_text("Already wished")).to_be_visible()
+        await _midshot(alice, walk, "holiday")
+
+        # Alice picks the greeting, and her own words stay when she changes it.
+        await dana.get_by_role("button", name="Write to Dana").click()
+        message = dana.get_by_label("Your message to Dana")
+        await expect(message).to_have_value("")
+        await dana.get_by_role("button", name="Happy holidays").click()
+        await expect(message).to_have_value("Happy holidays, Dana!")
+        await message.press("End")
+        await message.press_sequentially(" See you Sunday.")
+        await dana.get_by_role("button", name="Merry Christmas").click()
+        await expect(message).to_have_value("Merry Christmas, Dana! See you Sunday.")
+        # What she began is still there after WhatsApp made the page reload.
+        await alice.reload()
+        await dana.get_by_role("button", name="Write to Dana").click(timeout=WAIT)
+        await expect(message).to_have_value("Merry Christmas, Dana! See you Sunday.")
+        send = dana.get_by_role("link", name="Open in WhatsApp")
+        await expect(send).to_have_attribute(
+            "href",
+            "https://wa.me/15550100021?text="
+            + urllib.parse.quote("Merry Christmas, Dana! See you Sunday.", safe="!'()*"),
+            timeout=WAIT,
+        )
+        # Diadi's help is Write's own.
+        await dana.get_by_role("button", name="Help me word it").click()
+        await expect(dana.get_by_test_id("drafts")).to_be_visible(timeout=WAIT)
+        await _midshot(alice, walk, "holiday-write")
+
+        # Done by hand, she stays where she was, and it can be undone.
+        await dana.get_by_role("button", name="Done: you wished Dana well").click()
+        await expect(dana).to_contain_text("You wished them well")
+        await expect(progress).to_have_text("2 of 6 wished a merry Christmas")
+        await dana.get_by_role("button", name="Undo").click()
+        await expect(progress).to_have_text("1 of 6 wished a merry Christmas")
+        await alice.get_by_role("group", name="Show").get_by_role("button", name="Friend").click()
+        await expect(alice.get_by_test_id("holiday-Tamsin")).to_be_visible()
+        await expect(alice.get_by_test_id("holiday-Dana")).to_have_count(0)
+        tamsin = alice.get_by_test_id("holiday-Tamsin")
+        await tamsin.get_by_role("button", name="Write to Tamsin").click()
+        await tamsin.get_by_role("button", name="Leave Tamsin out").click()
+        await expect(progress).to_have_text("1 of 5 wished a merry Christmas")
+        assert marks == [("Dana", "said"), ("Dana", "not_said"), ("Tamsin", "skipped")], marks
+        await alice.get_by_role("group", name="Show").get_by_role("button", name="All", exact=True).click()
+        # A picture of the whole page with a message being written.
+        marlow = alice.get_by_test_id("holiday-Marlow Finch")
+        await marlow.get_by_role("button", name="Write to Marlow").click()
+        await marlow.get_by_role("button", name="Merry Christmas").click()
+        await walk._shoot("holiday-page")
+        await alice.goto(f"{WEB}/partners")
+        await alice.unroute(holiday, set_holiday)
+
     async def keeps_dana_in_mind():
         # What Dana's chat shows about her, with its source, and Alice's own
         # notes. Either can be put away, and only Alice sees them. A date Dana
@@ -3147,6 +3270,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
+    await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)
     await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and links", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)

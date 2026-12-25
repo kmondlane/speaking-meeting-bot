@@ -20,6 +20,7 @@ from app.diadi_routes import router as diadi_router
 from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
 from app.notes_routes import router as notes_router
+from app.occasion_routes import router as occasion_router
 from app.profile_routes import router as profile_router
 from app.stage_routes import router as stage_router
 from app.whatsapp_routes import router as whatsapp_router
@@ -461,6 +462,7 @@ def create_app() -> FastAPI:
     app.include_router(goals_router)
     app.include_router(coming_up_router)
     app.include_router(activity_router)
+    app.include_router(occasion_router)
     app.include_router(analysis_router)
     app.include_router(coach_router)
     app.include_router(write_router)
