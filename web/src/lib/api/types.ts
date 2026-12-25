@@ -856,6 +856,43 @@ export interface Activity {
   days: ActivityDay[];
 }
 
+/** Someone you added, and where they stand for a holiday. */
+export interface OccasionPerson {
+  partner_id: string;
+  name: string;
+  has_photo: boolean;
+  tags: string[];
+  /** You wished them well: seen in your chat, or marked by you. */
+  said: boolean;
+  said_by: "message" | "you" | null;
+  said_at: string | null;
+  wished_you_at: string | null;
+  /** They wished you well and you haven't written or reacted since. */
+  waiting: boolean;
+  /** You left them out. */
+  skipped: boolean;
+}
+
+export type OccasionMark = "said" | "not_said" | "skipped";
+
+/** A holiday whose page is open now. */
+export interface OccasionSummary {
+  /** The holiday and its year: "christmas-2026". */
+  id: string;
+  name: string;
+  /** As in "you wished them a merry Christmas". */
+  wish: string;
+  /** To choose from, for a message today. */
+  greetings: string[];
+  people_count: number;
+  said_count: number;
+  waiting_count: number;
+}
+
+export interface OccasionPage extends OccasionSummary {
+  people: OccasionPerson[];
+}
+
 export interface ComingUp {
   items: ComingUpItem[];
 }

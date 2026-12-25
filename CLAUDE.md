@@ -152,6 +152,13 @@ FastAPI Server (app/main.py:7014)
 │       "For today", first on Home at once, without waiting your usual reply
 │       time or being the last message, until you answer or the day ends in
 │       your zone (coming_up._for_today, moments.today_ends)
+├── Holidays (app/occasion_routes.py, core/occasions.py, core/greetings.py)
+│   └── around Christmas and New Year, a banner on Home under the graph opens
+│       /occasions/{id}: who you wished well, who wished you and waits, and a
+│       message to each. A greeting in a kept chat ticks itself, by its words
+│       and without the model; others are marked by hand (occasion_marks). To
+│       add a holiday, add it to OCCASIONS. Never guess what someone
+│       celebrates: the greeting is always picked by the reader
 ├── Weekly note (app/weekly_note_routes.py, core/weekly_note.py)
 │   └── opt-in per account in Settings, Mondays: counts by kind and a link to
 │       Home, never a name, message or status; muted and at-risk people left

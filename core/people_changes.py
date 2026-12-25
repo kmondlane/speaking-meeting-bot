@@ -25,6 +25,8 @@ What goes in:
   (core/health.py:is_current), which lapses when the phone stops answering;
 - open points hidden or marked (chat_suggestion_marks), which change what
   is still open;
+- who was marked for a holiday (core/occasions.py), so its page and Home's
+  banner agree on every device;
 - where the read stands: running, kept or failed, and when;
 - WhatsApp calls received (core/whatsapp_calls.py);
 - goals kept, put away or brought into a call with each person
@@ -80,6 +82,8 @@ async def stamp(
         f"WHERE partner_id IN ({marks}) GROUP BY partner_id ORDER BY partner_id",
         f"SELECT partner_id, suggestion_id, action FROM chat_suggestion_marks "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id, suggestion_id, action",
+        f"SELECT partner_id, occasion_id, action, at FROM occasion_marks "
+        f"WHERE partner_id IN ({marks}) ORDER BY partner_id, occasion_id",
         f"SELECT partner_id, id, status, updated_at FROM partner_goals "
         f"WHERE partner_id IN ({marks}) ORDER BY partner_id, id",
     )
