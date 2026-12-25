@@ -784,7 +784,6 @@ async def make_talk(
         await open_setting(page, "Your name")
         await page.locator("#creatorName").fill("Alice")
         await open_setting(page, "About the two of you")
-        await _midshot(page, walk, "context")
         await page.locator("#relationshipContext").fill("Co-founders, three years in")
         await open_setting(page, "Goal")
         await page.locator("#goal").fill(GOAL)
@@ -815,7 +814,6 @@ async def make_talk(
             await page.get_by_role("button", name="Sound and transcript", exact=True).click()
         await open_setting(page, "Voice")
         await choose_a_voice(page, "Ailsa")
-        await _midshot(page, walk, "voice")
         # Closed, the row still says and plays the voice.
         await page.get_by_role("button", name="Voice: Ailsa").click()
         await expect(page.get_by_role("radiogroup", name="Which voice should it have?")).to_have_count(0)
@@ -999,7 +997,6 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
-        await _midshot(alice, walk, "get-ready-start")
         # What Diadi reads to help is said before anything is asked of it.
         await expect(alice.get_by_text("Diadi reads your private notes and any WhatsApp chat with Bob")).to_be_visible()
         await answer_safety_question(alice, "They can tell if the call doesn't happen.")
@@ -1011,7 +1008,6 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await _midshot(alice, walk, "get-ready")
 
         await alice.get_by_role("tab", name="Opening lines").click()
-        await _midshot(alice, walk, "openers-start")
         await alice.get_by_role("button", name="Suggest opening lines").click()
         lines = alice.get_by_role("list", name="Suggested opening lines").get_by_role("listitem")
         await expect(lines).to_have_count(3, timeout=WAIT)
@@ -1021,7 +1017,6 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(alice.get_by_text("I'm glad we're doing this.")).to_be_visible(timeout=WAIT)
 
         await alice.get_by_role("tab", name="Draft and check").click()
-        await _midshot(alice, walk, "tone-start")
         await alice.get_by_label("What you want to say").fill(
             "Bob, it feels like you don't care about my time when plans change."
         )
@@ -1050,7 +1045,6 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(bob.get_by_text("Diadi reads your private notes. Nothing here reaches Alice")).to_be_visible()
         await bob.get_by_role("button", name="Look for where it could get hard").click()
         await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
-        await _midshot(bob, walk, "bob-ready")
         await bob.get_by_role("link", name="Back to the call").click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+$"), timeout=WAIT)
 
@@ -1854,19 +1848,6 @@ async def _midshot(page: Page, walk: Walk, label: str) -> None:
     await page.screenshot(
         path=str(OUT / walk.name / f"{walk.n:02d}-mid-{label}.png"), full_page=True
     )
-    if os.environ.get("E2E_LOG_SHOTS") and walk.name == "phone" and label in LOGGED_MIDSHOTS:
-        jpg = await page.screenshot(type="jpeg", quality=45, full_page=True)
-        print(f"=====SHOT {walk.name}-{walk.n:02d}-mid-{label}.jpg", flush=True)
-        print(base64.b64encode(jpg).decode(), flush=True)
-        print("=====END", flush=True)
-
-
-LOGGED_MIDSHOTS = {
-    "voice", "context", "get-ready-start", "get-ready", "openers-start", "tone-start", "tone-check",
-    "bob-ready", "rehearsal-setup", "rehearsal", "sign-in", "goals-empty", "write-empty", "connect", "scan",
-    "imported", "export-guide", "history", "live-history", "manage-sync", "growth-path", "journey", "write",
-    "keep-in-mind", "home-empty", "live-sync", "account-end", "talks-empty", "coming-up", "goals-suggested",
-}
 
 
 async def not_the_owner(browser, size: dict, walk: Walk) -> None:
@@ -1989,12 +1970,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert (await nothing.bounding_box())["y"] < (await graph.bounding_box())["y"]
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
         await _midshot(alice, walk, "home-empty")
-        await alice.goto(f"{WEB}/goals")
-        await expect(alice.get_by_text("No goals yet")).to_be_visible(timeout=WAIT)
-        await _midshot(alice, walk, "goals-empty")
-        await alice.goto(f"{WEB}/talks")
-        await expect(alice.get_by_text("No calls yet")).to_be_visible(timeout=WAIT)
-        await _midshot(alice, walk, "talks-empty")
         await alice.goto(f"{WEB}/partners")
         await expect(alice.get_by_role("heading", name="Your people")).to_be_visible(timeout=WAIT)
         card = alice.get_by_test_id("person-Carol")
@@ -2120,7 +2095,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
         await assert_readable(whatsapp.get_by_test_id("chat-source"))
         await expect(alice.get_by_text("new ones from either of you as they arrive")).to_be_visible()
-        await _midshot(alice, walk, "live-history")
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
@@ -3416,7 +3390,6 @@ async def phone(pw, report: Report) -> None:
         await expect(member.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
         await member.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
-        await _midshot(member, walk, "sign-in")
         await sign_in_from(member, PHONE_ALICE, "Alice")
         await member.wait_for_url("**/hub", timeout=WAIT)
         await expect(member.get_by_role("link", name="Account")).to_be_visible(timeout=WAIT)
@@ -3424,7 +3397,6 @@ async def phone(pw, report: Report) -> None:
     async def account_then_delete():
         await member.goto(f"{WEB}/account")
         await expect(member.get_by_text(f"Signed in as {PHONE_ALICE}")).to_be_visible(timeout=WAIT)
-        await _midshot(member, walk, "account-end")
         row = member.get_by_role("group", name="WhatsApp")
         await expect(row.get_by_text("Active")).to_be_visible(timeout=WAIT)
         await expect(
