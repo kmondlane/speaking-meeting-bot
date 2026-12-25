@@ -558,8 +558,8 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
     and the last step ends the talk after the facilitator's closing words.
     """
     if kind == referee.SAFETY:
-        # Noted even when Diadi says nothing (paused, say): the call's words
-        # are never sent on. A line first spoken during a pause isn't checked.
+        # Noted even when Diadi says nothing: the call's words are never sent
+        # on. A line first spoken during a pause isn't checked.
         from core import call_summary
 
         try:

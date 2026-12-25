@@ -83,15 +83,15 @@ The greeting and kept lines are never replaced or dropped; after 20 seconds
 with no real gap they take a short one (0.4 seconds). The safety line takes the
 first short one: in fast talk a real gap may not come. If there is none for 10
 seconds it is said anyway (`URGENT_AFTER_SECS`), and if the voice never starts on
-it, it is tried once more. A call-out, and the words
+it, it is tried up to three times more. A call-out, and the words
 Diadi leaves with, take a short one after 4 seconds (`SOON_SECS`). Diadi's own
 voice ending starts the gap too, so nothing lands on the answer to a question it
 just asked.
 
 **An answer isn't lost.** If someone is talking when the answer to "Diadi" is
 ready, it waits for a gap of 0.4 seconds, for up to 10
-(`ANSWER_WAIT_SECS`); after that they have moved on. An answer talked over stops
-there: the rest of it isn't said later.
+(`ANSWER_WAIT_SECS`); after that they have moved on. An answer talked over, or
+cut by a pause, stops there: the rest of it isn't said later.
 
 **What nobody heard doesn't count.** The bot tells the server whether each line
 was heard (`line_outcome`: the line's id, no words). A line that was dropped, or
@@ -100,7 +100,9 @@ same step, not the one after, and a short prompt is given back; the five-minute
 line is tried again while more than four minutes are left. A call-out that was
 begun and talked over is given back once: talked over again at the same step, it
 counts, or two people who never stop for it would hear the same first words for
-ever. The words Diadi leaves with, talked over, are said again to the end. Lines
+ever. The words Diadi leaves with, talked over, are said again to the end; with no
+gap at all for 20 seconds (`CLOSING_AFTER_SECS`) they are said anyway, and nothing
+else begins between them and leaving. Lines
 into a long silence are not given back. The time a call is paused doesn't count
 toward its length, here or on the page, so "five minutes left" is true after a
 pause.
@@ -111,11 +113,20 @@ does, once the safety line is over (`_safety_comes_before_leaving`). The time
 running out waits for it too, for up to 45 seconds (`_safety_line_over`); pressing
 End Call doesn't.
 
+**Pausing doesn't hide a safety concern.** The check that hears one takes about a
+second, and "Diadi, take a break" works at once. A concern said before the pause is
+still raised during it: the safety line, the card and the note on both pages. So is
+one that was being said as someone paused and is transcribed within 3 seconds
+(`ConductProcessor.TRANSCRIBED_WITHIN_SECS`). What people first say during a pause
+isn't checked, and an insult said before it is let go. Lines are checked side by
+side, so a slow check doesn't put a concern behind the lines before it.
+
 **Nobody hears a prompt or a call-out before they know who is speaking.** Until 4
 seconds of the greeting, or "I'm Diadi, an AI" and its notice, have been heard,
 those wait behind it, and go out of date if it finds no gap. In an argument that
 starts at once with no pauses, the first ones can go unsaid, and then they don't
-count. After that a call-out may pass a greeting or notice that is still owed. A
+count. The greeting comes even if someone says "Diadi" before it: the answer goes
+first. After that a call-out may pass a greeting or notice that is still owed. A
 greeting, notice or goodbye the voice never starts on is tried once more.
 
 `tests/test_call_timings.py` checks single situations with these waits as they

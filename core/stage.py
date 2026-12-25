@@ -511,7 +511,8 @@ async def _say(talk: Any, text: str, line_id: str = "") -> None:
             "text": text,
             "wait": True,
             "while_paused": True,
-            **({"line_id": line_id, "soon": True} if line_id else {}),
+            # Its last words, if it is waiting to hear that they were said.
+            **({"line_id": line_id, "closing": True} if line_id else {}),
         },
     )
 
@@ -561,7 +562,7 @@ async def handle_command(talk_id: str, command: str, speaker: Optional[str] = No
         )
     elif command == vc.END_YES:
         await _show(talk_id, CARDS["ending"], answer=True)
-        # They asked for it, so it ends once that is said or talked over.
+        # They asked for it, so it ends once that is said, or if it can't be.
         line_id = f"end-{uuid.uuid4()}"
         talk_store.wait_for_closing_words(talk_id, line_id, unless_unheard=False)
         await _say(

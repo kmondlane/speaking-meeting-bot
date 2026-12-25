@@ -66,6 +66,12 @@ class FacilitationState:
     # When the server last resumed. A button press makes no speech frame, so it
     # doesn't restart the pipeline's idle timer (see BreakIdle).
     resumed_at: float = float("-inf")
+    # When the server last paused.
+    paused_at: float = float("-inf")
+
+    def pause(self, now: float) -> None:
+        self.paused = True
+        self.paused_at = now
 
     def resume(self, now: float) -> None:
         self.paused = self.break_asked = False
@@ -147,8 +153,10 @@ class ControlMessageProcessor(FrameProcessor):
         data = message.get("data") or {}
         action = data.get("action")
         if action == "pause":
-            self._state.paused = True
+            self._state.pause(time.monotonic())
             logger.info("[DIADI] Facilitation paused by the server")
+            if self._speaker is not None:
+                await self._speaker.stop_answering()
         elif action == "resume":
             self._state.resume(time.monotonic())
             logger.info("[DIADI] Facilitation resumed by the server")
@@ -325,6 +333,8 @@ class _Line:
     closing: bool = False
     # Said once already, and cut before it was heard.
     again: bool = False
+    # How often the voice was given it and never began.
+    lost: int = 0
     # It asks for a break; unheard, nobody is on one.
     asks_break: bool = False
     # What the server knows the line by; it is told whether it was heard.
@@ -413,6 +423,14 @@ class FacilitationGate(FrameProcessor):
     ANSWER_WAIT_SECS = 10.0
     # A safety line that gets no gap at all is said anyway after this long.
     URGENT_AFTER_SECS = 10.0
+    # The words Diadi leaves with don't wait for ever for a gap either: this
+    # long, and if they are talked over then, URGENT_AFTER_SECS more.
+    CLOSING_AFTER_SECS = 20.0
+    # Once they are said nothing else begins, unless the call goes on after all.
+    LEAVING_SECS = 6.0
+    # The voice may fail to start on a line: a safety line is given to it again
+    # this many times, others that must be heard once.
+    URGENT_RETRIES = 3
     # A greeting cut short is said again in full this many times.
     GREETING_RETRIES = 1
     # Cut before this long, a greeting was hardly heard: it doesn't count as a
@@ -468,6 +486,9 @@ class FacilitationGate(FrameProcessor):
         self._everyone_here = False
         # Whether anyone has heard who is speaking.
         self._introduced = False
+        # A greeting is coming, but hasn't been given to the gate yet.
+        self._greeting_due = False
+        self._goodbye_at = float("-inf")
         # The server's line being said, when the voice started on it, and the
         # reports about lines still on their way to the server.
         self._current: Optional[_Line] = None
@@ -484,6 +505,9 @@ class FacilitationGate(FrameProcessor):
         self._answer_out = False
         # The rest of the answer being written is dropped: its start was cut.
         self._answer_cut = False
+        # The voice has been given words of an answer, and not yet its end. It
+        # may keep the last few until then, and nothing else begins before that.
+        self._answer_open = False
         # Something is queued behind what the voice is saying now.
         self._behind = False
 
@@ -518,6 +542,13 @@ class FacilitationGate(FrameProcessor):
                 # The line before this one, reported late: this one is still
                 # on its way.
                 pass
+            elif self._stopped_too_soon():
+                # Nor can this one be over yet. Its start was the late report
+                # of the line before too, or the voice broke off.
+                self._voice_started_at = None
+                self._keep_started = False
+                self._line_out_at = time.monotonic()
+                self._watch(self._current)
             else:
                 if self._keep:
                     self._keep_until = min(
@@ -556,6 +587,7 @@ class FacilitationGate(FrameProcessor):
                 self._answer_due_until = time.monotonic() + self.ANSWER_DUE_SECS
                 if self._protected():
                     return
+                self._answer_open = False
                 self._note_cut()
             elif isinstance(frame, LLMFullResponseStartFrame):
                 self._answer_cut = False
@@ -582,6 +614,14 @@ class FacilitationGate(FrameProcessor):
             and not self._answer_out
         )
 
+    def _stopped_too_soon(self) -> bool:
+        """The voice reports the end of a line it can't have said yet."""
+        if self._current is None or self._voice_started_at is None:
+            return False
+        whole = len(self._current.text.split()) / self.WORDS_PER_SEC
+        said = time.monotonic() - self._voice_started_at
+        return said < whole * self.HEARD_SHARE
+
     def _protected(self) -> bool:
         """A kept line is being said, or is on its way to the voice."""
         return (self._keep and self._bot_speaking) or (
@@ -603,10 +643,12 @@ class FacilitationGate(FrameProcessor):
             self._reply = []
         elif isinstance(frame, LLMTextFrame):
             self._reply.append(frame.text)
+            self._answer_open = True
             if frame.text.strip() and self._voice_idle():
                 # The model began on it long ago, or during a pause.
                 self._line_going_out("")
         elif isinstance(frame, LLMFullResponseEndFrame):
+            self._answer_open = False
             if self._reply:
                 self._on_said("".join(self._reply))
                 self._reply = []
@@ -667,7 +709,20 @@ class FacilitationGate(FrameProcessor):
         """Say the greeting once there's a gap. It is never dropped, and if
         it's cut short it is said again (see the class docstring)."""
         self._greeting = text
+        self._greeting_due = False
         await self._hold(_Line(text, greeting=True))
+
+    def expect_greeting(self) -> None:
+        """A greeting will come once the bot is in the meeting (``greet``)."""
+        self._greeting_due = True
+
+    async def stop_answering(self) -> None:
+        """The call was just paused: an answer stops there, rather than a few
+        stray words of it coming out. A line from the server is finished."""
+        if self._current is None and not self._line and self._saying_something():
+            await self._stop_speaking()
+        else:
+            await self._abandon_answer()
 
     def everyone_is_here(self) -> None:
         """Both people are in the meeting: the greeting needn't wait longer."""
@@ -731,7 +786,7 @@ class FacilitationGate(FrameProcessor):
     async def _hold(self, line: _Line) -> None:
         if line.urgent:
             # Nothing else is worth saying after it, but the notice is owed.
-            self._drop_answer()
+            await self._abandon_answer()
             owed = any(held.greeting for held in self._waiting)
             self._keep_waiting(lambda held: held.keep and not held.closing)
             if owed:
@@ -758,6 +813,8 @@ class FacilitationGate(FrameProcessor):
         heard, and if not, whether it was at least begun."""
         if line.asks_break and not heard:
             self._state.break_asked = False
+        if line.closing and heard:
+            self._goodbye_at = time.monotonic()
         if not line.line_id or self._emitter is None:
             return
         task = asyncio.create_task(
@@ -782,10 +839,15 @@ class FacilitationGate(FrameProcessor):
         """Without a word from the voice, a line wasn't heard."""
         await asyncio.sleep(self.LINE_START_SECS)
         if self._current is line and self._voice_started_at is None:
-            if line.must_be_heard and not line.again:
+            if line.lost < (self.URGENT_RETRIES if line.urgent else line.must_be_heard):
                 # The server hears of it once it is over: it may be leaving.
                 self._current = None
-                await self._hold(replace(line, again=True, at=time.monotonic()))
+                # What the voice is stuck on would hold the next try up too,
+                # and a start this late would say it twice.
+                self._keep = False
+                self._keep_until = 0.0
+                await self._stop_speaking()
+                await self._hold(replace(line, lost=line.lost + 1, at=time.monotonic()))
             else:
                 self._line_over(heard=False)
 
@@ -805,6 +867,10 @@ class FacilitationGate(FrameProcessor):
         that can."""
         if self._state.paused and not line.while_paused:
             return True
+        if not line.urgent and (
+            time.monotonic() - self._goodbye_at < self.LEAVING_SECS
+        ):
+            return True
         if line.greeting:
             return not self._everyone_here and (
                 time.monotonic() - line.at < self.WAIT_FOR_BOTH_SECS
@@ -816,9 +882,12 @@ class FacilitationGate(FrameProcessor):
         return (
             not self._introduced
             and not (line.urgent or line.closing or line.while_paused)
-            and any(
-                held.greeting or referee.INTRODUCTION in held.text
-                for held in self._waiting
+            and (
+                self._greeting_due
+                or any(
+                    held.greeting or referee.INTRODUCTION in held.text
+                    for held in self._waiting
+                )
             )
         )
 
@@ -860,6 +929,10 @@ class FacilitationGate(FrameProcessor):
             self.is_quiet(self.SHORT_GAP_SECS) or waited >= self.URGENT_AFTER_SECS
         ):
             return True
+        if line.closing and waited >= (
+            self.URGENT_AFTER_SECS if line.again else self.CLOSING_AFTER_SECS
+        ):
+            return True
         if self._answer or time.monotonic() < self._answer_due_until:
             return False
         if not line.wait or self.is_quiet():
@@ -874,7 +947,7 @@ class FacilitationGate(FrameProcessor):
 
     async def _say_when_ready(self) -> None:
         while self._waiting or self._answer:
-            self._drop_an_old_answer()
+            await self._drop_an_old_answer()
             if self._answer_ready():
                 await self._pass_on_answer()
                 continue
@@ -920,7 +993,7 @@ class FacilitationGate(FrameProcessor):
         self._keep_until = 0.0
         return True
 
-    def _drop_an_old_answer(self) -> None:
+    async def _drop_an_old_answer(self) -> None:
         if not self._answer:
             return
         if self._protected():
@@ -929,7 +1002,7 @@ class FacilitationGate(FrameProcessor):
             return
         if time.monotonic() - self._answer_since >= self.ANSWER_WAIT_SECS:
             logger.info("[DIADI] Dropped an answer: nobody stopped to hear it")
-            self._drop_answer()
+            await self._abandon_answer()
             if not self._bot_speaking:
                 self._line_out_at = None
 
@@ -937,6 +1010,13 @@ class FacilitationGate(FrameProcessor):
         """Nor the rest of it, if the model is still writing."""
         self._answer.clear()
         self._answer_cut = True
+
+    async def _abandon_answer(self) -> None:
+        """Drop it, and what the voice still holds of it."""
+        if self._answer_open:
+            await self._stop_speaking()
+        else:
+            self._drop_answer()
 
     def _answer_ready(self) -> bool:
         """An answer is waiting, and can be heard now."""
@@ -961,6 +1041,9 @@ class FacilitationGate(FrameProcessor):
             await self.push_frame(frame, FrameDirection.DOWNSTREAM)
 
     async def _speak(self, line: _Line) -> None:
+        if self._answer_open:
+            # An answer whose end never came: the line would queue behind it.
+            await self._stop_speaking()
         if line.greeting:
             self._greeting_starts += 1
             self._greeting_at = time.monotonic()
@@ -969,11 +1052,15 @@ class FacilitationGate(FrameProcessor):
         self._on_said(line.text)
         self._line_going_out(line.text, line.keep, line.greeting)
         self._current = line
+        self._watch(line)
+        await self.push_frame(TTSSpeakFrame(line.text), FrameDirection.DOWNSTREAM)
+
+    def _watch(self, line: _Line) -> None:
+        """Notice if the voice never begins on it."""
         if line.line_id or line.must_be_heard:
             watch = asyncio.create_task(self._never_began(line))
             self._reports.add(watch)
             watch.add_done_callback(self._reports.discard)
-        await self.push_frame(TTSSpeakFrame(line.text), FrameDirection.DOWNSTREAM)
 
     def speech_marker(self) -> int:
         """Changes whenever anyone, the facilitator included, starts speaking."""
@@ -1026,6 +1113,7 @@ class FacilitationGate(FrameProcessor):
     async def _stop_speaking(self) -> None:
         """Stop what is being said, and what is left of an answer with it."""
         self._drop_answer()
+        self._answer_open = False
         self._note_cut()
         await self.broadcast_interruption()
 
@@ -1154,6 +1242,7 @@ def build_diadi_processors(
             referee_ask,
             speaker_of=speaker_of or (lambda: None),
             is_paused=lambda: state.paused,
+            paused_at=lambda: state.paused_at,
             remember_need=remember_need,
             voices=voices,
         ),

@@ -66,6 +66,7 @@ class Call:
     and reports starting and stopping as pipecat's does."""
 
     WORDS_PER_SEC = 2.8
+    START_SECS = 0.5
 
     def __init__(self, clock, notice=NOTICE, everyone_here=True):
         self.clock = clock
@@ -103,7 +104,7 @@ class Call:
         while self._queue:
             text = self._queue.pop(0)
             self._began = None
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(self.START_SECS)
             line = [text, self.now(), "cut"]
             self.said.append(line)
             self.secs.append(0.0)
@@ -707,6 +708,119 @@ def test_a_safety_line_isnt_queued_behind_an_answer_begun_in_a_pause(in_call):
     call = in_call(scene)
     assert call.said[-1][0] == referee.SAFETY_LINE_SHORT and call.said[-1][2] == "whole"
     assert call.said[-1][1] <= 3.9 + 1.5  # asked for at 3.9: the answer stops
+
+
+def test_pausing_stops_an_answer_rather_than_leave_a_few_words(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        written_slowly(call, "What worries you most?", "Is it", " the money?")
+        await asyncio.sleep(1.8)
+        call.gate._state.pause(call.clock.now)
+        await call.gate.stop_answering()
+        await call.gate.say(
+            "Okay, let's take a break.", wait=True, while_paused=True, line_id="b"
+        )
+        await asyncio.sleep(20)
+
+    call = in_call(scene)
+    assert [(t, how) for t, _w, how in call.said] == [
+        ("What worries you most?", "cut"),
+        ("Okay, let's take a break.", "whole"),
+    ]
+    assert call.outcomes == {"b": True}
+
+
+def test_a_late_report_about_the_line_before_isnt_the_safety_lines(in_call):
+    """The voice's "started" and "stopped" for the line it cut arrive just after
+    the safety line went out. It is still protected, and said to the end."""
+
+    async def scene(call):
+        await asyncio.sleep(3)
+        report = call._report
+
+        async def late(frame):
+            asyncio.get_running_loop().call_later(
+                0.05, lambda: asyncio.ensure_future(report(frame))
+            )
+
+        call._report = late
+        await call.gate.say("Ben, hang on. That was about Ana.", wait=True, line_id="1")
+        await asyncio.sleep(0.52)
+        call.START_SECS = 1.0
+        await call.gate.say(referee.SAFETY_LINE_SHORT, line_id="s", **SAFETY)
+        await asyncio.sleep(1.5)
+        await call.talk(3)
+        await asyncio.sleep(40)
+
+    call = in_call(scene)
+    assert call.said[-1][0] == referee.SAFETY_LINE_SHORT and call.said[-1][2] == "whole"
+    assert call.reports == [("1", False), ("s", True)]
+
+
+def test_a_safety_line_is_tried_four_times(in_call):
+    async def scene(call):
+        to_voice, lost = call.gate.push_frame, []
+
+        async def lose_three(frame, direction=None):
+            if len(lost) == 3:
+                await to_voice(frame)
+            elif isinstance(frame, TTSSpeakFrame):
+                lost.append(frame)
+
+        call.gate.push_frame = lose_three
+        await asyncio.sleep(3)
+        await call.gate.say(referee.SAFETY_LINE_SHORT, line_id="s", **SAFETY)
+        await asyncio.sleep(80)
+
+    call = in_call(scene)
+    assert [how for _t, _w, how in call.said] == ["whole"]
+    assert call.reports == [("s", True)]
+
+
+def test_it_says_goodbye_even_if_nobody_pauses(in_call):
+    goodbye = "Okay, I'm ending the call now. Take care, both of you."
+
+    async def scene(call):
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(30)
+        asyncio.create_task(call.talk(90))
+        await asyncio.sleep(1)
+        await call.gate.say(
+            goodbye, wait=True, while_paused=True, closing=True, line_id="end"
+        )
+        # A call-out doesn't take its place.
+        await call.gate.say("Ben, hang on.", wait=True, soon=True, line_id="1")
+        await asyncio.sleep(80)
+
+    call = in_call(scene)
+    whole = [(text, when) for text, when, how in call.said if how == "whole"]
+    assert whole[-1][0] == goodbye and whole[-1][1] < 31 + 45
+    assert call.outcomes["end"] is True and call.outcomes["1"] is False
+
+
+def test_nothing_begins_between_the_goodbye_and_leaving(in_call):
+    async def scene(call):
+        await asyncio.sleep(3)
+        await call.gate.say("Take care, both of you.", wait=True, closing=True)
+        await call.gate.say(JOINED, wait=True, keep=True)
+        await asyncio.sleep(6)
+        assert call.texts() == ["Take care, both of you."]
+        await asyncio.sleep(30)  # it stayed after all, and still owes this
+
+    assert in_call(scene).texts() == ["Take care, both of you.", JOINED]
+
+
+def test_a_call_out_waits_for_a_greeting_that_is_on_its_way(in_call):
+    async def scene(call):
+        call.gate.expect_greeting()
+        await asyncio.sleep(3)
+        await call.gate.say("Ben, hang on.", wait=True, soon=True, line_id="1")
+        await asyncio.sleep(2)
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(60)
+
+    call = in_call(scene)
+    assert call.texts() == [GREETING] and call.outcomes == {"1": False}
 
 
 def test_an_answer_nobody_stops_for_is_dropped_not_blurted(in_call):

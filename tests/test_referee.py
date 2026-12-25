@@ -459,6 +459,108 @@ def line(voice, seconds=4.0, words=6):
     return [(voice, i * each, (i + 1) * each) for i in range(words)]
 
 
+class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
+    """ "You hit me. Diadi, take a break.": the pause works at once, and the
+    check that hears a safety concern takes a moment longer."""
+
+    async def heard(self, line, *, began, paused, arrives, flag="safety", now=100.0):
+        from pipecat.frames.frames import (
+            TranscriptionFrame,
+            VADUserStartedSpeakingFrame,
+        )
+        from pipecat.processors.frame_processor import FrameDirection
+
+        import scripts.diadi_conduct as conduct
+
+        clock = SimpleNamespace(monotonic=lambda: self.now)
+        state = SimpleNamespace(paused=False, at=float("-inf"))
+
+        async def ask(prompt):
+            # Whatever else, it is paused by the time the model answers.
+            state.paused, state.at = True, now + paused
+            return f'{{"flag": "{flag}", "words": "{line}", "need": ""}}'
+
+        emitter = SimpleNamespace(emit=AsyncMock())
+        with patch.object(conduct, "time", clock):
+            processor = conduct.ConductProcessor(
+                emitter,
+                ask,
+                is_paused=lambda: state.paused,
+                paused_at=lambda: state.at,
+            )
+            processor.push_frame = AsyncMock()
+            self.now = now + began
+            await processor.process_frame(
+                VADUserStartedSpeakingFrame(), FrameDirection.UPSTREAM
+            )
+            self.now = now + arrives
+            if arrives >= paused:
+                state.paused, state.at = True, now + paused
+            await processor.process_frame(
+                TranscriptionFrame(line, "user", "now"), FrameDirection.DOWNSTREAM
+            )
+            await asyncio.sleep(0.02)
+            await processor.cleanup()
+        return [call.args for call in emitter.emit.await_args_list]
+
+    async def test_it_is_reported_whether_the_pause_or_the_words_came_first(self):
+        safety = [("conduct", {"kind": "safety"})]
+        line = "you hit me last week"
+        self.assertEqual(
+            await self.heard(line, began=0, arrives=2, paused=2.5), safety
+        )
+        # Transcribed just after the pause, but said before it.
+        self.assertEqual(
+            await self.heard(line, began=0, arrives=3, paused=2.5), safety
+        )
+
+    async def test_what_is_first_said_in_a_pause_isnt_checked(self):
+        line = "you hit me last week"
+        self.assertEqual(await self.heard(line, began=3, arrives=5, paused=2.5), [])
+        self.assertEqual(await self.heard(line, began=0, arrives=9, paused=2.5), [])
+        # And an insult said before it is let go.
+        self.assertEqual(
+            await self.heard(line, began=0, arrives=2, paused=2.5, flag="insult"), []
+        )
+
+    def test_the_line_is_said_and_nothing_else_is(self):
+        made = engine()
+        made.pause()
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+        found = made.on_conduct(referee.SAFETY, "a")
+        self.assertEqual(found.type, InterventionType.SAFETY)
+        self.assertIsNone(made.on_conduct(referee.SAFETY, "a"))
+        made.resume()
+        self.assertIsNone(made.on_conduct(referee.INSULT, "a"))
+
+    async def test_a_slow_check_doesnt_put_a_concern_behind_other_lines(self):
+        from pipecat.frames.frames import TranscriptionFrame
+        from pipecat.processors.frame_processor import FrameDirection
+
+        from scripts.diadi_conduct import ConductProcessor
+
+        asked = []
+
+        async def ask(prompt):
+            asked.append(prompt)
+            if "hit me" not in prompt.splitlines()[-1]:
+                await asyncio.sleep(5)
+            return '{"flag": "safety", "words": "you hit me", "need": ""}'
+
+        emitter = SimpleNamespace(emit=AsyncMock())
+        processor = ConductProcessor(emitter, ask)
+        processor.push_frame = AsyncMock()
+        for text in ("shall we go on", "I suppose so", "you hit me last week"):
+            await processor.process_frame(
+                TranscriptionFrame(text, "user", "now"), FrameDirection.DOWNSTREAM
+            )
+        await asyncio.sleep(0.05)
+        emitter.emit.assert_awaited_once_with("conduct", {"kind": "safety"})
+        # And it was judged with the lines before it.
+        self.assertIn("I suppose so", asked[-1])
+        await processor.cleanup()
+
+
 class VoiceNamesTest(unittest.TestCase):
     def setUp(self):
         self.now = 0.0

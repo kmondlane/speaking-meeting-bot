@@ -43,13 +43,23 @@ WORDS_PER_SEC = 2.8
 SAFETY_WITHIN_SECS = 13.0
 
 
+class Lost(list):
+    """Where the words of a line that never starts go."""
+
+    def append(self, text):
+        pass
+
+
 class Voice:
     """Closer to pipecat's than the one in test_call_timings.py: an answer comes
-    sentence by sentence and is one stretch of speech, and stopping it stops the
-    model too."""
+    word by word, is said by the sentence and is one stretch of speech; stopping
+    it stops the model too; its reports take a moment to arrive; and with
+    ``fails`` some lines never start."""
 
-    def __init__(self, call, dice):
-        self.call, self.dice = call, dice
+    def __init__(self, call, dice, fails=0.0):
+        self.call, self.dice, self.fails = call, dice, fails
+        self.lag = dice.choice([0, 0.005, 0.02, 0.05])
+        self.words = ""  # of the sentence being written
         self.said = []  # [text, start, end, "whole" or "cut"]
         self.stretches, self.writing = [], None
         self.playing = self.model = None
@@ -68,14 +78,27 @@ class Voice:
                 self.writing = {"texts": [], "done": False}
             if self.writing not in self.stretches:
                 self.stretches.append(self.writing)
-            self.writing["texts"].append(frame.text)
+            self.words += frame.text
+            if self.words.rstrip()[-1:] in (".", "?", "!"):
+                self.sentence()
             self.play()
         elif isinstance(frame, LLMFullResponseEndFrame) and self.writing:
+            self.sentence()
             self.writing["done"] = True
             self.writing = None
         elif isinstance(frame, TTSSpeakFrame):
             self.stretches.append({"texts": [frame.text], "done": True})
             self.play()
+
+    def sentence(self):
+        if self.words.strip():
+            self.writing["texts"].append(self.words.strip())
+        self.words = ""
+
+    def report(self, frame):
+        asyncio.get_running_loop().call_later(
+            self.lag, lambda: asyncio.ensure_future(self.call._report(frame))
+        )
 
     async def interrupted(self):
         self.stop()
@@ -88,6 +111,10 @@ class Voice:
     async def _play(self):
         while self.stretches:
             stretch, started = self.stretches[0], False
+            if self.dice.random() < self.fails:
+                self.stretches.pop(0)
+                stretch["texts"] = Lost()
+                continue
             while stretch["texts"] or not stretch["done"]:
                 if not stretch["texts"]:
                     await asyncio.sleep(0.05)
@@ -99,7 +126,7 @@ class Voice:
                 self.said.append(line)
                 if not started:
                     started = True
-                    await self.call._report(BotStartedSpeakingFrame())
+                    self.report(BotStartedSpeakingFrame())
                 try:
                     await asyncio.sleep(len(text.split()) / WORDS_PER_SEC)
                     line[3] = "whole"
@@ -108,20 +135,16 @@ class Voice:
             if stretch in self.stretches:
                 self.stretches.remove(stretch)
             if started:
-                await self.call._report(BotStoppedSpeakingFrame())
+                self.report(BotStoppedSpeakingFrame())
 
     def stop(self):
         self.stretches.clear()
-        self.writing = None
+        self.writing, self.words = None, ""
         if self.playing is not None and not self.playing.done():
             self.playing.cancel()
             self.playing = None
-            asyncio.get_running_loop().call_later(
-                0.05,
-                lambda: asyncio.ensure_future(
-                    self.call._report(BotStoppedSpeakingFrame())
-                ),
-            )
+            if self.said and self.said[-1][3] == "cut":
+                self.report(BotStoppedSpeakingFrame())
 
     def stop_model(self):
         if self.model is not None and not self.model.done():
@@ -139,7 +162,9 @@ class Voice:
                 await self.call._hear(LLMFullResponseStartFrame())
                 await asyncio.sleep(thinking)
                 for sentence in sentences:
-                    await self.call._hear(LLMTextFrame(sentence))
+                    for word in sentence.split():
+                        await self.call._hear(LLMTextFrame(word + " "))
+                        await asyncio.sleep(0.03)
                     await asyncio.sleep(between)
             finally:
                 await self.call._hear(LLMFullResponseEndFrame())
@@ -160,7 +185,11 @@ CHANCES = (
 )
 
 
-def one_call(seed, in_call):  # noqa: F811
+def answer(line_id):
+    return [f"First of {line_id}, okay.", "Then the rest."]
+
+
+def one_call(seed, in_call, fails=0.0):  # noqa: F811
     """Play it: what was asked for ([when, what, its id]), and what was said."""
     dice, played = random.Random(seed), {}
     asked = played["asked"] = sorted(
@@ -170,11 +199,11 @@ def one_call(seed, in_call):  # noqa: F811
     )
 
     async def scene(call):
-        gate, voice = call.gate, Voice(call, dice)
+        gate, voice = call.gate, Voice(call, dice, fails)
         played["voice"] = voice
 
         async def people():
-            pause = dice.choice([0.4, 0.8, 1.5, 3.0])
+            pause = played["pause"] = dice.choice([0.4, 0.8, 1.5, 3.0])
             while call.now() < TALK_SECS:
                 await call.talk(dice.lognormvariate(0.6, 0.8))
                 await asyncio.sleep(max(dice.lognormvariate(0, 0.8) * pause - 0.2, 0))
@@ -191,7 +220,7 @@ def one_call(seed, in_call):  # noqa: F811
             elif what == "joined":
                 await gate.say(JOINED, wait=True, keep=True)
             elif what == "answer":
-                await voice.called_on([f"First of {line_id}, okay.", "Then the rest."])
+                await voice.called_on(answer(line_id))
             elif what == "call-out":
                 await gate.say(f"Hang on, {line_id}.", wait=True, soon=True, line_id=line_id)
             elif what == "time":
@@ -199,7 +228,8 @@ def one_call(seed, in_call):  # noqa: F811
             elif what == "goodbye":
                 await gate.say(GOODBYE, wait=True, closing=True, line_id=line_id)
             elif what == "pause":
-                gate._state.paused = True
+                gate._state.pause(call.clock.now)
+                await gate.stop_answering()
                 asyncio.get_running_loop().call_later(
                     dice.uniform(1, 12),
                     lambda: gate._state.resume(call.clock.now),
@@ -243,6 +273,48 @@ def what_went_wrong(played):
                 ):
                     wrong.append(f"after the safety line: {text[:40]}")
 
+    # What the server is told is what they heard.
+    words = {
+        "safety": SAFETY_LINES,
+        "goodbye": (GOODBYE,),
+    }
+    for _when, what, line_id in asked:
+        lines = [
+            line
+            for line in said
+            if line_id in line[0] or line[0] in words.get(what, ())
+        ]
+        for name, heard in reports:
+            if name != line_id or what == "answer":
+                continue
+            most = max(
+                (seconds(line) * WORDS_PER_SEC / len(line[0].split()) for line in lines),
+                default=0,
+            )
+            if heard and most < 0.4:
+                wrong.append(f"{line_id} was reported heard: {most:.0%} of it was")
+            if not heard and most > 0.6:
+                wrong.append(f"{line_id} was reported unheard: {most:.0%} of it was heard")
+
+    # It says goodbye before it leaves, and starts nothing in between.
+    kinds = {what for _when, what, _name in asked}
+    if "goodbye" in kinds and not kinds & {"safety", "pause"}:
+        if not any(name.startswith("goodbye") and heard for name, heard in reports):
+            wrong.append("it never said goodbye")
+    bye = next(
+        (line for line in said if line[0] == GOODBYE and line[3] == "whole"), None
+    )
+    for line in said:
+        if bye and 0 < line[1] - bye[2] < 3 and not line[0].startswith(("First", "Then")):
+            if line[0] not in SAFETY_LINES:
+                wrong.append(f"just after the goodbye: {line[0][:40]}")
+
+    whole_sentences = {text for item in asked for text in answer(item[2])}
+    for line in said:
+        if len(line[0].split()) < 6 and "," not in line[0]:
+            if line[0] not in whole_sentences:
+                wrong.append(f"a few stray words: {line[0]}")
+
     # They hear who is speaking, and that they are recorded.
     first = next((line for line in said if not line[0].startswith(("First", "Then"))), None)
     if first and not (first[0] in SAFETY_LINES or first[0] == GOODBYE):
@@ -275,6 +347,35 @@ def test_what_must_hold_in_every_call(in_call, group):  # noqa: F811
         if wrong:
             found[seed] = wrong
     assert not found
+
+
+def test_a_failing_voice_is_given_the_safety_line_again(in_call):  # noqa: F811
+    """One line in seven never starts. It takes longer then, but it is said."""
+    lost = []
+    for seed in range(300):
+        played = one_call(seed, in_call, fails=0.15)
+        if any(what == "safety" for _when, what, _name in played["asked"]):
+            how = [line[3] for line in played["voice"].said if line[0] in SAFETY_LINES]
+            if how != ["whole"]:
+                lost.append((seed, how))
+    assert not lost
+
+
+def test_call_outs_and_answers_are_heard_where_people_leave_gaps(in_call):  # noqa: F811
+    """What must hold in every call would hold for a Diadi that never spoke."""
+    heard = {"call-out": [], "answer": []}
+    for seed in range(700):
+        played = one_call(seed, in_call)
+        others = [when for when, what, _name in played["asked"] if what in ("safety", "pause", "goodbye")]
+        if played["pause"] < 3.0:
+            continue
+        for when, what, line_id in played["asked"]:
+            if what in heard and when > 40 and not any(at < when + 20 for at in others):
+                heard[what].append(
+                    any(line_id in line[0] for line in played["voice"].said)
+                )
+    for what, times in heard.items():
+        assert len(times) > 15 and sum(times) / len(times) > 0.6, (what, times)
 
 
 def test_the_calls_do_what_they_are_for(in_call):  # noqa: F811

@@ -1730,7 +1730,12 @@ async def main(
     persona_entry_message = entry_message or persona.get("entry_message", "")
     if persona_entry_message:
         log_and_flush(logging.INFO, f"[BOT] Will speak entry message ({len(persona_entry_message)} chars)")
-
+    diadi_gate = next(
+        (p for p in diadi_before_tts if isinstance(p, FacilitationGate)), None
+    )
+    if persona_entry_message and diadi_gate is not None:
+        # Until then no prompt goes out: they don't know who is speaking.
+        diadi_gate.expect_greeting()
 
     # Bot should speak its introduction and then drive the conversation
     async def start_conversation():
@@ -1787,16 +1792,15 @@ async def main(
             m.get("role") in ("user", "assistant") for m in context.messages
         )
 
-        if conversation_started:
+        # Diadi's greeting says who it is and that the call is recorded, so it
+        # is never skipped: it waits for a gap, and for an answer to go first.
+        if conversation_started and not (persona_entry_message and diadi_gate):
             log_and_flush(logging.INFO, "[BOT] Conversation already started — skipping entry message")
         elif persona_entry_message:
             # Speak the entry VERBATIM via TTS — instructing the LLM to "say
             # exactly" proved unreliable (gpt-4.1 riffs on it). Record it in
             # the context afterwards so the LLM knows what it already said.
             log_and_flush(logging.INFO, "[BOT] Speaking entry message verbatim via TTS")
-            diadi_gate = next(
-                (p for p in diadi_before_tts if isinstance(p, FacilitationGate)), None
-            )
             if diadi_gate is not None:
                 # A Diadi greeting waits for a gap, and is said again if
                 # someone talks over it (scripts/diadi_pipeline.py).

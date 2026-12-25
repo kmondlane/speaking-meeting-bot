@@ -834,10 +834,11 @@ class InterventionEngine:
         The bot reports these once the person has finished the line, so the
         answer is spoken straight away: no start-up wait and no cooldown from
         other prompts. Both people get the same steps, counted per talk.
-        Returns None while the talk is paused, after a safety concern, or for
-        a second flagged line in the same outburst.
+        Returns None after a safety concern, or for a second flagged line in
+        the same outburst. While the talk is paused only a safety concern gets
+        an answer: the bot reports one for a line said just before the pause.
         """
-        if self.is_paused or self.crisis_detected:
+        if self.crisis_detected or (self.is_paused and kind != referee.SAFETY):
             return None
         now = datetime.utcnow()
 
