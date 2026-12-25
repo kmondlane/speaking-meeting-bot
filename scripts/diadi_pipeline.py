@@ -466,6 +466,8 @@ class FacilitationGate(FrameProcessor):
         self._greeting_starts = 0
         self._greeting_at = float("-inf")
         self._everyone_here = False
+        # Whether anyone has heard who is speaking.
+        self._introduced = False
         # The server's line being said, when the voice started on it, and the
         # reports about lines still on their way to the server.
         self._current: Optional[_Line] = None
@@ -518,8 +520,6 @@ class FacilitationGate(FrameProcessor):
                 pass
             else:
                 if self._keep:
-                    # An answer that waited for it starts its own wait now.
-                    self._answer_since = time.monotonic()
                     self._keep_until = min(
                         self._keep_until, time.monotonic() + self.KEEP_BREATH_SECS
                     )
@@ -770,13 +770,15 @@ class FacilitationGate(FrameProcessor):
         line, self._current = self._current, None
         self._voice_started_at = None
         if line is not None:
+            if heard and (line.greeting or referee.INTRODUCTION in line.text):
+                self._introduced = True
             self._report(line, heard)
 
     async def _never_began(self, line: _Line) -> None:
         """Without a word from the voice, a line wasn't heard."""
         await asyncio.sleep(self.LINE_START_SECS)
         if self._current is line and self._voice_started_at is None:
-            if line.urgent and not line.again:
+            if line.must_be_heard and not line.again:
                 # The server hears of it once it is over: it may be leaving.
                 self._current = None
                 await self._hold(replace(line, again=True, at=time.monotonic()))
@@ -804,19 +806,28 @@ class FacilitationGate(FrameProcessor):
                 time.monotonic() - line.at < self.WAIT_FOR_BOTH_SECS
             )
         # The greeting says the notice, so that one goes first.
-        return line.is_notice and any(held.greeting for held in self._waiting)
+        if line.is_notice:
+            return any(held.greeting for held in self._waiting)
+        # A prompt is never the first thing anyone hears from it.
+        return (
+            not self._introduced
+            and not (line.urgent or line.closing or line.while_paused)
+            and any(
+                held.greeting or referee.INTRODUCTION in held.text
+                for held in self._waiting
+            )
+        )
 
     def _next_line(self) -> Optional[_Line]:
         """Safety first, then its last words, the greeting, the recording
         notice and the rest, oldest first. None if nothing can be said yet.
 
         A call-out takes a short gap sooner than an owed notice or a greeting
-        that was cut, and would go out of date behind them, so it may pass."""
+        that was cut, and would go out of date behind them, so it may pass once
+        they know who is speaking."""
         waiting = [line for line in self._waiting if not self._blocked(line)]
         first = self._first_of(waiting)
-        if first is not None and (
-            first.is_notice or (first.greeting and self._greeting_starts)
-        ):
+        if first is not None and (first.is_notice or first.greeting):
             if not self._ready(first):
                 for line in waiting:
                     if line.soon and self._ready(line):
@@ -906,7 +917,11 @@ class FacilitationGate(FrameProcessor):
         return True
 
     def _drop_an_old_answer(self) -> None:
-        if not self._answer or self._protected():
+        if not self._answer:
+            return
+        if self._protected():
+            # Its own wait starts when the kept line is over.
+            self._answer_since = time.monotonic()
             return
         if time.monotonic() - self._answer_since >= self.ANSWER_WAIT_SECS:
             logger.info("[DIADI] Dropped an answer: nobody stopped to hear it")
@@ -949,7 +964,7 @@ class FacilitationGate(FrameProcessor):
         self._on_said(line.text)
         self._line_going_out(line.text, line.keep, line.greeting)
         self._current = line
-        if line.line_id:
+        if line.line_id or line.must_be_heard:
             watch = asyncio.create_task(self._never_began(line))
             self._reports.add(watch)
             watch.add_done_callback(self._reports.discard)
@@ -1042,6 +1057,8 @@ class FacilitationGate(FrameProcessor):
                 self._report(line, heard=False, begun=said > 0)
         if not greeting and not (self._notice and self._notice in cut):
             return
+        if greeting and said >= self.GREETING_HEARD_SECS:
+            self._introduced = True
         if greeting and self._greeting and not safety:
             before, _, after = self._greeting.partition(self._notice or "\n")
             words = said * self.WORDS_PER_SEC

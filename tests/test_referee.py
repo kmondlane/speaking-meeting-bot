@@ -782,6 +782,59 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.05)
             ended.assert_not_awaited()
 
+    async def test_the_time_running_out_doesnt_cut_a_safety_line(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        ended = AsyncMock()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": engine()}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+        ):
+            await talk_store.record_conduct("talk-1", "safety")
+            line_id = notify.await_args.args[1]["line_id"]
+            time_up = asyncio.create_task(talk_store.end_talk_when_time_is_up("talk-1"))
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", line_id, True)
+            await time_up
+            ended.assert_awaited_once()
+
+            # No word from the bot: the call still ends.
+            made = talk_store.TALK_INTERVENTION_ENGINES["talk-1"] = engine()
+            await talk_store.record_conduct("talk-1", "safety")
+            self.assertTrue(made.crisis_detected)
+            with patch.object(talk_store, "SAFETY_LINE_WAIT_SECS", 0.05):
+                await talk_store.end_talk_when_time_is_up("talk-1")
+            self.assertEqual(ended.await_count, 2)
+        self.assertEqual(talk_store.TALK_SAFETY_LINES, {})
+
+    async def test_asking_to_end_counts_while_it_is_already_leaving(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        ended = AsyncMock()
+        with (
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()),
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+            talk_store.wait_for_closing_words("talk-1", "leaving", unless_unheard=True)
+            talk_store.wait_for_closing_words("talk-1", "bye", unless_unheard=False)
+            await talk_store._safety_comes_before_leaving("talk-1")
+            await talk_store.record_line_outcome("talk-1", "leaving", False)
+            await asyncio.sleep(0.05)
+            ended.assert_awaited_once()
+
     async def test_a_safety_line_doesnt_call_off_the_end_of_the_time(self):
         from core import talk_store
 
@@ -789,7 +842,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             talk_store.wait_for_closing_words("talk-1", "bye", unless_unheard=True)
             time_up = asyncio.create_task(asyncio.sleep(0.01))
             talk_store.TALK_END_TASKS["talk-1"] = time_up
-            await talk_store._safety_comes_before_leaving("talk-1", "safety")
+            await talk_store._safety_comes_before_leaving("talk-1")
             await time_up
         self.assertFalse(time_up.cancelled())
         self.assertIs(talk_store.TALK_END_TASKS.pop("talk-1"), time_up)

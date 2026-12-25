@@ -107,7 +107,16 @@ pause.
 
 **A safety line comes before leaving.** If Diadi was on its way out because of
 the remarks, it stays, silent. If the two people asked it to end the call, it
-does, once the safety line is over (`_safety_comes_before_leaving`).
+does, once the safety line is over (`_safety_comes_before_leaving`). The time
+running out waits for it too, for up to 45 seconds (`_safety_line_over`); pressing
+End Call doesn't.
+
+**Nobody hears a prompt or a call-out before they know who is speaking.** Until 4
+seconds of the greeting, or "I'm Diadi, an AI" and its notice, have been heard,
+those wait behind it, and go out of date if it finds no gap. In an argument that
+starts at once with no pauses, the first ones can go unsaid, and then they don't
+count. After that a call-out may pass a greeting or notice that is still owed. A
+greeting, notice or goodbye the voice never starts on is tried once more.
 
 **The greeting waits for both people** to be in the meeting, by the meeting's own
 list, for up to 30 seconds (`WAIT_FOR_BOTH_SECS`): it says what they both agreed.

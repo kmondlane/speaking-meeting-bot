@@ -69,6 +69,7 @@ class Call:
 
     def __init__(self, clock, notice=NOTICE, everyone_here=True):
         self.clock = clock
+        self.secs = []  # how long each of what was said lasted
         self.outcomes, self.begun, self.reports = {}, {}, []
         self.said = []  # [text, when it started, "whole" or "cut"]
         self.gate = pipeline.FacilitationGate(
@@ -101,18 +102,24 @@ class Call:
     async def _speak(self):
         while self._queue:
             text = self._queue.pop(0)
+            self._began = None
             await asyncio.sleep(0.5)
             line = [text, self.now(), "cut"]
             self.said.append(line)
+            self.secs.append(0.0)
+            self._began = self.now()
             await self._report(BotStartedSpeakingFrame())
             await asyncio.sleep(len(text.split()) / self.WORDS_PER_SEC)
             line[2] = "whole"
+            self.secs[-1] = self.now() - self._began
             await self._report(BotStoppedSpeakingFrame())
 
     async def _stop_voice(self):
         self._queue.clear()
         if self._speaking is not None and not self._speaking.done():
             self._speaking.cancel()
+            if self._began is not None:
+                self.secs[-1] = self.now() - self._began
             self._speaking = None
             asyncio.get_running_loop().call_later(
                 0.05,
@@ -692,8 +699,61 @@ def test_an_answer_nobody_stops_for_is_dropped_not_blurted(in_call):
     assert in_call(scene).said == []
 
 
+@pytest.mark.parametrize("cut_after", [0.2, 1.0])
+def test_a_call_out_is_never_the_first_thing_anyone_hears(in_call, cut_after):
+    """The greeting was cut before "I'm Diadi, an AI" was out: it goes first,
+    whatever was said meanwhile."""
+
+    async def scene(call):
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(1.5 + cut_after)
+        talking = asyncio.create_task(call.talk_on(1.0))
+        await asyncio.sleep(4)
+        for step in range(12):
+            await call.gate.say(
+                "Ben, hang on.", wait=True, soon=True, line_id=str(step)
+            )
+            await asyncio.sleep(10)
+        talking.cancel()
+        await asyncio.sleep(30)
+
+    call = in_call(scene)
+    assert "Ben, hang on." in call.texts()
+    before = call.texts().index("Ben, hang on.")
+    assert max(call.secs[:before], default=0) > 2  # "Hi, I'm Diadi, an AI."
+
+
+def test_nor_while_it_waits_for_the_second_person(in_call):
+    async def scene(call):
+        call.gate._everyone_here = False
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(3)
+        await call.gate.say("Ben, hang on.", wait=True, soon=True, line_id="1")
+        await asyncio.sleep(80)
+
+    call = in_call(scene)
+    assert call.texts() == [GREETING] and call.outcomes == {"1": False}
+
+
+def test_a_greeting_the_voice_never_began_is_tried_once_more(in_call):
+    async def scene(call):
+        to_voice, lost = call.gate.push_frame, []
+
+        async def lose_the_first(frame, direction=None):
+            if lost:
+                await to_voice(frame)
+            lost.append(frame)
+
+        call.gate.push_frame = lose_the_first
+        await call.gate.greet(GREETING)
+        await asyncio.sleep(60)
+
+    assert [(t, how) for t, _w, how in in_call(scene).said] == [(GREETING, "whole")]
+
+
 def test_a_call_out_passes_a_notice_that_finds_no_gap(in_call):
     async def scene(call):
+        call.gate._introduced = True  # by the greeting, minutes ago
         talking = asyncio.create_task(call.talk_on(1.0))
         await asyncio.sleep(5)
         await call.gate.say(JOINED, wait=True, keep=True)
