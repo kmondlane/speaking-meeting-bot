@@ -10,7 +10,8 @@ in production).
 
 - A MeetingBaas API key and an OpenAI key (plus whichever speech-to-text and
   voice keys `env.example` asks for).
-- Python 3.11 with Poetry, Node 20 or newer, and ngrok for local runs.
+- Python 3.11 with Poetry, Node 24 (what `web/Dockerfile` uses), and ngrok for
+  local runs.
 
 ## Run it locally
 
