@@ -2511,7 +2511,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(growth.get_by_role("list", name="Next steps")).to_have_count(0)
         await expect(growth).to_contain_text("Only you see this")
         journey = await unfold(alice, "Journey")
-        await expect(journey.get_by_text("Once you and Dana have calls")).to_be_visible()
+        await expect(journey.get_by_text("No calls yet.")).to_be_visible()
         await expect(journey.get_by_test_id("moment")).to_contain_text("Sunday plans")
         await expect(journey).to_contain_text("Only you see this")
         await expect(
@@ -2719,7 +2719,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await quote.check()
         # The number is in that link and nowhere else on the page.
         assert (await alice.content()).count("5550100021") == 1
-        await expect(section).to_contain_text("WhatsApp opens your chat with Dana")
+        await expect(section).to_contain_text("Diadi never sends anything to Dana")
         assert not waha_calls("send_text") or all(
             c["chat_id"] != dana for c in waha_calls("send_text")
         ), "Diadi wrote to Dana itself"
