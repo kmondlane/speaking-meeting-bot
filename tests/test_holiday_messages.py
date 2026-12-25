@@ -160,6 +160,16 @@ def test_the_greeting_is_the_one_chosen(christmas, phone, reader, wisher):
     assert _texts(_draft(christmas, ana)) == ["Merry Christmas! Mind the heron"]
 
 
+def test_a_name_the_reader_calls_them_by_is_no_invention(christmas, phone, reader, wisher):
+    bean = ChatMessage("n1", True, "2026-01-05T08:00:00+00:00", "Happy new job, Bean")
+    ana = _bring_in(christmas, phone, [bean, *YEAR])
+    wisher.drafts = [
+        ("Merry Christmas, Duck! Mind the heron", ["heron"]),
+        ("Merry Christmas, Bean! Mind the heron", ["heron"]),
+    ]
+    assert _texts(_draft(christmas, ana)) == ["Merry Christmas, Bean! Mind the heron"]
+
+
 def test_it_answers_what_they_wished_you(christmas, phone, reader, wisher):
     theirs = ChatMessage("t1", False, _at(3), "Merry Christmas! The kayaks miss you")
     ana = _bring_in(christmas, phone, [*YEAR, theirs])
@@ -189,9 +199,9 @@ def test_asking_again_asks_for_something_else(christmas, phone, reader, wisher):
     assert "wants something different" in asked
 
 
-def test_nothing_to_go_on_asks_you_and_not_the_model(christmas, phone, reader, wisher):
-    ana = _bring_in(christmas, phone, HELLO[:1])
-    made = _draft(christmas, ana)
+def test_nothing_to_go_on_asks_you_and_not_the_model(christmas, wisher):
+    sam = christmas.post("/partners", json={"name": "Sam"}).json()["id"]
+    made = _draft(christmas, sam)
     assert made["drafts"] == [] and made["missing"] == holiday_messages.MISSING
     assert wisher.calls == []
 
