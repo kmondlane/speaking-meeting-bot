@@ -7,6 +7,7 @@ chats, a stand-in client and a server on this machine; never a real model."""
 import json
 import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -664,7 +665,12 @@ CITED = ["m3", "m12", "m13", "m24", "k2"]
         ("Based on messages m12–m15, you talk often.", "You talk often."),
         ("m12-m15 show a plan. Message m3 shows it kept.",
          "These messages show a plan. This message shows it kept."),
+        ("You both said sorry in m12 and in m13.", "You both said sorry."),
+        ("Ana asked twice: in m12 and m13.", "Ana asked twice."),
+        ("You were warm in both, in both m12 and m13.", "You were warm in both, in both m12 and m13."),
         # The sentence's own numbers stay.
+        ("She said so in m12 - 3 days later she came.", "She said so - 3 days later she came."),
+        ("She said so in m12\u20142 weeks later she came.", "She said so\u20142 weeks later she came."),
         ("Ana said yes in m12 and 2 days later she came.", "Ana said yes and 2 days later she came."),
         ("You promised in m12, 3 tickets are still to buy.", "You promised, 3 tickets are still to buy."),
     ],
@@ -690,6 +696,14 @@ def test_message_numbers_are_not_read_out(written, read):
 )
 def test_words_that_look_like_message_numbers_stay(words):
     assert text_model.without_ids(words, CITED) == words
+
+
+@pytest.mark.parametrize("run", [".", "..", "-", ", ", " and ", "\u2026", " m1", "-1", "("])
+def test_a_long_run_of_anything_is_read_quickly(run):
+    began = time.monotonic()
+    for start in ("She said (m1", "She said in m1", "m1", "In m1"):
+        text_model.without_ids(start + run * 2000 + " ok", ["m1"])
+    assert time.monotonic() - began < 2
 
 
 def test_words_to_send_lose_only_numbers_in_brackets():

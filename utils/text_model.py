@@ -343,11 +343,11 @@ def read_object(text: str) -> dict[str, Any]:
 
 # A message's number, alone, in a list or as a range: m12, "m12, k3", m12-m15.
 _ID = r"[mk]\d+\b"
-_JOINS = r"(?:\s*(?:[-,;&+/\u2010-\u2015\u2026]|\.{2,3}|\b(?:and|to|through|y|e|et|und|en)\b))+\s*"
+_JOINS = r"(?:\s*(?:[-,;&+/\u2010-\u2015\u2026]|\.{2,}(?!\.)|\b(?:and|to|through|y|e|et|und|en)\b))+\s*"
 _IDS_IN_BRACKETS = rf"{_ID}(?:{_JOINS}[mk]?\d+\b)*"
 # Outside brackets a bare number is an id only as the end of a range: in
-# "m12 and 2 days later" the 2 is the sentence's own.
-_IDS = rf"{_ID}(?:{_JOINS}{_ID}|\s*[-\u2010-\u2015]\s*\d+\b)*"
+# "m12 and 2 days later" or "m12 - 2 days later" the 2 is the sentence's own.
+_IDS = rf"{_ID}(?:{_JOINS}{_ID}|[-\u2010-\u2013]\d+\b)*"
 _IN_BRACKETS = (
     # "80 (m2)" is a size.
     r"\s*(?!(?:(?<=\d)|(?<=\d\s))\(m[23]\))[(\[]\s*(?:"
@@ -374,9 +374,14 @@ _AS_A_WORD = re.compile(
 # Loose ones that carry no part of the sentence: "in m12", ", m12", or a list
 # or range where the sentence ends or pauses.
 _LOOSE = re.compile(
-    rf",?\s+{_LEAD}\s+(?P<led>{_IDS})"
+    rf"[,:;]?(?:\s+both)?\s+{_LEAD}\s+(?P<led>{_IDS}(?:{_JOINS}{_LEAD}\s+{_IDS})*)"
     rf"|\s*[,;:\u2013\u2014-]\s*(?P<after>{_IDS})(?=\s*(?:[.,!?;:]|$))"
     rf"|\s+(?P<list>{_IDS})(?=\s*(?:[.,;:!?]|$))"
+)
+# What is left when a number did carry a part of the sentence.
+_LEFT_HANGING = re.compile(
+    r"(?:\b(?:and|or|both|as|of|to|with|near|the|a|an|at|on|is|are|by|for)|[,;:])\s*(?:[.,;:!?]|$)",
+    re.IGNORECASE,
 )
 
 
@@ -421,7 +426,9 @@ def without_ids(text: str, cites: Collection[str] = ()) -> str:
     if numbers:
         text = _AT_THE_START.sub(start, text)
         text = _AS_A_WORD.sub(word, text)
-        text = _LOOSE.sub(loose, text)
+        shorter = _LOOSE.sub(loose, text)
+        if len(_LEFT_HANGING.findall(shorter)) <= len(_LEFT_HANGING.findall(text)):
+            text = shorter
     return text.strip()
 
 

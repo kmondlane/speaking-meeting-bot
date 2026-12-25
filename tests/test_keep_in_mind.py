@@ -368,10 +368,8 @@ def test_notes_are_not_kept_without_a_key(client, monkeypatch):
         # A birthday or an anniversary: the one to come, whatever was said.
         ("2026-01-02", "el 2 de enero", "Nuestro aniversario es el 2 de enero", True, "2027-01-02"),
         ("2026-01-09", "9 January", "Her birthday was 9 January", True, "2027-01-09"),
-        # The weekday fits next year only.
-        ("2026-01-09", "Saturday 9th Jan", "The recital is Saturday 9th Jan!", False, "2027-01-09"),
-        ("2026-01-09", "Friday 9 Jan", "The recital, Friday 9 Jan", False, "2026-01-09"),
-        # It may be a day already gone.
+        # It may be a day already gone, whatever the weekday.
+        ("2026-01-09", "Saturday 9 January", "We met on Saturday 9 January", False, "2026-01-09"),
         ("2026-01-09", "9 January", "We moved in on 9 January", False, "2026-01-09"),
         ("2026-01-09", "9 January", "The recital is 9 January", False, "2026-01-09"),
         ("2026-11-20", "20 November", "The recital is 20 November", False, "2026-11-20"),
@@ -382,7 +380,7 @@ def test_notes_are_not_kept_without_a_key(client, monkeypatch):
         ("2026-07-20", "20 July", "Her birthday is 20 July", True, "2026-07-20"),
         # The year was said.
         ("2026-01-09", "9 January 2026", "Born 9 January 2026", True, "2026-01-09"),
-        ("2026-01-09", "Saturday 9 Jan", "Saturday 9 Jan '26", False, "2026-01-09"),
+        ("2026-01-09", "9 Jan", "Born 9 Jan '26", True, "2026-01-09"),
         ("2026-01-09", "9/1/26", "Born 9/1/26", True, "2026-01-09"),
         # Not what the message says, or no such day.
         ("2026-01-10", "9 January", "Her birthday is 9 January", True, "2026-01-10"),
@@ -407,16 +405,14 @@ def test_a_leap_day_has_no_next_year():
     assert keep_rules.right_years([point], window) == [point]
 
 
-def test_a_read_shows_a_january_date_in_the_right_year():
-    """The date is put right before it is judged, and has the id it would
-    have had if the model had given the right year."""
+def test_a_read_keeps_a_january_birthday_in_the_right_year():
     window = [
         {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
-         "text": "The recital is Saturday 9 Jan!"}
+         "text": "My birthday is 9 Jan!"}
     ]
 
     def left(day):
-        point = {"title": "Maya's recital", "date": day, "said": "Saturday 9 Jan", "yearly": False,
+        point = {"title": "Ana's birthday", "date": day, "said": "9 Jan", "yearly": True,
                  "cites": ["m1"], "health": False}
         read = chat_analysis.parse(json.dumps({"dates": [point], "safety": False}), {"m1": "a"})
         chat_analysis.check(read, window, "Ana")
@@ -428,9 +424,9 @@ def test_a_read_shows_a_january_date_in_the_right_year():
 def test_a_day_that_may_be_gone_is_not_shown_as_coming():
     window = [
         {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
-         "text": "We moved in on 9 January, remember?"}
+         "text": "We moved in on Saturday 9 January, remember?"}
     ]
-    point = {"title": "Moving in", "date": "2026-01-09", "said": "9 January", "yearly": False,
+    point = {"title": "Moving in", "date": "2026-01-09", "said": "Saturday 9 January", "yearly": False,
              "cites": ["m1"], "health": False}
     read = chat_analysis.parse(json.dumps({"dates": [point], "safety": False}), {"m1": "a"})
     chat_analysis.check(read, window, "Ana")

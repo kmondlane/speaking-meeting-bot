@@ -49,7 +49,7 @@ from core import personal
 SOONEST_DAYS = 2
 # Further off than this is more likely misread than planned.
 FURTHEST_DAYS = 730
-# Nearer ahead than behind: "2 January", said in December.
+# Nearer ahead than behind: a birthday on "2 January", said in December.
 HALF_A_YEAR = 183
 
 _HEALTH = re.compile(
@@ -286,7 +286,7 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
     ahead = (day - max(_sent(m) for m in sources)).days
     if not SOONEST_DAYS <= ahead <= FURTHEST_DAYS:
         return False
-    named = _weekdays_in(said)
+    named = {n for n, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", said)}
     return not named or day.weekday() in named
 
 
@@ -298,18 +298,15 @@ def right_years(
     points: list[dict[str, Any]], window: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """The dates a read found, with the year put right where the model gave
-    the year of the message to a day early in the next.
+    the year of the message to a birthday or an anniversary early in the next.
 
-    Only what can't be mistaken is moved. A birthday or an anniversary comes
-    round again whatever was said of it. Anything else moves only when the
-    message gives a weekday that fits next year's date and not this year's:
-    "9 January" alone may be a day already gone, so it keeps its date and is
-    left out below, as over."""
+    Nothing else is moved: "Saturday 9 January", said in December, may be a
+    day long gone, so it keeps its date and is left out below, as over."""
     by_id = {m["message_id"]: m for m in window}
     out: list[dict[str, Any]] = []
     for point in points:
         point = _right_year(point, [by_id[c] for c in point["cites"] if c in by_id])
-        # The same thing given in both years is now there twice.
+        # The same birthday given in both years is now there twice.
         if point not in out:
             out.append(point)
     return out
@@ -318,25 +315,18 @@ def right_years(
 def _right_year(point: dict[str, Any], cited: list[dict[str, Any]]) -> dict[str, Any]:
     day, said = _day(point["date"]), _plain(point["said"])
     sources = [m for m in cited if said and said in _plain(m["text"])]
-    if day is None or not sources or not re.search(rf"(?<!\d)0?{day.day}(?!\d)", said):
+    if not point["yearly"] or day is None or not sources:
         return point
     sent = max(_sent(m) for m in sources)
     if day.year != sent.year or day >= sent or any(_YEAR.search(m["text"]) for m in cited):
+        return point
+    if not re.search(rf"(?<!\d)0?{day.day}(?!\d)", said):
         return point
     try:
         ahead = day.replace(year=day.year + 1)
     except ValueError:  # 29 February
         return point
-    if (ahead - sent).days > HALF_A_YEAR:
-        return point
-    named = _weekdays_in(said)
-    if point["yearly"] or (ahead.weekday() in named and day.weekday() not in named):
-        return {**point, "date": ahead.isoformat()}
-    return point
-
-
-def _weekdays_in(said: str) -> set[int]:
-    return {n for n, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", said)}
+    return {**point, "date": ahead.isoformat()} if (ahead - sent).days <= HALF_A_YEAR else point
 
 
 def _apostrophes(text: str) -> str:
