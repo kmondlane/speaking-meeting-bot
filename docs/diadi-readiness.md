@@ -10,7 +10,7 @@ original author's machine or help.
 | # | Bar | Status | How it was checked |
 |---|-----|--------|--------------------|
 | 1 | Backend builds and its tests pass from a clean checkout | Done | CI "Lint and test": ruff + full pytest suite |
-| 2 | Frontend builds from a clean checkout | Done | `web/src/lib` was never committed, so it was rewritten from how the pages use it and from the backend's `/talks` models. CI "Web app build" runs `npm ci`, `next build` (with lint) and `tsc` |
+| 2 | Frontend builds from a clean checkout | Done | `web/src/lib` was never committed, so it was rewritten from how the pages use it and from the backend's `/talks` models. CI "Web app build" runs `npm ci`, ESLint, `next build` and `tsc` |
 | 3 | Deploy from the repo, not a laptop | Partly | `deploy-gcp.yml` runs on pushes to `production` only; `scripts/deploy_gcp.sh` does the same by hand |
 | 3a | Talks survive a redeploy | Ready, needs a bucket | The container disk is wiped on every deploy. `core/db_backup.py` restores the database from a copy on start and keeps copying it while running; `deploy-gcp.yml` mounts a Cloud Storage bucket for it once the `DIADI_BACKUP_BUCKET` repository variable is set (`tests/test_db_backup.py`) |
 | 4 | No secret in the browser | Done | The MeetingBaas key is no longer baked into the frontend bundle; the server's own key is used even if an old frontend sends a header (`test_bot_uses_the_servers_key_whatever_the_browser_sends`) |

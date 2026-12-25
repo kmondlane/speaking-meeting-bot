@@ -1,6 +1,5 @@
 'use client';
 
-import * as React from 'react';
 import { Share2, Download, ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';

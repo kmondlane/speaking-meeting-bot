@@ -103,6 +103,10 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      # The build stopped linting with Next.js 16, so lint here.
+      - name: Lint
+        run: npm run lint
+
       - name: Build
         run: npm run build
 

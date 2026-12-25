@@ -264,7 +264,7 @@ FastAPI Server (app/main.py:7014)
 
 ### Frontend (web/)
 
-Next.js 14 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui components.
+Next.js 16 app with App Router, TypeScript (strict), Tailwind CSS, and shadcn/ui components.
 
 ```
 web/src/
@@ -388,7 +388,7 @@ Each has its own Cartesia voice, unless whoever sets up the call chooses another
 - **Imports**: Grouped (future, stdlib, third-party, local), sorted lexicographically
 
 **TypeScript (Frontend):**
-- **Framework**: Next.js 14 with App Router
+- **Framework**: Next.js 16 with App Router
 - **Strict mode**: TypeScript strict with `noUncheckedIndexedAccess`
 - **Styling**: Tailwind CSS with `cn()` utility (clsx + tailwind-merge)
 - **Components**: shadcn/ui (Radix UI primitives)

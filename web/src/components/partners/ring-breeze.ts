@@ -387,7 +387,7 @@ class RingBreeze {
  * rests on: when it changes, the leaves are looked up again.
  */
 export function useRingBreeze(
-  root: React.RefObject<HTMLElement>,
+  root: React.RefObject<HTMLElement | null>,
   drawn: React.DependencyList,
 ): { stir: (at: Element) => void } {
   const breeze = React.useRef<RingBreeze | null>(null);
