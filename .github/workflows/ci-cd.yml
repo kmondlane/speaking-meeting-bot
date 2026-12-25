@@ -114,6 +114,7 @@ jobs:
         run: npm run type-check
 
       - name: Forwarded calls don't share a connection
+        timeout-minutes: 5
         run: node ../e2e/forwarding.mjs
 
   # Two people walk through Diadi in real browsers (desktop Chromium and a

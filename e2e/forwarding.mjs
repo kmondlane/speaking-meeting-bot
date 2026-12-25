@@ -21,10 +21,17 @@ import { fileURLToPath } from "node:url";
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..", "web");
 const CALLS = 10;
 
+// So that nothing here can hang a check.
+const limit = () => AbortSignal.timeout(10_000);
+
 const used = new WeakSet();
 let answered = 0;
+let shared = 0;
 const backend = createServer((request, response) => {
-  if (used.has(request.socket)) return request.socket.destroy();
+  if (used.has(request.socket)) {
+    shared += 1;
+    return request.socket.destroy();
+  }
   used.add(request.socket);
   answered += 1;
   request.resume();
@@ -42,17 +49,20 @@ const web = spawn(
   { cwd: WEB, stdio: "inherit" },
 );
 
+const hubIsUp = () =>
+  fetch("http://localhost:3000/hub", { signal: limit() }).then((r) => r.ok, () => false);
+
 const statuses = [];
 try {
   for (let i = 0; ; i++) {
     if (web.exitCode !== null) throw new Error("The web app didn't start.");
     if (i === 60) throw new Error("The web app isn't answering.");
-    if (await fetch("http://localhost:3000/hub").then((r) => r.ok, () => false)) break;
+    if (await hubIsUp()) break;
     await sleep(500);
   }
   for (let i = 0; i < CALLS; i++) {
     const method = i % 2 ? "POST" : "GET";
-    const response = await fetch("http://localhost:3000/api/health", { method });
+    const response = await fetch("http://localhost:3000/api/health", { method, signal: limit() });
     await response.text();
     statuses.push(`${method} ${response.status}`);
   }
@@ -63,7 +73,10 @@ try {
 }
 
 if (answered < CALLS || statuses.some((s) => !s.endsWith(" 200"))) {
-  console.error(`[FAIL] Forwarded calls shared a connection: ${statuses.join(", ")}`);
+  console.error(
+    `[FAIL] ${answered} of ${CALLS} calls reached the backend on a connection of their own, ` +
+      `${shared} shared one. The browser got: ${statuses.join(", ")}`,
+  );
   process.exit(1);
 }
 console.log(`[PASS] ${CALLS} forwarded calls, each on its own connection`);
