@@ -360,3 +360,61 @@ def test_notes_are_not_kept_without_a_key(client, monkeypatch):
     carol = _carol(client)
     monkeypatch.setattr(partner_notes, "available", lambda: False)
     assert client.post(f"/partners/{carol}/notes", json={"text": "x"}).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "day, said, words, yearly, expected",
+    [
+        # Said in December, about the January to come.
+        ("2026-01-02", "el 2 de enero", "Nuestro aniversario es el 2 de enero", True, "2027-01-02"),
+        ("2026-01-09", "9 de janeiro", "O recital é 9 de janeiro", False, "2027-01-09"),
+        ("2026-01-09", "Saturday 9th Jan", "The recital is Saturday 9th Jan!", False, "2027-01-09"),
+        # Right already, or not a slip of the year.
+        ("2027-01-09", "9 January", "The recital is 9 January", False, "2027-01-09"),
+        ("2026-12-28", "28 Dec", "The recital is 28 Dec", False, "2026-12-28"),
+        ("1990-01-09", "9 January", "Her birthday is 9 January", True, "1990-01-09"),
+        # Really past.
+        ("2026-01-09", "9 January", "The recital was 9 January", False, "2026-01-09"),
+        ("2026-01-09", "9 January 2026", "The recital: 9 January 2026", False, "2026-01-09"),
+        ("2026-01-09", "9/1/26", "The recital, 9/1/26", False, "2026-01-09"),
+        ("2026-11-20", "20 November", "The recital is 20 November", False, "2026-11-20"),
+        ("2026-07-20", "20 July", "Her birthday is 20 July", True, "2026-07-20"),
+        # Not what the message says, or no such day.
+        ("2026-01-10", "9 January", "The recital is 9 January", False, "2026-01-10"),
+        ("2026-01-09", "9 January", "See you there", False, "2026-01-09"),
+        ("not a day", "9 January", "The recital is 9 January", False, "not a day"),
+    ],
+)
+def test_a_day_early_next_year_is_not_dated_this_year(day, said, words, yearly, expected):
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00", "text": words}
+    ]
+    point = {"title": "It", "date": day, "said": said, "yearly": yearly, "cites": ["a"]}
+    assert keep_rules.right_years([point], window) == [{**point, "date": expected}]
+
+
+def test_a_leap_day_has_no_next_year():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2028-12-24T10:00:00+00:00",
+         "text": "The party is 29 February"}
+    ]
+    point = {"title": "Party", "date": "2028-02-29", "said": "29 February", "yearly": True, "cites": ["a"]}
+    assert keep_rules.right_years([point], window) == [point]
+
+
+def test_a_read_shows_a_january_date_in_the_right_year():
+    """The date is put right before it is judged, and has the id it would
+    have had if the model had given the right year."""
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
+         "text": "The recital is Saturday 9 Jan!"}
+    ]
+
+    def left(day):
+        point = {"title": "Maya's recital", "date": day, "said": "Saturday 9 Jan", "yearly": False,
+                 "cites": ["m1"], "health": False}
+        read = chat_analysis.parse(json.dumps({"dates": [point], "safety": False}), {"m1": "a"})
+        chat_analysis.check(read, window, "Ana")
+        return read["dates"]
+
+    assert left("2026-01-09") == left("2027-01-09") != []

@@ -18,7 +18,7 @@ import pytest
 
 from app.services import persona_detail_extraction
 from app.services.summary_service import SummaryService
-from core import chat_analysis, message_drafts, talk_coach
+from core import chat_analysis, keep_rules, message_drafts, talk_coach
 from tests.test_chat_analysis import _ana, _ready, model  # noqa: F401  (fixture)
 from tests.test_diadi_flow import client  # noqa: F401  (fixture)
 from tests.test_whatsapp_import import phone  # noqa: F401  (fixture)
@@ -636,3 +636,97 @@ def test_the_inherited_call_summary_uses_the_same_model(monkeypatch, tmp_path):
     routes._generate_summary_sync(str(transcript), "bot-1")
     written = (tmp_path / "call_summaries" / "bot-1.md").read_text()
     assert "They said hello." in written
+
+@pytest.mark.parametrize(
+    "written, read",
+    [
+        ("You both laughed (m23-m25).", "You both laughed."),
+        ("You planned it (m54\u2013m56, m66\u2013m67) and went.", "You planned it and went."),
+        ("Ana thanked you. (m12).", "Ana thanked you."),
+        ("Ana thanked you [m12, m13, and k2]!", "Ana thanked you!"),
+        ("Ana thanked you (see messages m12 to m14).", "Ana thanked you."),
+        ("You talk most days. [citation IDs omitted]", "You talk most days."),
+        ("The plan moved, as she said in m12-m15.", "The plan moved, as she said."),
+        ("Ana thanked you, m12.", "Ana thanked you."),
+        ("m12-m15 show a plan. m3 shows it kept.", "These messages show a plan. This message shows it kept."),
+        ("\u00c7a va ? (m3)", "\u00c7a va ?"),
+        # Not message numbers.
+        ("Ana's new laptop is an m1.", None),
+        ("Stuck on the M25 (M25) again.", None),
+        ("The flat is 80 m2, 3m from the park (17:00).", None),
+        ("Say [yes or no] about the m1, m2 and m3 sizes.", None),
+    ],
+)
+def test_message_numbers_are_not_read_out(written, read):
+    assert text_model.without_ids(written) == (read or written)
+
+
+def test_words_to_send_lose_only_numbers_in_brackets():
+    said = "The sizes are m1, m2, m3."
+    assert text_model.without_ids(said, to_send=True) == said
+    assert text_model.without_ids(said + " (m12)", to_send=True) == said
+
+
+def test_a_read_keeps_its_citations_and_loses_the_numbers_in_its_words():
+    ids = {f"m{n}": f"real-{n}" for n in range(1, 30)}
+    answer = {
+        "insight": {"text": "Ana thanked you (m23-m25).", "cites": ["m23", "m24"]},
+        "summary": {"text": "You talk most days. [citation IDs omitted]", "cites": ["m1"]},
+        "suggestions": [
+            {"kind": "ask_talk", "reason": "She asked (m4).", "draft": "Can we talk? (m4)",
+             "goal": "Settle the trip (m4)", "cites": ["m4"]}
+        ],
+        "dates": [
+            {"title": "Ana's recital (m5)", "date": "2027-01-09", "said": "9 Jan (m5)",
+             "yearly": False, "cites": ["m5"], "health": False}
+        ],
+        "safety": False,
+    }
+    read = chat_analysis.parse(json.dumps(answer), ids)
+    assert read["insight"] == {"text": "Ana thanked you.", "cites": ["real-23", "real-24"]}
+    assert read["summary"]["text"] == "You talk most days."
+    (sent,) = read["suggestions"]
+    assert (sent["reason"], sent["draft"], sent["goal"]) == (
+        "She asked.", "Can we talk?", "Settle the trip")
+    # The quoted words are someone's own, checked against the message.
+    assert (read["dates"][0]["title"], read["dates"][0]["said"]) == ("Ana's recital", "9 Jan (m5)")
+
+
+def test_a_warm_sentence_is_kept_without_its_message_number():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-18T10:00:00+00:00",
+         "text": "Thank you for the lift, you're the best"}
+    ]
+    warm = {"text": "Ana thanked you for the lift (m1).", "cites": ["m1"], "health": False}
+    read = chat_analysis.parse(json.dumps({"standing": {"warm": [warm]}, "safety": False}), {"m1": "a"})
+    keep_rules.standing(read, window)
+    assert read["standing"]["warm"] == [{"text": "Ana thanked you for the lift.", "cites": ["a"]}]
+
+
+@pytest.mark.asyncio
+async def test_drafts_and_ideas_are_read_without_message_numbers(monkeypatch):
+    messages = [
+        {"message_id": f"r{n}", "from_me": n % 2 == 0, "sent_at": f"2026-12-2{n}T10:00:00+00:00",
+         "text": text}
+        for n, text in enumerate(["Hello", "Did the piano arrive?", "Not yet"])
+    ]
+    answers = {
+        "safety": False,
+        "vague": False,
+        "drafts": [{"text": "The piano is here! (m2)", "why": "Answers her (m2)", "uses": ["m2"]}],
+        "ideas": [
+            {"kind": "reply", "title": "The piano (m2)", "opener": "The piano is still on its way (m2).",
+             "why": "Ana asked about the piano (m2-m3).", "uses": ["m2"]}
+        ],
+    }
+
+    async def ask(*_args, **_kwargs):
+        return answers
+
+    monkeypatch.setattr(message_drafts.talk_coach, "_ask", ask)
+    made = await message_drafts.draft(about="the piano came", other="Ana", messages=messages)
+    assert [(d["text"], d["why"]) for d in made["drafts"]] == [("The piano is here!", "Answers her")]
+    found = await message_drafts.ideas(partner_id="p-numbers", other="Ana", messages=messages)
+    (idea,) = found["ideas"]
+    assert (idea["title"], idea["opener"], idea["why"], idea["cites"]) == (
+        "The piano", "The piano is still on its way.", "Ana asked about the piano.", ["r1"])

@@ -16,7 +16,9 @@ Checked here on the read's answer (core/chat_analysis.py):
   give it, and they must be in a message it cites. A date less than two days
   after that message is left out: message times are kept in UTC, so "today"
   and "tomorrow" can be a day off for the reader, and they are over too soon
-  to be worth keeping. So is a weekday that doesn't match the date.
+  to be worth keeping. So is a weekday that doesn't match the date. "2
+  January" said in December is the January to come: a date given in the year
+  of the message, though nobody named a year, is moved on to it.
 - Nothing else the law treats as sensitive (sexuality, religion, politics,
   crime) nor immigration or money trouble, and nothing told in confidence.
 - What was said, not what someone is or feels: no labels, and a feeling only
@@ -47,6 +49,8 @@ from core import personal
 SOONEST_DAYS = 2
 # Further off than this is more likely misread than planned.
 FURTHEST_DAYS = 730
+# Nearer ahead than behind: "2 January", said in December.
+HALF_A_YEAR = 183
 
 _HEALTH = re.compile(
     r"\b("
@@ -284,6 +288,49 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
         return False
     named = {n for n, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", said)}
     return not named or day.weekday() in named
+
+
+# A year someone wrote, or a date with one: "2026", "9/1/26".
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b|\b\d{1,2}([/.-])\d{1,2}\1\d{2}\b")
+# Words of something over, in the languages the read covers (without accents).
+_OVER = re.compile(
+    r"\b(?:was|were|went|had|did|came|happened|ago|last|since|born|"
+    r"fue|fui|fuimos|era|estuvo|estuvimos|hizo|pasado|pasada|desde|nacio|"
+    r"foi|fomos|esteve|estivemos|passado|passada|nasceu|"
+    r"etait|etions|avait|avons|dernier|derniere|depuis|"
+    r"war|waren|hatte|hatten|letzten|letzte|letztes|seit|"
+    r"stato|stata|siamo|scorso|scorsa|was|hadden|vorige|afgelopen|sinds)\b"
+)
+
+
+def right_years(
+    points: list[dict[str, Any]], window: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The dates a read found, with the year put right where the model gave
+    the year of the message to a day at the start of the next. Only where the
+    message gives the day and no year, says nothing of something over, and the
+    day is nearer ahead of the message than behind it; any other date stays as
+    the model gave it."""
+    by_id = {m["message_id"]: m for m in window}
+    return [_right_year(p, [by_id[c] for c in p["cites"] if c in by_id]) for p in points]
+
+
+def _right_year(point: dict[str, Any], cited: list[dict[str, Any]]) -> dict[str, Any]:
+    day, said = _day(point["date"]), _plain(point["said"])
+    sources = [m for m in cited if said and said in _plain(m["text"])]
+    if day is None or not sources or not re.search(rf"(?<!\d)0?{day.day}(?!\d)", said):
+        return point
+    latest = max(sources, key=_sent)
+    sent, words = _sent(latest), _bare(_plain(latest["text"]))
+    if day >= sent or _YEAR.search(words) or _OVER.search(words):
+        return point
+    try:
+        ahead = day.replace(year=day.year + 1)
+    except ValueError:  # 29 February
+        return point
+    if not 0 <= (ahead - sent).days <= HALF_A_YEAR:
+        return point
+    return {**point, "date": ahead.isoformat()}
 
 
 def _apostrophes(text: str) -> str:

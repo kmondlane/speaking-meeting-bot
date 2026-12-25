@@ -427,6 +427,17 @@ def _text(value: Any, limit: int) -> Optional[str]:
     return cleaned[:limit] if cleaned else None
 
 
+# Words the reader may send as they are.
+_TO_SEND = frozenset({"draft", "try_saying"})
+
+
+def _sentence(value: Any, limit: int, to_send: bool = False) -> Optional[str]:
+    """The model's own words, without the message numbers it was given."""
+    if not isinstance(value, str):
+        return None
+    return _text(text_model.without_ids(" ".join(value.split()), to_send), limit)
+
+
 # Percentages and scores aren't allowed, whatever the model says.
 _SCORE_RE = re.compile(r"\d\s*%|\b\d+(?:\.\d+)?\s*(?:/|out of)\s*10\b", re.IGNORECASE)
 
@@ -444,7 +455,10 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
         return None
     point: dict[str, Any] = {"cites": real[:8]}
     for field, limit in fields.items():
-        value = _text(item.get(field), limit)
+        if field == "said":  # someone's own words, checked against the message
+            value = _text(item.get(field), limit)
+        else:
+            value = _sentence(item.get(field), limit, field in _TO_SEND)
         if value is None or _SCORE_RE.search(value):
             return None
         point[field] = value
@@ -689,7 +703,7 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         if point is None or item.get("kind") not in SUGGESTION_KINDS:
             continue
         kind = item["kind"]
-        goal = _text(item.get("goal"), 200) if kind in CALM_KINDS else None
+        goal = _sentence(item.get("goal"), 200) if kind in CALM_KINDS else None
         point["kind"] = kind
         point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
         until = moments._date(item.get("until"))
@@ -891,6 +905,15 @@ async def forget(partner_id: str) -> None:
     await db.commit()
 
 
+def check(result: dict[str, Any], window: list[dict[str, Any]], name: str) -> None:
+    """Hold a parsed read to the messages it was made from."""
+    _goal_rules(result, window, name)
+    _draft_rules(result, window, name)
+    result["dates"] = _with_ids(keep_rules.right_years(result["dates"], window))
+    keep_rules.apply(result, window, name)
+    keep_rules.standing(result, window)
+
+
 async def _run(partner_id: str, name: str, context: str) -> None:
     from core import rate_limit
 
@@ -905,10 +928,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         async with _reading_gate():
             answer = await _ask(user)
         result = parse(answer, ids)
-        _goal_rules(result, window, name)
-        _draft_rules(result, window, name)
-        keep_rules.apply(result, window, name)
-        keep_rules.standing(result, window)
+        check(result, window, name)
         before = (await _stored(partner_id) or {}).get("result")
         _stay_careful(result, before)
         _carry_over(result, before, window, messages)

@@ -135,7 +135,10 @@ async def _ask(system: str, user: str, max_tokens: int = 1200) -> dict[str, Any]
 
 def _clean(value: Any, limit: int) -> Optional[str]:
     """Text without scores, or None."""
-    text = chat_analysis._text(value, limit)
+    return _unscored(chat_analysis._text(value, limit))
+
+
+def _unscored(text: Optional[str]) -> Optional[str]:
     if text is None or chat_analysis._SCORE_RE.search(text):
         return None
     return text
@@ -151,6 +154,21 @@ def _plain(item: Any, fields: dict[str, int]) -> Optional[dict[str, Any]]:
             return None
         out[field] = value
     return out
+
+
+def _plain_numbered(
+    item: Any, fields: dict[str, int], to_send: str = ""
+) -> Optional[dict[str, Any]]:
+    """As _plain, for an answer to a prompt that numbers the messages: none of
+    those numbers stay in what is read. `to_send` is the field the reader may
+    send."""
+    if not isinstance(item, dict):
+        return None
+    out = {
+        field: _unscored(chat_analysis._sentence(item.get(field), limit, field == to_send))
+        for field, limit in fields.items()
+    }
+    return None if None in out.values() else out
 
 
 def _many(data: dict, key: str, make, cap: int) -> list[dict[str, Any]]:

@@ -341,6 +341,50 @@ def read_object(text: str) -> dict[str, Any]:
     raise ValueError("not a JSON object")
 
 
+# A message's number, alone, in a list or as a range: m12, "m12, k3", m12-m15.
+_ID = r"[mk]\d+"
+_MORE_IDS = r"(?:(?:\s*(?:[-,;&+/\u2010-\u2015]|\b(?:and|to|y|e|et|und|en)\b))+\s*[mk]?\d+\b)"
+_IN_BRACKETS = re.compile(
+    r"\s*[(\[]\s*(?:"
+    r"(?i:(?:(?:see|from|in|cf\.?)\s+)?(?:(?:messages?|ids?|cites?|citations?|sources?)\s*:?\s*)?)"
+    rf"{_ID}{_MORE_IDS}*"
+    # "[citation IDs omitted]"
+    r"|(?i:(?:citations?|cites|message ids?)(?:\s+ids?)?(?:\s+(?:omitted|removed|withheld))?)"
+    r")\s*[)\]]"
+)
+# "Thanks. (m12)." keeps one full stop.
+_AFTER_A_STOP = re.compile(rf"(?<=[.!?\u2026])({_IN_BRACKETS.pattern})\.")
+# Bare numbers that carry no part of the sentence: "in m12", ", m12", or a
+# list or range of them where the sentence ends or pauses.
+_LOOSE = re.compile(
+    rf"(?:\s+(?:in|see|from|per)(?:\s+messages?)?\s+{_ID}\b{_MORE_IDS}*"
+    rf"|\s*[,;:\u2013\u2014-]\s*{_ID}\b{_MORE_IDS}*(?=\s*(?:[.!?;:]|$))"
+    rf"|\s+{_ID}\b{_MORE_IDS}+(?=\s*(?:[.,;:!?]|$)))"
+)
+# "m12-m15 show ...", where the sentence needs a word in their place.
+_AS_A_WORD = re.compile(rf"(^|[.!?]\s+)({_ID}\b)({_MORE_IDS}*)(?=\s+[a-z])")
+
+
+def without_ids(text: str, to_send: bool = False) -> str:
+    """A sentence without the message numbers a model wrote into it, which mean
+    nothing to a reader: "You both laughed (m23-m25)." The messages it rests
+    on are in its list of ids, not here. Words the reader may send (`to_send`)
+    lose only what is in brackets: "the m1, m2 and m3" may be theirs."""
+
+    def gone(found: re.Match[str]) -> str:
+        after = text[found.end() : found.end() + 1]
+        return " " if after.isalnum() else ""
+
+    text = _AFTER_A_STOP.sub(r"\1", text)
+    text = _IN_BRACKETS.sub(gone, text)
+    if not to_send:
+        text = _LOOSE.sub(gone, text)
+        text = _AS_A_WORD.sub(
+            lambda m: m[1] + ("These messages" if m[3] else "This message"), text
+        )
+    return text.strip()
+
+
 def _quoted(found: re.Match[str]) -> str:
     word = found.group(0)
     return word if word.startswith('"') else f'"{word}"'
