@@ -145,11 +145,19 @@ def _public_talk(talk: Talk, role: Optional[str]) -> Talk:
         ).model_copy(update={"step_in": None})
         for p in talk.participants
     ]
+    # What both picked would give the other's answer away while it can still be
+    # changed: tick everything, read what matches, untick. Diadi says it at the
+    # start of the call instead.
     both = step_in.agreed(talk)
+    can_change = talk.status in (
+        TalkStatus.DRAFT,
+        TalkStatus.PENDING_CONSENT,
+        TalkStatus.READY,
+    )
     step_in_view = (
         StepInView(
             mine=step_in.mine(talk, role),
-            agreed=step_in.in_order(both),
+            agreed=[] if can_change else step_in.in_order(both),
             both_answered=step_in.both_answered(talk),
         )
         if both is not None

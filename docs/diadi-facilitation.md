@@ -20,7 +20,9 @@ without being asked?", and it uses only what both ticked (`core/step_in.py`).
 The person setting up the call answers on the setup screen; the invited person
 answers when accepting. Either can change their own answer on call prep or the
 invite page until the call starts (`PUT /talks/{id}/step-in`). Neither sees the
-other's answer, only what both picked (`Talk.step_in_view`).
+other's answer. What both picked isn't shown before the call either: ticking
+everything would then show the other person's answer. Diadi says it in the
+opening, when neither answer can change any more (`Talk.step_in_view`).
 
 | Choice | Ticked to start with | What it does when both tick it |
 |---|---|---|
@@ -35,7 +37,9 @@ Not choices: it always answers when someone says "Diadi", and a mention of
 violence, abuse or self-harm always stops the mediating (safety, below; never a
 helpline aloud). Someone who hasn't answered has agreed to nothing: until both
 answer it steps in for nothing but safety, and its opening says "I'll stay
-quiet unless you call on me" rather than claiming an agreement. The ticks a
+quiet unless you call on me" rather than claiming an agreement. It says the same
+when they both answered and ticked nothing in common. What both picked counts
+whatever "Talking time" and "Interrupt Authority" are set to. The ticks a
 page starts with count only once that person sends them. Calls set up with
 the question carry `Talk.asks_step_in`; older ones don't, and keep their
 setting. Nothing that wasn't
@@ -77,8 +81,21 @@ or in a pause meant for the other person. An ordinary line that has waited 15
 seconds (`STALE_SECS`) is out of date and dropped, and a newer one replaces it.
 The greeting and kept lines are never replaced or dropped; after 20 seconds
 with no real gap they take a short one (0.4 seconds). The safety line takes the
-first short one: in fast talk a real gap may not come. Diadi's own voice ending
-starts the gap too, so nothing lands on the answer to a question it just asked.
+first short one: in fast talk a real gap may not come. A call-out, and the words
+Diadi leaves with, take a short one after 4 seconds (`SOON_SECS`). Diadi's own
+voice ending starts the gap too, so nothing lands on the answer to a question it
+just asked.
+
+**What nobody heard doesn't count.** The bot tells the server whether each line
+was heard (`line_outcome`: the line's id, no words). A line that was dropped, or
+cut before half of it was said, wasn't. Then the next hostile remark gets the
+same step, not the one after, and a short prompt is given back; the five-minute
+line is tried again while more than four minutes are left.
+
+**The greeting waits for both people** to be in the meeting, by the meeting's own
+list, for up to 30 seconds (`WAIT_FOR_BOTH_SECS`): it says what they both agreed.
+Someone who comes later hears "For anyone who just joined: I'm Diadi, an AI." and
+the recording notice.
 
 **Talking over Diadi stops it**, whatever it is saying: the greeting, a
 call-out, a prompt, or an answer when called on (`FacilitationGate`). Someone
@@ -90,8 +107,10 @@ the recording notice is still said. The notice for someone who joins late
 stops nothing and waits its turn; if the greeting hasn't started yet, the
 greeting says it. A greeting that is cut is said again in full at the next gap
 (who it is, what was agreed, how to call on it, the notice), after the answer
-if someone called on Diadi; cut a second time, its recording notice is said on
-its own, to the end. While the call is paused neither is said: they wait.
+if someone called on Diadi; cut a second time, "I'm Diadi, an AI." and its
+recording notice are said on their own, to the end. A greeting cut in its first
+4 seconds was hardly heard, so that doesn't count as a time, up to three starts
+in all. While the call is paused neither is said: they wait.
 
 **The voice** speaks at Cartesia's normal speed, 1.0, on every Diadi call (it
 was 1.2). `DIADI_TTS_SPEED` changes it; `CARTESIA_TTS_SPEED` is for other bots.
@@ -145,7 +164,8 @@ all of them.
 - **It never cuts in mid-sentence.** A line is held on the bot until nobody
   has been speaking for 1.5 seconds and Diadi isn't speaking
   (`FacilitationGate.say(wait=True)`), and is dropped if no gap comes within
-  15 seconds. Safety lines are never dropped.
+  15 seconds. A call-out takes a gap of 0.4 seconds after 4. Safety lines are
+  never dropped, not even if someone presses Pause while one is waiting.
 - **Both people get the same steps.** The steps are counted for the call, not
   for a person, and the wording is the same whoever spoke.
 - **It does not react to** jokes and teasing both people are in on, quoted or
@@ -166,7 +186,7 @@ all of them.
 | Ground rules reminder (step 2) | Second hostile remark | Spoken, shown | Ground rules exist to be pointed back to [1]; the line states them, so it holds where none were read out. "Starting with 'I'" is Gottman's antidote to criticism: complain without blame, with a gentle start-up and "I" statements [5] |
 | Reframe (step 3) | Third | Spoken, shown | Reframing keeps the point and changes how it is put [2]. The form is Nonviolent Communication's feelings and needs [6]: "it sounds like you ..." then asking the person to say it in their own words |
 | Break (step 4) | Fourth | Spoken, shown with Pause | Gottman: once someone is flooded, talking on doesn't work; take a break and self-soothe, and the break should last at least twenty minutes [5]. So the line also says it is fine to stop for today. It asks them to say "Diadi, take a break", which stops the call's timer, and says it will wait up to twenty-five minutes |
-| Leaving the call (step 5) | Fifth | Spoken ("I'm not helping any more, so I'm leaving. The call is still yours."), shown, then Diadi leaves; the call is the two people's and goes on | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
+| Leaving the call (step 5) | Fifth | Spoken ("I'm not helping any more, so I'm leaving. The call is still yours."), shown, then Diadi leaves, once those words have been said; the call is the two people's and goes on | Model Standards of Conduct for Mediators, VI.C: when participant conduct jeopardises the process, take appropriate steps including postponing, withdrawing from or terminating it [3] |
 | Safety response | Violence, abuse, fear for safety or self-harm is mentioned | Spoken without any helpline; numbers on each person's own page | Model Standards VI.B: on learning of domestic abuse or violence, take appropriate steps including postponing, withdrawing from or terminating the mediation [3]. Resources: 988 Lifeline [8], National Domestic Violence Hotline [9] |
 | Tension, offer of a pause | Tension stays high for 30 seconds. Older calls only | Spoken, shown | Gottman's four horsemen as cues, and self-soothing as the antidote to flooding [4][5] |
 | Making room | One person has most of the talk time | Shown, then spoken | Impartiality and each person's free choice in the process [3] |
@@ -314,7 +334,9 @@ sound.
 
 ## Testing
 
-Unit tests, no model: `pytest tests/test_referee.py tests/test_pause_prompt.py`.
+Unit tests, no model: `pytest tests/test_referee.py tests/test_pause_prompt.py
+tests/test_step_in.py tests/test_call_timings.py`. The last one keeps every wait as
+it is, on a clock of its own.
 
 Scripted two-person calls with the real model. All eleven scenarios are about
 80 model calls, roughly 4 US cents on gpt-5.4-mini at $0.75 and $4.50 per
@@ -368,7 +390,7 @@ In a real call (staging, never production while testing):
    should say it was about the person, not the problem, and ask what the
    problem is. Talk over it: it stops.
 4. Do it again, a minute apart each time: ground rules, a reframe, a break,
-   then it leaves the call about 20 seconds after saying so.
+   then it says it is leaving, and goes a couple of seconds later.
 5. Start another call where either of you unticks "If it gets insulting". Step 3
    gets no call-out; a mention of being afraid for your safety still stops it.
 6. Say "Diadi, we're ready" after a break: it welcomes you back. The other

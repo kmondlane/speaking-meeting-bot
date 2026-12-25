@@ -61,11 +61,11 @@ export interface RecordingTerms {
 /** When Diadi may step in without being asked (core/step_in.py). */
 export type StepInChoice = "insults" | "time" | "silence" | "balance" | "drift" | "lead";
 
-/** When Diadi may step in, as you read it: your answer and what you both picked. */
+/** When Diadi may step in, as you read it: your answer, never the other person's. */
 export interface StepInView {
   /** Your answer; null until you give one. */
   mine: StepInChoice[] | null;
-  /** What you both picked; nothing until you have both answered. */
+  /** What you both picked; empty until the call has started. */
   agreed: StepInChoice[];
   both_answered: boolean;
 }

@@ -101,6 +101,14 @@ def test_quiet_unless_called_on_is_a_choice():
     assert step_in.agreed(people([], ["insults"])) == set()
 
 
+def test_nothing_in_common_is_never_called_an_agreement():
+    """One ticked insults, the other the time: neither asked it to be quiet, and
+    the opening doesn't give away that their answers differ."""
+    for answers in ((["insults"], ["time"]), ([], []), ([], ["insults"])):
+        said = step_in.agreement_sentence(step_in.agreed(people(*answers)), True)
+        assert said == "I'll stay quiet unless you call on me."
+
+
 # --- the opening ---
 
 
@@ -254,6 +262,14 @@ def test_five_minutes_left_is_one_spoken_line_by_default():
     unticked = engine({"insults"})
     unticked.talk_start = made.talk_start
     assert unticked.evaluate("balanced", None, None, 0.0, True, "x") is None
+
+
+def test_what_both_picked_counts_whatever_the_setup_switches_say():
+    """The opening says it may step in for this, so it does."""
+    made = engine({"balance"}, dialogue_equity=False)
+    found = made.evaluate("severe_imbalance", SEVERE)
+    assert found.modality == InterventionModality.VOICE
+    assert engine(dialogue_equity=True).evaluate("severe_imbalance", SEVERE) is None
 
 
 def test_an_insult_is_called_out_only_if_both_picked_that():
@@ -417,12 +433,13 @@ async def test_each_answers_for_themselves_and_sees_only_what_both_picked(app):
         theirs = (await ben.get(f"/talks/invite/{talk['invite_token']}")).json()
         assert theirs["step_in_view"] == {
             "mine": ["silence", "lead"],
-            "agreed": ["silence"],
+            # Not yet: tick everything and it would be the other's answer.
+            "agreed": [],
             "both_answered": True,
         }
         assert all(p["step_in"] is None for p in theirs["participants"])
         shown = (await ana.get(f"/talks/{talk['id']}")).json()
-        assert shown["step_in_view"]["agreed"] == ["silence"]
+        assert shown["step_in_view"]["agreed"] == []
 
 
 @pytest.mark.asyncio
@@ -450,7 +467,7 @@ async def test_each_can_change_their_answer_until_the_call_starts(app, create_bo
         ana_now = await ana.put(
             f"/talks/{talk['id']}/step-in", json={"choices": ["insults", "lead"]}
         )
-        assert ana_now.json()["step_in_view"]["agreed"] == ["insults", "lead"]
+        assert ana_now.json()["step_in_view"]["agreed"] == []
         await ana.post(
             f"/talks/{talk['id']}/recording-agreement",
             json={"agreed": True, "agreed_to": CHOSEN},
@@ -459,6 +476,9 @@ async def test_each_can_change_their_answer_until_the_call_starts(app, create_bo
             f"/talks/{talk['id']}/start", json={"meeting_url": ZOOM}
         )
         assert started.status_code == 200, started.text
+        # Nothing can be changed any more, so what both picked is no secret.
+        now = (await ana.get(f"/talks/{talk['id']}")).json()
+        assert now["step_in_view"]["agreed"] == ["insults", "lead"]
         late = await ana.put(f"/talks/{talk['id']}/step-in", json={"choices": []})
         assert late.status_code == 400
     said = _said()
@@ -526,6 +546,9 @@ class _Gate:
         self.gate.YIELD_AFTER_SECS = 0.05
         self.gate.GAP_SECS = 0.05
         self.gate.SHORT_GAP_SECS = 0.05
+        self.gate.GREETING_HEARD_SECS = 0
+        self.gate.JOINED_AGO_SECS = 0
+        self.gate.everyone_is_here()
         self.gate.push_frame = AsyncMock()
         self.gate.broadcast_interruption = AsyncMock()
 
@@ -707,7 +730,10 @@ async def test_a_greeting_talked_over_is_said_again_in_full_then_its_notice_kept
     await caught.talk(0.2)
     assert caught.stops == 2
     await caught.frame(BotStoppedSpeakingFrame())
-    assert await _until(lambda: caught.spoken()[-1] == told)
+    # Whoever missed the greeting twice still hears that it's an AI.
+    assert await _until(
+        lambda: caught.spoken()[-1] == f"{referee.INTRODUCTION} {told}"
+    )
     # That one is said to the end.
     await caught.frame(BotStartedSpeakingFrame())
     await caught.talk(0.2)
@@ -934,7 +960,11 @@ async def test_the_server_marks_safety_and_the_late_notice_to_be_kept():
     made = engine(set())
     safety = made.on_conduct(referee.SAFETY, "a")
     talk = SimpleNamespace(
-        id="t-1", client_id="c-1", facilitator=SimpleNamespace(interrupt_authority=True)
+        id="t-1",
+        client_id="c-1",
+        # Off, but both picked when it may step in.
+        asks_step_in=True,
+        facilitator=SimpleNamespace(interrupt_authority=False),
     )
     with patch(
         "app.services.talk_service.talk_service._notify_pipecat", new=AsyncMock()
@@ -945,6 +975,11 @@ async def test_the_server_marks_safety_and_the_late_notice_to_be_kept():
         call_out = engine().on_conduct(referee.INSULT, "a")
         await speak_intervention(talk, call_out)
         assert not {"keep", "urgent"} & set(sent.await_args.args[1])
+        assert sent.await_args.args[1]["soon"] is True
+        made = engine({"balance"})
+        await speak_intervention(talk, made.evaluate("severe_imbalance", SEVERE))
+        assert sent.await_count == 3
+        assert not {"soon", "closing"} & set(sent.await_args.args[1])
 
 
 @pytest.mark.asyncio

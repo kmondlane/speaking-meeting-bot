@@ -4,6 +4,7 @@ Nothing here joins a call: MeetingBaas and the bot's socket are stand-ins.
 """
 # ruff: noqa: F811  (pytest fixtures imported from other tests)
 
+import asyncio
 import json
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -118,7 +119,7 @@ async def ask(command, speaker="Ana Silva"):
         ("conduct", {"step": referee.GROUND_RULES}, "ground_rules"),
         ("conduct", {"step": referee.REFRAME}, "reframe"),
         ("conduct", {"step": referee.BREAK}, "break_step"),
-        ("conduct", {"step": referee.END}, "ending"),
+        ("conduct", {"step": referee.END}, "leaving"),
         ("safety", {}, "safety"),
     ],
 )
@@ -323,7 +324,8 @@ async def test_ready_after_the_break_step_nobody_took(call):
 @pytest.mark.asyncio
 async def test_ending_asks_first(call, monkeypatch):
     ended = AsyncMock()
-    monkeypatch.setattr(talk_store, "end_talk_after_closing", ended)
+    monkeypatch.setattr(talk_service, "end_talk", ended)
+    monkeypatch.setattr(talk_store, "END_AFTER_CLOSING_SECS", 0)
     await ask(vc.END_YES)
     await ask(vc.END)
     assert call.shown()["kind"] == "end_ask"
@@ -335,10 +337,26 @@ async def test_ending_asks_first(call, monkeypatch):
 
     await ask(vc.END)
     await ask(vc.END_YES, "Ben Cole")
-    ended.assert_called_once_with(TALK, stage.END_AFTER_YES_SECS)
     assert call.shown()["kind"] == "ending"
+    # It goes when those words are over, said or talked over.
+    await asyncio.sleep(0.05)
+    ended.assert_not_called()
+    line_id, _said = talk_store.TALK_CLOSING[TALK]
+    await talk_store.record_line_outcome(TALK, line_id, False)
+    await asyncio.sleep(0.05)
+    ended.assert_called_once()
     # Nothing else can be asked for on the way out.
     assert call.offered() == []
+
+
+@pytest.mark.asyncio
+async def test_leaving_never_says_the_call_is_ending(call):
+    """The last step for hostile remarks: Diadi goes, the call is still theirs."""
+    await fire("conduct", step=referee.END)
+    assert call.shown()["body"] == "The call is still yours."
+    assert call.offered() == []
+    await talk_store.broadcast_talk_event(TALK, "session_state", {"status": "ending"})
+    assert call.shown()["kind"] == "leaving"
 
 
 @pytest.mark.asyncio

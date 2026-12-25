@@ -16,13 +16,17 @@ from typing import Dict, Optional, Set
 
 from loguru import logger
 
+from core.referee import INTRODUCTION
+
 # Said and posted in the chat with the greeting.
 RECORDING_NOTICE = (
     "This call is being recorded and transcribed. "
     "If you don't agree to that, please leave the call now."
 )
 # Said and posted when somebody joins later.
-JOINED_LATER_NOTICE = f"For anyone who just joined: {RECORDING_NOTICE}"
+# Whoever it is may have missed the greeting, so it says who is speaking too.
+_JOINED = f"For anyone who just joined: {INTRODUCTION}"
+JOINED_LATER_NOTICE = f"{_JOINED} {RECORDING_NOTICE}"
 
 # People arriving together hear it once.
 WAIT_FOR_OTHERS_SECONDS = 3.0
@@ -30,6 +34,9 @@ WAIT_FOR_OTHERS_SECONDS = 3.0
 # Talk id -> every name its meeting has shown so far.
 _seen: Dict[str, Set[str]] = {}
 _tasks: Dict[str, asyncio.Task] = {}
+_sending: Set[asyncio.Task] = set()
+# Talks whose bot has been told that both people are in the meeting.
+_told_everyone_here: Set[str] = set()
 
 
 def people_in_meeting(
@@ -77,12 +84,32 @@ def handle_meeting_people(text: str, client_id: str, bot_name: Optional[str]) ->
         for person in people
         if isinstance(person, dict)
     }
-    people_in_meeting(talk.id, client_id, names - {"", (bot_name or "").strip()})
+    names -= {"", (bot_name or "").strip()}
+    people_in_meeting(talk.id, client_id, names)
+    if len(names) >= 2 and talk.id not in _told_everyone_here:
+        _tell_everyone_here(talk.id, client_id)
+
+
+def _tell_everyone_here(talk_id: str, client_id: str) -> None:
+    """The greeting waits for both people (scripts/diadi_pipeline.py). The list
+    comes again and again, so a bot that isn't connected yet is told later."""
+    from app.services.talk_service import talk_service
+    from core.connection import registry
+
+    if not registry.get_pipecat(client_id):
+        return
+    _told_everyone_here.add(talk_id)
+    task = asyncio.create_task(
+        talk_service._notify_pipecat(client_id, {"action": "everyone_here"})
+    )
+    _sending.add(task)
+    task.add_done_callback(_sending.discard)
 
 
 def forget(talk_id: str) -> None:
     """The call is over."""
     _seen.pop(talk_id, None)
+    _told_everyone_here.discard(talk_id)
     task = _tasks.pop(talk_id, None)
     if task:
         task.cancel()
@@ -101,7 +128,7 @@ async def _tell(talk_id: str, client_id: Optional[str]) -> None:
     if not talk:
         return
     text = (
-        f"For anyone who just joined: {recording_choice.notice(talk.recording)}"
+        f"{_JOINED} {recording_choice.notice(talk.recording)}"
         if talk.recording
         else JOINED_LATER_NOTICE
     )

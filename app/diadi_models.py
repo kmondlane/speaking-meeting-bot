@@ -224,14 +224,15 @@ StepInChoice = Literal["insults", "time", "silence", "balance", "drift", "lead"]
 
 class StepInView(BaseModel):
     """When Diadi may step in, as one of the two people reads it. Each sees
-    their own answer and what both agreed, never the other's answer."""
+    their own answer, never the other's; and, once the call has started and
+    neither can change theirs, what both picked."""
 
     mine: Optional[List[StepInChoice]] = Field(
         None, description="What you picked; none until you answer"
     )
     agreed: List[StepInChoice] = Field(
         default_factory=list,
-        description="What both picked; nothing until both have answered",
+        description="What both picked; empty until the call has started",
     )
     both_answered: bool = Field(
         False, description="Whether both of you have answered for yourselves"

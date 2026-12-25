@@ -301,6 +301,32 @@ async def test_someone_who_joins_later_is_told_once(meeting):
 
 
 @pytest.mark.asyncio
+async def test_the_bot_is_told_once_when_both_people_are_there(meeting, monkeypatch):
+    connected = MagicMock(return_value=None)
+    monkeypatch.setattr("core.connection.registry.get_pipecat", connected)
+    here = ("c", {"action": "everyone_here"})
+
+    def told():
+        return [c.args for c in meeting.said.await_args_list if c.args == here]
+
+    await meeting.there("Ann", "Diadi Bot")
+    await meeting.there("Ann", "Bob", "Diadi Bot")
+    await asyncio.sleep(0)
+    assert told() == []  # its process isn't connected yet
+    connected.return_value = object()
+    for _ in range(3):
+        await meeting.there("Ann", "Bob", "Diadi Bot")
+        await asyncio.sleep(0)
+    assert told() == [here]
+
+
+def test_the_late_notice_says_who_is_speaking():
+    assert notice.JOINED_LATER_NOTICE.startswith(
+        "For anyone who just joined: I'm Diadi, an AI."
+    )
+
+
+@pytest.mark.asyncio
 async def test_people_who_join_together_hear_it_once(meeting):
     await meeting.there("Ann")
     for names in (("Ann", "Bob"), ("Ann", "Bob", "Zed")):

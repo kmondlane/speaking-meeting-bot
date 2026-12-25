@@ -40,6 +40,9 @@ BREAK = "break"
 END = "end"
 STEPS = (CALL_OUT, GROUND_RULES, REFRAME, BREAK, END)
 
+# Who is speaking, for someone who may not have heard the greeting.
+INTRODUCTION = "I'm Diadi, an AI."
+
 # The ground rules, as the facilitator says them.
 GROUND_RULES_SPOKEN = "one at a time, and no put-downs"
 

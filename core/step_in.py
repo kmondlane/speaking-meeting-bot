@@ -35,6 +35,8 @@ DEFAULTS = (INSULTS, TIME)
 MOST_PROMPTS = 2
 PROMPTS_PER = timedelta(minutes=30)
 
+# Said in the opening when there is nothing both ticked.
+STAYS_QUIET = "I'll stay quiet unless you call on me."
 # Said in the opening, for each thing both people ticked.
 _SAID = {
     INSULTS: "if it gets insulting",
@@ -109,15 +111,16 @@ def in_order(choices: Iterable[str]) -> List[str]:
 def agreement_sentence(both: Set[str], answered: bool = True) -> str:
     """What the opening says they agreed: one sentence, or two when it stays
     out of the way otherwise. Nothing when they only let it open the call: the
-    question it then asks says so. When one of them never answered, it claims
-    no agreement and stays quiet."""
+    question it then asks says so. With no answer from one of them, or nothing
+    they both ticked, it claims no agreement: one of them may have ticked
+    something, and it doesn't say so."""
     if not answered:
-        return "I'll stay quiet unless you call on me."
+        return STAYS_QUIET
     said = [_SAID[choice] for choice in in_order(both) if choice in _SAID]
     if not said:
         if LEAD in both:
             return ""
-        return "You've both asked me to stay quiet unless you call on me."
+        return STAYS_QUIET
     if len(said) == 1:
         joined = said[0]
     else:

@@ -21,6 +21,7 @@ import hmac
 import os
 import re
 import secrets
+import uuid
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Set, Tuple
 from urllib.parse import urlsplit
@@ -63,7 +64,7 @@ class Card:
             return (*self.commands, vc.QUIET)
         if self.kind in ("break", "quiet", "one_ready"):
             return (*self.commands, vc.END)
-        if self.kind == "ending":
+        if self.kind in ("ending", "leaving"):
             return ()
         return (*self.commands, *vc.ALWAYS)
 
@@ -125,6 +126,9 @@ CARDS: Dict[str, Card] = {
              tone=WARM, icon="pause", rank=_HIGH, secs=None),
         Card("ending", "Ending the call", "Take care, both of you.",
              tone=WARM, icon="leave", rank=_TOP, secs=None),
+        # The last step for hostile remarks: Diadi goes, the call is theirs.
+        Card("leaving", "Diadi is leaving", "The call is still yours.",
+             tone=WARM, icon="leave", rank=_TOP, secs=None),
         # Both people see it: no helpline, only the emergency number.
         Card("safety", "Safety first",
              "In immediate danger? Call your local emergency number. It's okay to end this call.",
@@ -162,7 +166,7 @@ _STEP_CARDS = {
     referee.GROUND_RULES: "ground_rules",
     referee.REFRAME: "reframe",
     referee.BREAK: "break_step",
-    referee.END: "ending",
+    referee.END: "leaving",
 }
 
 
@@ -432,7 +436,9 @@ async def on_talk_event(talk_id: str, event_type: str, data: Dict[str, Any]) -> 
 
     status = data.get("status")
     if status in ("ending", "ended"):
-        await _show(talk_id, CARDS["ending"], answer=True)
+        shown = _TILES.get(talk_id)
+        if not (shown and shown.card and shown.card.kind == "leaving"):
+            await _show(talk_id, CARDS["ending"], answer=True)
         if status == "ended":
             forget(talk_id)
             await _close_pages(talk_id)
@@ -464,9 +470,6 @@ async def acknowledge(talk_id: str, intervention_id: str) -> None:
 
 # -- What people say to it ----------------------------------------------------
 
-# How long the closing words get before the bot leaves.
-END_AFTER_YES_SECS = 7.0
-
 _ANSWERS = {
     vc.GOT_IT: ("done_got_it", "Thank you."),
     vc.SKIP: ("done_skip", "Okay, I'll leave that one."),
@@ -497,13 +500,19 @@ def _who(talk: Any, speaker: Optional[str]) -> Tuple[Optional[Any], bool]:
     return next((p for p in talk.participants if p.id == person), None), False
 
 
-async def _say(talk: Any, text: str) -> None:
+async def _say(talk: Any, text: str, line_id: str = "") -> None:
     from app.services.talk_service import talk_service
 
     await talk_service._notify_pipecat(
         talk.client_id,
         # It answers a request, so it is said during a pause too.
-        {"action": "speak", "text": text, "wait": True, "while_paused": True},
+        {
+            "action": "speak",
+            "text": text,
+            "wait": True,
+            "while_paused": True,
+            **({"line_id": line_id, "soon": True} if line_id else {}),
+        },
     )
 
 
@@ -552,11 +561,12 @@ async def handle_command(talk_id: str, command: str, speaker: Optional[str] = No
         )
     elif command == vc.END_YES:
         await _show(talk_id, CARDS["ending"], answer=True)
-        await _say(talk, "Okay, I'm ending the call now. Take care, both of you.")
-        if talk_id not in talk_store.TALK_END_TASKS:
-            talk_store.TALK_END_TASKS[talk_id] = asyncio.create_task(
-                talk_store.end_talk_after_closing(talk_id, END_AFTER_YES_SECS)
-            )
+        # They asked for it, so it ends once that is said or talked over.
+        line_id = f"end-{uuid.uuid4()}"
+        talk_store.wait_for_closing_words(talk_id, line_id, unless_unheard=False)
+        await _say(
+            talk, "Okay, I'm ending the call now. Take care, both of you.", line_id
+        )
     else:
         safety = tile.card is not None and tile.card.kind == "safety"
         name, line = _ANSWERS[command]

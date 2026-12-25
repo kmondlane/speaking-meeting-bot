@@ -328,7 +328,7 @@ export default function InvitePage() {
               terms={talk.recording_terms}
             />
           )}
-          {/* Before the call: what you both picked, and your own answer to change. */}
+          {/* Before the call: your own answer, to change. */}
           {talk.step_in_view && (talk.status === "pending_consent" || talk.status === "ready") && (
             <StepInCard
               talkId={talk.id}

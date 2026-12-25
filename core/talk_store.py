@@ -72,8 +72,14 @@ TALK_LAST_SPEECH_AT: Dict[str, datetime] = {}
 # Whether the facilitator's own voice is playing in the meeting right now.
 TALK_BOT_SPEAKING: Dict[str, bool] = {}
 TALK_BOT_LAST_SPOKE_AT: Dict[str, datetime] = {}
-# Seconds between the facilitator's closing words and the talk ending.
-END_AFTER_CLOSING_SECS = 20.0
+# Seconds between the facilitator's closing words being over and the talk
+# ending, for the last of the sound to be heard.
+END_AFTER_CLOSING_SECS = 2.0
+# The longest it waits to hear that they were said.
+CLOSING_WORDS_WAIT_SECS = 60.0
+# The closing words the bot hasn't reported on yet: their id, and whether they
+# were heard once it has.
+TALK_CLOSING: Dict[str, Tuple[str, "asyncio.Future[bool]"]] = {}
 TALK_IS_SPEAKING: Dict[str, bool] = {}
 # Latest tension level the bot sent for each talk, and when (see core/tension.py).
 TALK_TENSION: Dict[str, Tuple[float, datetime]] = {}
@@ -381,9 +387,10 @@ async def _run_talk_timer(talk_id: str, duration_minutes: int) -> None:
                     session_goal=talk_goal,
                 )
                 if intervention:
-                    await broadcast_talk_event(
-                        talk_id, "intervention", intervention.to_dict()
-                    )
+                    if not intervention.metadata.get("again"):
+                        await broadcast_talk_event(
+                            talk_id, "intervention", intervention.to_dict()
+                        )
                     if talk:
                         await speak_intervention(talk, intervention)
                     if tracker and intervention.type == InterventionType.BALANCE:
@@ -424,8 +431,9 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
     if intervention.modality != InterventionModality.VOICE:
         return
     # Refereeing and the opening round don't hang on "interrupt authority":
-    # they wait for the speaker to finish, so nobody is cut off.
-    always = intervention.type in (
+    # they wait for the speaker to finish, so nobody is cut off. Nor does
+    # anything on a call where both people picked when it may step in.
+    always = step_in.chosen(talk) or intervention.type in (
         InterventionType.CONDUCT,
         InterventionType.SAFETY,
         InterventionType.OPENING,
@@ -442,11 +450,18 @@ async def speak_intervention(talk: Talk, intervention: Intervention) -> None:
         "text": intervention.metadata.get("spoken") or intervention.message,
         # Hold the line until nobody is mid-sentence.
         "wait": True,
+        # The bot reports whether it was heard (record_line_outcome).
+        "line_id": intervention.id,
     }
     if intervention.type == InterventionType.SAFETY:
         # Heard to the end, even if someone talks over it, and as soon as
-        # nobody is mid-sentence.
-        message["keep"] = message["urgent"] = True
+        # nobody is mid-sentence. Pressing Pause meanwhile doesn't stop it.
+        message["keep"] = message["urgent"] = message["while_paused"] = True
+    elif intervention.metadata.get("end_call"):
+        message["closing"] = True
+    elif intervention.type == InterventionType.CONDUCT:
+        # Fast talk is when it is needed, and a real gap may not come.
+        message["soon"] = True
     if intervention.metadata.get("step") == referee.BREAK:
         # The bot waits longer through a silence it asked for.
         message["break"] = True
@@ -551,28 +566,61 @@ async def record_conduct(talk_id: str, kind: str, speaker: Optional[str] = None)
         f"({kind}, step {intervention.metadata.get('step', '-')})"
     )
     await broadcast_talk_event(talk_id, "intervention", intervention.to_dict())
+    if intervention.metadata.get("end_call"):
+        wait_for_closing_words(talk_id, intervention.id, unless_unheard=True)
     await speak_intervention(talk, intervention)
-    if intervention.metadata.get("end_call") and talk_id not in TALK_END_TASKS:
-        TALK_END_TASKS[talk_id] = asyncio.create_task(end_talk_after_closing(talk_id))
 
 
-async def end_talk_after_closing(
-    talk_id: str, after_secs: Optional[float] = None
-) -> None:
+def wait_for_closing_words(talk_id: str, line_id: str, unless_unheard: bool) -> None:
+    """End the talk once the bot has said its last words (``line_id``). Call it
+    before they are sent. With ``unless_unheard`` the talk goes on if it never
+    got to say them: nobody has been told that it is leaving."""
+    if talk_id in TALK_END_TASKS:
+        return
+    TALK_CLOSING[talk_id] = (line_id, asyncio.get_running_loop().create_future())
+    TALK_END_TASKS[talk_id] = asyncio.create_task(
+        end_talk_after_closing(talk_id, unless_unheard)
+    )
+
+
+async def record_line_outcome(talk_id: str, line_id: str, heard: bool) -> None:
+    """Whether a line the server gave the bot was heard, as the bot reports it."""
+    engine = TALK_INTERVENTION_ENGINES.get(talk_id)
+    if engine and not heard:
+        logger.info(f"Talk {talk_id}: a line wasn't heard, so it doesn't count")
+        engine.line_unheard(line_id)
+    waited_for, said = TALK_CLOSING.get(talk_id, ("", None))
+    if said is not None and waited_for == line_id and not said.done():
+        said.set_result(heard)
+
+
+async def end_talk_after_closing(talk_id: str, unless_unheard: bool = True) -> None:
     """End a talk the facilitator has just closed, once it has said so."""
     import os
 
     from app.services.talk_service import talk_service
+    from core import stage
 
     try:
-        await asyncio.sleep(
-            END_AFTER_CLOSING_SECS if after_secs is None else after_secs
-        )
+        line_id, said = TALK_CLOSING[talk_id]
+        try:
+            heard = await asyncio.wait_for(said, CLOSING_WORDS_WAIT_SECS)
+        except asyncio.TimeoutError:
+            heard = True  # no word from the bot: don't stay for ever
+        if unless_unheard and not heard:
+            logger.info(f"Talk {talk_id}: goes on, its closing words weren't heard")
+            await stage.acknowledge(talk_id, line_id)
+            await broadcast_talk_event(
+                talk_id, "intervention_closed", {"interventionId": line_id}
+            )
+            return
+        await asyncio.sleep(END_AFTER_CLOSING_SECS)
         await talk_service.end_talk(talk_id, os.getenv("MEETING_BAAS_API_KEY", ""))
         logger.info(f"Talk {talk_id} ended: the facilitator closed it")
     except Exception as e:
         logger.error(f"Talk {talk_id}: failed to end after closing: {e}")
     finally:
+        TALK_CLOSING.pop(talk_id, None)
         TALK_END_TASKS.pop(talk_id, None)
 
 

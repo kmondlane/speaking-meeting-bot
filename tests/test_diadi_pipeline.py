@@ -114,6 +114,7 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
             modality=modality, message="Bob, your turn.",
             type=kind or InterventionType.BALANCE,
             metadata=metadata or {},
+            id="line-1",
         )
         with patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify:
             await speak_intervention(talk, intervention)
@@ -124,7 +125,13 @@ class SpeakInterventionTest(unittest.IsolatedAsyncioTestCase):
 
         notify = await self._spoken(InterventionModality.VOICE)
         notify.assert_awaited_once_with(
-            "client-1", {"action": "speak", "text": "Bob, your turn.", "wait": True}
+            "client-1",
+            {
+                "action": "speak",
+                "text": "Bob, your turn.",
+                "wait": True,
+                "line_id": "line-1",
+            },
         )
 
     async def test_the_bot_is_told_when_the_line_asks_for_a_break(self):

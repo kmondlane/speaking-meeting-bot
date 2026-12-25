@@ -705,9 +705,80 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             for _ in range(4):
                 later(made, 60)
                 await talk_store.record_conduct("talk-1", "insult", "Ana L.")
-            self.assertIn("I'm leaving", notify.await_args.args[1]["text"])
+            leaving = notify.await_args.args[1]
+            self.assertIn("I'm leaving", leaving["text"])
+            self.assertTrue(leaving["closing"])
+            # It goes once the bot says those words were heard, not before.
+            await asyncio.sleep(0.1)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", "another-line", True)
+            await asyncio.sleep(0.1)
+            ended.assert_not_awaited()
+            await talk_store.record_line_outcome("talk-1", leaving["line_id"], True)
             await asyncio.sleep(0.1)
             ended.assert_awaited_once()
+
+    async def test_unheard_lines_dont_count_and_it_doesnt_leave_unannounced(self):
+        from app.services.talk_service import talk_service
+        from core import talk_store
+
+        made = engine()
+        talk = SimpleNamespace(
+            id="talk-1",
+            client_id="client-1",
+            participants=[
+                SimpleNamespace(id="a", name="Ana Lopez", role="creator"),
+                SimpleNamespace(id="b", name="Ben Okoro", role="invitee"),
+            ],
+            facilitator=SimpleNamespace(interrupt_authority=True),
+        )
+        ended = AsyncMock()
+        with (
+            patch.dict(talk_store.TALK_INTERVENTION_ENGINES, {"talk-1": made}),
+            patch.object(talk_store, "get_talk", return_value=talk),
+            patch.object(talk_store, "broadcast_talk_event", new=AsyncMock()) as shown,
+            patch.object(talk_service, "_notify_pipecat", new=AsyncMock()) as notify,
+            patch.object(talk_service, "end_talk", new=ended),
+            patch.object(talk_store, "END_AFTER_CLOSING_SECS", 0),
+        ):
+
+            async def insult():
+                await talk_store.record_conduct("talk-1", "insult", "Ana L.")
+                return notify.await_args.args[1]
+
+            first = await insult()
+            self.assertTrue(first["soon"])
+            await talk_store.record_line_outcome("talk-1", first["line_id"], False)
+            # At once, and the same step again.
+            again = await insult()
+            self.assertNotEqual(again["line_id"], first["line_id"])
+            self.assertEqual(again["text"], first["text"])
+            for _ in range(4):
+                later(made, 60)
+                leaving = await insult()
+            self.assertIn("I'm leaving", leaving["text"])
+            await talk_store.record_line_outcome("talk-1", leaving["line_id"], False)
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
+            self.assertNotIn("talk-1", talk_store.TALK_END_TASKS)
+            # The card that said it was leaving comes down.
+            self.assertEqual(
+                shown.await_args.args,
+                (
+                    "talk-1",
+                    "intervention_closed",
+                    {"interventionId": leaving["line_id"]},
+                ),
+            )
+            self.assertIn("I'm leaving", (await insult())["text"])
+            # A mention of violence is still answered on the way out.
+            await talk_store.record_conduct("talk-1", "safety", "Ana L.")
+            self.assertTrue(notify.await_args.args[1]["while_paused"])
+            await talk_store.record_line_outcome(
+                "talk-1", talk_store.TALK_CLOSING["talk-1"][0], False
+            )
+            await asyncio.sleep(0.05)
+            ended.assert_not_awaited()
 
     async def test_a_name_that_cannot_be_placed_gets_a_nameless_call_out(self):
         from app.services.talk_service import talk_service

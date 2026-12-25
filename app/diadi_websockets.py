@@ -25,6 +25,7 @@ from core.talk_store import (
     invitee_view,
     record_bot_speaking,
     record_conduct,
+    record_line_outcome,
     record_meeting_speakers,
     record_speaker_activity,
     record_speaker_durations,
@@ -165,6 +166,13 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
             move if move in pause_prompt.MOVES else "unknown",
             source if source in ("model", "rule", "fallback") else "unknown",
         )
+        return True
+
+    if event_type == "line_outcome":
+        # Whether a line the server asked for was heard: its id, no words.
+        line_id, heard = event_data.get("id"), event_data.get("heard")
+        if isinstance(line_id, str) and isinstance(heard, bool):
+            await record_line_outcome(talk_id, line_id, heard)
         return True
 
     if event_type == "bot_speaking":
