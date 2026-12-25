@@ -73,7 +73,7 @@ export function StepInFields({
       <p className="text-sm text-muted-foreground">
         It uses only what you both tick, and says at the start of the call what that is. Neither of
         you sees the other&apos;s answer. If anyone mentions violence, abuse or self-harm, it always
-        stops and says so.
+        stops facilitating and says so.
       </p>
     </div>
   );

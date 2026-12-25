@@ -824,7 +824,7 @@ async def make_talk(
         await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
         await open_setting(page, "Privacy and behaviour")
         # Privacy and live analysis switches: "Don't use our names" starts off, the
-        # three live analysis switches start on.
+        # two live analysis switches start on.
         anon = page.get_by_role("switch", name="Don't use our names")
         await expect(anon).to_have_attribute("aria-checked", "false")
         for name in ("Room tone", "Talking time"):

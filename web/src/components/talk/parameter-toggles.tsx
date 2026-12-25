@@ -31,7 +31,7 @@ const PARAMETER_OPTIONS: ParameterOption[] = [
   {
     id: "silenceDetection",
     label: "Silence Detection",
-    description: "A note on screen after 15 seconds of silence",
+    description: "A note on screen after 15 seconds of silence, if you both tick that above",
     defaultValue: true,
   },
 ];
