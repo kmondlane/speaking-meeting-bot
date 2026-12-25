@@ -21,7 +21,7 @@ To add a holiday, add it to OCCASIONS. The page and its banner come with it.
 
 from __future__ import annotations
 
-import re
+import asyncio
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
@@ -49,7 +49,7 @@ class Occasion:
     opens_before: int
     closes_after: int
     counts_before: int
-    pattern: re.Pattern[str]
+    greeting: greetings.Greeting
     # To choose from, for a message.
     greetings: tuple[str, ...]
     # The same once the day has passed by more than `late_after` days.
@@ -67,7 +67,7 @@ OCCASIONS = (
         opens_before=7,
         closes_after=3,
         counts_before=10,
-        pattern=greetings.CHRISTMAS,
+        greeting=greetings.CHRISTMAS,
         greetings=("Merry Christmas", "Happy Christmas", "Happy holidays"),
         late_greetings=("Hope you had a lovely Christmas", "Happy holidays"),
         late_after=1,
@@ -82,7 +82,7 @@ OCCASIONS = (
         closes_after=6,
         # "Merry Christmas and a happy New Year" counts for both.
         counts_before=12,
-        pattern=greetings.NEW_YEAR,
+        greeting=greetings.NEW_YEAR,
         greetings=("Happy New Year",),
     ),
 )
@@ -169,16 +169,17 @@ async def _marks(occasion_id: str, partner_ids: list[str]) -> dict[str, tuple[st
 
 
 def greeted(
-    messages: list[dict[str, Any]], pattern: re.Pattern[str]
+    messages: list[dict[str, Any]], greeting: greetings.Greeting
 ) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
-    """Your latest greeting among these messages (oldest first), and their
-    first. "You too!" soon after theirs is yours."""
+    """Your latest greeting among these messages (oldest first), and theirs:
+    a "happy holidays" a week ago, answered, doesn't stand in for today's.
+    "You too!" soon after theirs is yours."""
     mine: Optional[dict[str, Any]] = None
     theirs: Optional[dict[str, Any]] = None
     for message in messages:
-        said = greetings.says(message["text"], pattern)
+        said = greetings.says(message["text"], greeting)
         if not message["from_me"]:
-            theirs = theirs or (message if said else None)
+            theirs = message if said else theirs
         elif said or (
             theirs
             and moments.when(message["sent_at"]) - moments.when(theirs["sent_at"])
@@ -214,6 +215,10 @@ async def people_for(found: Open, rows: dict[str, dict[str, Any]]) -> list[dict[
     # Diadi reads nothing in a chat while reading chats is switched off.
     if chat_analysis.analysis_enabled():
         messages = await chat_store.messages_since(ids, since.isoformat())
+    # A long holiday's worth of messages: not on the server's event loop.
+    wished = await asyncio.to_thread(
+        lambda: {pid: greeted(chat, found.occasion.greeting) for pid, chat in messages.items()}
+    )
     before = await chat_store.how_many_between(
         ids, (since - timedelta(days=CLOSE_DAYS)).isoformat(), since.isoformat()
     )
@@ -222,8 +227,7 @@ async def people_for(found: Open, rows: dict[str, dict[str, Any]]) -> list[dict[
 
     out = []
     for partner_id, row in rows.items():
-        chat = messages.get(partner_id, [])
-        mine, theirs = greeted(chat, found.occasion.pattern)
+        mine, theirs = wished.get(partner_id, (None, None))
         action, at = marked.get(partner_id, (None, None))
         by = None
         if action == "said":
@@ -247,7 +251,10 @@ async def people_for(found: Open, rows: dict[str, dict[str, Any]]) -> list[dict[
             may, at_risk = await _may_nudge(partner_id, (imported or {}).get("messages") or 0)
             if at_risk:
                 person["wished_you_at"] = None
-            written = any(m["from_me"] and m["sent_at"] >= theirs["sent_at"] for m in chat)
+            since_theirs = [
+                m for m in messages[partner_id] if m["sent_at"] >= theirs["sent_at"]
+            ]
+            written = any(m["from_me"] for m in since_theirs)
             if (
                 may
                 and not person["skipped"]
@@ -255,8 +262,11 @@ async def people_for(found: Open, rows: dict[str, dict[str, Any]]) -> list[dict[
                 and imported
                 and health.is_current(row, imported, now)
             ):
-                reactions = await chat_reactions.times_for(partner_id, [theirs["message_id"]])
-                person["waiting"] = not health.answered_by_reaction(theirs, reactions)
+                # A heart on the photo they sent after it answers it as well.
+                reactions = await chat_reactions.times_for(
+                    partner_id, [m["message_id"] for m in since_theirs]
+                )
+                person["waiting"] = not any(r["from_me"] for r in reactions)
         out.append(person)
     out.sort(key=lambda p: (-before.get(p["partner_id"], 0), p["name"].casefold()))
     return out

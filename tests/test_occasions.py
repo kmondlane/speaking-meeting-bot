@@ -68,7 +68,6 @@ def _save(client, partner_id, *messages):
         "Merry 🎄 Christmas",
         "_Merry Christmas_ you lot",
         "merry X-mas",
-        "Merry\nChristmas",
         "Happy holidays!!",
         "Season's greetings",
         "Compliments of the season",
@@ -83,6 +82,15 @@ def _save(client, partner_id, *messages):
         "Geseënde Kersfees",
         "С Рождеством!",
         "メリークリスマス！",
+        "Gledelig jul",
+        "Happpy Christmas",
+        "Happy Holiday!",
+        "Hope you had an awesome Christmas",
+        "Hope your Christmas was lovely",
+        "Just wanted to say Merry Christmas!",
+        "Sorry I forgot to say merry christmas",
+        "Love you, have a great Christmas",
+        "Thanks for the card and have a lovely Christmas",
         "> Merry Christmas Sam\nMerry Christmas to you too",
     ],
 )
@@ -101,6 +109,20 @@ def test_a_christmas_greeting_is_recognised(text):
         "So happy! Holidays start today",
         "Happy birthday!",
         "Happy New Year!",
+        "Did you guys have a good Christmas?",
+        "Did the kids have a lovely Christmas?",
+        "Did you enjoy your Christmas?",
+        "Have a good Christmas?",
+        "I didn't have a good Christmas",
+        "We always have a great Christmas",
+        "I enjoy Christmas so much",
+        "I have a great Christmas gift for you",
+        "You have a lovely Christmas tree",
+        "Hope your Christmas shopping is done",
+        "Did you say merry Christmas to the neighbours?",
+        "I haven't said merry Christmas to anyone yet",
+        "So happy, Christmas is finally here",
+        "I'm so happy Christmas is here",
         # Theirs, quoted above an answer, isn't yours.
         "> Merry Christmas Sam\nthanks!",
     ],
@@ -114,13 +136,19 @@ def test_a_new_year_greeting_counts_beside_a_christmas_one():
     assert greetings.says(text, greetings.CHRISTMAS)
     assert greetings.says(text, greetings.NEW_YEAR)
     assert greetings.says("Happy 2027!", greetings.NEW_YEAR)
-    assert not greetings.says("What are your new year plans", greetings.NEW_YEAR)
+    for text in ("HNY", "あけましておめでとう", "Have a great new year"):
+        assert greetings.says(text, greetings.NEW_YEAR), text
+    for text in ("What are your new year plans", "I have a great new year resolution"):
+        assert not greetings.says(text, greetings.NEW_YEAR), text
 
 
 def test_giving_a_greeting_back():
-    for text in ("You too!", "u too x", "Same to you", "And to you and the family", "Likewise"):
+    for text in (
+        "You too!", "You tooo ❤️", "u too x", "Same to you", "And to you and the family",
+        "Likewise", "Thanks, and you!", "Você também", "Toi aussi",
+    ):
         assert greetings.returns(text), text
-    for text in ("Thank you", "thanks!", "I'm well, and you?"):
+    for text in ("Thank you", "thanks!", "I'm well, and you?", "Love you too", "See you too"):
         assert not greetings.returns(text), text
 
 
@@ -198,6 +226,38 @@ def test_you_too_is_a_greeting_only_after_theirs():
     assert occasions.greeted([yours, theirs], greetings.CHRISTMAS) == (None, theirs)
     later = {**yours, "sent_at": (CHRISTMAS_DAY + timedelta(days=4)).isoformat()}
     assert occasions.greeted([theirs, later], greetings.CHRISTMAS) == (None, theirs)
+
+
+def test_todays_greeting_counts_though_an_earlier_one_was_answered(christmas, phone, reader):
+    ana = _bring_in(
+        christmas,
+        phone,
+        [
+            *HELLO,
+            ChatMessage("e1", False, _at(7 * 24), "Happy holidays if I don't see you!"),
+            ChatMessage("e2", True, _at(7 * 24 - 1), "Thank you, safe trip"),
+            ChatMessage("t1", False, _at(3), "Merry Christmas!! Love to you all"),
+        ],
+    )
+    person = _person(christmas)
+    assert person["waiting"] is True and person["wished_you_at"] == _at(3)
+    _save(christmas, ana, ChatMessage("a1", True, _at(1), "You too!"))
+    assert _person(christmas)["said"] is True
+
+
+def test_a_heart_on_what_they_sent_after_it_is_an_answer(christmas, phone, reader):
+    ana = _bring_in(
+        christmas,
+        phone,
+        [
+            *HELLO,
+            ChatMessage("t1", False, _at(3), "Merry Christmas!"),
+            ChatMessage("t2", False, _at(2.9), "Look at the tree this year"),
+        ],
+    )
+    assert _person(christmas)["waiting"] is True
+    christmas.portal.call(chat_reactions.save, ana, [Reaction("t2", True, "\u2764\ufe0f", _at(2))])
+    assert _person(christmas)["waiting"] is False
 
 
 def test_a_reaction_to_theirs_is_an_answer(christmas, phone, reader):

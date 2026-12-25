@@ -48,8 +48,21 @@ export function PersonRow({
   const composer = React.useId();
   const done = person.said || person.skipped;
   const open = writing && !done;
+  // The button pressed gives way to another: keep the keyboard on this row.
+  const row = React.useRef<HTMLLIElement>(null);
+  const acted = React.useRef(false);
+  React.useEffect(() => {
+    if (!acted.current) return;
+    acted.current = false;
+    row.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [done]);
+  const change = (as: OccasionMark) => {
+    acted.current = true;
+    onMark(as);
+  };
   return (
     <li
+      ref={row}
       data-testid={`holiday-${person.name}`}
       data-said={person.said}
       className={cn("rounded-[24px] bg-card p-4 shadow-card", done && "bg-card/60 shadow-none")}
@@ -73,7 +86,7 @@ export function PersonRow({
         {done ? (
           <button
             type="button"
-            onClick={() => onMark("not_said")}
+            onClick={() => change("not_said")}
             aria-label={person.said ? `Undo: you haven't wished ${first} well` : `Put ${first} back`}
             className={cn(TEXT_ACTION, "text-sm")}
           >
@@ -94,7 +107,7 @@ export function PersonRow({
             </button>
             <button
               type="button"
-              onClick={() => onMark("said")}
+              onClick={() => change("said")}
               aria-label={`Done: you wished ${first} well`}
               className={OUTLINE_ACTION}
             >
@@ -105,12 +118,14 @@ export function PersonRow({
         )}
       </div>
       {open && (
+        // Begun again when the day's greetings change, with nothing left of the old.
         <HolidayComposer
+          key={occasion.greetings[0]}
           id={composer}
           occasion={occasion}
           person={person}
-          onSaid={() => onMark("said")}
-          onSkip={() => onMark("skipped")}
+          onSaid={() => change("said")}
+          onSkip={() => change("skipped")}
         />
       )}
     </li>

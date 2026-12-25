@@ -43,6 +43,19 @@ function useKeptText(occasion: OccasionSummary, partnerId: string) {
 }
 
 /**
+ * A greeting with their name, or without one when the name saved isn't one to
+ * call them by ("Number ending 4821", "Dr. Patel").
+ */
+export function greetingTo(greeting: string, name: string): string {
+  const first = firstNameOf(name);
+  const callable =
+    /\p{L}/u.test(first) &&
+    !/^number ending\b/i.test(name.trim()) &&
+    !/^(dr|mr|mrs|ms|miss|mx|prof|professor|sir|rev|the)\.?$/i.test(first);
+  return callable ? `${greeting}, ${first}!` : `${greeting}!`;
+}
+
+/**
  * A message to one person, on the holiday's page: a greeting you choose, your
  * own words, and Diadi's help with them, the same as on Write. You send it
  * from your own WhatsApp.
@@ -76,9 +89,9 @@ export function HolidayComposer({
   };
   // Choosing another greeting changes the greeting, not your own words.
   const greet = (greeting: string) => {
-    const opening = `${greeting}, ${first}!`;
+    const opening = greetingTo(greeting, person.name);
     const chosen = occasion.greetings
-      .map((other) => `${other}, ${first}!`)
+      .map((other) => greetingTo(other, person.name))
       .find((other) => text.startsWith(other));
     const rest = chosen ? text.slice(chosen.length) : text.trim() && ` ${text.trimStart()}`;
     write(`${opening}${rest}`.slice(0, MAX_MESSAGE));
@@ -105,7 +118,7 @@ export function HolidayComposer({
           <button
             key={greeting}
             type="button"
-            aria-pressed={text.startsWith(`${greeting}, ${first}!`)}
+            aria-pressed={text.startsWith(greetingTo(greeting, person.name))}
             onClick={() => greet(greeting)}
             className={cn(OUTLINE_ACTION, "aria-pressed:border-primary aria-pressed:bg-primary/10")}
           >

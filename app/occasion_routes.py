@@ -1,6 +1,6 @@
 """A holiday's page: who you have wished well, and who wished you
-(core/occasions.py). Only you see any of it, nothing is sent, and no model is
-asked. Writing to someone from the page goes through app/write_routes.py.
+(core/occasions.py). Only you see any of it, nothing is sent, and no model
+judges a greeting. Writing to someone from the page goes through app/write_routes.py.
 
 - GET /occasions: the holidays whose pages are open now, for Home's banner.
 - GET /occasions/{id}: one of them, with everyone you added.

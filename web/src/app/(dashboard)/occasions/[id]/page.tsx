@@ -49,7 +49,7 @@ export default function OccasionPageView() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const key = ["occasions", id];
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, error, refetch, isFetchedAfterMount } = useQuery({
     queryKey: key,
     queryFn: () => getOccasion(id),
     refetchOnMount: "always",
@@ -76,13 +76,14 @@ export default function OccasionPageView() {
   const [circle, setCircle] = React.useState<string | null>(null);
   const [places, setPlaces] = React.useState<Record<string, Place>>({});
   React.useEffect(() => {
-    if (!data) return;
+    // An answer kept from an earlier visit is out of date: wait for a new one.
+    if (!data || !isFetchedAfterMount) return;
     setPlaces((old) => {
       const fresh = data.people.filter((person) => !(person.partner_id in old));
       if (fresh.length === 0) return old;
       return { ...old, ...Object.fromEntries(fresh.map((p) => [p.partner_id, placeFor(p)])) };
     });
-  }, [data]);
+  }, [data, isFetchedAfterMount]);
 
   const people = data?.people ?? [];
   const circles = CIRCLES.filter((name) => people.some((p) => circlesOf(p).includes(name)));
