@@ -46,8 +46,8 @@ setting. Nothing that wasn't
 picked is said or shown on the video, and rising tension isn't offered at all:
 the tension reading is a word list that scores friendly swearing above a real
 quarrel. The short prompts (time, silence, talking time, drift) come at most
-twice in 30 minutes (`step_in.MOST_PROMPTS`); call-outs and safety aren't
-counted.
+twice in 30 minutes (`step_in.MOST_PROMPTS`), except that the five-minute line is
+always said aloud; call-outs and safety aren't counted.
 
 This replaces, for calls set up from now on, both the kind of call presetting
 "Lead from the start" and Silence Detection deciding whether Diadi speaks into
