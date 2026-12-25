@@ -55,6 +55,22 @@ export function greetingTo(greeting: string, name: string): string {
   return callable ? `${greeting}, ${first}!` : `${greeting}!`;
 }
 
+// Said by opening the message, not by pressing for help with it.
+const OPENED = "\u0000";
+const firstAsks = new Map<string, Promise<MessageDrafts>>();
+
+/** The first message for someone, asked for once in this tab: opening theirs
+ * again, or pressing twice, waits for the same one. One that failed is asked again. */
+function askOnce(key: string, ask: () => Promise<MessageDrafts>): Promise<MessageDrafts> {
+  const before = firstAsks.get(key);
+  if (before) return before;
+  const forget = () => firstAsks.delete(key);
+  const made = ask();
+  firstAsks.set(key, made);
+  made.then((result) => result.status !== "ready" && forget(), forget);
+  return made;
+}
+
 interface Filled {
   text: string;
   draft: MessageDrafts["drafts"][number];
@@ -125,6 +141,11 @@ export function HolidayComposer({
   const greetingNow = openingOf(text, occasion.greetings) ?? plainest;
   const draft = useMutation({
     mutationFn: (words: string) => {
+      if (words === OPENED) {
+        return askOnce(`${occasion.id}:${plainest}:${person.partner_id}`, () =>
+          draftForOccasion(occasion.id, person.partner_id, { greeting: plainest }),
+        );
+      }
       const again = filled?.text === words;
       return draftForOccasion(occasion.id, person.partner_id, {
         greeting: greetingNow,
@@ -153,7 +174,7 @@ export function HolidayComposer({
     asked.current = true;
     if (!bare(latest.current)) return;
     if (!latest.current.trim()) write(greetingTo(plainest, person.name));
-    mutate("");
+    mutate(OPENED);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const greet = (greeting: string) => {
@@ -165,6 +186,10 @@ export function HolidayComposer({
   const result = draft.data;
   const quiet =
     result?.status === "ready" && !result.missing && !result.live && result.drafts.length === 0;
+
+  // Nothing to go on: only the question, as nobody asked for more than that.
+  const asksForMore =
+    result?.status === "ready" && !!result.missing && !result.live && result.drafts.length === 0;
 
   const empty = !text.trim();
   const outgoing = withQuote(text, replyTo);
@@ -233,7 +258,12 @@ export function HolidayComposer({
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {draft.isPending ? "Finding the words…" : "Help me word it"}
       </button>
-      {!quiet && (
+      {asksForMore && (
+        <p role="status" className="mt-3 text-sm font-semibold" data-testid="draft-missing">
+          {result.missing}
+        </p>
+      )}
+      {!quiet && !asksForMore && (
         <Drafts
           partner={{ id: person.partner_id, name: person.name }}
           draft={draft}
