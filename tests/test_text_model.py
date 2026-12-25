@@ -698,11 +698,11 @@ def test_words_that_look_like_message_numbers_stay(words):
     assert text_model.without_ids(words, CITED) == words
 
 
-@pytest.mark.parametrize("run", [".", "..", "-", ", ", " and ", "\u2026", " m1", "-1", "("])
+@pytest.mark.parametrize("run", [".", "..", "-", ", ", " and ", "\u2026", " m1", "-1", "(", "- m1 "])
 def test_a_long_run_of_anything_is_read_quickly(run):
     began = time.monotonic()
     for start in ("She said (m1", "She said in m1", "m1", "In m1"):
-        text_model.without_ids(start + run * 2000 + " ok", ["m1"])
+        chat_analysis._sentence(start + run * 5000 + " ok", 700, ["m1"])
     assert time.monotonic() - began < 2
 
 

@@ -432,7 +432,9 @@ def _sentence(value: Any, limit: int, cites: Collection[str] = ()) -> Optional[s
     `cites` are the ids they rest on; none for words the reader may send."""
     if not isinstance(value, str):
         return None
-    return _text(text_model.without_ids(" ".join(value.split()), cites), limit)
+    # Far more than is kept, so that a runaway answer isn't searched whole.
+    words = " ".join(value.split())[: 2 * limit + 200]
+    return _text(text_model.without_ids(words, cites), limit)
 
 
 # Words the reader may send, or someone's own: only numbers in brackets go.
