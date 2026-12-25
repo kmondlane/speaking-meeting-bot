@@ -23,6 +23,14 @@ def no_llm_key_check_over_the_network():
 
 
 @pytest.fixture(autouse=True)
+def no_text_model_over_the_network():
+    """No test asks a real model: one without a stand-in finds it down."""
+    down = mock.Mock(side_effect=RuntimeError("no model in this test"))
+    with mock.patch("utils.text_model._make_client", new=down):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def no_recording_deleted_over_the_network():
     """Deleting can't be undone, so no test may reach MeetingBaas with it."""
     with mock.patch("scripts.meetingbaas_api.requests.delete") as sent:

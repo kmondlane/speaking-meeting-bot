@@ -1,20 +1,22 @@
 """Summary generation service for Diadi facilitation talks.
 
 Without a transcript of the call, the summary states only what is known and no
-model is asked: it has nothing to say what was said or agreed. With one,
-OpenAI GPT-4 writes the summary (core/call_summary.py says when). An agreement
+model is asked: it has nothing to say what was said or agreed. With one, the
+text model writes the summary (core/call_summary.py says when). An agreement
 or action it lists has to come with words that are in the transcript.
+
+Both people agreed to the transcript going to OpenAI
+(core/recording_choice.py SUMMARY_SENTENCE). While the text model runs
+anywhere else, no transcript is sent and the summary stays at the facts.
 """
 
-import json
-import os
 import re
 from typing import Any, Dict, List, Optional
 
-import openai
 from loguru import logger
 
 from app.diadi_models import TalkSummary, TalkBalanceMetrics
+from utils import text_model
 
 
 # Fewer words than this and there is nothing to summarise.
@@ -86,20 +88,19 @@ def _items(value: Any) -> List[Dict[str, Any]]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
 
 
-# OpenAI API key from environment
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-
-
 class SummaryService:
     """Generates post-talk summaries."""
 
     def __init__(self):
-        """Initialize the summary service with OpenAI client."""
-        if not OPENAI_API_KEY:
-            logger.warning("OPENAI_API_KEY not set - summary generation will fail")
-            self.client = None
-        else:
-            self.client = openai.AsyncOpenAI(api_key=OPENAI_API_KEY)
+        # A stand-in for the model's client, for tests and the e2e walk-through.
+        self.client: Any = None
+
+    def ready(self) -> bool:
+        """Whether a transcript can be summarised: there is a model, and it is
+        the company's that both people agreed to."""
+        return text_model.is_openai() and (
+            self.client is not None or text_model.available()
+        )
 
     async def generate_summary(
         self,
@@ -138,16 +139,14 @@ class SummaryService:
         )
         if not transcript:
             return plain
-        if not self.client:
-            logger.error("OpenAI client not initialized - cannot generate summary")
+        if not self.ready():
+            logger.error(f"Talk {talk_id}: no model may read this transcript")
             return plain
 
         sent = _as_sent(transcript)
         try:
-            response = await self.client.chat.completions.create(
-                model="gpt-4o",
-                response_format={"type": "json_object"},
-                messages=[
+            answer = await text_model.ask(
+                [
                     {"role": "system", "content": SYSTEM_PROMPT},
                     {
                         "role": "user",
@@ -157,10 +156,14 @@ class SummaryService:
                 max_tokens=2000,
                 temperature=0.2,
                 timeout=60,
+                client=self.client,
             )
-            data = json.loads(response.choices[0].message.content or "")
-            if data.get("safety"):
+            data = text_model.read_object(answer)
+            if text_model.at_risk(data):
                 return None
+            if data.get("safety") is None:
+                # Silence isn't a no.
+                raise ValueError("no word on whether someone may be at risk")
             text = _text(data.get("summary"), 800)
             if not text:
                 return plain

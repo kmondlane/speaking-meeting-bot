@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from core import chat_analysis, chat_media, database, keep_rules, moments, personal, talk_coach
+from utils import text_model
 
 MAX_MESSAGE_CHARS = 1500
 MUTED = "*"
@@ -191,7 +192,7 @@ async def draft(
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
     data = await talk_coach._ask(DRAFT_SYSTEM, DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines))
-    if data.get("safety") is True:
+    if text_model.at_risk(data):
         return {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
 
     live = talk_coach._plain(data.get("live"), {"reason": 300, "goal": 200})
@@ -429,7 +430,7 @@ async def ideas(
         lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
 
     data = await talk_coach._ask(IDEAS_SYSTEM, IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines))
-    if data.get("safety") is True:
+    if text_model.at_risk(data):
         found = {"safety": True, "ideas": [], "quotes": {}}
         _remember(key, found)
         return found

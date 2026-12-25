@@ -1,0 +1,545 @@
+"""The one text model outside live calls (utils/text_model.py): which one is
+asked, what happens when it says no, and what is made of its answer. Made-up
+chats, a stand-in client and a server on this machine; never a real model."""
+
+# ruff: noqa: F811  (pytest fixtures imported from other tests)
+
+import json
+import re
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import httpx
+import openai
+import pytest
+
+from app.services import persona_detail_extraction
+from app.services.summary_service import SummaryService
+from core import chat_analysis, message_drafts, talk_coach
+from tests.test_chat_analysis import _ana, _ready, model  # noqa: F401  (fixture)
+from tests.test_diadi_flow import client  # noqa: F401  (fixture)
+from tests.test_whatsapp_import import phone  # noqa: F401  (fixture)
+from utils import text_model
+
+# Before tests/conftest.py takes it away from every test.
+REAL_CLIENT = text_model._make_client
+ASK = [{"role": "user", "content": "Hello"}]
+IDS = {"m1": "real-1", "m2": "real-2", "m12": "real-12"}
+
+
+@pytest.fixture(autouse=True)
+def plain_settings(monkeypatch):
+    for name in ("", "_URL", "_KEY", "_EFFORT"):
+        monkeypatch.delenv(f"DIADI_TEXT_MODEL{name}", raising=False)
+    monkeypatch.delenv("DIADI_ANALYSIS_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-test-key")
+    text_model._refused.clear()
+    yield
+    text_model._refused.clear()
+
+
+def _answer(content, finish="stop"):
+    message = SimpleNamespace(content=content)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason=finish)])
+
+
+def _no(status, message, param=None, code=None):
+    kind = {404: openai.NotFoundError, 422: openai.UnprocessableEntityError}.get(
+        status, openai.BadRequestError
+    )
+    request = httpx.Request("POST", "https://model.example/v1/chat/completions")
+    return kind(
+        message,
+        response=httpx.Response(status, request=request),
+        body={"message": message, "param": param, "code": code},
+    )
+
+
+class Picky:
+    """A model that refuses some settings, in the words given."""
+
+    def __init__(self, refuses=(), content='{"ok": true}'):
+        self.refuses, self.content, self.calls = dict(refuses), content, []
+        self.chat = SimpleNamespace(completions=self)
+
+    async def create(self, **kwargs):
+        self.calls.append(kwargs)
+        for name, error in self.refuses.items():
+            if name in kwargs:
+                raise error
+        return _answer(self.content)
+
+
+def _unsupported(name):
+    return _no(
+        400,
+        f"Unsupported parameter: '{name}' is not supported with this model.",
+        param=name,
+        code="unsupported_parameter",
+    )
+
+
+# --- which model ----------------------------------------------------------------
+
+
+def test_unset_it_is_what_it_was():
+    now = text_model.settings()
+    assert (now.model, now.url, now.openai) == ("gpt-4o", "https://api.openai.com/v1", True)
+    assert now.key == "openai-test-key"
+    assert text_model.available()
+
+
+def test_one_setting_names_it_and_the_older_name_still_works(monkeypatch):
+    monkeypatch.setenv("DIADI_ANALYSIS_MODEL", "older")
+    assert text_model.settings().model == "older"
+    monkeypatch.setenv("DIADI_TEXT_MODEL", " newer ")
+    assert text_model.settings().model == "newer"
+
+
+def test_another_address_never_gets_openais_key(monkeypatch):
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "open-model")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1/")
+    now = text_model.settings()
+    assert (now.url, now.openai, now.key) == ("https://model.example/v1", False, "")
+    assert text_model.available() and not text_model.is_openai()
+    monkeypatch.setenv("DIADI_TEXT_MODEL_KEY", "its-own-key")
+    assert text_model.settings().key == "its-own-key"
+
+
+@pytest.mark.parametrize(
+    "url, fine",
+    [
+        ("https://model.example/v1", True),
+        ("http://localhost:11434/v1", True),
+        ("http://127.0.0.1:11434/v1", True),
+        ("http://10.128.0.7:8000/v1", True),
+        ("http://ollama:11434/v1", True),
+        ("http://model.example/v1", False),
+        ("http://8.8.8.8/v1", False),
+        ("https://name:word@model.example/v1", False),
+        ("model.example/v1", False),
+        ("ftp://model.example/v1", False),
+        ("https://[broken/v1", False),
+    ],
+)
+def test_chats_only_go_to_an_address_that_keeps_them_private(monkeypatch, url, fine):
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "open-model")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", url)
+    assert text_model.available() is fine
+    assert "word@" not in (text_model.problem() or "")
+
+
+@pytest.mark.parametrize(
+    "url, theirs",
+    [
+        ("https://eu.api.openai.com/v1", True),
+        ("https://api.openai.com.example/v1", False),
+        ("https://notapi.openai.com/v1", False),
+    ],
+)
+def test_only_openais_own_addresses_are_openai(monkeypatch, url, theirs):
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "x")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", url)
+    assert text_model.is_openai() is theirs
+    assert (text_model.settings().key == "openai-test-key") is theirs
+
+
+def test_an_address_without_a_model_is_not_guessed_at(monkeypatch):
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1")
+    assert "DIADI_TEXT_MODEL" in text_model.problem()
+    assert not chat_analysis.model_available() and not talk_coach.model_available()
+
+
+def test_a_server_about_to_lose_its_model_says_so_at_start(monkeypatch):
+    from core.diadi_env import production_problems
+
+    monkeypatch.setenv("DIADI_ENV", "production")
+    assert "14 January 2027" in "\n".join(production_problems())
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "something-newer")
+    assert "14 January 2027" not in "\n".join(production_problems())
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "http://model.example/v1")
+    assert "https://" in "\n".join(production_problems())
+
+
+def test_no_other_file_names_the_old_models_or_makes_a_client():
+    """Everything outside the live call goes through utils/text_model.py."""
+    root = Path(__file__).resolve().parent.parent
+    allowed = {"utils/text_model.py", "utils/briefing.py", "scripts/diadi_goal.py"}
+    found = set()
+    for folder in ("app", "config", "core", "scripts", "utils"):
+        for path in (root / folder).rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r"gpt-4o|\b(?:Async)?OpenAI\(", text):
+                found.add(path.relative_to(root).as_posix())
+    assert found <= allowed
+
+
+# --- asking ---------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_setting_the_model_refuses_is_dropped_and_not_offered_again():
+    fake = Picky({name: _unsupported(name) for name in ("temperature", "seed")})
+    for _ in range(2):
+        await text_model.ask(ASK, max_tokens=50, temperature=0, seed=1, client=fake)
+    first, *_, last = fake.calls
+    assert first["temperature"] == 0 and first["seed"] == 1
+    assert "temperature" not in last and "seed" not in last
+    assert last["max_completion_tokens"] == 50
+    assert last["response_format"] == {"type": "json_object"}
+    # Two refusals and an answer, then straight to an answer.
+    assert len(fake.calls) == 4
+    assert {call["model"] for call in fake.calls} == {"gpt-4o"}
+
+
+@pytest.mark.asyncio
+async def test_calls_side_by_side_can_be_refused_the_same_setting():
+    import asyncio
+
+    class Slow(Picky):
+        async def create(self, **kwargs):
+            await asyncio.sleep(0.01)
+            return await super().create(**kwargs)
+
+    fake = Slow({"temperature": _unsupported("temperature")})
+    asked = [text_model.ask(ASK, max_tokens=5, temperature=0, client=fake) for _ in range(3)]
+    assert await asyncio.gather(*asked) == ['{"ok": true}'] * 3
+
+
+@pytest.mark.asyncio
+async def test_the_length_limit_goes_by_the_name_the_server_knows(monkeypatch):
+    fake = Picky({"max_completion_tokens": _unsupported("max_completion_tokens")})
+    await text_model.ask(ASK, max_tokens=50, client=fake)
+    assert fake.calls[-1]["max_tokens"] == 50
+    assert "max_completion_tokens" not in fake.calls[-1]
+
+    # Other servers are asked the older way first.
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "open-model")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1")
+    fake = Picky({"max_tokens": _no(422, "Extra inputs are not permitted: max_tokens")})
+    await text_model.ask(ASK, max_tokens=50, client=fake)
+    assert [("max_tokens" in c, "max_completion_tokens" in c) for c in fake.calls] == [
+        (True, False),
+        (False, True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_json_mode_refused_still_gets_an_answer():
+    refusal = _no(400, "bad", param="response_format.type", code="unsupported_value")
+    fake = Picky({"response_format": refusal})
+    assert await text_model.ask(ASK, max_tokens=5, client=fake) == '{"ok": true}'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        _no(400, "max_tokens is too large: this model's maximum context length is 8192"),
+        _no(400, "Unsupported value", param="messages", code="unsupported_value"),
+        _no(404, "The model does not exist", code="model_not_found"),
+        TimeoutError("down"),
+    ],
+)
+async def test_any_other_no_is_raised_and_nobody_else_is_asked(error):
+    fake = Picky({"model": error})
+    with pytest.raises(type(error)):
+        await text_model.ask(ASK, max_tokens=5, temperature=0, client=fake)
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_that_never_ends_is_raised():
+    both = {n: _unsupported(n) for n in ("max_tokens", "max_completion_tokens")}
+    fake = Picky(both)
+    for _ in range(2):
+        with pytest.raises(openai.BadRequestError):
+            await text_model.ask(ASK, max_tokens=5, client=fake)
+    assert len(fake.calls) < 8
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_thinks_gets_room_for_it(monkeypatch):
+    fake = Picky()
+    for effort, limit in (("none", 50), ("low", 25_050)):
+        monkeypatch.setenv("DIADI_TEXT_MODEL_EFFORT", effort)
+        await text_model.ask(ASK, max_tokens=50, client=fake)
+        assert fake.calls[-1]["reasoning_effort"] == effort
+        assert fake.calls[-1]["max_completion_tokens"] == limit
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", [None, "", "  \n"])
+async def test_an_empty_answer_is_a_failure(content):
+    fake = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=AsyncMock(return_value=_answer(content, "length"))
+            )
+        )
+    )
+    with pytest.raises(text_model.TextModelError):
+        await text_model.ask(ASK, max_tokens=5, client=fake)
+
+
+@pytest.mark.asyncio
+async def test_without_usable_settings_nothing_is_sent(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY")
+    with pytest.raises(text_model.TextModelError):
+        await text_model.ask(ASK, max_tokens=5)
+    text_model._make_client.assert_not_called()
+
+
+# --- the real library, against a server on this machine --------------------------
+
+
+@pytest.fixture
+def server(monkeypatch):
+    """Speaks chat completions as an open-model server does."""
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        reply = (200, None)
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, self.headers.get("Authorization"), body))
+            status, answer = Handler.reply
+            if status == 200 and "seed" in body:
+                status = 400
+                answer = {"error": {"message": "seed: unknown field", "param": None}}
+            answer = answer or {
+                "id": "x",
+                "object": "chat.completion",
+                "created": 0,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": '{"n": 1}'},
+                    }
+                ],
+            }
+            data = json.dumps(answer).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_args):
+            pass
+
+    running = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=running.serve_forever, daemon=True).start()
+    monkeypatch.setattr(text_model, "_make_client", REAL_CLIENT)
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "open-model")
+    monkeypatch.setenv(
+        "DIADI_TEXT_MODEL_URL", f"http://127.0.0.1:{running.server_port}/v1"
+    )
+    yield SimpleNamespace(seen=seen, handler=Handler)
+    running.shutdown()
+    running.server_close()
+
+
+@pytest.mark.asyncio
+async def test_an_open_models_server_is_asked_without_openais_key(server, monkeypatch):
+    # The library's own setting for another address must not matter either.
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    answer = await text_model.ask(ASK, max_tokens=7, temperature=0, seed=3)
+    assert text_model.read_object(answer) == {"n": 1}
+    assert [("seed" in body) for _, _, body in server.seen] == [True, False]
+    path, key, body = server.seen[-1]
+    assert path == "/v1/chat/completions" and body["model"] == "open-model"
+    assert body["max_tokens"] == 7 and body["temperature"] == 0
+    assert "openai-test-key" not in str(server.seen)
+    monkeypatch.setenv("DIADI_TEXT_MODEL_KEY", "its-own-key")
+    await text_model.ask(ASK, max_tokens=7)
+    assert server.seen[-1][1] == "Bearer its-own-key"
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_is_gone_fails_and_the_log_says_which(server):
+    from loguru import logger
+
+    server.handler.reply = (404, {"error": {"message": "Secret words: Hello"}})
+    lines = []
+    sink = logger.add(lines.append, format="{message}")
+    try:
+        with pytest.raises(openai.NotFoundError):
+            await text_model.ask(ASK, max_tokens=7)
+    finally:
+        logger.remove(sink)
+    logged = "".join(lines)
+    assert "open-model at 127.0.0.1: NotFoundError" in logged
+    assert "Secret words" not in logged
+    assert len(server.seen) == 1
+
+
+# --- reading the answer ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "cites",
+    ['["m1", "m12"]', "[m1, m12]", "[1, 12]", '["1", "12"]', '[" m1", m12, m12, "m99", true]'],
+)
+def test_citations_count_however_they_are_written(cites):
+    answer = '{"insight": {"text": "Ana said \\"see m2\\"", "cites": %s}, "safety": false}'
+    parsed = chat_analysis.parse(answer % cites, IDS)
+    assert parsed["insight"] == {"text": 'Ana said "see m2"', "cites": ["real-1", "real-12"]}
+
+
+@pytest.mark.parametrize("cites", ["[99]", "[1.5]", "[null]", "[-1]", '"m1"', "{}", "[true]"])
+def test_a_citation_that_names_no_message_still_drops_the_point(cites):
+    answer = '{"insight": {"text": "x", "cites": %s}, "safety": false}' % cites
+    assert chat_analysis.parse(answer, IDS)["insight"] is None
+
+
+@pytest.mark.parametrize(
+    "answer",
+    ["", "I can't help with that.", '{"insight": {"text": "cut off', "[1, 2]", "null", '{"a": 1,}'],
+)
+def test_what_isnt_an_object_is_a_failure_without_its_words(answer):
+    with pytest.raises(ValueError) as raised:
+        text_model.read_object(answer)
+    assert "cut off" not in str(raised.value) and raised.value.__context__ is None
+
+
+# --- someone may be at risk --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"safety": true}',
+        '```json\n{"insight": null, "safety": true}\n```',
+        '{"moments": [{"cites": [m1]}], "safety": true}',
+        '{"safety": "true"}',
+        # Cut off, or broken elsewhere: that much of it still counts.
+        '{"safety": true, "insight": {"text": "She said',
+        '{"insight": {"text": "a" "b"}, "safety" : True}',
+    ],
+)
+def test_a_danger_flag_is_never_lost(answer):
+    parsed = chat_analysis.parse(answer, IDS)
+    assert parsed["safety"] is True
+    assert parsed["suggestions"] == [] and parsed["next_steps"] == []
+
+
+@pytest.mark.parametrize("answer", ['{"insight": null}', '{"safety": null}'])
+def test_leaving_the_question_out_is_not_a_no(answer):
+    with pytest.raises(ValueError):
+        chat_analysis.parse(answer, IDS)
+
+
+def _says(model, monkeypatch, content):  # noqa: F811
+    async def create(**kwargs):
+        model.calls.append(kwargs)
+        if isinstance(content, Exception):
+            raise content
+        return _answer(content)
+
+    monkeypatch.setattr(model, "create", create)
+
+
+def test_a_flag_in_a_broken_answer_reaches_the_person(client, phone, model, monkeypatch):
+    _says(model, monkeypatch, '{"safety": true, "insight": {"text": "Ana wrote')
+    body = _ready(client, _ana(client))
+    assert body["status"] == "ready" and body["safety"] is True
+    assert body["insight"] is None and body["suggestions"] == []
+
+
+@pytest.mark.parametrize(
+    "content", [_no(404, "gone"), "not json", '{"insight": null}', ""]
+)
+def test_a_read_that_fails_says_so(client, phone, model, monkeypatch, content):
+    _says(model, monkeypatch, content)
+    assert _ready(client, _ana(client))["status"] == "failed"
+    assert {call["model"] for call in model.calls} == {"gpt-4o"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("said", ["true", '"yes"', "1"])
+async def test_a_flag_while_drafting_stops_the_drafts(monkeypatch, said):
+    answer = '{"drafts": [{"text": "x", "why": "y"}], "safety": %s}' % said
+    monkeypatch.setattr(talk_coach, "client", Picky(content=answer))
+    found = await message_drafts.draft(about="Tell her about Friday", other="Ana")
+    assert found["safety"] is True and found["drafts"] == []
+
+
+LINES = [
+    {"speaker": "Alice", "text": "Shall we say Friday at noon for the picnic?"},
+    {"speaker": "Bob", "text": "Friday at noon works for me."},
+]
+PEOPLE = [{"id": "a", "name": "Alice"}, {"id": "b", "name": "Bob"}]
+
+
+async def _summary(fake):
+    service = SummaryService()
+    service.client = fake
+    return await service.generate_summary("t1", "", 5, PEOPLE, transcript=LINES)
+
+
+@pytest.mark.asyncio
+async def test_a_summary_with_a_flag_is_thrown_away_and_without_a_word_not_used():
+    text = '{"summary": "You settled on Friday."%s}'
+    assert await _summary(Picky(content=text % ', "safety": true')) is None
+    assert (await _summary(Picky(content=text % ""))).fallback is True
+    fine = await _summary(Picky(content=text % ', "safety": false'))
+    assert fine.consensus_summary == "You settled on Friday."
+
+
+@pytest.mark.asyncio
+async def test_a_transcript_goes_only_where_both_agreed_it_would(monkeypatch):
+    monkeypatch.setenv("DIADI_TEXT_MODEL", "open-model")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1")
+    fake = Picky(content='{"summary": "x", "safety": false}')
+    assert (await _summary(fake)).fallback is True
+    assert fake.calls == []
+
+
+# --- the inherited helpers ----------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_persona_details_come_from_the_same_model(monkeypatch):
+    asked = AsyncMock(return_value='{"name": "Scout", "characteristics": null}')
+    monkeypatch.setattr(text_model, "ask", asked)
+    found = await persona_detail_extraction.extract_persona_details_from_prompt("Be brief.")
+    assert (found["name"], found["characteristics"]) == ("Scout", [])
+    asked.side_effect = RuntimeError("down")
+    assert await persona_detail_extraction.extract_persona_details_from_prompt("x") is None
+
+
+@pytest.mark.asyncio
+async def test_a_voice_is_matched_by_the_same_model(monkeypatch):
+    from config import voice_utils
+
+    voices = [{"id": f"v{n}", "name": f"Voice {n}", "language": "en"} for n in (1, 2)]
+    monkeypatch.setattr(
+        voice_utils.cartesia_voice_manager, "list_voices", AsyncMock(return_value=voices)
+    )
+    asked = AsyncMock(return_value=" 2\n")
+    monkeypatch.setattr(text_model, "ask", asked)
+    persona = {"name": "Scout", "prompt": "Be brief."}
+    matcher = voice_utils.VoiceUtils()
+    assert await matcher.match_voice_to_persona(persona_details=persona) == "v2"
+    assert asked.await_args.kwargs["as_json"] is False
+
+
+def test_the_inherited_call_summary_uses_the_same_model(monkeypatch, tmp_path):
+    from app import routes
+
+    monkeypatch.setattr(routes, "get_state_dir", lambda: str(tmp_path))
+    transcript = tmp_path / "t.json"
+    said = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
+    transcript.write_text(json.dumps({"messages": said, "persona_name": "Scout"}))
+    asked = AsyncMock(return_value='```json\n{"summary": "They said hello."}\n```')
+    monkeypatch.setattr(text_model, "ask", asked)
+    routes._generate_summary_sync(str(transcript), "bot-1")
+    written = (tmp_path / "call_summaries" / "bot-1.md").read_text()
+    assert "They said hello." in written

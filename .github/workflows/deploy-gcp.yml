@@ -60,6 +60,11 @@ jobs:
           DIADI_WHATSAPP_OWNERS: ${{ vars.DIADI_WHATSAPP_OWNERS }}
           DIADI_VPC_NETWORK: ${{ vars.DIADI_VPC_NETWORK }}
           DIADI_VPC_SUBNET: ${{ vars.DIADI_VPC_SUBNET }}
+          # The text model that reads and writes outside a live call
+          # (docs/diadi-text-model.md). Unset, it is the code's default.
+          DIADI_TEXT_MODEL: ${{ vars.DIADI_TEXT_MODEL }}
+          DIADI_TEXT_MODEL_URL: ${{ vars.DIADI_TEXT_MODEL_URL }}
+          DIADI_TEXT_MODEL_EFFORT: ${{ vars.DIADI_TEXT_MODEL_EFFORT }}
         run: |
           BACKUP_FLAGS=()
           if [ -n "$DIADI_BACKUP_BUCKET" ] || [ -n "$WAHA_URL" ]; then
@@ -98,6 +103,11 @@ jobs:
               --vpc-egress=private-ranges-only
             )
           fi
+          # Sent even when blank: these flags update what is there, so a
+          # variable that was cleared would otherwise keep its old value.
+          ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL=$DIADI_TEXT_MODEL"
+          ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL_URL=$DIADI_TEXT_MODEL_URL"
+          ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL_EFFORT=$DIADI_TEXT_MODEL_EFFORT"
           # Owners is a comma-separated list, so switch gcloud's separator to |.
           ENV_VARS="^|^${ENV_VARS//,/|}"
           if [ -n "$DIADI_WHATSAPP_OWNERS" ]; then
@@ -117,6 +127,11 @@ jobs:
               echo "::warning::Secret $NAME not found; see docs/diadi-deploy.md"
             fi
           done
+          # Only a model that isn't OpenAI's needs a key of its own.
+          if [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
+            DIADI_TEXT_MODEL_KEY --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
+            SECRETS="$SECRETS,DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
+          fi
 
           gcloud run deploy ${{ env.BACKEND_SERVICE }} "${BACKUP_FLAGS[@]}" \
             --image "${{ env.REGION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPO }}/${{ env.BACKEND_SERVICE }}" \

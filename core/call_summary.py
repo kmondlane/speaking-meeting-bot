@@ -62,7 +62,7 @@ async def mark_due(talk: Any) -> bool:
     from app.services.summary_service import summary_service
 
     if (
-        not summary_service.client
+        not summary_service.ready()
         or talk.intervention_counts.get("safety")
         or not recording_choice.summary_allowed(talk)
     ):

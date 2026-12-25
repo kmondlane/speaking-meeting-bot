@@ -7,14 +7,13 @@ from typing import Dict, List, Optional, Any
 import aiohttp
 from dotenv import load_dotenv
 from loguru import logger
-from openai import OpenAI
 
 from config.persona_utils import PersonaManager
+from utils import text_model
 
 # Load environment variables
 load_dotenv()
 
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 SUPPORTED_LANGUAGES = [
     "English (en)",
     "French (fr)",
@@ -71,7 +70,6 @@ cartesia_voice_manager = CartesiaVoiceManager()
 
 class VoiceUtils:
     def __init__(self):
-        self.client = OpenAI(api_key=OPENAI_API_KEY)
         self.persona_manager = PersonaManager()
 
     async def save_voices_to_md(self) -> Optional[Path]:
@@ -106,7 +104,7 @@ class VoiceUtils:
     async def match_voice_to_persona(
         self, persona_key: Optional[str] = None, language_code: str = "en", persona_details: Optional[Dict[str, Any]] = None
     ) -> Optional[str]:
-        """Use GPT-4 to match a persona with an appropriate voice"""
+        """Use the text model to match a persona with an appropriate voice"""
         try:
             persona = None
             if persona_details:
@@ -130,7 +128,7 @@ class VoiceUtils:
                 logger.error(f"No voices available for language {language_code}")
                 return None
 
-            # Prepare prompt for GPT-4
+            # Prepare the prompt
             voices_text = "\n".join(
                 [
                     f"Voice {i+1}: {v['name']} - {v.get('description', 'No description')}"
@@ -157,22 +155,19 @@ And these available voices:
 Which voice number (1-{len(voices)}) would be the most appropriate match? 
 Respond with ONLY the number."""
 
-            # Get GPT-4o-mini's recommendation (128k context, faster and cheaper)
-            response = self.client.chat.completions.create(
-                model="gpt-4o-mini",
-                messages=[{"role": "user", "content": prompt}],
-                max_tokens=10,
+            answer = await text_model.ask(
+                [{"role": "user", "content": prompt}], max_tokens=10, as_json=False
             )
 
             try:
-                voice_index = int(response.choices[0].message.content.strip()) - 1
+                voice_index = int(answer.strip()) - 1
                 selected_voice = voices[voice_index]
                 logger.info(
                     f"Matched {persona['name']} with voice: {selected_voice['name']}"
                 )
                 return selected_voice["id"]
             except (ValueError, IndexError) as e:
-                logger.error(f"Error parsing GPT response: {e}")
+                logger.error(f"Error parsing the voice number: {e}")
                 return None
 
         except Exception as e:

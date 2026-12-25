@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Speaking Meeting Bot is an AI-powered meeting agent system that enables voice-interactive bots to join Google Meet, Microsoft Teams, and Zoom meetings. The system combines:
 - **Pipecat** - AI framework for real-time voice conversations
 - **MeetingBaas** - Meeting platform integration API
-- **OpenAI GPT-4** - Language model for bot intelligence
+- **OpenAI** - Language models: one for the live call (`utils/llm_config.py`), one for all other reading and writing (`utils/text_model.py`, `docs/diadi-text-model.md`)
 - **Cartesia** - Text-to-speech synthesis
 - **Deepgram/Gladia** - Speech-to-text transcription
 - **FastAPI** - REST API and WebSocket server
@@ -211,6 +211,10 @@ FastAPI Server (app/main.py:7014)
 │       reader's days (the web app sends X-Diadi-Time-Zone). One put away
 │       starts a new read of a quiet chat. Its sources open onto the stretch of
 │       conversation around it, both sides ("around"), hidden text kept out
+├── The text model (utils/text_model.py, docs/diadi-text-model.md)
+│   └── every model call outside a live call goes through ask(): one setting for
+│       the model, its address and key. Never make a client elsewhere, never
+│       fall back to another model, and treat a missing "safety" as a failure
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
 │       agreements, action items or invented balance: it states who, the goal
@@ -408,6 +412,7 @@ Optional:
 - `DIADI_DELETE_OLD_RECORDINGS` - `on` also deletes recordings with no maker written down. Production only; never set it on a copy of production's data.
 - `DIADI_ENV` - Environment mode (default: `development`). Controls cookie security and log format: `development` = colored text logs, `production` = JSON structured logs for Cloud Run.
 - `DIADI_REMINDERS` - `on` lets people turn on the weekly note and sends it; also needs `DIADI_REMINDERS_TOKEN`, email and `DIADI_APP_URL`. Default off. Never on staging.
+- `DIADI_TEXT_MODEL`, `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_KEY`, `DIADI_TEXT_MODEL_EFFORT` - The model outside live calls (default: OpenAI's `gpt-4o`, shut off 14 January 2027); see `docs/diadi-text-model.md`.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)

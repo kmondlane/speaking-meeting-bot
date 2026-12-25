@@ -97,6 +97,13 @@ if [ "$DEPLOY_BACKEND" = true ]; then
       --vpc-egress=private-ranges-only
     )
   fi
+  # The text model (docs/diadi-text-model.md). Only what is set here, so a
+  # run by hand never clears what the workflow set.
+  for NAME in DIADI_TEXT_MODEL DIADI_TEXT_MODEL_URL DIADI_TEXT_MODEL_EFFORT; do
+    if [ -n "${!NAME:-}" ]; then
+      ENV_VARS="${ENV_VARS},${NAME}=${!NAME}"
+    fi
+  done
   # Owners is a comma-separated list, so switch gcloud's separator to |.
   ENV_VARS="^|^${ENV_VARS//,/|}"
   if [ -n "${DIADI_WHATSAPP_OWNERS:-}" ]; then
@@ -110,6 +117,10 @@ if [ "$DEPLOY_BACKEND" = true ]; then
       echo "WARNING: secret ${NAME} not found; see docs/diadi-deploy.md"
     fi
   done
+  # Only a model that isn't OpenAI's needs a key of its own.
+  if gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
+    SECRETS="${SECRETS},DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
+  fi
 
   gcloud run deploy "${BACKEND_SERVICE}" "${BACKUP_FLAGS[@]}" \
     --image "${REGISTRY}/${BACKEND_SERVICE}" \
