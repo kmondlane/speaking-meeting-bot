@@ -171,15 +171,12 @@ export function VoiceSelector({ persona, value, onChange }: VoiceSelectorProps) 
       aria-labelledby="facilitator-voice-title"
       className="rounded-card border border-border/70 bg-card p-5 shadow-card"
     >
-      <div className="mb-1 flex items-center gap-2">
+      <div className="mb-4 flex items-center gap-2">
         <AudioLines className="h-4 w-4 text-secondary" aria-hidden="true" />
         <h2 id="facilitator-voice-title" className="font-serif text-lg font-medium text-foreground">
           Which voice should it have?
         </h2>
       </div>
-      <p className="mb-4 text-sm text-muted-foreground">
-        Play a few seconds of each. You both hear the one you choose in the call.
-      </p>
 
       <div
         className="grid grid-cols-1 gap-3 sm:grid-cols-2"

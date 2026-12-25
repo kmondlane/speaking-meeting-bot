@@ -70,8 +70,7 @@ export default function ImportPeoplePage() {
           Select WhatsApp History
         </h1>
         <p className="mt-3 max-w-[340px] text-base leading-relaxed text-muted-foreground">
-          Pick the people who matter to you, as many as you like. Diadi brings in both sides of
-          each chat you pick, and nothing from the rest.
+          Diadi brings in both sides of each chat you pick, and nothing from the rest.
         </p>
       </div>
 

@@ -338,8 +338,7 @@ export default function AddPartnerPage() {
         <form onSubmit={next} className="flex flex-1 flex-col" noValidate>
           <h1 className="font-serif text-[40px] font-bold leading-[1.1]">Who are we supporting?</h1>
           <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-            Someone who matters to you: a partner, family, a friend, someone you work with. Only you
-            see what you add here.
+            Only you see what you add here.
           </p>
 
           <div className="mt-10 flex justify-center">
@@ -442,8 +441,7 @@ export default function AddPartnerPage() {
         <form onSubmit={save} className="flex flex-1 flex-col">
           <h1 className="font-serif text-[32px] font-bold leading-tight">Relationship context</h1>
           <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-            Describe your bond with {firstName} and anything going on between you that Diadi should
-            know. Only you see this.
+            Only you see this.
           </p>
 
           {broughtIn && (

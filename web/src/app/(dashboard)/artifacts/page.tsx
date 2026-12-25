@@ -31,7 +31,7 @@ export default function ArtifactsPage() {
       </header>
       <h1 className="font-serif text-4xl font-bold">Files</h1>
       <p className="mt-2 text-base text-muted-foreground">
-        Files from your calls. Shared ones are visible to both of you; private ones only to you.
+        Shared files are visible to both of you; private ones only to you.
       </p>
 
       {isLoading && <div className="mt-8 h-32 animate-pulse rounded-[2rem] bg-muted" aria-busy="true" />}

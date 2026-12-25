@@ -203,12 +203,7 @@ export function WhatsAppFinder({ found, picks, typed, disabled }: WhatsAppFinder
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
           <MessageCircle className="h-5 w-5" aria-hidden="true" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-bold">Link WhatsApp</span>
-          <span className="block text-sm text-muted-foreground">
-            Then pick people from your chats and contacts here.
-          </span>
-        </span>
+        <span className="min-w-0 flex-1 font-bold">Link WhatsApp</span>
         <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </Link>
     );

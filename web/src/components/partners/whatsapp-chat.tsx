@@ -94,8 +94,8 @@ export function WhatsAppChat({ talkId, inviteToken, className }: WhatsAppChatPro
           WhatsApp chat
         </CardTitle>
         <CardDescription>
-          A WhatsApp chat for you and {other}. Notes, things marked done, requests for a next call and
-          summaries show up there, and what you write there shows up here for both of you.
+          Notes, things marked done, requests for a next call and summaries show up there, and what
+          you write there shows up here for both of you.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

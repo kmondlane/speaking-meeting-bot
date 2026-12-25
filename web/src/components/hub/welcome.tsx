@@ -41,9 +41,7 @@ export function Welcome() {
         Welcome to Diadi
       </h1>
       <p className="mt-3 max-w-[340px] text-sm leading-relaxed text-muted-foreground">
-        Diadi helps you look after the relationships that matter to you: a partner, family,
-        friends, the people you work with. Each person gets a page of their own: how things
-        stand between you, what&apos;s worth remembering, and what to say next.
+        Diadi helps you look after the relationships that matter to you.
       </p>
       <div className="mt-2">
         <AccountChip />
@@ -57,8 +55,7 @@ export function Welcome() {
               icon={<MessageCircle className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />}
               title="Bring in my people from WhatsApp"
             >
-              Pick the people who matter from your chats. What Diadi learns from them is shown only
-              to you.
+              What Diadi learns from your chats is shown only to you.
             </LeadCard>
           ) : (
             <LeadCard
@@ -66,9 +63,8 @@ export function Welcome() {
               icon={<UserPlus className="h-9 w-9" strokeWidth={1.5} aria-hidden="true" />}
               title="Add someone"
             >
-              Start with one person who matters to you.{" "}
               {link?.can_export
-                ? "You can add your WhatsApp chat with them as an export. What Diadi learns from it is shown only to you."
+                ? "What Diadi learns from your chats is shown only to you."
                 : "Only you see what you write about them."}
             </LeadCard>
           )}
@@ -94,12 +90,7 @@ export function Welcome() {
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-card text-primary">
           <Phone className="h-5 w-5" aria-hidden="true" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Plan a call</span>
-          <span className="mt-0.5 block text-sm leading-snug text-muted-foreground">
-            For the harder conversations. Diadi joins you both as a neutral facilitator.
-          </span>
-        </span>
+        <span className="min-w-0 flex-1 text-sm font-semibold">Plan a call</span>
         <ArrowRight
           className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
           aria-hidden="true"

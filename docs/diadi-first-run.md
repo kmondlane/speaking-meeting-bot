@@ -292,7 +292,7 @@ Home now leads with **Your people**, laid out after the Stitch
 "Conversations" list (`session_setup_identity_5`): one card per person with
 the pair's status in words, what is known (first tag, last talk, last kept
 message), the insight line from Diadi's read of your chat with a lock and
-"From your WhatsApp chat. Only you see this.", and one next thing to do
+"Only you see this.", and one next thing to do
 (read new notes, talk about the read's first next step, plan a first talk,
 or see how you two are doing). Pairs that are strained or need care come
 first. While a chat is being read the card says so and fills in by itself.

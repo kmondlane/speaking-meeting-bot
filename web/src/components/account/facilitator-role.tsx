@@ -27,9 +27,7 @@ export function FacilitatorRole() {
     <section aria-label="Calls" className="rounded-3xl bg-card p-5 shadow-sm">
       <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Calls</h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        Diadi joins your calls as a facilitator, for the conversations that are harder to have
-        on your own. This is the role new calls start with; you can still change it for each
-        call.
+        The role new calls start with.
       </p>
       <div role="radiogroup" aria-label="Facilitator" className="mt-3 space-y-2">
         {ROLES.map((role) => (

@@ -291,12 +291,7 @@ export function TalkPrep({
             }
             className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-medium text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span>
-              Get ready with Diadi
-              <span className="block text-xs font-normal text-muted-foreground">
-                Where it could get hard, opening lines, and a check on what you want to say
-              </span>
-            </span>
+            Get ready with Diadi
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </Link>
           <div className="space-y-2">
