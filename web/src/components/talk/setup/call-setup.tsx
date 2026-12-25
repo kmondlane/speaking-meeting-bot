@@ -17,7 +17,6 @@ import {
 import { PERSONA_OPTIONS, PersonaSelector } from "@/components/talk/persona-selector";
 import {
   DEFAULT_STEP_IN,
-  STEP_IN_QUESTION,
   StepInFields,
   stepInText,
 } from "@/components/talk/step-in-choice";
@@ -81,8 +80,7 @@ const LIVE_ANALYSIS = [
   {
     key: "dialogueEquity",
     label: "Talking time",
-    description:
-      "A speaking timer for each of you. Diadi says something only if you both let it step in for that.",
+    description: "A speaking timer for each of you.",
   },
 ] as const;
 
@@ -524,7 +522,6 @@ export function CallSetup({
             className="flex flex-wrap gap-2"
             role="group"
             aria-labelledby="call-kind-label"
-            aria-describedby="call-kind-hint"
           >
             {CALL_KINDS.map((kind) => (
               <Button
@@ -539,10 +536,6 @@ export function CallSetup({
               </Button>
             ))}
           </div>
-          <p id="call-kind-hint" className="mt-2 text-sm text-muted-foreground">
-            It sets the facilitator, and the question Diadi asks if you both let it open the
-            call. Diadi stays quiet unless you both let it step in.
-          </p>
         </div>
       </div>
 
@@ -655,11 +648,7 @@ export function CallSetup({
             value={stepInText(stepIn)}
             {...rowProps("stepIn")}
           >
-            <p className="mb-3 text-sm font-medium">{STEP_IN_QUESTION}</p>
             <StepInFields value={stepIn} onChange={setStepIn} />
-            <p className="mt-3 text-sm text-muted-foreground">
-              {them || "They"} answer{them ? "s" : ""} the same question when accepting.
-            </p>
           </SettingRow>
 
           <SettingRow

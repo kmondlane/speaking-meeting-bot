@@ -148,7 +148,7 @@ export function ConsentForm({
           <div className="space-y-2 text-sm leading-relaxed" data-testid="what-facilitated-means">
             <p>Diadi, an AI, joins the two of you on the call. It doesn&apos;t take sides.</p>
             {asksStepIn ? (
-              <p>It stays quiet unless you call on it, or you both let it step in. You choose below.</p>
+              <p>It stays quiet unless you call on it, or you both let it step in.</p>
             ) : (
               <p>{inviteeActivity(activity, kind)}</p>
             )}

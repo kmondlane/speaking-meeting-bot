@@ -801,7 +801,7 @@ async def make_talk(
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
         # The kind of call never changes when Diadi may step in: each person picks.
         await open_setting(page, "When Diadi may step in")
-        await expect(page.get_by_text("When may Diadi step in without being asked?")).to_be_visible()
+        await expect(page.get_by_text("Neither of you sees the other")).to_be_visible()
         for name, ticked in (
             ("If it gets insulting", True),
             ("When five minutes are left", True),

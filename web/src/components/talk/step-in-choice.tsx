@@ -72,8 +72,8 @@ export function StepInFields({
       ))}
       <p className="text-sm text-muted-foreground">
         It uses only what you both tick, and says at the start of the call what that is. Neither of
-        you sees the other&apos;s answer. It always answers when you say &ldquo;Diadi&rdquo;. If anyone mentions violence, abuse or self-harm,
-        it always stops and says so.
+        you sees the other&apos;s answer. If anyone mentions violence, abuse or self-harm, it always
+        stops and says so.
       </p>
     </div>
   );
@@ -115,10 +115,10 @@ export function StepInCard({
   const yours =
     view.mine === null ? "You haven't answered yet." : `Your answer: ${stepInText(mine)}.`;
   const next = view.both_answered
-    ? "You've both answered. Diadi says at the start of the call what you both picked."
+    ? "You've both answered."
     : view.mine === null
       ? "Until you both answer, Diadi stays quiet unless called on."
-      : `Waiting for ${partnerName}. Until you both answer, Diadi stays quiet unless called on.`;
+      : `Waiting for ${partnerName}.`;
 
   return (
     <section
@@ -136,7 +136,6 @@ export function StepInCard({
           setOpen(!open);
         }}
       >
-        <p className="mb-3 text-sm font-medium">{STEP_IN_QUESTION}</p>
         <StepInFields value={draft} onChange={setDraft} disabled={save.isPending} />
         <Button
           type="button"
