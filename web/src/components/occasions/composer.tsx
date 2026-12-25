@@ -55,6 +55,12 @@ export function greetingTo(greeting: string, name: string): string {
   return callable ? `${greeting}, ${first}!` : `${greeting}!`;
 }
 
+interface Filled {
+  text: string;
+  draft: MessageDrafts["drafts"][number];
+  quotes: MessageDrafts["quotes"];
+}
+
 /** The greeting a message opens with, of those to choose from. */
 function openingOf(text: string, greetings: string[]): string | undefined {
   const start = text.toLowerCase();
@@ -93,7 +99,7 @@ export function HolidayComposer({
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   const [handedOver, setHandedOver] = React.useState(false);
   // Diadi's message as it went into the box, with what it was made from.
-  const [filled, setFilled] = React.useState<{ text: string; from: MessageDrafts } | null>(null);
+  const [filled, setFilled] = React.useState<Filled | null>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
   const write = (next: string) => {
@@ -115,7 +121,8 @@ export function HolidayComposer({
       here.current = false;
     };
   }, []);
-  const greetingNow = openingOf(text, occasion.greetings) ?? occasion.greetings[0];
+  const plainest = occasion.greetings[0] ?? "";
+  const greetingNow = openingOf(text, occasion.greetings) ?? plainest;
   const draft = useMutation({
     mutationFn: (words: string) => {
       const again = filled?.text === words;
@@ -129,12 +136,12 @@ export function HolidayComposer({
       // Into the box when nothing of yours is there; otherwise it's offered below it.
       const first = made.drafts[0];
       if (!first || !here.current || !bare(latest.current)) return;
-      const greeting = openingOf(latest.current, occasion.greetings) ?? occasion.greetings[0];
+      const greeting = openingOf(latest.current, occasion.greetings) ?? plainest;
       const words = openingOf(first.text, occasion.greetings)
         ? withGreeting(first.text, greeting, occasion, person.name)
         : first.text;
       write(words);
-      setFilled({ text: words, from: made });
+      setFilled({ text: words, draft: first, quotes: made.quotes });
       draft.reset();
     },
   });
@@ -145,7 +152,7 @@ export function HolidayComposer({
     if (asked.current) return;
     asked.current = true;
     if (!bare(latest.current)) return;
-    if (!latest.current.trim()) write(greetingTo(occasion.greetings[0], person.name));
+    if (!latest.current.trim()) write(greetingTo(plainest, person.name));
     mutate("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -215,7 +222,7 @@ export function HolidayComposer({
         {filled?.text === text ? "Diadi wrote a message for you to check." : ""}
       </span>
       {filled && !empty && (
-        <Sources point={filled.from.drafts[0]} analysis={filled.from} name={person.name} />
+        <Sources point={filled.draft} analysis={filled} name={person.name} />
       )}
       <button
         type="button"
@@ -233,7 +240,7 @@ export function HolidayComposer({
           onUse={(words, to) => {
             const used = result?.drafts.find((item) => item.text === words);
             write(words);
-            setFilled(used && result ? { text: words, from: { ...result, drafts: [used] } } : null);
+            setFilled(used && result ? { text: words, draft: used, quotes: result.quotes } : null);
             setReplyTo(to);
             draft.reset();
           }}
