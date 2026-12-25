@@ -202,7 +202,7 @@ const Days = React.memo(function Days({
   const { puff } = useBreeze(grid, holds, skipped, weeks);
   // A day says what it was once the cursor settles on it, so sweeping through
   // the leaves isn't a flicker of cards.
-  const settling = React.useRef<number>();
+  const settling = React.useRef<number | undefined>(undefined);
   const unsettle = () => {
     window.clearTimeout(settling.current);
     settling.current = undefined;

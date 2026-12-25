@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import Link from "next/link";
 import { CalendarDays, ChevronRight, Clock, Timer } from "lucide-react";
 import { PersonPicture } from "@/components/partners/person-picture";
