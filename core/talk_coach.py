@@ -19,7 +19,7 @@ DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off stops friction() from
 reading the chat.
 """
 
-from typing import Any, Optional
+from typing import Any, Collection, Optional
 
 from core import chat_analysis
 from utils import text_model
@@ -135,7 +135,10 @@ async def _ask(system: str, user: str, max_tokens: int = 1200) -> dict[str, Any]
 
 def _clean(value: Any, limit: int) -> Optional[str]:
     """Text without scores, or None."""
-    text = chat_analysis._text(value, limit)
+    return _unscored(chat_analysis._text(value, limit))
+
+
+def _unscored(text: Optional[str]) -> Optional[str]:
     if text is None or chat_analysis._SCORE_RE.search(text):
         return None
     return text
@@ -151,6 +154,23 @@ def _plain(item: Any, fields: dict[str, int]) -> Optional[dict[str, Any]]:
             return None
         out[field] = value
     return out
+
+
+def _plain_numbered(
+    item: Any, fields: dict[str, int], cites: Collection[str] = (), to_send: str = ""
+) -> Optional[dict[str, Any]]:
+    """As _plain, for an answer to a prompt that numbers the messages: those
+    numbers don't stay in what is read. `cites` are the ids the answer rests
+    on, `to_send` the field the reader may send."""
+    if not isinstance(item, dict):
+        return None
+    out = {
+        field: _unscored(
+            chat_analysis._sentence(item.get(field), limit, () if field == to_send else cites)
+        )
+        for field, limit in fields.items()
+    }
+    return None if None in out.values() else out
 
 
 def _many(data: dict, key: str, make, cap: int) -> list[dict[str, Any]]:

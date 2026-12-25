@@ -16,7 +16,9 @@ Checked here on the read's answer (core/chat_analysis.py):
   give it, and they must be in a message it cites. A date less than two days
   after that message is left out: message times are kept in UTC, so "today"
   and "tomorrow" can be a day off for the reader, and they are over too soon
-  to be worth keeping. So is a weekday that doesn't match the date.
+  to be worth keeping. So is a weekday that doesn't match the date. A
+  birthday on "2 January", said in December, is the January to come, so it
+  isn't given the year of the message (right_years).
 - Nothing else the law treats as sensitive (sexuality, religion, politics,
   crime) nor immigration or money trouble, and nothing told in confidence.
 - What was said, not what someone is or feels: no labels, and a feeling only
@@ -47,6 +49,8 @@ from core import personal
 SOONEST_DAYS = 2
 # Further off than this is more likely misread than planned.
 FURTHEST_DAYS = 730
+# Nearer ahead than behind: a birthday on "2 January", said in December.
+HALF_A_YEAR = 183
 
 _HEALTH = re.compile(
     r"\b("
@@ -284,6 +288,45 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
         return False
     named = {n for n, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", said)}
     return not named or day.weekday() in named
+
+
+# A year someone wrote, or a date with one: "2026", "'26", "9/1/26".
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b|['\u2019]\d\d\b|\b\d{1,2}([/.-])\d{1,2}\1\d{2}\b")
+
+
+def right_years(
+    points: list[dict[str, Any]], window: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The dates a read found, with the year put right where the model gave
+    the year of the message to a birthday or an anniversary early in the next.
+
+    Nothing else is moved: "Saturday 9 January", said in December, may be a
+    day long gone, so it keeps its date and is left out below, as over."""
+    by_id = {m["message_id"]: m for m in window}
+    out: list[dict[str, Any]] = []
+    for point in points:
+        point = _right_year(point, [by_id[c] for c in point["cites"] if c in by_id])
+        # The same birthday given in both years is now there twice.
+        if point not in out:
+            out.append(point)
+    return out
+
+
+def _right_year(point: dict[str, Any], cited: list[dict[str, Any]]) -> dict[str, Any]:
+    day, said = _day(point["date"]), _plain(point["said"])
+    sources = [m for m in cited if said and said in _plain(m["text"])]
+    if not point["yearly"] or day is None or not sources:
+        return point
+    sent = max(_sent(m) for m in sources)
+    if day.year != sent.year or day >= sent or any(_YEAR.search(m["text"]) for m in cited):
+        return point
+    if not re.search(rf"(?<!\d)0?{day.day}(?!\d)", said):
+        return point
+    try:
+        ahead = day.replace(year=day.year + 1)
+    except ValueError:  # 29 February
+        return point
+    return {**point, "date": ahead.isoformat()} if (ahead - sent).days <= HALF_A_YEAR else point
 
 
 def _apostrophes(text: str) -> str:
