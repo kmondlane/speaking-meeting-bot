@@ -176,7 +176,7 @@ function readLine(person: WhatsAppImportItem): string | null {
       return "Diadi is reading the chat…";
     case "ready":
       // True either side of the bar, which only their page knows.
-      return "Read. Open their page to see more.";
+      return "Read.";
     case "failed":
       return "Diadi couldn't read the chat just now. It tries again when you open their page.";
     case "too_few":

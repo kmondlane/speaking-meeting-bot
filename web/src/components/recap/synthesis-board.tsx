@@ -115,14 +115,7 @@ function SynthesisBoardHeader({
           </Button>
         )}
         <div className="flex flex-col gap-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="section-header text-secondary text-xs">
-              RECAP 1 / SYNTHESIS BOARD
-            </h1>
-            <span className="inline-flex items-center rounded-full bg-secondary/10 px-2 py-0.5 text-xs font-medium text-secondary whitespace-nowrap">
-              RECAP MODE
-            </span>
-          </div>
+          <h1 className="section-header text-secondary text-xs">Recap</h1>
           {(sessionTitle || endedAt) && (
             <p className="text-sm text-muted-foreground truncate">
               {sessionTitle && <span>{sessionTitle}</span>}
