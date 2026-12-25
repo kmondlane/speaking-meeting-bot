@@ -55,7 +55,7 @@ class CommandProcessor(FrameProcessor):
             active = self._active()
             speaker = self._speaker_of()
             command = self._matcher.match(
-                frame.text or "",
+                getattr(frame, "diadi_whole_line", None) or frame.text or "",
                 voice_commands.ALWAYS if active is None else active,
                 now=time.monotonic(),
                 speaker=speaker,

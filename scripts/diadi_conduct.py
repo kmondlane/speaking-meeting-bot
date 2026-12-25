@@ -186,8 +186,9 @@ class ConductProcessor(FrameProcessor):
         if direction == FrameDirection.DOWNSTREAM and isinstance(
             frame, TranscriptionFrame
         ):
+            private = self._said_in_pause(frame)  # May shorten its text.
             text = (frame.text or "").strip()
-            if text and not self._said_in_pause(frame):
+            if text and not private:
                 # The transcriber's voice label keeps A and B apart for the
                 # model. The meeting's name goes to the server only when the
                 # voice is known to be theirs (core/speaker_match.py).

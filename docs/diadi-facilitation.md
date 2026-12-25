@@ -116,14 +116,15 @@ End Call doesn't.
 **Pausing doesn't hide a safety concern.** The check that hears one takes about a
 second, and "Diadi, take a break" works at once. A concern said before the pause is
 still raised during it: the safety line, the card and the note on both pages. So is
-one that was being said as someone pressed Pause and is transcribed within 3
-seconds. An insult said before a pause is let go. Lines are checked side by side,
+one that was being said as someone pressed Pause. An insult said before a pause is let go. Lines are checked side by side,
 so a slow check doesn't put a concern behind the lines before it.
 
 **In a pause Diadi listens only for its name.** What people say then isn't checked,
-and doesn't reach the model, then or once they are back
-(`FacilitationState.said_in_pause`, `CommandProcessor`). Talk time and tone are
-still measured, as numbers. The meeting's own recording goes on.
+and doesn't reach the facilitator's model, then or once they are back
+(`FacilitationState.said_in_pause`, `CommandProcessor`). A line that runs over
+either end of a pause is cut there, to within half a second. Talk time and tone are
+still measured, as numbers. The meeting's own recording and transcript go on, so a
+summary both agreed to is still made from the whole call.
 
 **Nobody hears a prompt or a call-out before they know who is speaking.** Until 4
 seconds of the greeting, or "I'm Diadi, an AI" and its notice, have been heard,

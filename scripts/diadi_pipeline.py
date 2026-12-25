@@ -18,7 +18,7 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
@@ -51,6 +51,23 @@ def diadi_talk_id(persona: Optional[dict]) -> Optional[str]:
     return str(talk_id) if talk_id else None
 
 
+def timed_words(frame: TranscriptionFrame) -> List[Tuple[str, float, float]]:
+    """A line's words with when each began and ended, by the transcriber's own
+    clock. Empty if it doesn't say."""
+    try:
+        words = frame.result.channel.alternatives[0].words or []
+        return [
+            (
+                getattr(word, "punctuated_word", None) or word.word,
+                float(word.start),
+                float(word.end),
+            )
+            for word in words
+        ]
+    except Exception:
+        return []
+
+
 @dataclass
 class FacilitationState:
     """Facilitation control state received from the server."""
@@ -73,10 +90,13 @@ class FacilitationState:
     asked_pause_at: float = float("-inf")
     speech_from: Optional[float] = None
 
-    # A finished line arrives within this long of being said, and usually about
-    # this long after.
-    TRANSCRIBED_WITHIN_SECS = 3.0
+    # A finished line usually arrives about this long after its last word. That
+    # varies, so a word this close to a pause counts as outside it: a concern
+    # must not be lost, nor the first thing said once they are back.
     TRANSCRIBED_AFTER_SECS = 0.5
+    PAUSE_EDGE_SECS = 0.5
+    # Without word times: what was being said at the pause arrives within this.
+    TRANSCRIBED_WITHIN_SECS = 3.0
 
     def pause(self, now: float) -> None:
         self.paused = True
@@ -87,44 +107,57 @@ class FacilitationState:
         for its name. Not the same as arriving in one: transcribing takes a
         moment, and someone may press Pause, or resume, in that moment.
 
-        Decided once for each line, by the first who asks as it arrives.
+        A line that runs over either end is cut down to what was said outside
+        the pause; the whole of it stays in ``diadi_whole_line``, for spoken
+        requests. Decided once for each line, by the first who asks as it
+        arrives, so read its text after asking.
         """
         known = getattr(frame, "diadi_said_in_pause", None)
         if known is None:
-            known = self._was_said_in_pause(frame, time.monotonic())
+            frame.diadi_whole_line = frame.text
+            known = self._leave_out_the_pause(frame, time.monotonic())
             frame.diadi_said_in_pause = known
             self.speech_from = None
         return known
 
-    def _was_said_in_pause(self, frame: TranscriptionFrame, now: float) -> bool:
-        from scripts.diadi_conduct import words_of
-
-        words = words_of(frame)
-        by_words = None
-        if words:
-            length = words[-1][2] - words[0][1]
-            by_words = now - length - self.TRANSCRIBED_AFTER_SECS
-        # The start of the talk heard since the last line is the surer of the
-        # two, but a cough counts as one. So each side of a pause takes the
-        # start that is less likely to miss a concern.
-        began = min(
-            (at for at in (self.speech_from, by_words) if at is not None), default=None
-        )
-        if not self.paused:
-            began = self.speech_from if by_words is None else by_words
-            return (
-                now - self.resumed_at <= self.TRANSCRIBED_WITHIN_SECS
-                and began is not None
-                and self.paused_at < began < self.resumed_at
-            )
-        if (
-            began is None
-            or now - self.paused_at > self.TRANSCRIBED_WITHIN_SECS
-            # Asked for aloud: lines come in order, so this one is after that.
-            or self.paused_at - self.asked_pause_at <= self.TRANSCRIBED_WITHIN_SECS
+    def _leave_out_the_pause(self, frame: TranscriptionFrame, now: float) -> bool:
+        if self.paused and (
+            self.paused_at - self.asked_pause_at <= self.TRANSCRIBED_WITHIN_SECS
         ):
+            # Asked for aloud: lines come in order, so this one is after that.
             return True
-        return began > self.paused_at
+        words = timed_words(frame)
+        if not words:
+            began = self.speech_from
+            if self.paused:
+                return (
+                    began is None
+                    or began > self.paused_at
+                    or now - self.paused_at > self.TRANSCRIBED_WITHIN_SECS
+                )
+            # Most of it said before they were back.
+            return began is not None and (
+                self.paused_at < began and (began + now) / 2 < self.resumed_at
+            )
+        over = float("inf") if self.paused else self.resumed_at
+        # When the line's own clock read zero.
+        zero = now - self.TRANSCRIBED_AFTER_SECS - words[-1][2]
+        kept = [
+            word
+            for word, start, _end in words
+            if not (
+                self.paused_at + self.PAUSE_EDGE_SECS
+                < zero + start
+                < over - self.PAUSE_EDGE_SECS
+            )
+        ]
+        if len(kept) == len(words):
+            return False
+        # One or two words from the edge say nothing by themselves.
+        if len(kept) < 3:
+            return True
+        frame.text = " ".join(kept)
+        return False
 
     def resume(self, now: float) -> None:
         self.paused = self.break_asked = False

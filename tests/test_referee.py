@@ -526,14 +526,20 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
                     )
                 elif what == "arrives":
                     text, length = more
-                    words = [SimpleNamespace(speaker=0, start=5.0, end=5.0 + length)]
+                    each = length / len(text.split())
+                    words = [
+                        SimpleNamespace(
+                            word=word, speaker=0, start=5 + n * each, end=5 + (n + 1) * each
+                        )
+                        for n, word in enumerate(text.split())
+                    ]
                     said = SimpleNamespace(alternatives=[SimpleNamespace(words=words)])
                     frame = TranscriptionFrame(
                         text, "user", "now",
                         result=SimpleNamespace(channel=said) if times else None,
                     )
                     if await through(after, frame, FrameDirection.DOWNSTREAM):
-                        passed.append(text)
+                        passed.append(frame.text)
                 else:
                     message = json.dumps({"type": "control", "data": {"action": what}})
                     await through(before, TextFrame(message), FrameDirection.DOWNSTREAM)
@@ -543,8 +549,9 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
                 await processor.cleanup()
         self.stopped = gate[0].stop_answering
         flags = [m["data"]["kind"] for m in sent if m["type"] == "conduct"]
+        asked = [m["data"]["command"] for m in sent if m["type"] == "command"]
         return SimpleNamespace(
-            flags=flags, checked="\n".join(checked), passed=passed, kept=heard
+            asked=asked, flags=flags, checked="\n".join(checked), passed=passed, kept=heard
         )
 
     async def test_it_is_reported_whether_the_pause_or_the_words_came_first(self):
@@ -590,6 +597,43 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("safety", got.flags)
         self.assertEqual(got.passed, ["you hit me last week", "Diadi, what now?"])
+
+    async def test_the_first_thing_said_once_they_are_back_is_heard(self):
+        line = "last week you hit me"
+        for lag in (0.25, 0.5, 0.9):
+            for begins in (0, 0.2, 0.4):
+                got = await self.call(
+                    (0, "pause"), (10, "resume"), (10 + begins, "speak"),
+                    (10 + begins + 1.4 + lag, "arrives", line, 1.4),
+                )
+                self.assertEqual((got.flags, got.passed), (["safety"], [line]))
+        # Begun as the other person pressed the button: what came after counts.
+        got = await self.call(
+            (0, "pause"), (7, "speak"), (10, "resume"),
+            (12, "arrives", f"okay so are you ready to go on because {line}", 4),
+        )
+        self.assertEqual(got.flags, ["safety"])
+        self.assertTrue(got.passed[0].endswith("you hit me"))
+        self.assertNotIn("okay so are", got.passed[0])
+
+    async def test_a_line_that_runs_into_a_pause_is_cut_there(self):
+        # Pressed after "me", in a sentence that goes on for 5 seconds more.
+        got = await self.call(
+            (0, "speak"), (1.5, "pause"),
+            (7, "arrives", "last week you hit me and then I went out and I was "
+             "gone for hours and nobody knew where", 6.5),
+        )
+        self.assertEqual(got.flags, ["safety"])
+        self.assertIn("last week you hit me", got.checked)
+        for heard in (got.checked, *got.passed):
+            self.assertNotIn("gone for hours", heard)
+        # A request is heard wherever the cut falls.
+        got = await self.call(
+            (0, "pause"), (8, "speak"), (10, "resume"),
+            (12, "arrives", "I can't do this any more. Diadi, take a break.", 4),
+        )
+        self.assertEqual(got.passed, [])
+        self.assertIn("break", got.asked)
 
     async def test_an_insult_from_before_the_pause_is_let_go(self):
         got = await self.call(

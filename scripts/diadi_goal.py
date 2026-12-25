@@ -118,8 +118,9 @@ class GoalDriftProcessor(FrameProcessor):
         await super().process_frame(frame, direction)
 
         if direction == FrameDirection.DOWNSTREAM and isinstance(frame, TranscriptionFrame):
+            private = self._said_in_pause(frame)  # May shorten its text.
             text = (frame.text or "").strip()
-            if text and not self._said_in_pause(frame):
+            if text and not private:
                 now = self._clock()
                 if self._first_heard_at is None:
                     self._first_heard_at = now
