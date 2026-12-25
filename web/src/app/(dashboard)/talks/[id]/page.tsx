@@ -10,7 +10,7 @@
 
 'use client';
 
-import { useEffect, useState, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useState, useCallback, Suspense, lazy, type JSX } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getTalk, startTalk } from '@/lib/api/talks';

@@ -167,6 +167,7 @@ jobs:
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
+          npm run lint
           npm run build
           npm run type-check
           nohup npm run start -- -p 3000 > ../e2e-web.log 2>&1 &

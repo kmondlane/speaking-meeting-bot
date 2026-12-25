@@ -352,7 +352,7 @@ class Breeze {
  * day's box keeps clear, when it isn't the full graph's.
  */
 export function useBreeze(
-  grid: React.RefObject<HTMLElement>,
+  grid: React.RefObject<HTMLElement | null>,
   holds: (Hold | null)[],
   skipped: number,
   weeks: number,

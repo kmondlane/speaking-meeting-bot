@@ -1,6 +1,5 @@
 "use client";
 
-import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshStatuses } from "@/hooks/use-people-changes";
 import { parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
