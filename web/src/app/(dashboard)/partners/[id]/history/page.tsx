@@ -124,8 +124,10 @@ export default function PartnerHistoryPage() {
 
             <p className="mt-8 flex gap-3 px-1 lg:mt-6 text-sm leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-              Diadi keeps these messages encrypted on its server, and only you see what it makes of
-              them. {name === "them" ? "They aren't" : `${name} isn't`} told. Remove{" "}
+              Diadi keeps these messages
+              {data.live && ", and new ones from either of you as they arrive,"} encrypted on its server,
+              and only you see what it makes of them.{" "}
+              {name === "them" ? "They aren't" : `${name} isn't`} told. Remove{" "}
               {name === "them" ? "them" : name} and Diadi deletes the messages.
             </p>
           </div>

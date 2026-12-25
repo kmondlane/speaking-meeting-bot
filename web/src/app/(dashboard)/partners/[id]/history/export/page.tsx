@@ -67,13 +67,11 @@ export default function ExportGuidePage() {
   const steps = [
     {
       icon: Smartphone,
-      title: "Open WhatsApp",
-      text: "Unlock your phone and open WhatsApp.",
+      title: "Open WhatsApp on your phone",
     },
     {
       icon: MessageSquare,
       title: `Open your chat with ${name}`,
-      text: `Scroll through your chats and tap the one with ${name}.`,
     },
     {
       icon: MoreVertical,
@@ -83,7 +81,7 @@ export default function ExportGuidePage() {
     {
       icon: StickyNote,
       title: "Choose “Without media”",
-      text: "A smaller, text-only file. Save it to Files, or send it to yourself, so you can pick it here.",
+      text: "Save it to Files, or send it to yourself, so you can pick it here.",
     },
   ];
 
@@ -123,7 +121,9 @@ export default function ExportGuidePage() {
                 Step {String(index + 1).padStart(2, "0")}
               </p>
               <p className="mt-1 text-lg font-bold">{step.title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+              {step.text && (
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+              )}
             </div>
           </li>
         ))}

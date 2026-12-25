@@ -99,8 +99,12 @@ export function GetReady({
       </p>
       <p className="mt-3 flex items-start gap-2 text-sm text-muted-foreground">
         <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        Only you see this. Nothing here reaches {otherName} or the facilitator, and Diadi doesn&apos;t
-        keep it unless you add it to your private notes.
+        <span>
+          Only you see this. To help here, Diadi reads your private notes
+          {!inviteToken && ` and any WhatsApp chat with ${otherName} you've brought in`}. Nothing here
+          reaches {otherName} or the facilitator, and Diadi doesn&apos;t keep it unless you add it to your
+          private notes.
+        </span>
       </p>
 
       <SafetyQuestion

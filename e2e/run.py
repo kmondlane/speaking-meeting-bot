@@ -997,6 +997,8 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        # What Diadi reads to help is said before anything is asked of it.
+        await expect(alice.get_by_text("Diadi reads your private notes and any WhatsApp chat with Bob")).to_be_visible()
         await answer_safety_question(alice, "They can tell if the call doesn't happen.")
         await alice.get_by_role("button", name="Look for where it could get hard").click()
         point = alice.get_by_role("article", name="Timing")
@@ -1040,6 +1042,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+/prepare$"), timeout=WAIT)
         await expect(bob.get_by_text("For your call with Alice")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("Diadi reads your private notes. Nothing here reaches Alice")).to_be_visible()
         await bob.get_by_role("button", name="Look for where it could get hard").click()
         await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
         await bob.get_by_role("link", name="Back to the call").click()
@@ -2091,6 +2094,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Brought in from the phone, so it stays current by itself.
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
         await assert_readable(whatsapp.get_by_test_id("chat-source"))
+        await expect(alice.get_by_text("new ones from either of you as they arrive")).to_be_visible()
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
@@ -2630,7 +2634,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
 
         await alice.goto(f"{WEB}/account/whatsapp")
-        await expect(alice.get_by_test_id("sync-live")).to_have_text("Live", timeout=WAIT)
+        await expect(alice.get_by_test_id("sync-live")).to_contain_text("new messages are added as they arrive", timeout=WAIT)
 
     async def alice_gets_help_writing_to_dana():
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the

@@ -22,8 +22,8 @@ export function WeeklyNote({ email }: { email: string }) {
         Weekly note
       </h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        An email to {email} on Monday, only when there is something. It says how many, never who
-        or what.
+        An email to {email} on Monday, only when something needs you. It gives counts only,
+        never who or what.
       </p>
       <div className="mt-3 flex items-center gap-3">
         <Switch

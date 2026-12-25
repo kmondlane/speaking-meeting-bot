@@ -703,7 +703,7 @@ export function CallSetup({
                   Filled in from your chat with {picked.name}. Edit it to fit.
                 </span>
               ) : (
-                "Your bond and any history. Optional."
+                "Optional."
               )}
             </p>
           </SettingRow>
