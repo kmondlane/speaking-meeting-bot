@@ -50,6 +50,11 @@ jobs:
       - name: Deploy
         env:
           DIADI_EMAIL_FROM: ${{ vars.DIADI_EMAIL_FROM }}
+          # The text model that reads and writes outside a live call
+          # (docs/diadi-text-model.md). Unset, it is the code's default.
+          DIADI_TEXT_MODEL: ${{ vars.DIADI_TEXT_MODEL }}
+          DIADI_TEXT_MODEL_URL: ${{ vars.DIADI_TEXT_MODEL_URL }}
+          DIADI_TEXT_MODEL_EFFORT: ${{ vars.DIADI_TEXT_MODEL_EFFORT }}
         run: |
           # DIADI_CHAT_KEY is read only, pinned to the one version there is.
           SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest"
@@ -58,6 +63,13 @@ jobs:
           SECRETS="$SECRETS,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
           SECRETS="$SECRETS,RESEND_API_KEY=RESEND_API_KEY:latest"
           SECRETS="$SECRETS,DIADI_CHAT_KEY=DIADI_CHAT_KEY:1"
+          # Only a model that isn't OpenAI's needs a key of its own.
+          if [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
+            DIADI_TEXT_MODEL_KEY --project="$PROJECT_ID" >/dev/null 2>&1; then
+            SECRETS="$SECRETS,DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
+          elif [ -n "$DIADI_TEXT_MODEL_URL" ]; then
+            echo "::warning::Secret DIADI_TEXT_MODEL_KEY not found; the text model is asked without a key"
+          fi
 
           VARS="DIADI_ENV=production|BOT_API_ENABLED=false"
           VARS="$VARS|DIADI_COOKIE_SAMESITE=lax|DIADI_TRUSTED_PROXY_HOPS=2"
@@ -65,6 +77,9 @@ jobs:
           VARS="$VARS|DIADI_VIDEO_CARDS=on"
           VARS="$VARS|DIADI_DB_BACKUP_PATH=/mnt/diadi/staging.db"
           VARS="$VARS|DIADI_EMAIL_FROM=$DIADI_EMAIL_FROM"
+          VARS="$VARS|DIADI_TEXT_MODEL=$DIADI_TEXT_MODEL"
+          VARS="$VARS|DIADI_TEXT_MODEL_URL=$DIADI_TEXT_MODEL_URL"
+          VARS="$VARS|DIADI_TEXT_MODEL_EFFORT=$DIADI_TEXT_MODEL_EFFORT"
           VARS="$VARS|BASE_URL=$BACKEND_URL|DIADI_APP_URL=$FRONTEND_URL"
           VARS="$VARS|CORS_ALLOW_ORIGINS=$FRONTEND_URL"
 

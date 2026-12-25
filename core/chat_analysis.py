@@ -58,6 +58,7 @@ from typing import Any, Collection, Optional
 from loguru import logger
 
 from core import chat_media, chat_store, database, health, keep_rules, moments, personal
+from utils import text_model
 
 VERSION = 8
 # The kinds of message Diadi may suggest (docs/insights-and-ctas.md).
@@ -105,7 +106,8 @@ READS_AT_ONCE = 3
 READS_AN_HOUR = 300
 WAIT_FOR_READ_SECS = 60.0
 
-# The OpenAI client; tests and the e2e stand-in replace it.
+# A stand-in for the model's client, for tests and the e2e walk-through. Unset,
+# utils/text_model.py makes the real one.
 client: Any = None
 
 _tasks: dict[str, asyncio.Task] = {}
@@ -136,20 +138,7 @@ def drafts_enabled() -> bool:
 
 
 def model_available() -> bool:
-    return client is not None or bool(os.getenv("OPENAI_API_KEY"))
-
-
-def _client():
-    global client
-    if client is None:
-        import openai
-
-        client = openai.AsyncOpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=LLM_TIMEOUT_SECS)
-    return client
-
-
-def _model() -> str:
-    return os.getenv("DIADI_ANALYSIS_MODEL", "").strip() or "gpt-4o"
+    return client is not None or text_model.available()
 
 
 def _now() -> str:
@@ -450,7 +439,7 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
     cites = item.get("cites")
     if not isinstance(cites, list):
         return None
-    real = list(dict.fromkeys(ids[c] for c in cites if isinstance(c, str) and c in ids))
+    real = list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))
     if not real:
         return None
     point: dict[str, Any] = {"cites": real[:8]}
@@ -464,10 +453,7 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
 
 def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
     """The model's answer, keeping only points with real citations."""
-    match = re.search(r"\{.*\}", content or "", re.DOTALL)
-    data = json.loads(match.group(0) if match else content)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
+    data = text_model.read_object(content)
 
     def many(key: str, fields: dict[str, int], cap: int) -> list[dict[str, Any]]:
         items = data.get(key)
@@ -476,7 +462,8 @@ def parse(content: str, ids: dict[str, str]) -> dict[str, Any]:
 
     heated = data.get("heated") is True
     # Anything but a plain "no" is taken as "someone may be at risk".
-    safety = data.get("safety") not in (False, None)
+    # Silence isn't a no: a read that left this out has failed.
+    safety = text_model.at_risk(data)
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
@@ -572,8 +559,7 @@ def _standing(item: Any, ids: dict[str, str]) -> dict[str, list[dict[str, Any]]]
     item = item if isinstance(item, dict) else {}
 
     def real(cites: Any) -> list[str]:
-        cites = cites if isinstance(cites, list) else []
-        return list(dict.fromkeys(ids[c] for c in cites if isinstance(c, str) and c in ids))[:8]
+        return list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))[:8]
 
     def many(key: str, fields: dict[str, int], most: int) -> list[tuple[dict[str, Any], Any]]:
         out = []
@@ -823,18 +809,17 @@ def _relationship(item: Any, ids: dict[str, str]) -> Optional[dict[str, Any]]:
 
 
 async def _ask(user: str) -> str:
-    response = await _client().chat.completions.create(
-        model=_model(),
-        response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
+    return await text_model.ask(
+        [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
         max_tokens=4500,
         # As steady as the model allows: on real chats two statuses moved
         # between two reads at 0.3 (docs/diadi-health-model.md).
         temperature=0,
         # Asks for the same answer to the same question; not a promise.
         seed=SEED,
+        timeout=LLM_TIMEOUT_SECS,
+        client=client,
     )
-    return response.choices[0].message.content or ""
 
 
 # ---------------------------------------------------------------------------

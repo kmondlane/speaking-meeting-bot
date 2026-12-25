@@ -70,6 +70,7 @@ Secrets in Secret Manager:
 | `WAHA_API_KEY` | for WhatsApp | WhatsApp sync can't call WAHA. See [diadi-whatsapp.md](diadi-whatsapp.md). |
 | `DIADI_CHAT_KEY` | for bringing people in from WhatsApp, and for choosing what a call keeps | Nothing is brought in: the picker says this Diadi has no key to keep messages with. No choice of what is kept is offered, and calls are recorded as before. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages or transcripts are kept. |
 | `DIADI_DEPLOYMENT` | no | Cloud Run's service name (`K_SERVICE`) says which deployment made a call's recording, and only that one deletes it by itself ([diadi-recording.md](diadi-recording.md)). Set it only if a service is renamed. |
+| `DIADI_TEXT_MODEL_KEY` | only with `DIADI_TEXT_MODEL_URL`, when that server wants a key | That server is asked without one. OpenAI's key is never sent to it. |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
@@ -86,9 +87,10 @@ Variables):
 | `DIADI_VPC_NETWORK`, `DIADI_VPC_SUBNET` | no | `default`. The network and subnet of WAHA's VM; with `WAHA_URL` set the backend runs as gen2 with Direct VPC egress (private ranges only) to reach it. |
 | `DIADI_CHAT_IMPORT` | no | Bringing people in from WhatsApp is on. Set to `off` to switch it off; the picker and import routes then answer 404. |
 | `DIADI_LIVE_SYNC` | no | Chats brought in from WhatsApp stay current by themselves (webhook plus a sweep every `DIADI_LIVE_SYNC_MINUTES`, default 10). Set to `off` for "Sync again" only. See docs/diadi-whatsapp.md, "Live sync". |
-| `DIADI_CHAT_ANALYSIS` | no | Diadi reads the chats people bring in and shows them (only them) an insight, next steps, a summary, a goal and the moments that mattered, each citing its messages. Set to `off` to switch only this off; `DIADI_CHAT_IMPORT=off` switches it off too. Needs `OPENAI_API_KEY`. The legal read on analysing the other person's messages is still open. |
+| `DIADI_CHAT_ANALYSIS` | no | Diadi reads the chats people bring in and shows them (only them) an insight, next steps, a summary, a goal and the moments that mattered, each citing its messages. Set to `off` to switch only this off; `DIADI_CHAT_IMPORT=off` switches it off too. Needs a text model ([diadi-text-model.md](diadi-text-model.md)). The legal read on analysing the other person's messages is still open. |
 | `DIADI_MESSAGE_DRAFTS` | no | Diadi's read also suggests messages to send next, shown only to the person who brought the chat in; Diadi never sends them. Set to `off` to switch suggested messages off and keep the rest of the read. See docs/DIADI_PRD.md, section 2.1. |
-| `DIADI_ANALYSIS_MODEL` | no | `gpt-4o`. The OpenAI model that reads chats. |
+| `DIADI_TEXT_MODEL` | before 14 January 2027 | `gpt-4o`, which OpenAI shuts off that day. The model that reads chats, suggests messages, helps prepare and rehearse, and writes call summaries. See [diadi-text-model.md](diadi-text-model.md). |
+| `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_EFFORT` | no | OpenAI, and the model's own default. Where that model runs, and how hard it thinks first; same page. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 

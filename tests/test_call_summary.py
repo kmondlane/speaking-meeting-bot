@@ -84,6 +84,7 @@ async def test_a_transcript_is_summarised_by_the_model():
             "agreements": [
                 {"title": "Friday", "description": "At noon", "quote": quote}
             ],
+            "safety": False,
         }
     )
     service, create = _service(reply=reply)

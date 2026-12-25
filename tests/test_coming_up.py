@@ -61,7 +61,10 @@ class Reader:
 
     async def create(self, **kwargs):
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
-        answer = {"insight": {"text": "You plan things together.", "cites": ids[:1]}}
+        answer = {
+            "insight": {"text": "You plan things together.", "cites": ids[:1]},
+            "safety": False,
+        }
         answer |= self.extra(ids) if callable(self.extra) else self.extra
         message = SimpleNamespace(content=json.dumps(answer))
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
