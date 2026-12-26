@@ -2956,6 +2956,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await message.press_sequentially(" See you Sunday.")
         await dana.get_by_role("button", name="Merry Christmas").click()
         await expect(message).to_have_value("Merry Christmas, Dana! See you Sunday.")
+        # One of them in place of her own words: those come back with a tap.
+        await options.get_by_role("button", name="Same bench").click()
+        await expect(message).to_have_value("Merry Christmas Dana! Same bench by the lake next summer?")
+        await dana.get_by_role("button", name="Bring my words back").click()
+        await expect(message).to_have_value("Merry Christmas, Dana! See you Sunday.")
+        await expect(dana.get_by_role("button", name="Bring my words back")).to_have_count(0)
         # What she began is still there after WhatsApp made the page reload.
         await alice.reload()
         await dana.get_by_role("button", name="Write to Dana").click(timeout=WAIT)
@@ -2985,7 +2991,15 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await tamsin.get_by_role("button", name="Leave out Tamsin").click()
         assert not any(name == "Tamsin" for name, _, _ in asked), asked
         await expect(progress).to_have_text("1 of 5 wished a merry Christmas")
-        assert marks == [("Dana", "said"), ("Dana", "not_said"), ("Tamsin", "skipped")], marks
+        # Pressed by mistake, one tap where it was puts her back.
+        await tamsin.get_by_role("button", name="Put Tamsin back").click()
+        await expect(progress).to_have_text("1 of 6 wished a merry Christmas")
+        await tamsin.get_by_role("button", name="Leave out Tamsin").click()
+        await expect(progress).to_have_text("1 of 5 wished a merry Christmas")
+        assert marks == [
+            ("Dana", "said"), ("Dana", "not_said"),
+            ("Tamsin", "skipped"), ("Tamsin", "not_said"), ("Tamsin", "skipped"),
+        ], marks
         await alice.get_by_role("group", name="Show").get_by_role("button", name="All", exact=True).click()
         # Held back, it says so, and can still be asked for.
         bram = alice.get_by_test_id("holiday-Bram")

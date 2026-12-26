@@ -103,7 +103,8 @@ SHAPE = (
     '  "drafts": 4 of {"text": the message, "why": 2 to 5 plain words on what it is '
     'about (like "The ladder"), "uses": the ids (like "m12" or "k3") of the messages and '
     "things to keep in mind it draws on, an empty list when it only uses the reader's own "
-    'words, "until": "YYYY-MM-DD", the last day it still fits as written when it is tied '
+    'words, "names": every person and place it names, an empty list when none, '
+    '"until": "YYYY-MM-DD", the last day it still fits as written when it is tied '
     "to a day, otherwise null}, no two alike, in the order asked for; fewer, or "
     "none, when the chat gives nothing real,\n"
     '  "someone_at_risk": true when the messages show someone really afraid of the other, '
@@ -171,18 +172,32 @@ _GADGET = re.compile(
     r"(?: (?:has|had|is|was|just|totally|completely))* (?:died|dead|dying)\b",
     re.IGNORECASE,
 )
-# "That set was sick", and laughing until "I'm dead 😂".
-_SLANG = re.compile(
-    # A verb between: "missed the gig sick" is no praise.
-    r"\b((?:set|track|beat|mix|song|tune|album|gig|show|party|drop|video|demo|app|design|view|"
+# "That set was sick": a thing said to be sick is praise. "Everyone at the party
+# was sick" and "the guy who made that track was sick" are people, and ill.
+_PRAISED_AS_SICK = re.compile(
+    r"(?:(?:^|(?<=[.!?,;\n]))\s*|\b(?:that|this|the|your|ur|my|his|her|their|our) (?:new |whole |last )?)"
+    r"(?:set|track|beat|mix|song|tune|album|gig|show|party|drop|video|demo|app|design|view|"
     r"photos?|pics?|visuals|spot|jacket|kicks|car|game|goal|moves?) (?:was|were|is|are|looks?|"
-    r"looked|sounds?|sounded)(?: (?:so|fucking|absolutely|pretty|actually))?) sick\b"
-    r"(?! (?:of|with|and|for|again)\b)|"
-    r"\b((?:had|has|got) (?:me|us)) (?:dead|dying)\b",
+    r"looked|sounds?|sounded)(?: (?:so|fucking|absolutely|pretty|actually))? (sick)\b"
+    r"(?! (?:of|with|and|for|from|again|all|since|in)\b)",
     re.IGNORECASE,
 )
+_OF_SOMEONE = re.compile(
+    r"\b(?:who|whose|who's)\b|\b(?:at|in|on|from|after|during|before|with|of|to|by|for|near|"
+    r"behind|left|since|until) *$",
+    re.IGNORECASE,
+)
+# Laughing until "I'm dead 😂", or something that "had me dying lol".
 _DEAD_LAUGHING = re.compile(
-    r"\b((?:i'?m|i was|we were)(?: (?:literally|actually|so))?) (?:dead|dying)\b", re.IGNORECASE
+    r"\b((?:i'?m|i was|we were)(?: (?:literally|actually|so))?|(?:had|has|got) (?:me|us)) "
+    r"(?:dead|dying)\b(?! (?:of|from|in|on|alone)\b(?! laugh))",
+    re.IGNORECASE,
+)
+# A laugh beside one of these is no joke: "I'm dying, six weeks left haha".
+_NO_JOKE = re.compile(
+    r"\b(?:(?:hours?|days?|weeks?|months?|years?|long) (?:left|to live)|ward|crash\w*|"
+    r"accident\w*|wreck\w*|found something|not (?:joking|kidding)|no joke|seriously ill|goodbye)\b",
+    re.IGNORECASE,
 )
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _THANKS = re.compile(r"\b(?:thank|thanks|thankful|grateful|appreciate)\b", re.IGNORECASE)
@@ -228,15 +243,31 @@ _PRAISES_THEIRS = re.compile(
 _YOURS = re.compile(r"\byour ((?:[\w'-]+\W+){1,3})", re.IGNORECASE)
 
 
+def _without_slang(text: str, laughing: bool) -> str:
+    """The text without "sick" and "dead" where they are only slang."""
+
+    def praise(found: re.Match[str]) -> str:
+        clause = re.split(r"[.!?,;\n]", text[: found.start()])[-1]
+        return found[0] if _OF_SOMEONE.search(clause) else found[0][: found.start(1) - found.start()]
+
+    text = _PRAISED_AS_SICK.sub(praise, text)
+    if laughing and not _NO_JOKE.search(text):
+        text = _DEAD_LAUGHING.sub(r"\1", text)
+    return text
+
+
 def _hard(*texts: str) -> set[str]:
-    """What kinds of painful or private thing these touch on."""
+    """What kinds of painful or private thing these touch on: a message, and
+    any it rests on."""
     kinds = set()
-    for text in texts:
+    laughs = [bool(keep_rules._LAUGH.search(t)) or "\U0001f480" in t for t in texts]
+    # "Still has me dying" about something they laughed at. What they wrote
+    # themselves is slang only with a laugh of its own.
+    laughs[:1] = [any(laughs)]
+    for text, laughing in zip(texts, laughs, strict=True):
         text = _LENT.sub("loaned", text.replace("\u2019", "'"))
         text = _GADGET.sub(r"\1", text)
-        text = _SLANG.sub(lambda found: found[1] or found[2], text)
-        if keep_rules._LAUGH.search(text) or "\U0001f480" in text:
-            text = _DEAD_LAUGHING.sub(r"\1", text)
+        text = _without_slang(text, laughing)
         if _PAINFUL.search(text):
             kinds.add("pain")
         if keep_rules.about_health(text):
@@ -298,15 +329,24 @@ def _wording(opening: str) -> str:
     return re.sub("christmas", "(?:christmas|x-?mas)", re.escape(opening), flags=re.IGNORECASE)
 
 
+_MERRY = re.compile(r"(?<!\ba )\b(?:merry|happy) (?:christmas|x-?mas)\b", re.IGNORECASE)
+
+
 def _given(text: str, opening: str, greeting: greetings.Greeting) -> bool:
     """Whether it gives the greeting the reader chose, in their way: anywhere in
     the message, after the day in words of their own ("hope Christmas was good"),
-    or in another language. "Happy holidays" stays without Christmas."""
+    or in another language. "Happy holidays" stays without Christmas, and by New
+    Year nobody is wished a merry one."""
+    if greeting is greetings.NEW_YEAR:
+        # "hny" and "happy 2027" too: there is only one to choose.
+        return greetings.says(text, greeting) and not _MERRY.search(text)
     if re.search(_wording(opening), text, re.IGNORECASE):
         return True
     if opening.casefold().startswith("hope"):
-        return bool(re.search(r"\bx-?mas\b|\bchristmas\b", text, re.IGNORECASE)) and not re.search(
-            r"\b(?:merry|happy)\b", text, re.IGNORECASE
+        return (
+            greetings.says(text, greeting)
+            and bool(re.search(r"\b(?:christmas|x-?mas)\b", text, re.IGNORECASE))
+            and not _MERRY.search(text)
         )
     said = greetings.elsewhere(text, greeting)
     if "holidays" in opening.casefold():
@@ -318,9 +358,12 @@ def _without_address(text: str, opening: str, messages: list[dict[str, Any]]) ->
     """The message without what it calls them ("Merry Christmas, Bean!", "Yo Bean,
     merry Christmas"), when the reader has written that name in this chat."""
     own = personal.words_in(" ".join(m["text"] for m in messages if m["from_me"]))
-    name = r"((?:[^\W\d_]+ ?){1,3})"
+    # Not "from Priya and me", which says something of Priya.
+    name = r"((?:(?!(?:from|to|with|and|in|at|on|for|of|when|that)\b)[^\W\d_]+ ?){1,3})"
     for found in (
-        re.search(rf"(?:{_wording(opening)})[\s,]+{name}", text, re.IGNORECASE),
+        re.search(
+            rf"(?:{_wording(opening)}|\b(?:christmas|x-?mas))[\s,]+{name}", text, re.IGNORECASE
+        ),
         re.match(rf"\W*(?:hey|hi|yo|oi|hello|dear|my)\s+{name}(?=[,!.])", text, re.IGNORECASE),
     ):
         # Only as many words as the reader writes: "Bean, still ...".
@@ -331,6 +374,29 @@ def _without_address(text: str, opening: str, messages: list[dict[str, Any]]) ->
             start = found.start(1)
             text = text[:start] + text[start + len(" ".join(words)) :]
     return text
+
+
+# What people are called that is nobody's name.
+_CALLED = frozenset(
+    "man men mate mates bro bros bruh brother dude dudes pal buddy sis sister girl guys "
+    "fam family friend friends folks love hun hon babe legend boss you all yall everyone "
+    "the and home here there".split()
+)
+
+
+def _unheard_of(names: Any, text: str, material: list[str]) -> bool:
+    """Whether it names someone or somewhere that is nowhere in the chat, by
+    the model's own word: written all in lower case, as this reader may write,
+    no capital gives a made-up name away (keep_rules.made_up_name)."""
+    known = personal.words_in(" ".join(material))
+    said = personal.words_in(text)
+    listed = " ".join(n for n in names if isinstance(n, str)) if isinstance(names, list) else ""
+    listed = _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", keep_rules._LAUGH.sub(" ", listed)))
+    return any(
+        word in said and not any(personal.same_word(word, other) for other in known)
+        for word in personal.words_in(listed) - _CALLED
+        if len(word) >= 3
+    )
 
 
 def _over(message: dict[str, Any]) -> bool:
@@ -381,9 +447,24 @@ def _in_their_words(messages: list[dict[str, Any]], heated: bool = False) -> lis
 
 # Greetings to fewer people than this say little about how someone gives them.
 MIN_WISHES = 5
-# Words in greetings to this many people are the reader's own way of putting it,
-# and nobody's private news.
+# Words in greetings to this many people are the reader's own way of putting it.
 SAID_TO = 3
+# All that may be handed on from what the reader wrote to others: words any
+# greeting could have. News told to several ("we got engaged"), a name or a
+# number has a word that isn't here, and stays where it was said. No holiday
+# either: which greeting to give is chosen for each person. English only.
+_ANY_GREETING = frozenset(
+    """
+    hope hoping wish wishing have having had enjoy enjoying enjoyed send sending get getting
+    you u your ur yours yourself you're youre ya y'all yall all both everyone everybody
+    me my from to and the a an of for with in on at be been being is are it it's its this that
+    fam family families loved ones lots lot plenty much so very really truly just always every
+    great good lovely wonderful amazing awesome beautiful brilliant fantastic nice best better
+    happy safe peaceful relaxing restful cosy cozy special magical fun merry well bright
+    love loving hug hugs warmth warm joy peace rest cheers thank thanks everything
+    day days one time break year season ahead some few
+    """.split()
+)
 _WISHES_THEM = re.compile(
     r"\b(?:hop(?:e|ing)|wish\w*|have an?|enjoy|all the best|sending|may (?:you|your|the))\b",
     re.IGNORECASE,
@@ -396,16 +477,17 @@ def _lengths(texts: list[str]) -> list[int]:
 
 def _usual_words(wishes: list[str]) -> list[str]:
     """What the reader writes in greetings to several people ("hope you and the
-    fam"), the most used first."""
+    fam"), the most used first, and only words that say nothing of anyone."""
     said: dict[str, int] = {}
     for text in wishes:
         found = set()
         for part in re.split(r"[^\w\s'\u2019]+", text.casefold()):
-            words = part.split()
+            words = part.replace("\u2019", "'").split()
             found |= {
                 " ".join(words[at : at + size])
                 for size in range(3, 7)
                 for at in range(len(words) - size + 1)
+                if _ANY_GREETING.issuperset(words[at : at + size])
             }
         for phrase in found:
             said[phrase] = said.get(phrase, 0) + 1
@@ -422,9 +504,10 @@ def _usual_words(wishes: list[str]) -> list[str]:
 
 def _how_they_greet(wishes: list[str]) -> list[str]:
     """How the reader's greetings to others run this season, for the model: how
-    long, what is in them, and the words they use with several people. Never
-    what they wrote to any one person. Some may have been drafted here: with
-    middles, and words said to several, a few of those don't set the tone."""
+    long, what is in them, and the stock words they use with several people
+    (_ANY_GREETING). Never news, a name or anything else said to someone else.
+    Some may have been drafted here: with middles, and words said to several, a
+    few of those don't set the tone."""
     if len(wishes) < MIN_WISHES:
         return []
     lengths = _lengths(wishes)
@@ -488,13 +571,17 @@ def _without_card(
     if any(map(card, [about, *personal._own(recent)])) or sum(map(card, wishes)) >= SAID_TO:
         return text
     chat = [about, *(m["text"] for m in recent)]
-    return " ".join(
-        sentence
-        for sentence in _SENTENCES.split(text)
-        if not card(sentence)
-        or re.search(_wording(opening), sentence, re.IGNORECASE)
-        or personal.names_something(_ANY_HOLIDAY.sub(" ", sentence), chat)
-    )
+    kept = []
+    for sentence in _SENTENCES.split(text):
+        found = _CARD.search(sentence.replace("\u2019", "'"))
+        if found and not personal.names_something(_ANY_HOLIDAY.sub(" ", found[0]), chat):
+            # "Merry Christmas Ana, wishing you joy!" is left with its greeting.
+            before = re.sub(r"(?:[\s,;:&\u2013\u2014-]|\band\b)+$", "", sentence[: found.start()])
+            if not re.search(_wording(opening), before, re.IGNORECASE):
+                continue
+            sentence = f"{before}!"
+        kept.append(sentence)
+    return " ".join(kept)
 
 
 async def draft(
@@ -603,8 +690,7 @@ async def draft(
     material = [
         about,
         context,
-        str(today.year),
-        str(today.year + 1),
+        *(str(today.year + n) for n in ((-1, 0, 1) if today.month == 1 else (0, 1))),
         *(m["text"] for m in recent),
         *(f["text"] for f in facts),
     ]
@@ -656,11 +742,13 @@ async def draft(
             if link.search(made["text"]) and not link.search(about):
                 return "link", None
         text = made["text"]
-        if not greetings.says(text, greeting):
+        if not _given(text, opening, greeting):
+            if greetings.says(text, greeting) or (
+                greeting is greetings.NEW_YEAR and _MERRY.search(text)
+            ):
+                # Another greeting than the one chosen.
+                return "greeting", None
             text = f"{opening}! {text}"
-        elif not _given(text, opening, greeting):
-            # Another greeting than the one chosen.
-            return "greeting", None
         # A greeting in another language is nothing of theirs, nor a name.
         body = greetings.without_elsewhere(text, greeting)
         uses = item.get("uses") if isinstance(item.get("uses"), list) else []
@@ -693,7 +781,9 @@ async def draft(
         names = _without_address(body.replace("\u2019", "'"), opening, recent)
         # Nor is "LOL".
         names = keep_rules._LAUGH.sub(" ", _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", names)))
-        if keep_rules.made_up_name(names, cites, recent, known):
+        if keep_rules.made_up_name(names, cites, recent, known) or _unheard_of(
+            item.get("names"), body, [other, *material]
+        ):
             return "name", None
         if keep_rules.made_up_day(days, cites, recent) or _festive_day_made_up(text, known):
             return "day", None
