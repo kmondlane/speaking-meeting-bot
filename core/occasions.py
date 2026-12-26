@@ -190,6 +190,31 @@ def greeted(
     return mine, theirs
 
 
+async def wishes_sent(found: Open, partner_ids: list[str], but: str) -> list[str]:
+    """What you wrote to wish others well this season, any holiday's greeting,
+    the latest to each and not the one to `but`: how your greetings run
+    (core/holiday_messages.py)."""
+    ids = [pid for pid in partner_ids if pid != but]
+    # Nothing of any chat reaches the model while that is switched off.
+    if not ids or not chat_analysis.drafts_enabled():
+        return []
+    messages = await chat_store.messages_since(ids, found.since.isoformat())
+
+    def latest() -> list[str]:
+        sent = (
+            [
+                m["text"]
+                for m in chat
+                if m["from_me"]
+                and any(greetings.says(m["text"], o.greeting) for o in OCCASIONS)
+            ]
+            for chat in messages.values()
+        )
+        return [texts[-1] for texts in sent if texts]
+
+    return await asyncio.to_thread(latest)
+
+
 async def _may_nudge(partner_id: str, kept: int) -> tuple[bool, bool]:
     """Whether Diadi may say they are waiting for you, and whether someone may
     be at risk: the same answers as Coming up's (core/coming_up.py)."""

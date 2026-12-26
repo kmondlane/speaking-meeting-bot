@@ -190,3 +190,26 @@ def returns(text: str) -> bool:
         for form in _forms(text)
         for words, asks in form
     )
+
+
+def elsewhere(text: str, greeting: Greeting) -> str:
+    """The greeting as given in another language, in plain letters ("feliz
+    navidad"), or nothing."""
+    for form in _forms(text):
+        for words, _ in form:
+            found = greeting.elsewhere.search(words)
+            if found:
+                return found.group()
+    return ""
+
+
+def without_elsewhere(text: str, greeting: Greeting) -> str:
+    """The text without the words of such a greeting."""
+    said = set(elsewhere(text, greeting).split())
+    if not said:
+        return text
+    return re.sub(
+        r"[^\W\d_]+",
+        lambda word: " " if {w for w, _ in _plain(word.group(), r"\1")} & said else word.group(),
+        text,
+    )

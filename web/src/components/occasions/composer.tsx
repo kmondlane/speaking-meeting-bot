@@ -116,16 +116,25 @@ interface Filled {
   quotes: OccasionDrafts["quotes"];
 }
 
-/** The greeting a message opens with, of those to choose from. */
-function openingOf(text: string, greetings: string[]): string | undefined {
-  const start = text.toLowerCase();
-  return greetings.find((greeting) => start.startsWith(greeting.toLowerCase()));
+/** Where a message gives one of the greetings, as it is written there: first or
+ * last, "merry xmas" too. */
+function greetingIn(text: string, greetings: string[]) {
+  for (const greeting of greetings) {
+    const found = new RegExp(greeting.replace(/christmas/i, "(?:christmas|x-?mas)"), "i").exec(text);
+    if (found) return { greeting, at: found.index, said: found[0] };
+  }
+  return undefined;
 }
 
-/** Another greeting on the same message: the words after it stay. */
+/** Another greeting on the same message, where the first was and in lower case
+ * if that was: the other words stay. */
 function withGreeting(text: string, greeting: string, occasion: OccasionSummary, name: string) {
-  const now = openingOf(text, occasion.greetings);
-  if (now) return greeting + text.slice(now.length);
+  const now = greetingIn(text, occasion.greetings);
+  if (now?.greeting === greeting) return text;
+  if (now) {
+    const next = now.said === now.said.toLowerCase() ? greeting.toLowerCase() : greeting;
+    return text.slice(0, now.at) + next + text.slice(now.at + now.said.length);
+  }
   return `${greetingTo(greeting, name)}${text.trim() && ` ${text.trimStart()}`}`;
 }
 
@@ -140,13 +149,11 @@ export function HolidayComposer({
   occasion,
   person,
   onSaid,
-  onSkip,
 }: {
   id: string;
   occasion: OccasionSummary;
   person: OccasionPerson;
   onSaid: () => void;
-  onSkip: () => void;
 }) {
   const first = firstNameOf(person.name);
   const [text, setText] = useKeptText(occasion, person.partner_id);
@@ -161,7 +168,7 @@ export function HolidayComposer({
   const seen = React.useRef<string[]>([]);
   // From the press itself: a second tap can come before the button is off.
   const asking = React.useRef(false);
-  const box = React.useRef<HTMLTextAreaElement>(null);
+  const send = React.useRef<HTMLDivElement>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
   const write = (next: string) => {
@@ -173,7 +180,7 @@ export function HolidayComposer({
     !words.trim() ||
     occasion.greetings.some((greeting) => words.trim() === greetingTo(greeting, person.name));
   const plainest = occasion.greetings[0] ?? "";
-  const greetingNow = openingOf(text, occasion.greetings) ?? plainest;
+  const greetingNow = greetingIn(text, occasion.greetings)?.greeting ?? plainest;
   const firstKey = `${occasion.id}:${plainest}:${person.partner_id}`;
   const draft = useMutation({
     mutationFn: (words: string) => {
@@ -222,17 +229,21 @@ export function HolidayComposer({
     mutate(OPENED);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  /** One of them, opening with the greeting that is in the box. */
+  /** One of them, with the greeting that is in the box. */
   const worded = (words: string) =>
-    openingOf(words, occasion.greetings)
+    greetingIn(words, occasion.greetings)
       ? withGreeting(words, greetingNow, occasion, person.name)
       : words;
   const pick = (item: OccasionDrafts["drafts"][number]) => {
     const words = worded(item.text);
     write(words);
     setFilled({ text: words, draft: item, quotes: options?.quotes ?? {} });
-    box.current?.scrollIntoView({ block: "nearest" });
   };
+  // Picked: what comes next is sending it, below the others and the box.
+  const picked = filled?.draft;
+  React.useEffect(() => {
+    if (picked) send.current?.scrollIntoView({ block: "nearest" });
+  }, [picked]);
   // Diadi's words as they came, so asking again asks for others.
   const untouched =
     bare(text) || filled?.text === text || !!options?.drafts.some((item) => worded(item.text) === text);
@@ -275,7 +286,7 @@ export function HolidayComposer({
           <button
             key={greeting}
             type="button"
-            aria-pressed={openingOf(text, occasion.greetings) === greeting}
+            aria-pressed={greetingIn(text, occasion.greetings)?.greeting === greeting}
             onClick={() => greet(greeting)}
             className={cn(OUTLINE_ACTION, "aria-pressed:border-primary aria-pressed:bg-primary/10")}
           >
@@ -313,7 +324,6 @@ export function HolidayComposer({
         </div>
       )}
       <Textarea
-        ref={box}
         rows={3}
         maxLength={MAX_MESSAGE}
         value={text}
@@ -367,7 +377,7 @@ export function HolidayComposer({
           onCall={startTalk}
         />
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div ref={send} className="mt-4 flex scroll-mb-28 flex-wrap items-center gap-2">
         <a
           href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(text)}`}
           target="_blank"
@@ -418,9 +428,6 @@ export function HolidayComposer({
           </button>
         </p>
       )}
-      <button type="button" onClick={onSkip} className={cn(TEXT_ACTION, "mt-1 text-sm")}>
-        Leave {first} out
-      </button>
     </div>
   );
 }
