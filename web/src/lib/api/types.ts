@@ -1072,6 +1072,12 @@ export interface MessageDrafts {
   live: { reason: string; goal: string } | null;
 }
 
+/** Messages for a holiday, to choose from. */
+export interface OccasionDrafts extends MessageDrafts {
+  /** Nothing was drafted, for a reason that isn't said on screen. */
+  held_back: boolean;
+}
+
 export interface SuggestionCounts {
   copied: number;
   opened: number;

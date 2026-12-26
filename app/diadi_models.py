@@ -1772,7 +1772,8 @@ class OccasionMark(BaseModel):
 class OccasionDraftAsk(BaseModel):
     greeting: str = Field(..., max_length=80, description="One of the page's, as chosen")
     about: str = Field("", max_length=1500, description="Your own words for it, if any")
-    not_this: str = Field("", max_length=1500, description="A draft you want something else than")
+    not_this: str = Field("", max_length=1500, description="The messages you want others than")
+    anyway: bool = Field(False, description="You asked for them after they were held back")
 
 
 class ActivityDay(BaseModel):
@@ -2147,6 +2148,14 @@ class MessageDrafts(BaseModel):
     )
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the drafts answer or cite, by id"
+    )
+
+
+class OccasionDrafts(MessageDrafts):
+    """Messages for a holiday, to choose from."""
+
+    held_back: bool = Field(
+        False, description="Nothing was drafted, for a reason that isn't said on screen"
     )
 
 
