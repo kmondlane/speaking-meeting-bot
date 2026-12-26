@@ -96,8 +96,9 @@ async def draft_for_person(
     """Messages for this holiday to choose from, from your chat with them and your words.
     Only opened, not asked for, it holds back where someone may be at risk or
     suggestions are muted, and says that it did but not why: others may see the
-    screen. Asked for, the model still looks at the chat, and still says no
-    where it shows someone at risk."""
+    screen. Asked for all the same, the model looks at the chat knowing that,
+    still says no where it shows someone at risk, and otherwise keeps to a short
+    kind wish."""
     found = _open(occasion_id)
     row = await my_partner_row(partner_id, client_request)
     about = body.about.strip()
@@ -105,11 +106,11 @@ async def draft_for_person(
     if chat_analysis.drafts_enabled() and chat_store.ready():
         messages = await chat_store.messages_for(row["id"])
     read = await chat_analysis.kept_result(row["id"]) if messages else None
-    if not about and not body.anyway:
-        muted = message_drafts.MUTED in await message_drafts.marks_for(row["id"])
-        if muted or (read or {}).get("safety"):
-            logger.info("[OCCASION] Held back before drafting")
-            return OccasionDrafts(status="ready", uses_chat=bool(messages), held_back=True)
+    muted = message_drafts.MUTED in await message_drafts.marks_for(row["id"])
+    marked = bool((read or {}).get("safety"))
+    if not about and not body.anyway and (muted or marked):
+        logger.info("[OCCASION] Held back before drafting")
+        return OccasionDrafts(status="ready", uses_chat=bool(messages), held_back=True)
     if not about:
         if len(messages) < chat_analysis.MIN_MESSAGES:
             return OccasionDrafts(
@@ -144,6 +145,8 @@ async def draft_for_person(
             facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
             theirs=None if answered else theirs,
             heated=bool((read or {}).get("heated")),
+            # Held back for no mute, it was for what the chat shows.
+            careful=marked or (body.anyway and not muted),
         )
     except Exception as exc:
         logger.warning(f"[OCCASION] Drafting failed: {type(exc).__name__}")

@@ -279,6 +279,58 @@ def test_a_true_warm_message_is_shown(christmas, phone, reader, wisher, text, wo
     assert _texts(_draft(christmas, ana)) == [text]
 
 
+APART = [
+    ChatMessage(f"g{n}", False, f"2026-08-1{n}T09:00:00+00:00", "ok") for n in range(4)
+]
+LEFT = [
+    ChatMessage("l1", True, "2026-08-02T08:00:00+00:00", "Left a lemon cake on your step"),
+    *APART,
+    ChatMessage("l2", False, "2026-09-02T08:00:00+00:00", "Climbing soon? See bit.ly/abcd"),
+    ChatMessage("l3", False, "2026-12-10T08:00:00+00:00", "My interview at the bakery is next Thursday"),
+    ChatMessage("l4", False, "2026-12-11T08:00:00+00:00", "He was hit by a car, died last week. The tent is his"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "words", "until"),
+    [
+        # The reader's own cake, however they put it.
+        ("Merry Christmas Ana! Thank you for the lemon cake", ["lemon"], None),
+        ("Merry Christmas Ana! Your lemon cake got us through the week", ["lemon"], None),
+        # A plan for a day nobody spoke of, and a place that only sounds festive.
+        ("Merry Christmas Ana! See you on Boxing Day for climbing", ["Climbing"], None),
+        ("Merry Christmas Ana! Hope we go climbing on New Year's Eve", ["Climbing"], None),
+        ("Merry Christmas Ana! Climbing in Santa Fe was a joy", ["Climbing"], None),
+        # A short link.
+        ("Merry Christmas Ana! Climbing, look: bit.ly/abcd", ["Climbing"], None),
+        # Something ahead that has been.
+        ("Merry Christmas Ana! Good luck with the bakery interview", ["interview"], "2026-12-17"),
+        # A death behind it.
+        ("Merry Christmas Ana! Enjoy the tent", ["tent"], None),
+    ],
+)
+def test_what_a_looser_check_still_catches(christmas, phone, reader, wisher, text, words, until):
+    ana = _bring_in(christmas, phone, LEFT)
+    wisher.drafts, wisher.until = [(text, words)], until
+    assert _texts(_draft(christmas, ana)) == []
+
+
+def test_messages_that_say_the_same_are_offered_once(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    first = "Merry Christmas Ana! Still laughing about that heron"
+    wisher.drafts = [
+        (first, ["heron"]),
+        ("Merry Christmas, Ana! I'm still laughing about the heron!", ["heron"]),
+        ("Merry Christmas Ana! Thank you for the ladder", ["ladder"]),
+    ]
+    assert _texts(_draft(christmas, ana)) == [first, "Merry Christmas Ana! Thank you for the ladder"]
+    # Under another greeting it is still the one they have seen.
+    seen = "Happy holidays Ana! Still laughing about that heron"
+    assert _texts(_draft(christmas, ana, not_this=seen)) == [
+        "Merry Christmas Ana! Thank you for the ladder"
+    ]
+
+
 def test_a_last_line_that_goes_too_far_is_left_off(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     wisher.drafts = [
@@ -377,6 +429,16 @@ def test_a_read_that_found_a_risk_is_enough(christmas, phone, reader, wisher):
     made = _draft(christmas, ana, anyway=True)
     assert len(made["drafts"]) == 1 and made["held_back"] is False
     assert len(wisher.calls) == 1
+    # The model is told it was held back, and nothing draws them closer.
+    assert "may be at risk. Look for that first" in wisher.calls[-1]["messages"][1]["content"]
+    wisher.drafts = [
+        ("Merry Christmas Ana! Let's take the kayaks out again", ["Kayaks"]),
+        ("Merry Christmas Ana! I miss you and that heron", ["heron"]),
+        ("Merry Christmas Ana! Those kayaks were a joy", ["Kayaks"]),
+    ]
+    assert _texts(_draft(christmas, ana, anyway=True)) == [
+        "Merry Christmas Ana! Those kayaks were a joy"
+    ]
 
 
 def test_muted_suggestions_stay_muted(christmas, phone, reader, wisher):
@@ -384,6 +446,8 @@ def test_muted_suggestions_stay_muted(christmas, phone, reader, wisher):
     christmas.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
     assert _draft(christmas, ana)["drafts"] == [] and wisher.calls == []
     assert _draft(christmas, ana, anyway=True)["drafts"]
+    # A mute says nothing about risk.
+    assert "at risk. Look for" not in wisher.calls[-1]["messages"][1]["content"]
     # Asked for in your own words, it's your message.
     assert _draft(christmas, ana, about="the heron")["drafts"]
 
