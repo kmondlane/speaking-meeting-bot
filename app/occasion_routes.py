@@ -132,6 +132,7 @@ async def draft_for_person(
             opening=body.greeting if body.greeting in offered else offered[0],
             greeting=greeting,
             since=since,
+            day=found.on.isoformat(),
             about=about,
             not_this=body.not_this,
             context=context,
@@ -143,6 +144,11 @@ async def draft_for_person(
     except Exception as exc:
         logger.warning(f"[OCCASION] Drafting failed: {type(exc).__name__}")
         return MessageDrafts(status="failed")
+    # Which checks dropped one, and nothing of what it said.
+    logger.info(
+        f"[OCCASION] Drafts shown: {len(made['drafts'])}, "
+        f"dropped: {', '.join(made['dropped']) or 'none'}, safety: {made['safety']}"
+    )
     if made["safety"]:
         return MessageDrafts(status="help" if about else "ready", uses_chat=bool(messages))
     return MessageDrafts(

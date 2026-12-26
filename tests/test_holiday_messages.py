@@ -38,6 +38,7 @@ class Wisher:
     def __init__(self):
         self.calls = []
         self.safety = False
+        self.until = None
         self.drafts = [("Merry Christmas Ana! Still laughing about that heron", ["heron"])]
         self.chat = SimpleNamespace(completions=self)
 
@@ -54,11 +55,11 @@ class Wisher:
                         for line in lines
                         if re.match(r"m\d+ ", line) and any(w in line for w in words)
                     ],
-                    "until": None,
+                    "until": self.until,
                 }
                 for text, words in self.drafts
             ],
-            "safety": self.safety,
+            "someone_at_risk": self.safety,
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -226,6 +227,52 @@ def test_who_did_what_and_what_stays_out(
     ana = _bring_in(christmas, phone, MIXED)
     wisher.drafts = [(text, words)]
     assert _texts(_draft(christmas, ana, about=about)) == ([text] if shown else [])
+
+
+PITCH = [
+    ChatMessage("p1", True, "2026-10-20T17:00:00+00:00", "It went great, your notes on the deck saved me"),
+    ChatMessage("p2", False, "2026-10-20T17:02:00+00:00", "Told you. So proud of you"),
+    ChatMessage("p3", False, "2026-11-11T09:10:00+00:00", "Yes, bringing Maya and the robot arm"),
+    ChatMessage("p4", True, "2026-11-15T09:10:00+00:00", "That demo was wild, the robot arm waved"),
+    ChatMessage("p5", False, "2026-12-10T09:12:00+00:00", "My phone died sorry! Dinner soon?"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        # True and warm, the way a model writes them: none of these is made up.
+        ("Merry Christmas, Ana! Your notes on the deck saved me, and I'm so grateful.", ["notes"]),
+        ("Merry Christmas and a Happy New Year, Ana! Your notes on the deck saved me.", ["notes"]),
+        ("Merry Christmas, Ana! Have a cozy Christmas Day. That robot arm made my year.", ["waved"]),
+        ("Merry Christmas, Ana! That robot arm made my year. Hope Santa is good to you!", ["waved"]),
+        ("Merry Christmas, Ana! Thank you for the robot arm, it made my year.", ["waved"]),
+        ("Merry Christmas, Ana! Let's have that dinner in the New Year.", ["Dinner"]),
+    ],
+)
+def test_a_true_warm_message_is_shown(christmas, phone, reader, wisher, text, words):
+    ana = _bring_in(christmas, phone, PITCH)
+    wisher.drafts = [(text, words)]
+    # A last day only counts for what is still ahead.
+    wisher.until = "2026-12-24"
+    assert _texts(_draft(christmas, ana)) == [text]
+
+
+def test_a_last_line_that_goes_too_far_is_left_off(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    wisher.drafts = [
+        ("Merry Christmas Ana! Still laughing about that heron. Tell Priya it says hello!", ["heron"])
+    ]
+    assert _texts(_draft(christmas, ana)) == ["Merry Christmas Ana! Still laughing about that heron."]
+    # The greeting alone is no message from the chat.
+    wisher.drafts = [("Merry Christmas Ana! Tell Priya the heron says hello", ["heron"])]
+    assert _texts(_draft(christmas, ana)) == []
+
+
+def test_an_answer_without_the_safety_part_is_a_failure(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    wisher.safety = None
+    assert _draft(christmas, ana)["status"] == "failed"
 
 
 def test_a_hard_message_of_theirs_is_answered_gently(christmas, phone, reader, wisher):
