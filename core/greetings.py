@@ -69,7 +69,7 @@ def _greeting(said: str, day: str, elsewhere: str) -> Greeting:
         hope=re.compile(
             rf"\b(?:hope (?!i |we |my )\w+(?: \w+){{0,5}} (?:had|having|have|has) {_NICE}{day}|"
             rf"hope (?!i |we |my )\w+(?: \w+){{0,3}} (?:enjoy|enjoyed|enjoying) (?:your |the )?{day}|"
-            rf"hope your {day}|"
+            rf"hope your {day}|hope {day} (?:was|went|is|treated|treats)|"
             rf"(?:wish(?:ing)? (?:you|u|yall)|wishing your)(?: \w+){{0,6}} {_NICE}{day})\b"
         ),
         elsewhere=re.compile(elsewhere),

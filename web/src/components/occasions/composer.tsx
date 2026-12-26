@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Copy, Loader2, MessageCircle, Sparkles } from "lucide-react";
+import { Check, Copy, Loader2, MessageCircle, RotateCcw, Sparkles } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
 import { useWriteContext } from "@/components/write/context";
@@ -116,11 +116,19 @@ interface Filled {
   quotes: OccasionDrafts["quotes"];
 }
 
+const XMAS = "(?:christmas|x-?mas)";
+// After the day, in words of one's own: "hope you had a great xmas", "hope
+// christmas was good" (_given in core/holiday_messages.py).
+const HOPED =
+  `hope (?:you|u|ya|y'?all|(?:you|u) and (?:the|your) (?:fam|family)) (?:had|have) (?:an?|the) (?:\\w+ ){0,2}${XMAS}|` +
+  `hope (?:your )?${XMAS} (?:was|is|went|treated (?:you|u))(?: (?:good|great|well|lovely|nice|fun))?`;
+
 /** Where a message gives one of the greetings, as it is written there: first or
  * last, "merry xmas" too. */
 function greetingIn(text: string, greetings: string[]) {
   for (const greeting of greetings) {
-    const found = new RegExp(greeting.replace(/christmas/i, "(?:christmas|x-?mas)"), "i").exec(text);
+    const wording = greeting.replace(/christmas/i, XMAS);
+    const found = new RegExp(/^hope/i.test(greeting) ? `${wording}|${HOPED}` : wording, "i").exec(text);
     if (found) return { greeting, at: found.index, said: found[0] };
   }
   return undefined;
@@ -162,6 +170,8 @@ export function HolidayComposer({
   // The messages to choose from, and the one picked as it went into the box.
   const [options, setOptions] = React.useState<OccasionDrafts | null>(null);
   const [filled, setFilled] = React.useState<Filled | null>(null);
+  // Your own words, kept when one of them takes their place, to bring back.
+  const [replaced, setReplaced] = React.useState<string | null>(null);
   // Asked for after Diadi held back.
   const [insisted, setInsisted] = React.useState(false);
   // Every message offered here, the latest first, so others are really others.
@@ -236,6 +246,7 @@ export function HolidayComposer({
       : words;
   const pick = (item: OccasionDrafts["drafts"][number]) => {
     const words = worded(item.text);
+    if (!untouched) setReplaced(text);
     write(words);
     setFilled({ text: words, draft: item, quotes: options?.quotes ?? {} });
   };
@@ -335,6 +346,20 @@ export function HolidayComposer({
         placeholder={`What you'll send to ${first}`}
         className="mt-3 max-h-[50vh] scroll-mb-28 min-h-24 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
       />
+      {replaced && (
+        <button
+          type="button"
+          onClick={() => {
+            write(replaced);
+            setFilled(null);
+            setReplaced(null);
+          }}
+          className={cn(TEXT_ACTION, "mt-1 text-sm")}
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          Bring my words back
+        </button>
+      )}
       {filled && !empty && (
         <Sources point={filled.draft} analysis={filled} name={person.name} />
       )}

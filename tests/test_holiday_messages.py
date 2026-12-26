@@ -8,12 +8,12 @@ Names and messages are made up, and a stand-in answers for the model."""
 import asyncio
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from core import chat_store, database, holiday_messages, occasions, personal, talk_coach
+from core import chat_store, database, greetings, holiday_messages, moments, occasions, personal, talk_coach
 from core.whatsapp_gateway import ChatMessage
 from tests.test_coming_up import reader  # noqa: F401  (fixtures)
 from tests.test_coming_up import _ana as _bring_in
@@ -40,6 +40,7 @@ class Wisher:
         self.calls = []
         self.safety = False
         self.until = None
+        self.names = []
         self.drafts = [("Merry Christmas Ana! Still laughing about that heron", ["heron"])]
         self.chat = SimpleNamespace(completions=self)
 
@@ -56,6 +57,7 @@ class Wisher:
                         for line in lines
                         if re.match(r"m\d+ ", line) and any(w in line for w in words)
                     ],
+                    "names": self.names,
                     "until": self.until,
                 }
                 for text, words in self.drafts
@@ -502,6 +504,8 @@ LOWER = [
         "Yo Chief you around",
     ),
     ChatMessage("w1", False, "2026-11-20T18:00:00+00:00", "Grandad was sick all week, I'm dying here"),
+    ChatMessage("w2", False, "2026-11-21T18:00:00+00:00", "The guy who made the film, the kid in the car was sick"),
+    ChatMessage("w3", False, "2026-11-22T18:00:00+00:00", "im dying mate, six weeks left lol"),
 ]
 SPANISH = _mate(
     "Oye primo cómo andas", "Jajaja qué locura ese gol", "Gracias por la bici tío",
@@ -516,8 +520,10 @@ SPANISH = _mate(
         (LOWER, "yo that airport run at 5am, appreciate u. merry christmas man", ["airport"], None),
         (LOWER, "Merry xmas man, that airport run at 5am", ["airport"],
          "merry xmas man, that airport run at 5am"),
-        # Slang is no illness and no death.
+        # Slang is no illness and no death, for a laugh in what it is about too.
+        (LOWER, "merry christmas man, that smoke alarm still has me dying", ["smoke"], None),
         (LOWER, "merry christmas man that set was sick", ["that set"], None),
+        (LOWER, "merry christmas man, that airport run and that set was sick", ["that set"], None),
         (LOWER, "merry christmas man, that smoke alarm had me dead 😂", ["smoke"], None),
         # "LOL" is nobody, and "Chief" is what they call them.
         (LOWER, "merry christmas man! that smoke alarm LOL", ["smoke"], None),
@@ -541,6 +547,11 @@ def test_what_sounds_like_the_reader_gets_through(
         # Really ill, or really dying.
         ("merry christmas man, hope grandad is less sick", ["speaker"], {}),
         ("merry christmas man, that speaker", ["Grandad"], {}),
+        # Ill people, not good music: at the thing, or with it.
+        ("merry christmas man, everyone at the party was sick", ["speaker"], {}),
+        ("merry christmas man, that speaker", ["film", "speaker"], {}),
+        # A laugh beside bad news doesn't make it slang.
+        ("merry christmas man, that speaker", ["weeks left", "speaker"], {}),
         # Nobody they have named.
         ("merry christmas Duke, that speaker owes me", ["speaker"], {}),
         # Another greeting than the one chosen, in any language.
@@ -674,6 +685,95 @@ def test_only_your_greetings_to_others_count(monkeypatch):
     assert asked == [list(chats)]
     monkeypatch.setenv("DIADI_CHAT_ANALYSIS", "off")
     assert sent() == [] and len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "news",
+    [
+        "we got engaged last night",
+        "love from me and Priya in Lisbon",
+        "sad news about Tobias leaving his job",
+        "my new number is 617 555 0142",
+        "please keep it to yourself for now",
+        "dad comes home from the clinic today",
+    ],
+)
+def test_news_told_to_several_people_stays_with_them(news):
+    """Even said word for word to everyone, only stock words are handed on."""
+    sent = [f"Merry Christmas {n}! {news}, hope you and the fam have a great one" for n in "abcdefg"]
+    given = "\n".join(holiday_messages._how_they_greet(sent)).split("several of them:")[1]
+    # No holiday either: which one to wish is chosen for each person.
+    assert "hope you and the fam" in given and "christmas" not in given
+    for word in set(personal.words_in(news)) - holiday_messages._ANY_GREETING:
+        assert word not in personal.words_in(given), word
+
+
+def test_a_name_nobody_wrote_is_caught_in_lower_case(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, LOWER)
+    wisher.drafts = [("merry christmas man, that speaker. love from me and tobias", ["speaker"])]
+    wisher.names = ["tobias"]
+    assert _texts(_draft(christmas, ana)) == []
+    wisher.drafts = [("merry christmas man, that speaker owes me", ["speaker"])]
+    wisher.names = ["man", "Chief", 7]
+    assert _texts(_draft(christmas, ana)) == ["merry christmas man, that speaker owes me"]
+
+
+def test_a_card_in_the_greeting_itself_is_cut(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    for text in (
+        "Merry Christmas Ana, wishing you joy and peace! Thank you for the ladder.",
+        "Merry Christmas Ana and may your season be filled with laughter. Thank you for the ladder.",
+    ):
+        wisher.drafts = [(text, ["ladder"])]
+        assert _texts(_draft(christmas, ana)) == ["Merry Christmas Ana! Thank you for the ladder."]
+
+
+def _on(monkeypatch, *when: int) -> None:
+    monkeypatch.setattr(moments, "now", lambda: datetime(*when, 18, 0, tzinfo=timezone.utc))
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("hope you had a good xmas man, that airport run", True),
+        ("hope xmas was good man, that airport run", True),
+        ("that airport run, appreciate u. hope christmas treated u well", True),
+        ("merry christmas man, that airport run", False),
+    ],
+)
+def test_after_the_day_in_words_of_their_own(
+    christmas, phone, reader, wisher, monkeypatch, text, shown
+):
+    ana = _bring_in(christmas, phone, LOWER)
+    _on(monkeypatch, 2026, 12, 27)
+    wisher.drafts = [(text, ["airport"])]
+    # As it is, with no second greeting put in front.
+    asked = _draft(christmas, ana, greeting="Hope you had a lovely Christmas")
+    assert _texts(asked) == ([text] if shown else [])
+    # Sent, it ticks itself.
+    assert greetings.says(text, greetings.CHRISTMAS)
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("happy new year man, that airport run", True),
+        ("hny man, that airport run", True),
+        ("happy 2027 man, that airport run", True),
+        ("hope you had a good christmas. happy new year man, that airport run", True),
+        ("2026 was that airport run. happy new year man", True),
+        ("merry christmas and happy new year man, that airport run", False),
+        ("merry christmas man, that airport run", False),
+    ],
+)
+@pytest.mark.parametrize("day", [(2026, 12, 29), (2027, 1, 3)])
+def test_a_new_year_message(christmas, phone, reader, wisher, monkeypatch, text, shown, day):
+    ana = _bring_in(christmas, phone, LOWER)
+    _on(monkeypatch, *day)
+    wisher.drafts = [(text, ["airport"])]
+    made = _draft(christmas, ana, page="new-year-2027", greeting="Happy New Year")
+    assert _texts(made) == ([text] if shown else [])
+    assert len(wisher.calls) == 1
 
 
 def _own(*texts: str) -> list[dict]:
