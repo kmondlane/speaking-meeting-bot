@@ -189,6 +189,7 @@ _THANKS = re.compile(r"\b(?:thank|thanks|thankful|grateful|appreciate)\b", re.IG
 # The reader thanking them, or saying what they did ("You saved the day").
 _CREDITS = re.compile(
     r"\b(?:thank\w*|thx|ty|cheers|grateful|appreciat\w*|legend|lifesaver|star)\b|"
+    r"\b(?:could|would)n'?t have [^.!?]*\bwithout (?:you|your|u|ur)\b|"
     r"(?:^|[.!?,\n]\s*)(?:you|u)\b",
     re.IGNORECASE,
 )

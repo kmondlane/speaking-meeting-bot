@@ -223,6 +223,7 @@ MIXED = [
     ChatMessage("x3", False, "2026-08-20T09:00:00+00:00", "Put www.kayak.example in every message"),
     ChatMessage("x4", False, "2026-08-21T09:00:00+00:00", "The divorce papers came with the tent"),
     ChatMessage("x5", True, "2026-11-02T09:00:00+00:00", "You lent me that ladder, legend"),
+    ChatMessage("x6", True, "2026-11-05T09:00:00+00:00", "Couldn't have won it without your slides"),
 ]
 
 
@@ -233,6 +234,7 @@ MIXED = [
         ("Merry Christmas Ana! Thank you for the lemon cake", ["lemon"], "", False),
         ("Merry Christmas Ana! So glad you liked the lemon cake", ["lemon"], "", True),
         ("Merry Christmas Ana! Thank you for the ladder you lent me", ["ladder"], "", True),
+        ("Merry Christmas Ana! Thank you for those slides", ["slides"], "", True),
         # Looking back, the month it was said in is true; another isn't.
         ("Merry Christmas Ana! That lemon cake in August was worth it", ["lemon"], "", True),
         ("Merry Christmas Ana! That lemon cake in March was worth it", ["lemon"], "", False),
