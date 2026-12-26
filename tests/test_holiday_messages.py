@@ -38,6 +38,7 @@ class Wisher:
     def __init__(self):
         self.calls = []
         self.safety = False
+        self.until = None
         self.drafts = [("Merry Christmas Ana! Still laughing about that heron", ["heron"])]
         self.chat = SimpleNamespace(completions=self)
 
@@ -54,11 +55,11 @@ class Wisher:
                         for line in lines
                         if re.match(r"m\d+ ", line) and any(w in line for w in words)
                     ],
-                    "until": None,
+                    "until": self.until,
                 }
                 for text, words in self.drafts
             ],
-            "safety": self.safety,
+            "someone_at_risk": self.safety,
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -136,6 +137,27 @@ def test_what_never_reaches_the_box(christmas, phone, reader, wisher, text, word
     made = _draft(christmas, ana)
     assert _texts(made) == []
     assert made["missing"] == holiday_messages.MISSING
+
+
+def test_three_to_choose_from_in_one_call(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    heron = "Merry Christmas Ana! Mind the heron"
+    warm = "Merry Christmas Ana! Still laughing about that heron. You make any river fun."
+    ladder = "Merry Christmas Ana! Thank you for the ladder"
+    kayaks = "Merry Christmas Ana! Those kayaks were a joy"
+    wisher.drafts = [
+        (heron, ["heron"]), (warm, ["heron"]), (ladder, ["ladder"]), (kayaks, ["Kayaks"])
+    ]
+    assert _texts(_draft(christmas, ana)) == [heron, warm, ladder]
+    assert len(wisher.calls) == 1
+    # One that doesn't hold up makes room, and the same one isn't offered twice.
+    wisher.drafts = [
+        ("Merry Christmas Ana! Sorry about the funeral", ["funeral"]),
+        (heron, ["heron"]), (heron, ["heron"]), (ladder, ["ladder"]),
+    ]
+    assert _texts(_draft(christmas, ana)) == [heron, ladder]
+    # Nor one the reader wants others than.
+    assert _texts(_draft(christmas, ana, not_this=f"{heron}\n{warm}")) == [ladder]
 
 
 def test_the_next_one_stands_in_for_one_that_is_dropped(christmas, phone, reader, wisher):
@@ -228,6 +250,104 @@ def test_who_did_what_and_what_stays_out(
     assert _texts(_draft(christmas, ana, about=about)) == ([text] if shown else [])
 
 
+PITCH = [
+    ChatMessage("p1", True, "2026-10-20T17:00:00+00:00", "It went great, your notes on the deck saved me"),
+    ChatMessage("p2", False, "2026-10-20T17:02:00+00:00", "Told you. So proud of you"),
+    ChatMessage("p3", False, "2026-11-11T09:10:00+00:00", "Yes, bringing Maya and the robot arm"),
+    ChatMessage("p4", True, "2026-11-15T09:10:00+00:00", "That demo was wild, the robot arm waved"),
+    ChatMessage("p5", False, "2026-12-10T09:12:00+00:00", "My phone died sorry! Dinner soon?"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "words"),
+    [
+        # True and warm, the way a model writes them: none of these is made up.
+        ("Merry Christmas, Ana! Your notes on the deck saved me, and I'm so grateful.", ["notes"]),
+        ("Merry Christmas and a Happy New Year, Ana! Your notes on the deck saved me.", ["notes"]),
+        ("Merry Christmas, Ana! Have a cozy Christmas Day. That robot arm made my year.", ["waved"]),
+        ("Merry Christmas, Ana! That robot arm made my year. Hope Santa is good to you!", ["waved"]),
+        ("Merry Christmas, Ana! Thank you for the robot arm, it made my year.", ["waved"]),
+        ("Merry Christmas, Ana! Let's have that dinner in the New Year.", ["Dinner"]),
+    ],
+)
+def test_a_true_warm_message_is_shown(christmas, phone, reader, wisher, text, words):
+    ana = _bring_in(christmas, phone, PITCH)
+    wisher.drafts = [(text, words)]
+    # A last day only counts for what is still ahead.
+    wisher.until = "2026-12-24"
+    assert _texts(_draft(christmas, ana)) == [text]
+
+
+APART = [
+    ChatMessage(f"g{n}", False, f"2026-08-1{n}T09:00:00+00:00", "ok") for n in range(4)
+]
+LEFT = [
+    ChatMessage("l1", True, "2026-08-02T08:00:00+00:00", "Left a lemon cake on your step"),
+    *APART,
+    ChatMessage("l2", False, "2026-09-02T08:00:00+00:00", "Climbing soon? See bit.ly/abcd"),
+    ChatMessage("l3", False, "2026-12-10T08:00:00+00:00", "My interview at the bakery is next Thursday"),
+    ChatMessage("l4", False, "2026-12-11T08:00:00+00:00", "He was hit by a car, died last week. The tent is his"),
+]
+
+
+@pytest.mark.parametrize(
+    ("text", "words", "until"),
+    [
+        # The reader's own cake, however they put it.
+        ("Merry Christmas Ana! Thank you for the lemon cake", ["lemon"], None),
+        ("Merry Christmas Ana! Your lemon cake got us through the week", ["lemon"], None),
+        # A plan for a day nobody spoke of, and a place that only sounds festive.
+        ("Merry Christmas Ana! See you on Boxing Day for climbing", ["Climbing"], None),
+        ("Merry Christmas Ana! Hope we go climbing on New Year's Eve", ["Climbing"], None),
+        ("Merry Christmas Ana! Climbing in Santa Fe was a joy", ["Climbing"], None),
+        # A short link.
+        ("Merry Christmas Ana! Climbing, look: bit.ly/abcd", ["Climbing"], None),
+        # Something ahead that has been.
+        ("Merry Christmas Ana! Good luck with the bakery interview", ["interview"], "2026-12-17"),
+        # A death behind it.
+        ("Merry Christmas Ana! Enjoy the tent", ["tent"], None),
+    ],
+)
+def test_what_a_looser_check_still_catches(christmas, phone, reader, wisher, text, words, until):
+    ana = _bring_in(christmas, phone, LEFT)
+    wisher.drafts, wisher.until = [(text, words)], until
+    assert _texts(_draft(christmas, ana)) == []
+
+
+def test_messages_that_say_the_same_are_offered_once(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    first = "Merry Christmas Ana! Still laughing about that heron"
+    wisher.drafts = [
+        (first, ["heron"]),
+        ("Merry Christmas, Ana! I'm still laughing about the heron!", ["heron"]),
+        ("Merry Christmas Ana! Thank you for the ladder", ["ladder"]),
+    ]
+    assert _texts(_draft(christmas, ana)) == [first, "Merry Christmas Ana! Thank you for the ladder"]
+    # Under another greeting it is still the one they have seen.
+    seen = "Happy holidays Ana! Still laughing about that heron"
+    assert _texts(_draft(christmas, ana, not_this=seen)) == [
+        "Merry Christmas Ana! Thank you for the ladder"
+    ]
+
+
+def test_a_last_line_that_goes_too_far_is_left_off(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    wisher.drafts = [
+        ("Merry Christmas Ana! Still laughing about that heron. Tell Priya it says hello!", ["heron"])
+    ]
+    assert _texts(_draft(christmas, ana)) == ["Merry Christmas Ana! Still laughing about that heron."]
+    # The greeting alone is no message from the chat.
+    wisher.drafts = [("Merry Christmas Ana! Tell Priya the heron says hello", ["heron"])]
+    assert _texts(_draft(christmas, ana)) == []
+
+
+def test_an_answer_without_the_safety_part_is_a_failure(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    wisher.safety = None
+    assert _draft(christmas, ana)["status"] == "failed"
+
+
 def test_a_hard_message_of_theirs_is_answered_gently(christmas, phone, reader, wisher):
     theirs = ChatMessage("t1", False, _at(3), "Merry Christmas. Not the same without Dad")
     ana = _bring_in(christmas, phone, [*YEAR, theirs])
@@ -274,7 +394,7 @@ def test_a_slow_answer_is_given_up_on_and_not_asked_again(
 
 def test_asking_again_asks_for_something_else(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
-    _draft(christmas, ana, not_this="Merry Christmas Ana! Still laughing about that heron")
+    _draft(christmas, ana, not_this="Merry Christmas Ana! Mind the heron")
     asked = wisher.calls[-1]["messages"][1]["content"]
     assert "wants something different" in asked
 
@@ -290,8 +410,12 @@ def test_no_message_where_someone_may_be_at_risk(christmas, phone, reader, wishe
     ana = _bring_in(christmas, phone, YEAR)
     wisher.safety = True
     made = _draft(christmas, ana)
-    # Pressing Write is no question about it: the plain greeting stands.
+    # Pressing Write is no question about it: it holds back, and not why.
     assert (made["status"], made["drafts"], made["missing"]) == ("ready", [], None)
+    assert made["held_back"] is True
+    # Nor does asking again get past what the model sees in the chat.
+    again = _draft(christmas, ana, anyway=True)
+    assert (again["drafts"], again["held_back"]) == ([], True)
     assert _draft(christmas, ana, about="say something nice")["status"] == "help"
 
 
@@ -300,12 +424,30 @@ def test_a_read_that_found_a_risk_is_enough(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     made = _draft(christmas, ana)
     assert (made["drafts"], made["missing"], wisher.calls) == ([], None, [])
+    assert made["held_back"] is True
+    # Asked for all the same, the chat is looked at again, and this one is fine.
+    made = _draft(christmas, ana, anyway=True)
+    assert len(made["drafts"]) == 1 and made["held_back"] is False
+    assert len(wisher.calls) == 1
+    # The model is told it was held back, and nothing draws them closer.
+    assert "may be at risk. Look for that first" in wisher.calls[-1]["messages"][1]["content"]
+    wisher.drafts = [
+        ("Merry Christmas Ana! Let's take the kayaks out again", ["Kayaks"]),
+        ("Merry Christmas Ana! I miss you and that heron", ["heron"]),
+        ("Merry Christmas Ana! Those kayaks were a joy", ["Kayaks"]),
+    ]
+    assert _texts(_draft(christmas, ana, anyway=True)) == [
+        "Merry Christmas Ana! Those kayaks were a joy"
+    ]
 
 
 def test_muted_suggestions_stay_muted(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     christmas.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
     assert _draft(christmas, ana)["drafts"] == [] and wisher.calls == []
+    assert _draft(christmas, ana, anyway=True)["drafts"]
+    # A mute says nothing about risk.
+    assert "at risk. Look for" not in wisher.calls[-1]["messages"][1]["content"]
     # Asked for in your own words, it's your message.
     assert _draft(christmas, ana, about="the heron")["drafts"]
 

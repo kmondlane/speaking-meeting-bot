@@ -695,7 +695,11 @@ class PauseAfterAConcernTest(unittest.IsolatedAsyncioTestCase):
             await processor.process_frame(
                 TranscriptionFrame(text, "user", "now"), FrameDirection.DOWNSTREAM
             )
-        await asyncio.sleep(0.05)
+        # Well before the slow checks are done (5 s), however busy the machine.
+        for _ in range(100):
+            if emitter.emit.await_count:
+                break
+            await asyncio.sleep(0.02)
         emitter.emit.assert_awaited_once_with("conduct", {"kind": "safety"})
         # And it was judged with the lines before it.
         self.assertIn("I suppose so", asked[-1])
