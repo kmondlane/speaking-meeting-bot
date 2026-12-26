@@ -17,12 +17,20 @@ Held in code, whatever the model answered. A message:
 - never brings up health, a loss, a break-up, a quarrel or anything else kept
   out of what Diadi shows (core/keep_rules.py), unless the reader does;
 - doesn't thank them for what only the reader did, and carries no link.
+
+It is to sound like the reader (Kris, 2026-12-25: "Its not quite sounding like
+me yet"): their own messages to that person give the words, and how their greetings to
+others run this season, counted, gives the length and the shape. Sentences that
+belong on a card are left off, and capitals, dashes and emoji are put the way
+they type them (core/personal.py). It is worked out anew each time, and kept
+nowhere.
 """
 
 from __future__ import annotations
 
 import asyncio
 import re
+from statistics import median
 from typing import Any, Optional
 
 from core import chat_analysis, greetings, keep_rules, message_drafts, moments, personal, talk_coach
@@ -36,28 +44,38 @@ MISSING = "What's a memory you share, or something to thank them for?"
 
 SYSTEM = (
     "You help one person write a holiday message on WhatsApp to someone they know. From "
-    "their real chat, write a few to choose from, each one this reader would send this "
-    "person and nobody else.\n"
+    "their real chat, write a few to choose from, each one so much the reader's own that "
+    "they could send it to this person without changing a word.\n"
     "Rules:\n"
     "- Only the reader sees what you write. They send the message themselves.\n"
-    "- Make them really different: the first short, one sentence after the greeting; the "
-    "second warmer and fuller; the others each about another real thing.\n"
+    "- Sound like the reader, not like a card. Their own messages to this person, at the "
+    "end, give the words: the same capitals, punctuation, spelling, slang, jokes and "
+    "language, and the same name for this person, or none. Use nothing that would look out "
+    "of place among them. Someone blunt or brief stays so, and someone tender stays so.\n"
+    "- How they greet others this season, when given, sets the length and the shape: whether "
+    "they go on to wish something, or thank, or stop at the greeting.\n"
+    "- Keep the words of the greeting the reader chose, in their capitals and in the "
+    "language they write to this person in. Open with it, unless they wouldn't.\n"
+    "- Make them really different in how they are said, not only in what they are about: the "
+    "first the way they usually greet people, with one small touch that is only for this "
+    "person; the second the warmest this reader gets "
+    "with this person; the others in the tone the two of them usually have, each about "
+    "another real thing.\n"
     "- Build each on one real thing between them: something they did together, something the "
     "other person did for them, something one of them is glad of or looking forward to, a "
     "running joke. One thing, not a list, and not a summary of their year.\n"
-    "- Make it heartfelt, the way someone who means it would say it: name the actual "
-    "thing, say in a few plain words what was good about it or what it did for the "
-    "reader, as far as the chat shows, and wish them well in a way that fits them. "
-    "Naming the thing and stopping there reads like a receipt.\n"
-    "- Fit the two of them. Family and close friends: open and warm, two or three "
-    "sentences. A colleague, a client or someone the reader knows a little: one or two "
-    "sentences, sincere, about the work or the help itself, and never gushing.\n"
+    "- Mean it, and don't explain it. Mention the thing as you would to someone who was "
+    "there: a few words, no retelling, and no sentence on why it was good or what it meant, "
+    "unless the reader talks like that. If they are thankful, say it once, plainly. A wish "
+    "is theirs, in everyday words, or left out.\n"
+    "- Someone the reader knows a little, a colleague or a client: one or two plain "
+    "sentences about the work or the help itself.\n"
     "- Keep straight who said and did what. Lines marked Reader are the reader's own. "
     "Never thank the other person for something the reader did, and never hand one "
     "person's words, news or plans to the other.\n"
     "- No stock phrases: nothing like \"wishing you joy and happiness\", \"hope this season "
-    'brings\" or "so grateful for our friendship". If the sentence would fit anyone, it is '
-    "wrong. If nothing real fits, return no drafts.\n"
+    'brings\", "here\'s to many more" or "so grateful for our friendship". If the sentence '
+    "would fit anyone, it is wrong. If nothing real fits, return no drafts.\n"
     "- When the other person has already wished the reader well, the message answers what "
     "they wrote.\n"
     "- Claim nothing the reader or the messages didn't say: no made-up plans, places, "
@@ -68,11 +86,10 @@ SYSTEM = (
     "break-up, a quarrel, money or work trouble, a hard time. Leave it out rather than "
     "hint at it, unless the reader asks to say it.\n"
     + moments.PROMPT_RULE
-    + "- The reader's voice, as they write to this person: their language, their words, "
-    "their warmth, whether they use the other person's name. \"How the reader writes\", "
-    "when given, is counted from their own messages: follow its words and tone, but not its "
-    "length: this is no everyday text. No emoji unless the reader uses them. Under 60 "
-    "words.\n"
+    + "- \"How the reader writes\", when given, is counted from their own messages. No emoji "
+    "unless the reader uses them. Keep to the number of words asked for.\n"
+    "- Something the reader already wrote to them in a greeting this season isn't said "
+    "again.\n"
     '- If the messages show someone really afraid of the other, threatened, controlled or hurt '
     'by them, or thinking of harming themselves, set "someone_at_risk" to true and return no '
     "drafts. Jokes, teasing, exaggeration (\"I'm going to kill you\"), a sore leg or an ordinary "
@@ -155,6 +172,19 @@ _GADGET = re.compile(
     r"(?: (?:has|had|is|was|just|totally|completely))* (?:died|dead|dying)\b",
     re.IGNORECASE,
 )
+# "That set was sick", and laughing until "I'm dead 😂".
+_SLANG = re.compile(
+    # A verb between: "missed the gig sick" is no praise.
+    r"\b((?:set|track|beat|mix|song|tune|album|gig|show|party|drop|video|demo|app|design|view|"
+    r"photos?|pics?|visuals|spot|jacket|kicks|car|game|goal|moves?) (?:was|were|is|are|looks?|"
+    r"looked|sounds?|sounded)(?: (?:so|fucking|absolutely|pretty|actually))?) sick\b"
+    r"(?! (?:of|with|and|for|again)\b)|"
+    r"\b((?:had|has|got) (?:me|us)) (?:dead|dying)\b",
+    re.IGNORECASE,
+)
+_DEAD_LAUGHING = re.compile(
+    r"\b((?:i'?m|i was|we were)(?: (?:literally|actually|so))?) (?:dead|dying)\b", re.IGNORECASE
+)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _THANKS = re.compile(r"\b(?:thank|thanks|thankful|grateful|appreciate)\b", re.IGNORECASE)
 # The reader thanking them, or saying what they did ("You saved the day").
@@ -204,6 +234,9 @@ def _hard(*texts: str) -> set[str]:
     for text in texts:
         text = _LENT.sub("loaned", text.replace("\u2019", "'"))
         text = _GADGET.sub(r"\1", text)
+        text = _SLANG.sub(lambda found: found[1] or found[2], text)
+        if keep_rules._LAUGH.search(text) or "\U0001f480" in text:
+            text = _DEAD_LAUGHING.sub(r"\1", text)
         if _PAINFUL.search(text):
             kinds.add("pain")
         if keep_rules.about_health(text):
@@ -260,14 +293,44 @@ def _months(cited: list[dict[str, Any]]) -> set[str]:
     return {f"{moments.local(moments.when(m['sent_at'])):%B}" for m in cited}
 
 
-def _after_name(text: str, opening: str, messages: list[dict[str, Any]]) -> str:
-    """The message after what it calls them ("Merry Christmas, Bean!"), when
-    that is a name the reader has called them by in this chat."""
-    found = re.match(rf"\W*{re.escape(opening)}[\s,]+((?:[^\W_]+\s*){{1,3}})[.!?]", text, re.IGNORECASE)
-    if not found:
-        return text
+def _wording(opening: str) -> str:
+    """A pattern for the greeting as people write it: "Merry xmas" as well."""
+    return re.sub("christmas", "(?:christmas|x-?mas)", re.escape(opening), flags=re.IGNORECASE)
+
+
+def _given(text: str, opening: str, greeting: greetings.Greeting) -> bool:
+    """Whether it gives the greeting the reader chose, in their way: anywhere in
+    the message, after the day in words of their own ("hope Christmas was good"),
+    or in another language. "Happy holidays" stays without Christmas."""
+    if re.search(_wording(opening), text, re.IGNORECASE):
+        return True
+    if opening.casefold().startswith("hope"):
+        return bool(re.search(r"\bx-?mas\b|\bchristmas\b", text, re.IGNORECASE)) and not re.search(
+            r"\b(?:merry|happy)\b", text, re.IGNORECASE
+        )
+    said = greetings.elsewhere(text, greeting)
+    if "holidays" in opening.casefold():
+        return bool(re.search(r"\b(?:fiestas|festas|fetes|feste|fest)\b", said))
+    return bool(said)
+
+
+def _without_address(text: str, opening: str, messages: list[dict[str, Any]]) -> str:
+    """The message without what it calls them ("Merry Christmas, Bean!", "Yo Bean,
+    merry Christmas"), when the reader has written that name in this chat."""
     own = personal.words_in(" ".join(m["text"] for m in messages if m["from_me"]))
-    return text[found.end() :].lstrip() if personal.words_in(found[1]) <= own else text
+    name = r"((?:[^\W\d_]+ ?){1,3})"
+    for found in (
+        re.search(rf"(?:{_wording(opening)})[\s,]+{name}", text, re.IGNORECASE),
+        re.match(rf"\W*(?:hey|hi|yo|oi|hello|dear|my)\s+{name}(?=[,!.])", text, re.IGNORECASE),
+    ):
+        # Only as many words as the reader writes: "Bean, still ...".
+        words = found[1].split() if found else []
+        while words and not personal.words_in(" ".join(words)) <= own:
+            words.pop()
+        if found and words:
+            start = found.start(1)
+            text = text[:start] + text[start + len(" ".join(words)) :]
+    return text
 
 
 def _over(message: dict[str, Any]) -> bool:
@@ -287,6 +350,151 @@ def _wished_before(
     ][-2:]
 
 
+# What people write when they mean it: the nearest thing to a holiday message.
+_KIND = re.compile(
+    r"\b(?:merry|happy (?:birthday|anniversary|new year|thanksgiving|easter)|congrat\w*|"
+    r"thank\w*|thx|appreciate\w*|proud|love|miss|feliz|gracias|obrigad\w*|merci|grazie|danke)\b",
+    re.IGNORECASE,
+)
+MAX_SAMPLES = 10
+
+
+def _in_their_words(messages: list[dict[str, Any]], heated: bool = False) -> list[str]:
+    """The reader's own messages that show best how they'd say something kind:
+    their latest warm ones, then their latest of some length, which are left
+    out while things are tense between them."""
+    own = list(dict.fromkeys(t for t in personal._own(messages) if len(t.split()) >= 4))
+    own = [t for t in own if not t.startswith(">") and not keep_rules._LINK.search(t)]
+    middle = median(len(t.split()) for t in own) if own else 0
+    warm = [t for t in reversed(own) if _KIND.search(t)]
+    longer = [t for t in reversed(own) if len(t.split()) >= middle and t not in warm]
+    kept: list[str] = []
+    for pool, up_to in ((warm, MAX_SAMPLES - 4), ([] if heated else longer, MAX_SAMPLES)):
+        for text in pool:
+            if len(kept) >= up_to:
+                break
+            # Nothing painful or private as an example.
+            if not _hard(text):
+                kept.append(text)
+    return [t[:240] for t in own if t in kept]
+
+
+# Greetings to fewer people than this say little about how someone gives them.
+MIN_WISHES = 5
+# Words in greetings to this many people are the reader's own way of putting it,
+# and nobody's private news.
+SAID_TO = 3
+_WISHES_THEM = re.compile(
+    r"\b(?:hop(?:e|ing)|wish\w*|have an?|enjoy|all the best|sending|may (?:you|your|the))\b",
+    re.IGNORECASE,
+)
+
+
+def _lengths(texts: list[str]) -> list[int]:
+    return sorted(len(text.split()) for text in texts)
+
+
+def _usual_words(wishes: list[str]) -> list[str]:
+    """What the reader writes in greetings to several people ("hope you and the
+    fam"), the most used first."""
+    said: dict[str, int] = {}
+    for text in wishes:
+        found = set()
+        for part in re.split(r"[^\w\s'\u2019]+", text.casefold()):
+            words = part.split()
+            found |= {
+                " ".join(words[at : at + size])
+                for size in range(3, 7)
+                for at in range(len(words) - size + 1)
+            }
+        for phrase in found:
+            said[phrase] = said.get(phrase, 0) + 1
+    kept: list[str] = []
+    for phrase in sorted(said, key=lambda p: (-said[p], -len(p), p)):
+        if said[phrase] < SAID_TO or len(kept) == 5:
+            break
+        # Not a part of one that is there, nor one that only adds to it.
+        if not any(phrase in k or k in phrase for k in kept) and not _hard(phrase):
+            kept.append(phrase)
+    return kept
+
+
+def _how_they_greet(wishes: list[str]) -> list[str]:
+    """How the reader's greetings to others run this season, for the model: how
+    long, what is in them, and the words they use with several people. Never
+    what they wrote to any one person. Some may have been drafted here: with
+    middles, and words said to several, a few of those don't set the tone."""
+    if len(wishes) < MIN_WISHES:
+        return []
+    lengths = _lengths(wishes)
+    few, middle, many = (lengths[int((len(lengths) - 1) * at)] for at in (0.2, 0.5, 0.8))
+    lines = [
+        f"How the reader greets others this season, counted from {len(wishes)} greetings:",
+        f"- Length: about {middle} words, mostly {few} to {many}.",
+    ]
+    for what, pattern in (
+        ("go on to wish them something", _WISHES_THEM),
+        ("thank them for something", _THANKS),
+        ("have an exclamation mark", re.compile("!")),
+        ("have emoji", personal._EMOJI),
+    ):
+        lines.append(f"- {sum(1 for w in wishes if pattern.search(w))} of them {what}.")
+    usual = _usual_words(wishes)
+    if usual:
+        lines.append("- Words in several of them: " + "; ".join(f'"{w}"' for w in usual))
+    return lines
+
+
+def _room(messages: list[dict[str, Any]], about: str, wishes: list[str]) -> int:
+    """How many words a message may have: what the reader's longer greetings
+    have, or a little over what they write this person when they write at
+    length, and always room for what they typed."""
+    room, own = 30, personal._own(messages)
+    if len(wishes) >= MIN_WISHES:
+        room = _lengths(wishes)[int(len(wishes) * 0.9)]
+    elif len(own) >= personal.MIN_OWN_MESSAGES:
+        room = round(1.5 * _lengths(own)[int(len(own) * 0.9)])
+    room = min(60, max(20, room))
+    return max(room, len(about.split()) + 15) if about else room
+
+
+# How cards end, and few people do. "Hope you have a great one" is no card.
+_CARDS = (
+    r"(?:seasons?|joy\w*|peace|happiness|laughter|blessings?|prosper\w*|magic\w*|warmth|"
+    r"cheer|filled|cherish\w*|treasure\w*)"
+)
+_CARD = re.compile(
+    rf"\b(?:(?:wish(?:ing)? (?:you|u|your)|hope|may (?:this|the|your|you))\b.*\b{_CARDS}\b.*|"
+    r"(?:grateful|thankful|blessed|lucky) (?:for|to have) "
+    r"(?:you|your friendship|our friendship|(?:someone|a friend) like you)\b.*|"
+    r"here'?s to (?:more|another|many|the)\b.*|"
+    r"means? (?:so much|the world|more than)\b.*|"
+    r"made (?:a|all the) (?:real |huge |big )?difference\b.*)",
+    re.IGNORECASE,
+)
+
+
+def _without_card(
+    text: str, opening: str, recent: list[dict[str, Any]], about: str, wishes: list[str]
+) -> str:
+    """The message without sentences that belong on a card ("Wishing you a
+    season filled with joy!"), unless they name something from the chat or the
+    reader says it that way."""
+    chat = [about, *(m["text"] for m in recent)]
+    own = " ".join([about, *personal._own(recent), *wishes]).replace("\u2019", "'").casefold()
+
+    def stays(sentence: str) -> bool:
+        found = _CARD.search(sentence.replace("\u2019", "'"))
+        return (
+            not found
+            or bool(re.search(_wording(opening), sentence, re.IGNORECASE))
+            or " ".join(found.group().casefold().split()[:3]) in own
+            or personal.names_something(_ANY_HOLIDAY.sub(" ", sentence), chat)
+        )
+
+    return " ".join(filter(stays, _SENTENCES.split(text)))
+
+
 async def draft(
     *,
     other: str,
@@ -303,6 +511,7 @@ async def draft(
     theirs: Optional[dict[str, Any]] = None,
     heated: bool = False,
     careful: bool = False,
+    wishes: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """Up to three messages to choose from, opening with `opening` ("Merry
     Christmas"), the greeting the reader chose.
@@ -311,20 +520,24 @@ async def draft(
     have seen and want something else than. `theirs` is the greeting the other
     person sent, still to answer. `since` is when this holiday's greetings start
     to count, and `day` the holiday itself. `heated`: their last messages are tense.
-    `careful`: this chat was held back before because someone may be at risk."""
-    messages, facts = messages or [], facts or []
+    `careful`: this chat was held back before because someone may be at risk.
+    `wishes`: the reader's greetings to others this season, for how they run."""
+    messages, facts, wishes = messages or [], facts or [], wishes or []
     about = about.strip()[: message_drafts.MAX_MESSAGE_CHARS]
     recent = chat_analysis._window(messages)
     by_id = {m["message_id"]: m for m in messages}
     lines = [
         f"The other person is {other}.",
         moments.today_line(),
-        f"The holiday is {holiday}. Open with exactly these words: {opening}",
+        f"The holiday is {holiday}. The greeting the reader chose: {opening}",
+        f"Keep each message under {_room(recent, about, wishes)} words.",
     ]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
     if about:
-        lines.append(f"What the reader wants to say, or began to write: {about}")
+        lines.append(
+            f"What the reader wants to say, or began to write, whose words stay: {about}"
+        )
     if not_this.strip():
         lines.append(
             "The reader has seen these and wants something different, about something "
@@ -347,13 +560,6 @@ async def draft(
             '"someone_at_risk" to true. Where there is none, keep each message short and kind: '
             "no plans to meet or talk, no promises, no apology, no longing."
         )
-    voice = personal.voice(recent, other)
-    if voice:
-        lines.append(voice)
-    before = _wished_before(messages, greeting, since)
-    if before:
-        lines.append(f"What the reader wrote to {other} on earlier holidays, for their voice only:")
-        lines.extend(f"- {text}" for text in before)
     # What each id in the answer stands for: the messages, and their words.
     sources: dict[str, tuple[list[str], list[str]]] = {}
     if facts:
@@ -368,6 +574,20 @@ async def draft(
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{message_drafts._stamp(message)}] {who}: {text}")
+    # Last, so that it is what the messages are written from.
+    voice = personal.voice(recent, other)
+    if voice:
+        lines.append(voice)
+    before = _wished_before(messages, greeting, since)
+    if before:
+        lines.append(f"What the reader wrote to {other} on earlier holidays, for their voice only:")
+        lines.extend(f"- {text}" for text in before)
+    lines.extend(_how_they_greet(wishes))
+    # Not where someone may be at risk: what was written there is no example.
+    samples = [] if careful else _in_their_words(recent, heated)
+    if samples:
+        lines.append(f"Messages the reader wrote to {other}, word for word. Write like these:")
+        lines.extend(f"- {text}" for text in samples)
     data = await asyncio.wait_for(
         talk_coach._ask(SYSTEM, SHAPE + "\nAsked:\n" + "\n".join(lines)), ANSWER_SECS
     )
@@ -401,6 +621,7 @@ async def draft(
         made = talk_coach._plain(item, {"text": 700, "why": 80})
         if not made:
             return drop("shape")
+        made["text"] = _without_card(made["text"], opening, recent, about, wishes)
         why_not, shown = checked(item, made)
         if shown:
             return fresh(shown)
@@ -432,13 +653,15 @@ async def draft(
         text = made["text"]
         if not greetings.says(text, greeting):
             text = f"{opening}! {text}"
-        elif opening.casefold() not in text.casefold():
+        elif not _given(text, opening, greeting):
             # Another greeting than the one chosen.
             return "greeting", None
+        # A greeting in another language is nothing of theirs, nor a name.
+        body = greetings.without_elsewhere(text, greeting)
         uses = text_model.cited(item.get("uses"), sources)
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:6]
         words = [w for u in uses for w in sources[u][1]]
-        plain = _ANY_HOLIDAY.sub(" ", text)
+        plain = _ANY_HOLIDAY.sub(" ", body)
         found = personal.sources_for(
             plain, cites, recent, other, [*words, _ANY_HOLIDAY.sub(" ", about)]
         )
@@ -461,7 +684,9 @@ async def draft(
         days = keep_rules._DAY_WORDS.sub(
             lambda word: " " if word.group().casefold() in given else word.group(), text
         )
-        names = _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", _after_name(text.replace("\u2019", "'"), opening, recent)))
+        names = _without_address(body.replace("\u2019", "'"), opening, recent)
+        # Nor is "LOL".
+        names = keep_rules._LAUGH.sub(" ", _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", names)))
         if keep_rules.made_up_name(names, cites, recent, known):
             return "name", None
         if keep_rules.made_up_day(days, cites, recent) or _festive_day_made_up(text, known):
@@ -480,7 +705,7 @@ async def draft(
         if _AHEAD.search(text) and any(_over(m) for m in cited):
             return "over", None
         return "", {
-            "text": personal.in_voice(text, recent),
+            "text": personal.as_typed(personal.in_voice(text, recent), recent, other, opening),
             "why": made["why"],
             "reply_to": None,
             "cites": cites,

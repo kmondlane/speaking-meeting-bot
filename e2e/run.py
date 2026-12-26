@@ -2856,7 +2856,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
                         f"Merry Christmas {cake}",
                         "Merry Christmas Dana! I still think of that bench by the lake, and how you "
                         "made us all stay until the light went. It was the best evening of my summer.",
-                        "Merry Christmas Dana! Thank you for lending me the good ladder, twice.",
+                        "thank you for lending me the good ladder, twice. merry christmas",
                     ],
                 }.get(person["name"], [])
                 # Held back with Bram, until it's asked for, and with Orrin even then.
@@ -2949,7 +2949,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(dana.get_by_role("button", name="From 1 message")).to_be_visible()
         await dana.get_by_role("button", name="Happy holidays").click()
         await expect(message).to_have_value(f"Happy holidays {cake}")
-        await expect(options.get_by_role("button", name="good ladder")).to_contain_text("Happy holidays")
+        # Another greeting goes where hers was, in her capitals.
+        await expect(options.get_by_role("button", name="good ladder")).to_have_text(
+            "thank you for lending me the good ladder, twice. happy holidays"
+        )
+        await expect(dana.get_by_role("link", name="Open in WhatsApp")).to_be_in_viewport()
         await walk._shoot("holiday-options")
         # Others are asked for only when she asks, and hers stays in the box.
         await dana.get_by_role("button", name="Other messages").dblclick()
@@ -2999,8 +3003,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_test_id("holiday-Tamsin")).to_be_visible()
         await expect(alice.get_by_test_id("holiday-Dana")).to_have_count(0)
         tamsin = alice.get_by_test_id("holiday-Tamsin")
-        await tamsin.get_by_role("button", name="Write to Tamsin").click()
-        await tamsin.get_by_role("button", name="Leave Tamsin out").click()
+        # Left out without asking Diadi for a message first.
+        await tamsin.get_by_role("button", name="Leave out Tamsin").click()
+        assert not any(name == "Tamsin" for name, _, _ in asked), asked
         await expect(progress).to_have_text("1 of 5 wished a merry Christmas")
         assert marks == [("Dana", "said"), ("Dana", "not_said"), ("Tamsin", "skipped")], marks
         await alice.get_by_role("group", name="Show").get_by_role("button", name="All", exact=True).click()
