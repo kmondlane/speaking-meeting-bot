@@ -337,8 +337,12 @@ def test_no_message_where_someone_may_be_at_risk(christmas, phone, reader, wishe
     ana = _bring_in(christmas, phone, YEAR)
     wisher.safety = True
     made = _draft(christmas, ana)
-    # Pressing Write is no question about it: the plain greeting stands.
+    # Pressing Write is no question about it: it holds back, and not why.
     assert (made["status"], made["drafts"], made["missing"]) == ("ready", [], None)
+    assert made["held_back"] is True
+    # Nor does asking again get past what the model sees in the chat.
+    again = _draft(christmas, ana, anyway=True)
+    assert (again["drafts"], again["held_back"]) == ([], True)
     assert _draft(christmas, ana, about="say something nice")["status"] == "help"
 
 
@@ -347,12 +351,18 @@ def test_a_read_that_found_a_risk_is_enough(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     made = _draft(christmas, ana)
     assert (made["drafts"], made["missing"], wisher.calls) == ([], None, [])
+    assert made["held_back"] is True
+    # Asked for all the same, the chat is looked at again, and this one is fine.
+    made = _draft(christmas, ana, anyway=True)
+    assert len(made["drafts"]) == 1 and made["held_back"] is False
+    assert len(wisher.calls) == 1
 
 
 def test_muted_suggestions_stay_muted(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     christmas.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
     assert _draft(christmas, ana)["drafts"] == [] and wisher.calls == []
+    assert _draft(christmas, ana, anyway=True)["drafts"]
     # Asked for in your own words, it's your message.
     assert _draft(christmas, ana, about="the heron")["drafts"]
 

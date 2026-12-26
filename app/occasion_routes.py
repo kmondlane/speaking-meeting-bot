@@ -94,8 +94,10 @@ async def draft_for_person(
     occasion_id: str, partner_id: str, body: OccasionDraftAsk, client_request: Request
 ):
     """A message for this holiday, from your chat with them and your words.
-    With none of your own words, quietly nothing where someone may be at risk
-    or suggestions are muted: the plain greeting stands."""
+    Only opened, not asked for, it holds back where someone may be at risk or
+    suggestions are muted, and says that it did but not why: others may see the
+    screen. Asked for, the model still looks at the chat, and still says no
+    where it shows someone at risk."""
     found = _open(occasion_id)
     row = await my_partner_row(partner_id, client_request)
     about = body.about.strip()
@@ -103,10 +105,12 @@ async def draft_for_person(
     if chat_analysis.drafts_enabled() and chat_store.ready():
         messages = await chat_store.messages_for(row["id"])
     read = await chat_analysis.kept_result(row["id"]) if messages else None
-    if not about:
+    if not about and not body.anyway:
         muted = message_drafts.MUTED in await message_drafts.marks_for(row["id"])
         if muted or (read or {}).get("safety"):
-            return MessageDrafts(status="ready", uses_chat=bool(messages))
+            logger.info("[OCCASION] Held back before drafting")
+            return MessageDrafts(status="ready", uses_chat=bool(messages), held_back=True)
+    if not about:
         if len(messages) < chat_analysis.MIN_MESSAGES:
             return MessageDrafts(
                 status="ready", uses_chat=bool(messages), missing=holiday_messages.MISSING
@@ -150,7 +154,9 @@ async def draft_for_person(
         f"dropped: {', '.join(made['dropped']) or 'none'}, safety: {made['safety']}"
     )
     if made["safety"]:
-        return MessageDrafts(status="help" if about else "ready", uses_chat=bool(messages))
+        return MessageDrafts(
+            status="help" if about else "ready", uses_chat=bool(messages), held_back=True
+        )
     return MessageDrafts(
         status="ready",
         uses_chat=bool(messages),
