@@ -182,7 +182,7 @@ export function HolidayComposer({
     if (filled?.text === text) setFilled({ ...filled, text: next });
     write(next);
   };
-  // Nothing found and nothing to ask is no news: the greeting is there.
+  // Nothing found and nothing to ask: only that there's no message.
   const result = draft.data;
   const quiet =
     result?.status === "ready" && !result.missing && !result.live && result.drafts.length === 0;
@@ -258,10 +258,18 @@ export function HolidayComposer({
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {draft.isPending ? "Finding the words…" : "Help me word it"}
       </button>
-      {asksForMore && (
-        <p role="status" className="mt-3 text-sm font-semibold" data-testid="draft-missing">
-          {result.missing}
+      {quiet && (
+        <p role="status" className="mt-3 text-sm text-muted-foreground">
+          No message for this one.
         </p>
+      )}
+      {asksForMore && (
+        <div role="status" className="mt-3 text-sm" data-testid="draft-missing">
+          {result.uses_chat && (
+            <p className="text-muted-foreground">Nothing in your chat made a good message.</p>
+          )}
+          <p className="font-semibold">{result.missing}</p>
+        </div>
       )}
       {!quiet && !asksForMore && (
         <Drafts
