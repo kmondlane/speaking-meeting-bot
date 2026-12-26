@@ -1,18 +1,37 @@
 """A holiday's page: who you have wished well, and who wished you
 (core/occasions.py). Only you see any of it, nothing is sent, and no model
-judges a greeting. Writing to someone from the page goes through app/write_routes.py.
+judges a greeting.
 
 - GET /occasions: the holidays whose pages are open now, for Home's banner.
 - GET /occasions/{id}: one of them, with everyone you added.
 - PUT /occasions/{id}/people/{partner_id}: mark that you wished someone well
   some other way, that you haven't, or that you'd rather leave them out.
+- POST /occasions/{id}/people/{partner_id}/draft: a message to them made from
+  your kept chat (core/holiday_messages.py). One person at a time, asked for by
+  pressing Write; each asks the model once. Nothing is kept.
 """
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.diadi_access import limit, me, my_partner_row, stored_partners
-from app.diadi_models import OccasionMark, OccasionPage, Occasions, OccasionSummary
-from core import moments, occasions
+from app.diadi_access import limit, limit_model_calls, me, my_partner_row, stored_partners
+from app.diadi_models import (
+    MessageDrafts,
+    OccasionDraftAsk,
+    OccasionMark,
+    OccasionPage,
+    Occasions,
+    OccasionSummary,
+)
+from core import (
+    chat_analysis,
+    chat_store,
+    holiday_messages,
+    message_drafts,
+    moments,
+    occasions,
+    talk_coach,
+)
+from meetingbaas_pipecat.utils.logger import logger
 
 router = APIRouter(include_in_schema=False)
 
@@ -68,3 +87,68 @@ async def mark_person(
     await my_partner_row(partner_id, client_request)
     limit(client_request, "occasion_mark", 1200, "Too many changes. Try again later.")
     await occasions.mark(found.id, partner_id, body.mark)
+
+
+@router.post("/occasions/{occasion_id}/people/{partner_id}/draft", response_model=MessageDrafts)
+async def draft_for_person(
+    occasion_id: str, partner_id: str, body: OccasionDraftAsk, client_request: Request
+):
+    """A message for this holiday, from your chat with them and your words.
+    With none of your own words, quietly nothing where someone may be at risk
+    or suggestions are muted: the plain greeting stands."""
+    found = _open(occasion_id)
+    row = await my_partner_row(partner_id, client_request)
+    about = body.about.strip()
+    messages: list[dict] = []
+    if chat_analysis.drafts_enabled() and chat_store.ready():
+        messages = await chat_store.messages_for(row["id"])
+    read = await chat_analysis.kept_result(row["id"]) if messages else None
+    if not about:
+        muted = message_drafts.MUTED in await message_drafts.marks_for(row["id"])
+        if muted or (read or {}).get("safety"):
+            return MessageDrafts(status="ready", uses_chat=bool(messages))
+        if len(messages) < chat_analysis.MIN_MESSAGES:
+            return MessageDrafts(
+                status="ready", uses_chat=bool(messages), missing=holiday_messages.MISSING
+            )
+    if not talk_coach.model_available():
+        return MessageDrafts(status="no_model")
+    limit(client_request, "occasion_draft", 150, "Diadi has drafted a lot just now. Try again in an hour.")
+    limit_model_calls(row["id"])
+    offered = found.greetings(moments.today())
+    since = found.since.isoformat()
+    greeting = found.occasion.greeting
+    mine, theirs = occasions.greeted([m for m in messages if m["sent_at"] >= since], greeting)
+    # How you described them, in your words and by the kind you picked; never
+    # Diadi's own guess (chat_analysis.own_words).
+    context = chat_analysis.own_words(row.get("relationship_context"), row.get("relationship_by"))
+    if row.get("relationship_by") != "diadi":
+        context = ". ".join(filter(None, [", ".join(row["tags"]), context]))
+    answered = bool(mine and theirs and mine["sent_at"] >= theirs["sent_at"])
+    try:
+        made = await holiday_messages.draft(
+            other=row["name"],
+            holiday=found.occasion.name,
+            opening=body.greeting if body.greeting in offered else offered[0],
+            greeting=greeting,
+            since=since,
+            about=about,
+            not_this=body.not_this,
+            context=context,
+            messages=messages,
+            facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
+            theirs=None if answered else theirs,
+            heated=bool((read or {}).get("heated")),
+        )
+    except Exception as exc:
+        logger.warning(f"[OCCASION] Drafting failed: {type(exc).__name__}")
+        return MessageDrafts(status="failed")
+    if made["safety"]:
+        return MessageDrafts(status="help" if about else "ready", uses_chat=bool(messages))
+    return MessageDrafts(
+        status="ready",
+        uses_chat=bool(messages),
+        drafts=made["drafts"],
+        missing=made["missing"],
+        quotes=made["quotes"],
+    )

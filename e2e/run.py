@@ -2813,10 +2813,38 @@ async def first_run(alice: Page, walk: Walk) -> None:
             someone("p_set4", "Juniper", "Friend", said=True, said_by="message", said_at=now),
             someone("p_set5", "Bram"),
         ]
-        marks = []
+        marks, asked = [], []
 
         async def set_holiday(route):
             request = route.request
+            if request.method == "POST":
+                # A message from the chat (core/holiday_messages.py): one for
+                # Dana, something else when asked again, and nothing to go on
+                # with Marlow until Alice says what.
+                person = next(p for p in people if p["partner_id"] == request.url.split("/")[-2])
+                ask = request.post_data_json
+                asked.append((person["name"], ask["about"], ask["not_this"]))
+                words = {
+                    "Dana": "Merry Christmas Dana! Your lemon cake got us through the whole move.",
+                }.get(person["name"])
+                if ask["not_this"]:
+                    words = "Merry Christmas Dana! Same bench by the lake next summer?"
+                elif ask["about"]:
+                    words = "Merry Christmas, Marlow! I still have the map you drew me of the harbour."
+                drafts = [
+                    {"text": words, "why": "The cake", "reply_to": None, "cites": ["c1"], "around": ["c1"]}
+                ]
+                await route.fulfill(
+                    json={
+                        "status": "ready", "uses_chat": True, "live": None,
+                        "drafts": drafts if words else [],
+                        "missing": None if words else "What's a memory you share, or something to thank them for?",
+                        "quotes": {
+                            "c1": {"from_me": False, "sent_at": now, "text": "I left a lemon cake on your step"}
+                        },
+                    }
+                )
+                return
             if request.method == "PUT":
                 person = next(p for p in people if p["partner_id"] == request.url.rsplit("/", 1)[-1])
                 mark = request.post_data_json["mark"]
@@ -2862,10 +2890,25 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_text("Already wished")).to_be_visible()
         await _midshot(alice, walk, "holiday")
 
-        # Alice picks the greeting, and her own words stay when she changes it.
+        # Writing starts from something in their chat, and shows which message.
         await dana.get_by_role("button", name="Write to Dana").click()
         message = dana.get_by_label("Your message to Dana")
-        await expect(message).to_have_value("")
+        cake = "Dana! Your lemon cake got us through the whole move."
+        await expect(message).to_have_value(f"Merry Christmas {cake}", timeout=WAIT)
+        await expect(dana.get_by_role("button", name="From 1 message")).to_be_visible()
+        await _midshot(alice, walk, "holiday-personal")
+        await dana.get_by_role("button", name="Happy holidays").click()
+        await expect(message).to_have_value(f"Happy holidays {cake}")
+        # Asked again, something else is offered under it, and hers to take.
+        await dana.get_by_role("button", name="Help me word it").click()
+        drafts = dana.get_by_test_id("drafts")
+        await expect(drafts).to_contain_text("Same bench by the lake", timeout=WAIT)
+        await expect(message).to_have_value(f"Happy holidays {cake}")
+        await drafts.get_by_role("button", name="Use this").click()
+        await expect(message).to_have_value("Merry Christmas Dana! Same bench by the lake next summer?")
+        assert asked == [("Dana", "", ""), ("Dana", "", f"Happy holidays {cake}")], asked
+        # Alice picks the greeting, and her own words stay when she changes it.
+        await message.fill("")
         await dana.get_by_role("button", name="Happy holidays").click()
         await expect(message).to_have_value("Happy holidays, Dana!")
         await message.press("End")
@@ -2883,9 +2926,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
             + urllib.parse.quote("Merry Christmas, Dana! See you Sunday.", safe="!'()*"),
             timeout=WAIT,
         )
-        # Diadi's help is Write's own.
-        await dana.get_by_role("button", name="Help me word it").click()
-        await expect(dana.get_by_test_id("drafts")).to_be_visible(timeout=WAIT)
+        # What she began isn't written over: help with it is asked for.
+        assert len(asked) == 2, asked
         await _midshot(alice, walk, "holiday-write")
 
         # Done by hand, she stays where she was, and it can be undone.
@@ -2906,7 +2948,22 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # A picture of the whole page with a message being written.
         marlow = alice.get_by_test_id("holiday-Marlow Finch")
         await marlow.get_by_role("button", name="Write to Marlow").click()
-        await marlow.get_by_role("button", name="Merry Christmas").click()
+        # Nothing to go on: the greeting is there, and Diadi asks for a memory.
+        words = marlow.get_by_label("Your message to Marlow")
+        await expect(marlow.get_by_test_id("draft-missing")).to_contain_text("What's a memory", timeout=WAIT)
+        await expect(words).to_have_value("Merry Christmas, Marlow!")
+        # Closed and opened again, it isn't asked again.
+        before = len(asked)
+        await marlow.get_by_role("button", name="Write to Marlow").click()
+        await expect(words).to_have_count(0)
+        await marlow.get_by_role("button", name="Write to Marlow").click()
+        await expect(marlow.get_by_test_id("draft-missing")).to_be_visible(timeout=WAIT)
+        assert len(asked) == before, asked
+        await words.press("End")
+        await words.press_sequentially(" the map of the harbour")
+        await marlow.get_by_role("button", name="Help me word it").click()
+        await expect(marlow.get_by_test_id("drafts")).to_contain_text("map you drew me", timeout=WAIT)
+        assert asked[-1] == ("Marlow Finch", "Merry Christmas, Marlow! the map of the harbour", ""), asked
         await walk._shoot("holiday-page")
         await alice.goto(f"{WEB}/partners")
         await alice.unroute(holiday, set_holiday)
