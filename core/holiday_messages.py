@@ -414,8 +414,9 @@ def _usual_words(wishes: list[str]) -> list[str]:
     for phrase in sorted(said, key=lambda p: (-said[p], -len(p), p)):
         if said[phrase] < SAID_TO or len(kept) == 5:
             break
-        # Not a part of one that is there, nor one that only adds to it.
-        if not any(phrase in k or k in phrase for k in kept) and not _hard(phrase):
+        # Not much of one that is there already.
+        words = set(phrase.split())
+        if not any(len(words & set(k.split())) > 2 for k in kept) and not _hard(phrase):
             kept.append(phrase)
     return kept
 
@@ -480,20 +481,21 @@ def _without_card(
 ) -> str:
     """The message without sentences that belong on a card ("Wishing you a
     season filled with joy!"), unless they name something from the chat or the
-    reader says it that way."""
+    reader writes such things: to this person, or to several others."""
+
+    def card(sentence: str) -> bool:
+        return bool(_CARD.search(sentence.replace("\u2019", "'")))
+
+    if any(map(card, [about, *personal._own(recent)])) or sum(map(card, wishes)) >= SAID_TO:
+        return text
     chat = [about, *(m["text"] for m in recent)]
-    own = " ".join([about, *personal._own(recent), *wishes]).replace("\u2019", "'").casefold()
-
-    def stays(sentence: str) -> bool:
-        found = _CARD.search(sentence.replace("\u2019", "'"))
-        return (
-            not found
-            or bool(re.search(_wording(opening), sentence, re.IGNORECASE))
-            or " ".join(found.group().casefold().split()[:3]) in own
-            or personal.names_something(_ANY_HOLIDAY.sub(" ", sentence), chat)
-        )
-
-    return " ".join(filter(stays, _SENTENCES.split(text)))
+    return " ".join(
+        sentence
+        for sentence in _SENTENCES.split(text)
+        if not card(sentence)
+        or re.search(_wording(opening), sentence, re.IGNORECASE)
+        or personal.names_something(_ANY_HOLIDAY.sub(" ", sentence), chat)
+    )
 
 
 async def draft(

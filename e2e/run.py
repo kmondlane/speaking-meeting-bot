@@ -2946,6 +2946,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "holiday-options")
         await options.get_by_role("button", name="lemon cake").click()
         await expect(message).to_have_value(f"Merry Christmas {cake}")
+        # Sending it is what comes next, without looking for it.
+        await expect(dana.get_by_role("link", name="Open in WhatsApp")).to_be_in_viewport()
         await expect(dana.get_by_role("button", name="From 1 message")).to_be_visible()
         await dana.get_by_role("button", name="Happy holidays").click()
         await expect(message).to_have_value(f"Happy holidays {cake}")
@@ -2953,7 +2955,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(options.get_by_role("button", name="good ladder")).to_have_text(
             "thank you for lending me the good ladder, twice. happy holidays"
         )
-        await expect(dana.get_by_role("link", name="Open in WhatsApp")).to_be_in_viewport()
         await walk._shoot("holiday-options")
         # Others are asked for only when she asks, and hers stays in the box.
         await dana.get_by_role("button", name="Other messages").dblclick()
