@@ -2,16 +2,15 @@
 
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Copy, MessageCircle, Sparkles } from "lucide-react";
+import { Check, Copy, Loader2, MessageCircle, Sparkles } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
 import { useWriteContext } from "@/components/write/context";
 import { Drafts } from "@/components/write/drafts";
-import { ReplyQuote, withQuote, type ReplyTarget } from "@/components/write/reply";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { firstNameOf } from "@/components/write/suggestions";
 import { draftForOccasion } from "@/lib/api";
-import type { MessageDrafts, OccasionPerson, OccasionSummary } from "@/lib/api/types";
+import type { OccasionDrafts, OccasionPerson, OccasionSummary } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 const MAX_MESSAGE = 1500;
@@ -57,11 +56,11 @@ export function greetingTo(greeting: string, name: string): string {
 
 // Said by opening the message, not by pressing for help with it.
 const OPENED = "\u0000";
-const firstAsks = new Map<string, Promise<MessageDrafts>>();
+const firstAsks = new Map<string, Promise<OccasionDrafts>>();
 
-/** The first message for someone, asked for once in this tab: opening theirs
- * again, or pressing twice, waits for the same one. One that failed is asked again. */
-function askOnce(key: string, ask: () => Promise<MessageDrafts>): Promise<MessageDrafts> {
+/** The first messages for someone, asked for once in this tab: opening theirs
+ * again, or pressing twice, waits for the same ones. A failure is asked again. */
+function askOnce(key: string, ask: () => Promise<OccasionDrafts>): Promise<OccasionDrafts> {
   const before = firstAsks.get(key);
   if (before) return before;
   const forget = () => firstAsks.delete(key);
@@ -73,8 +72,8 @@ function askOnce(key: string, ask: () => Promise<MessageDrafts>): Promise<Messag
 
 interface Filled {
   text: string;
-  draft: MessageDrafts["drafts"][number];
-  quotes: MessageDrafts["quotes"];
+  draft: OccasionDrafts["drafts"][number];
+  quotes: OccasionDrafts["quotes"];
 }
 
 /** The greeting a message opens with, of those to choose from. */
@@ -91,10 +90,10 @@ function withGreeting(text: string, greeting: string, occasion: OccasionSummary,
 }
 
 /**
- * A message to one person, on the holiday's page. Opening it asks Diadi for one
- * from your chat with them (core/holiday_messages.py), over a plain greeting
- * that is there from the start and stays when there is nothing to go on. You
- * choose the greeting, change the words, and send it from your own WhatsApp.
+ * A message to one person, on the holiday's page. Opening it asks Diadi for a
+ * few to choose from, from your chat with them (core/holiday_messages.py). A
+ * plain greeting is in the box from the start: only you change it, by picking
+ * one, or typing. You send it from your own WhatsApp.
  */
 export function HolidayComposer({
   id,
@@ -111,11 +110,12 @@ export function HolidayComposer({
 }) {
   const first = firstNameOf(person.name);
   const [text, setText] = useKeptText(occasion, person.partner_id);
-  const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   const [handedOver, setHandedOver] = React.useState(false);
-  // Diadi's message as it went into the box, with what it was made from.
+  // The messages to choose from, and the one picked as it went into the box.
+  const [options, setOptions] = React.useState<OccasionDrafts | null>(null);
   const [filled, setFilled] = React.useState<Filled | null>(null);
+  const box = React.useRef<HTMLTextAreaElement>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
   const write = (next: string) => {
@@ -126,45 +126,28 @@ export function HolidayComposer({
   const bare = (words: string) =>
     !words.trim() ||
     occasion.greetings.some((greeting) => words.trim() === greetingTo(greeting, person.name));
-  const latest = React.useRef(text);
-  React.useEffect(() => {
-    latest.current = text;
-  }, [text]);
-  const here = React.useRef(true);
-  React.useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
   const plainest = occasion.greetings[0] ?? "";
   const greetingNow = openingOf(text, occasion.greetings) ?? plainest;
+  const firstKey = `${occasion.id}:${plainest}:${person.partner_id}`;
   const draft = useMutation({
     mutationFn: (words: string) => {
+      // Opened, not asked for.
       if (words === OPENED) {
-        return askOnce(`${occasion.id}:${plainest}:${person.partner_id}`, () =>
+        return askOnce(firstKey, () =>
           draftForOccasion(occasion.id, person.partner_id, { greeting: plainest }),
         );
       }
-      const again = filled?.text === words;
       return draftForOccasion(occasion.id, person.partner_id, {
         greeting: greetingNow,
-        about: again || bare(words) ? "" : words,
-        notThis: again ? words : "",
+        about: untouched ? "" : words,
+        notThis: untouched
+          ? (options?.drafts ?? []).map((item) => item.text).join("\n").slice(0, MAX_MESSAGE)
+          : "",
         anyway: true,
       });
     },
     onSuccess: (made) => {
-      // Into the box when nothing of yours is there; otherwise it's offered below it.
-      const first = made.drafts[0];
-      if (!first || !here.current || !bare(latest.current)) return;
-      const greeting = openingOf(latest.current, occasion.greetings) ?? plainest;
-      const words = openingOf(first.text, occasion.greetings)
-        ? withGreeting(first.text, greeting, occasion, person.name)
-        : first.text;
-      write(words);
-      setFilled({ text: words, draft: first, quotes: made.quotes });
-      draft.reset();
+      if (made.drafts.length > 0) setOptions(made);
     },
   });
   // Asked for once, by opening this.
@@ -173,11 +156,26 @@ export function HolidayComposer({
   React.useEffect(() => {
     if (asked.current) return;
     asked.current = true;
-    if (!bare(latest.current)) return;
-    if (!latest.current.trim()) write(greetingTo(plainest, person.name));
+    // What you began isn't talked over, but what you could choose from comes back.
+    if (!bare(text) && !firstAsks.has(firstKey)) return;
+    if (!text.trim()) write(greetingTo(plainest, person.name));
     mutate(OPENED);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** One of them, opening with the greeting that is in the box. */
+  const worded = (words: string) =>
+    openingOf(words, occasion.greetings)
+      ? withGreeting(words, greetingNow, occasion, person.name)
+      : words;
+  const pick = (item: OccasionDrafts["drafts"][number]) => {
+    const words = worded(item.text);
+    write(words);
+    setFilled({ text: words, draft: item, quotes: options?.quotes ?? {} });
+    box.current?.scrollIntoView({ block: "nearest" });
+  };
+  // Diadi's words as they came, so asking again asks for others.
+  const untouched =
+    bare(text) || filled?.text === text || !!options?.drafts.some((item) => worded(item.text) === text);
   const greet = (greeting: string) => {
     const next = withGreeting(text, greeting, occasion, person.name).slice(0, MAX_MESSAGE);
     if (filled?.text === text) setFilled({ ...filled, text: next });
@@ -196,12 +194,11 @@ export function HolidayComposer({
     result?.status === "ready" && !!result.missing && !result.live && result.drafts.length === 0;
 
   const empty = !text.trim();
-  const outgoing = withQuote(text, replyTo);
   const number = contextQuery.data?.whatsapp_number ?? "";
   const cantOpen = empty || contextQuery.isLoading;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(outgoing);
+      await navigator.clipboard.writeText(text);
       setCopied("yes");
       setHandedOver(true);
     } catch {
@@ -224,18 +221,37 @@ export function HolidayComposer({
           </button>
         ))}
       </div>
-      {replyTo && (
-        <ReplyQuote
-          to={replyTo}
-          name={person.name}
-          className="mt-3"
-          onRemove={() => {
-            setReplyTo(null);
-            setCopied(null);
-          }}
-        />
+      {draft.isPending && (
+        <p role="status" className="mt-4 flex items-center gap-2 text-sm font-semibold">
+          <Loader2 className="h-4 w-4 animate-spin text-secondary" aria-hidden="true" />
+          Writing your messages…
+        </p>
+      )}
+      <span role="status" className="sr-only">
+        {!draft.isPending && options ? `${options.drafts.length} to choose from` : ""}
+      </span>
+      {!draft.isPending && options && (
+        <div
+          role="group"
+          aria-label={`Messages for ${first}`}
+          className="mt-4 space-y-2"
+          data-testid="holiday-options"
+        >
+          {options.drafts.map((item) => (
+            <button
+              key={item.text}
+              type="button"
+              aria-pressed={filled?.draft.text === item.text}
+              onClick={() => pick(item)}
+              className="block w-full rounded-2xl border border-border/60 p-4 text-left font-serif text-base leading-snug transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-pressed:border-primary aria-pressed:bg-primary/10"
+            >
+              {worded(item.text)}
+            </button>
+          ))}
+        </div>
       )}
       <Textarea
+        ref={box}
         rows={3}
         maxLength={MAX_MESSAGE}
         value={text}
@@ -245,11 +261,8 @@ export function HolidayComposer({
         }}
         aria-label={`Your message to ${first}`}
         placeholder={`What you'll send to ${first}`}
-        className="mt-3 max-h-[50vh] min-h-24 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
+        className="mt-3 max-h-[50vh] scroll-mb-28 min-h-24 rounded-2xl font-serif text-lg [field-sizing:content] md:text-lg"
       />
-      <span role="status" className="sr-only">
-        {filled?.text === text ? "Diadi wrote a message for you to check." : ""}
-      </span>
       {filled && !empty && (
         <Sources point={filled.draft} analysis={filled} name={person.name} />
       )}
@@ -260,7 +273,11 @@ export function HolidayComposer({
         onClick={() => draft.mutate(text)}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
-        {draft.isPending ? "Finding the words…" : canInsist ? "Write one anyway" : "Help me word it"}
+        {canInsist
+          ? "Write some anyway"
+          : options && untouched
+            ? "Other messages"
+            : "Help me word it"}
       </button>
       {quiet && (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
@@ -269,29 +286,23 @@ export function HolidayComposer({
       )}
       {asksForMore && (
         <div role="status" className="mt-3 text-sm" data-testid="draft-missing">
-          {result.uses_chat && (
+          {result.uses_chat && !options && (
             <p className="text-muted-foreground">Nothing in your chat made a good message.</p>
           )}
           <p className="font-semibold">{result.missing}</p>
         </div>
       )}
-      {!quiet && !asksForMore && (
+      {(draft.isError || (result && result.status !== "ready")) && (
         <Drafts
           partner={{ id: person.partner_id, name: person.name }}
           draft={draft}
-          onUse={(words, to) => {
-            const used = result?.drafts.find((item) => item.text === words);
-            write(words);
-            setFilled(used && result ? { text: words, draft: used, quotes: result.quotes } : null);
-            setReplyTo(to);
-            draft.reset();
-          }}
+          onUse={write}
           onCall={startTalk}
         />
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <a
-          href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
+          href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(text)}`}
           target="_blank"
           rel="noopener noreferrer"
           aria-disabled={cantOpen}

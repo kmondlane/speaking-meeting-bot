@@ -6,17 +6,17 @@ judges a greeting.
 - GET /occasions/{id}: one of them, with everyone you added.
 - PUT /occasions/{id}/people/{partner_id}: mark that you wished someone well
   some other way, that you haven't, or that you'd rather leave them out.
-- POST /occasions/{id}/people/{partner_id}/draft: a message to them made from
+- POST /occasions/{id}/people/{partner_id}/draft: messages to them made from
   your kept chat (core/holiday_messages.py). One person at a time, asked for by
-  pressing Write; each asks the model once. Nothing is kept.
+  pressing Write; the choice of them asks the model once. Nothing is kept.
 """
 
 from fastapi import APIRouter, HTTPException, Request
 
 from app.diadi_access import limit, limit_model_calls, me, my_partner_row, stored_partners
 from app.diadi_models import (
-    MessageDrafts,
     OccasionDraftAsk,
+    OccasionDrafts,
     OccasionMark,
     OccasionPage,
     Occasions,
@@ -89,11 +89,11 @@ async def mark_person(
     await occasions.mark(found.id, partner_id, body.mark)
 
 
-@router.post("/occasions/{occasion_id}/people/{partner_id}/draft", response_model=MessageDrafts)
+@router.post("/occasions/{occasion_id}/people/{partner_id}/draft", response_model=OccasionDrafts)
 async def draft_for_person(
     occasion_id: str, partner_id: str, body: OccasionDraftAsk, client_request: Request
 ):
-    """A message for this holiday, from your chat with them and your words.
+    """Messages for this holiday to choose from, from your chat with them and your words.
     Only opened, not asked for, it holds back where someone may be at risk or
     suggestions are muted, and says that it did but not why: others may see the
     screen. Asked for, the model still looks at the chat, and still says no
@@ -109,14 +109,14 @@ async def draft_for_person(
         muted = message_drafts.MUTED in await message_drafts.marks_for(row["id"])
         if muted or (read or {}).get("safety"):
             logger.info("[OCCASION] Held back before drafting")
-            return MessageDrafts(status="ready", uses_chat=bool(messages), held_back=True)
+            return OccasionDrafts(status="ready", uses_chat=bool(messages), held_back=True)
     if not about:
         if len(messages) < chat_analysis.MIN_MESSAGES:
-            return MessageDrafts(
+            return OccasionDrafts(
                 status="ready", uses_chat=bool(messages), missing=holiday_messages.MISSING
             )
     if not talk_coach.model_available():
-        return MessageDrafts(status="no_model")
+        return OccasionDrafts(status="no_model")
     limit(client_request, "occasion_draft", 150, "Diadi has drafted a lot just now. Try again in an hour.")
     limit_model_calls(row["id"])
     offered = found.greetings(moments.today())
@@ -147,17 +147,17 @@ async def draft_for_person(
         )
     except Exception as exc:
         logger.warning(f"[OCCASION] Drafting failed: {type(exc).__name__}")
-        return MessageDrafts(status="failed")
+        return OccasionDrafts(status="failed")
     # Which checks dropped one, and nothing of what it said.
     logger.info(
         f"[OCCASION] Drafts shown: {len(made['drafts'])}, "
         f"dropped: {', '.join(made['dropped']) or 'none'}, safety: {made['safety']}"
     )
     if made["safety"]:
-        return MessageDrafts(
+        return OccasionDrafts(
             status="help" if about else "ready", uses_chat=bool(messages), held_back=True
         )
-    return MessageDrafts(
+    return OccasionDrafts(
         status="ready",
         uses_chat=bool(messages),
         drafts=made["drafts"],

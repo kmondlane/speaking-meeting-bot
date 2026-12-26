@@ -2838,6 +2838,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         ]
         marks, asked = [], []
 
+        cake = "Dana! Your lemon cake got us through the whole move."
+
         async def set_holiday(route):
             request = route.request
             if request.method == "POST":
@@ -2848,23 +2850,31 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 ask = request.post_data_json
                 asked.append((person["name"], ask["about"], ask["not_this"]))
                 words = {
-                    "Dana": "Merry Christmas Dana! Your lemon cake got us through the whole move.",
-                }.get(person["name"])
-                if ask["not_this"]:
-                    words = "Merry Christmas Dana! Same bench by the lake next summer?"
-                elif ask["about"]:
-                    words = "Merry Christmas, Marlow! I still have the map you drew me of the harbour."
+                    "Dana": [
+                        f"Merry Christmas {cake}",
+                        "Merry Christmas Dana! I still think of that bench by the lake, and how you "
+                        "made us all stay until the light went. It was the best evening of my summer.",
+                        "Merry Christmas Dana! Thank you for lending me the good ladder, twice.",
+                    ],
+                }.get(person["name"], [])
                 # Held back with Bram, until it's asked for.
                 held = person["name"] == "Bram" and not ask["anyway"]
-                if person["name"] == "Bram" and ask["anyway"]:
-                    words = "Merry Christmas, Bram! That tent held up in the end."
+                if ask["not_this"]:
+                    words = ["Merry Christmas Dana! Same bench by the lake next summer?"]
+                elif ask["about"]:
+                    words = ["Merry Christmas, Marlow! I still have the map you drew me of the harbour."]
+                elif person["name"] == "Bram" and not held:
+                    words = ["Merry Christmas, Bram! That tent held up in the end."]
                 drafts = [
-                    {"text": words, "why": "The cake", "reply_to": None, "cites": ["c1"], "around": ["c1"]}
+                    {"text": text, "why": "The cake", "reply_to": None, "cites": ["c1"], "around": ["c1"]}
+                    for text in words
                 ]
+                if person["name"] == "Dana":
+                    await asyncio.sleep(3)
                 await route.fulfill(
                     json={
                         "status": "ready", "uses_chat": True, "live": None,
-                        "drafts": drafts if words else [],
+                        "drafts": drafts,
                         "held_back": held,
                         "missing": None if words or held else "What's a memory you share, or something to thank them for?",
                         "quotes": {
@@ -2921,20 +2931,30 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Writing starts from something in their chat, and shows which message.
         await dana.get_by_role("button", name="Write to Dana").click()
         message = dana.get_by_label("Your message to Dana")
-        cake = "Dana! Your lemon cake got us through the whole move."
-        await expect(message).to_have_value(f"Merry Christmas {cake}", timeout=WAIT)
+        # The plain greeting is there, and it says that more is coming.
+        await expect(message).to_have_value("Merry Christmas, Dana!")
+        await expect(dana.get_by_text("Writing your messages")).to_be_visible()
+        options = dana.get_by_test_id("holiday-options")
+        await expect(options.get_by_role("button")).to_have_count(3, timeout=WAIT)
+        await expect(dana.get_by_text("Writing your messages")).to_have_count(0)
+        # Nothing is put in the box until she picks one.
+        await expect(message).to_have_value("Merry Christmas, Dana!")
+        await _midshot(alice, walk, "holiday-options")
+        await options.get_by_role("button", name="lemon cake").click()
+        await expect(message).to_have_value(f"Merry Christmas {cake}")
         await expect(dana.get_by_role("button", name="From 1 message")).to_be_visible()
-        await _midshot(alice, walk, "holiday-personal")
         await dana.get_by_role("button", name="Happy holidays").click()
         await expect(message).to_have_value(f"Happy holidays {cake}")
-        # Asked again, something else is offered under it, and hers to take.
-        await dana.get_by_role("button", name="Help me word it").click()
-        drafts = dana.get_by_test_id("drafts")
-        await expect(drafts).to_contain_text("Same bench by the lake", timeout=WAIT)
+        await expect(options.get_by_role("button", name="good ladder")).to_contain_text("Happy holidays")
+        await walk._shoot("holiday-options")
+        # Others are asked for only when she asks, and hers stays in the box.
+        await dana.get_by_role("button", name="Other messages").click()
+        await expect(options).to_contain_text("Same bench by the lake", timeout=WAIT)
         await expect(message).to_have_value(f"Happy holidays {cake}")
-        await drafts.get_by_role("button", name="Use this").click()
-        await expect(message).to_have_value("Merry Christmas Dana! Same bench by the lake next summer?")
-        assert asked == [("Dana", "", ""), ("Dana", "", f"Happy holidays {cake}")], asked
+        await options.get_by_role("button", name="Same bench").click()
+        await expect(message).to_have_value("Happy holidays Dana! Same bench by the lake next summer?")
+        assert [(name, about) for name, about, _ in asked] == [("Dana", ""), ("Dana", "")], asked
+        assert cake in asked[1][2] and "good ladder" in asked[1][2], asked
         # Alice picks the greeting, and her own words stay when she changes it.
         await message.fill("")
         await dana.get_by_role("button", name="Happy holidays").click()
@@ -2977,12 +2997,12 @@ async def first_run(alice: Page, walk: Walk) -> None:
         bram = alice.get_by_test_id("holiday-Bram")
         await bram.get_by_role("button", name="Write to Bram").click()
         await expect(bram.get_by_text("Diadi held back on this one.")).to_be_visible(timeout=WAIT)
-        await expect(bram.get_by_label("Your message to Bram")).to_have_value("Merry Christmas, Bram!")
+        words = bram.get_by_label("Your message to Bram")
+        await expect(words).to_have_value("Merry Christmas, Bram!")
         await _midshot(alice, walk, "holiday-held-back")
-        await bram.get_by_role("button", name="Write one anyway").click()
-        await expect(bram.get_by_label("Your message to Bram")).to_have_value(
-            "Merry Christmas, Bram! That tent held up in the end.", timeout=WAIT
-        )
+        await bram.get_by_role("button", name="Write some anyway").click()
+        await bram.get_by_role("button", name="That tent held up").click(timeout=WAIT)
+        await expect(words).to_have_value("Merry Christmas, Bram! That tent held up in the end.")
         await bram.get_by_role("button", name="Write to Bram").click()
         # A picture of the whole page with a message being written.
         marlow = alice.get_by_test_id("holiday-Marlow Finch")
@@ -3001,7 +3021,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await words.press("End")
         await words.press_sequentially(" the map of the harbour")
         await marlow.get_by_role("button", name="Help me word it").click()
-        await expect(marlow.get_by_test_id("drafts")).to_contain_text("map you drew me", timeout=WAIT)
+        await expect(marlow.get_by_test_id("holiday-options")).to_contain_text("map you drew me", timeout=WAIT)
         assert asked[-1] == ("Marlow Finch", "Merry Christmas, Marlow! the map of the harbour", ""), asked
         await walk._shoot("holiday-page")
         await alice.goto(f"{WEB}/partners")
