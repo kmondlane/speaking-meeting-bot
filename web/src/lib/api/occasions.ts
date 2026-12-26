@@ -1,7 +1,7 @@
 /** Who you have wished well for a holiday. Only you see it, and Diadi sends
  * nothing: you do, from your own WhatsApp. */
 import { apiRequest } from "./client";
-import type { OccasionMark, OccasionPage, OccasionSummary } from "./types";
+import type { MessageDrafts, OccasionMark, OccasionPage, OccasionSummary } from "./types";
 
 /** The holidays whose pages are open now. */
 export function listOccasions(): Promise<{ occasions: OccasionSummary[] }> {
@@ -18,5 +18,22 @@ export function markForOccasion(id: string, partnerId: string, mark: OccasionMar
   return apiRequest<void>(
     `/occasions/${encodeURIComponent(id)}/people/${encodeURIComponent(partnerId)}`,
     { method: "PUT", body: { mark } },
+  );
+}
+
+/** A message to one person for the holiday, from your chat with them. `about`
+ * is your own words for it, `notThis` a draft you want something else than.
+ * Asks the model once; nothing is kept. */
+export function draftForOccasion(
+  id: string,
+  partnerId: string,
+  ask: { greeting: string; about?: string; notThis?: string },
+): Promise<MessageDrafts> {
+  return apiRequest<MessageDrafts>(
+    `/occasions/${encodeURIComponent(id)}/people/${encodeURIComponent(partnerId)}/draft`,
+    {
+      method: "POST",
+      body: { greeting: ask.greeting, about: ask.about ?? "", not_this: ask.notThis ?? "" },
+    },
   );
 }
