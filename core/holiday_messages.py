@@ -3,8 +3,8 @@ wrote (Kris, 2026-12-25: "Doesn't feel very personalized.", then "Id like some
 options").
 
 Pressing Write on a holiday's page (core/occasions.py) asks for three to choose
-from, in one call, for that person only. The reader picks one, edits it and sends it from their own WhatsApp; nothing
-here is kept. It goes the same way as Write's drafts (core/message_drafts.py),
+from, in one call, for that person only. The reader picks one, edits it and
+sends it from their own WhatsApp; nothing here is kept. It goes the same way as Write's drafts (core/message_drafts.py),
 with the same things given to the model: the reader's kept chat with them, what
 to keep in mind from it, and how the reader describes the relationship.
 
@@ -96,9 +96,17 @@ SHAPE = (
 )
 
 # Written with capitals, and nobody's name: "a happy New Year", "Christmas Day".
+# "Santa Fe" is a place.
+_FESTIVE_DAY = r"new year'?s? (?:eve|day)|(?:christmas|xmas) (?:eve|day)|boxing day"
 _FESTIVE = re.compile(
-    r"\b(?:new year(?:'?s)?(?: eve| day)?|(?:christmas|xmas) (?:eve|day)|boxing day|"
-    r"santa(?: claus)?|father christmas)\b",
+    rf"\b(?:{_FESTIVE_DAY}|new year(?:'?s)?|santa(?: claus)?(?! (?-i:[A-Z]))|father christmas)\b",
+    re.IGNORECASE,
+)
+_ON_THE_DAY = re.compile(rf"\b(?:{_FESTIVE_DAY})\b", re.IGNORECASE)
+_WISHED = re.compile(r"\b(?:hop(?:e|ing)|wish\w*|enjoy\w*|have (?:a|an|the)|happy|merry)\b", re.IGNORECASE)
+_TOGETHER = re.compile(
+    r"\b(?:see|seeing|meet\w*|join\w*|com(?:e|ing)|catch\w*|visit\w*|with (?:you|us|me)|together|"
+    r"at (?:yours|mine|ours)|we|we'\w+|us|our|let'?s|last|that)\b",
     re.IGNORECASE,
 )
 # Words a holiday message to anyone could have: they make nothing personal.
@@ -124,16 +132,26 @@ _PAINFUL = re.compile(
 # What says it is still to come, so it has to be.
 _AHEAD = re.compile(
     r"\b(?:tonight|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|see(?:ing)? you|"
-    r"can'?t wait|looking forward|still on)\b",
+    r"can'?t wait|looking forward|still on|good luck|fingers crossed|next week|"
+    r"safe (?:travels|flight|journey|trip))\b",
     re.IGNORECASE,
 )
+_THAT_DAY = re.compile(r"\b(?:tonight|today|tomorrow|weekend|\w+day|christmas|xmas)\b", re.IGNORECASE)
+# Drawing closer: not for a chat where someone may be at risk.
+_CLOSER = re.compile(
+    r"\b(?:meet\w*|visit\w*|com(?:e|ing) (?:over|round|by|home|back)|call me|ring me|let'?s|"
+    r"(?:love|miss|missing|need) you|together|soon|forgive\w*|sorry)\b",
+    re.IGNORECASE,
+)
+# An address without "www." or a common ending ("bit.ly/abc").
+_ADDRESS = re.compile(r"\w\.[a-z]{2,}/\w", re.IGNORECASE)
 
 
 # "The ladder you lent me" is no fast before Easter.
 _LENT = re.compile(r"\blent(?= (?:me|us|you|him|her|them|my|your|our|his|the|a|out)\b)", re.IGNORECASE)
-# "My phone died" is no loss.
+# "My phone died" is no loss. Not cars: people die in those.
 _GADGET = re.compile(
-    r"\b(phone|mobile|cell|battery|laptop|computer|car|wifi|wi-fi|internet|charger)"
+    r"\b(phone|mobile|cell|battery|laptop|computer|wifi|wi-fi|internet|charger)"
     r"(?: (?:has|had|is|was|just|totally|completely))* (?:died|dead|dying)\b",
     re.IGNORECASE,
 )
@@ -147,13 +165,37 @@ _CREDITS = re.compile(
 )
 
 
-# What the reader says they did: "I baked it", "sent you the photos".
+# What the reader says they did: "I baked it", "Left a cake on your step".
+_GAVE = re.compile(
+    r"(?:^|[.!?,\n]\s*|\b(?:i|we|i'?ve|we'?ve|and) )(?:(?:just|already|finally|also|have) )*"
+    r"(?:left|dropped|brought|bought|baked|made|cooked|got|gave|sent|lent|booked|fixed|picked|"
+    r"packed|posted|printed|built|paid|sorted|organi[sz]ed|wrote|drew|knitted|painted|found|"
+    r"drove|carried|helped|lifted|looked after|covered)\b",
+    re.IGNORECASE,
+)
 _READER_DID = re.compile(
     r"\b(?:i|we|i'?(?:m|ve|ll|d)|we'(?:ve|ll|d|re))\b|"
     r"\b(?:for|to|get|got|sen[dt]|sending|bring|bringing|brought|make|made|gave|bought|baked|"
     r"lent) (?:you|u)\b",
     re.IGNORECASE,
 )
+_GOOD = (
+    r"(?:amazing|awesome|beautiful|best|brilliant|delicious|fab|fantastic|fun|gorgeous|great|"
+    r"hilarious|incredible|legendary|lovely|magic\w*|perfect|unreal|wild|wonderful)"
+)
+# The reader glad of something: "That demo was wild".
+_PRAISES = re.compile(
+    rf"\b(?:was|were|is|are|what an?|such an?) (?:[\w'-]+ ){{0,2}}{_GOOD}\b", re.IGNORECASE
+)
+# And of something of theirs: "your notes saved me", "loved your speech".
+_PRAISES_THEIRS = re.compile(
+    r"\byour (?:[\w'-]+ ){1,5}(?:(?:saved|helped|got|kept|made|carried|rescued|cheered) "
+    rf"(?:me|us|my|our)\b|(?:was|were|is|are) (?:[\w'-]+ ){{0,2}}{_GOOD}\b)|"
+    r"\b(?:love|loved|enjoyed|adored|needed) your\b|"
+    rf"\b{_GOOD}\b[^.!?]* at (?:yours|your (?:place|house|home))\b",
+    re.IGNORECASE,
+)
+_YOURS = re.compile(r"\byour ((?:[\w'-]+\W+){1,3})", re.IGNORECASE)
 
 
 def _hard(*texts: str) -> set[str]:
@@ -175,15 +217,41 @@ def _hard(*texts: str) -> set[str]:
 
 def _wrong_way_round(text: str, cited: list[dict[str, Any]], *given: str) -> bool:
     """Whether it thanks them for what only the reader says they did
-    themselves ("I baked you a cake"): the thanks would go the wrong way."""
-    return bool(
-        cited
-        and _THANKS.search(text)
-        and all(m["from_me"] for m in cited)
-        # "Your notes saved me" is theirs to be thanked for, whoever wrote it.
-        and any(_READER_DID.search(m["text"].replace("\u2019", "'")) for m in cited)
-        and not any(_CREDITS.search(t) for t in (*given, *(m["text"] for m in cited)))
+    themselves ("I baked you a cake"), or calls it theirs ("your cake got us
+    through"): the thanks would go the wrong way. Where only the reader wrote
+    of it, it is theirs to be thanked for when the reader was glad of it."""
+    if not cited or not all(m["from_me"] for m in cited):
+        return False
+    said = [m["text"].replace("\u2019", "'") for m in cited]
+    if any(_CREDITS.search(t) for t in (*given, *said)):
+        return False
+    theirs = any(_PRAISES_THEIRS.search(t) for t in said)
+    if _THANKS.search(text):
+        glad = any(_PRAISES.search(t) for t in said)
+        did = any(_GAVE.search(t) or _READER_DID.search(t) for t in said)
+        return not (theirs or (glad and not did))
+    # "Fixed your kayak" leaves it theirs; "left a cake on your step" doesn't.
+    gave = [_YOURS.sub(" ", t) for t in said if _GAVE.search(t)]
+    return not theirs and any(
+        personal.names_something(found[1], gave) for found in _YOURS.finditer(text)
     )
+
+
+def _festive_day_made_up(text: str, known: str) -> bool:
+    """Whether it says something of Christmas Eve, Boxing Day or the like that
+    nobody wrote ("see you on Boxing Day"). Wishing them a good one is fine."""
+    known = known.replace("\u2019", "'").casefold()
+    return any(
+        found.group().casefold() not in known
+        and (not _WISHED.search(sentence) or bool(_TOGETHER.search(sentence)))
+        for sentence in _SENTENCES.split(text.replace("\u2019", "'"))
+        for found in _ON_THE_DAY.finditer(sentence)
+    )
+
+
+def _alike(a: set[str], b: set[str]) -> bool:
+    """Whether two messages say much the same, by the words that make them theirs."""
+    return bool(a and b) and len(a & b) >= 0.7 * len(a | b)
 
 
 def _months(cited: list[dict[str, Any]]) -> set[str]:
@@ -234,6 +302,7 @@ async def draft(
     facts: Optional[list[dict[str, Any]]] = None,
     theirs: Optional[dict[str, Any]] = None,
     heated: bool = False,
+    careful: bool = False,
 ) -> dict[str, Any]:
     """Up to three messages to choose from, opening with `opening` ("Merry
     Christmas"), the greeting the reader chose.
@@ -241,7 +310,8 @@ async def draft(
     `about` is what the reader wants in it, in their words; `not_this` those they
     have seen and want something else than. `theirs` is the greeting the other
     person sent, still to answer. `since` is when this holiday's greetings start
-    to count, and `day` the holiday itself. `heated`: their last messages are tense."""
+    to count, and `day` the holiday itself. `heated`: their last messages are tense.
+    `careful`: this chat was held back before because someone may be at risk."""
     messages, facts = messages or [], facts or []
     about = about.strip()[: message_drafts.MAX_MESSAGE_CHARS]
     recent = chat_analysis._window(messages)
@@ -269,6 +339,13 @@ async def draft(
         lines.append(
             "Their last messages are tense. Keep it short and kind, about something good "
             "between them, with no mention of the tension."
+        )
+    if careful:
+        lines.append(
+            "An earlier look at this chat held back, because someone in it may be at risk. "
+            "Look for that first, in every message. Where there is any real sign of it, set "
+            '"someone_at_risk" to true. Where there is none, keep each message short and kind: '
+            "no plans to meet or talk, no promises, no apology, no longing."
         )
     voice = personal.voice(recent, other)
     if voice:
@@ -310,7 +387,10 @@ async def draft(
     # Which checks dropped a message, for the log: no words of anyone's.
     dropped: list[str] = []
 
-    kept: set[str] = set()
+    def words_of(text: str) -> set[str]:
+        return personal.telling_words(_ANY_HOLIDAY.sub(" ", text), other)
+
+    seen = [words_of(line) for line in not_this.splitlines()]
 
     def drop(why: str) -> None:
         dropped.append(why)
@@ -335,10 +415,10 @@ async def draft(
 
     def fresh(shown: dict[str, Any]) -> Optional[dict[str, Any]]:
         """Not one that is offered already, or that the reader wants others than."""
-        said = " ".join(shown["text"].casefold().split())
-        if said in kept or said in " ".join(not_this.casefold().split()):
+        said = words_of(shown["text"])
+        if any(_alike(said, before) for before in seen):
             return drop("same")
-        kept.add(said)
+        seen.append(said)
         return shown
 
     def checked(item: Any, made: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
@@ -346,8 +426,9 @@ async def draft(
         if "[" in made["text"]:
             return "gap", None
         # A link someone put in the chat isn't the reader's to pass on.
-        if keep_rules._LINK.search(made["text"]) and not keep_rules._LINK.search(about):
-            return "link", None
+        for link in (keep_rules._LINK, _ADDRESS):
+            if link.search(made["text"]) and not link.search(about):
+                return "link", None
         text = made["text"]
         if not greetings.says(text, greeting):
             text = f"{opening}! {text}"
@@ -372,22 +453,27 @@ async def draft(
             return "hard", None
         if _wrong_way_round(text, cited, about, *words):
             return "thanks", None
+        if careful and any(p.search(text) and not p.search(about) for p in (_AHEAD, _CLOSER)):
+            return "careful", None
         known = " ".join([other, about, context, *words, *(m["text"] for m in cited)])
         # Days the reader named are theirs to say, and today is today.
         given = " ".join(["today", about, *words, *_months(cited)]).casefold()
         days = keep_rules._DAY_WORDS.sub(
             lambda word: " " if word.group().casefold() in given else word.group(), text
         )
-        names = _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", _after_name(text, opening, recent)))
+        names = _ANY_HOLIDAY.sub(" ", _FESTIVE.sub(" ", _after_name(text.replace("\u2019", "'"), opening, recent)))
         if keep_rules.made_up_name(names, cites, recent, known):
             return "name", None
-        if keep_rules.made_up_day(days, cites, recent):
+        if keep_rules.made_up_day(days, cites, recent) or _festive_day_made_up(text, known):
             return "day", None
         if personal.made_up_number(text, material):
             return "number", None
-        # The holiday is no last day for its message: a late one still fits.
-        until = item.get("until") if _AHEAD.search(text) else None
-        until = None if until == day else until
+        # Only what is still ahead has a last day, and the holiday is none for
+        # its message, unless that is the day it speaks of: a late one still fits.
+        ahead = [part for part in _SENTENCES.split(text) if _AHEAD.search(part)]
+        until = item.get("until") if ahead else None
+        if until == day and not any(_THAT_DAY.search(part) for part in ahead):
+            until = None
         if not chat_analysis._fits_now({"draft": text, "until": until}, []):
             return "over", None
         # A thank-you for the summer still fits; "see you Sunday" for a Sunday gone doesn't.

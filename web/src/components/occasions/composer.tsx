@@ -56,6 +56,8 @@ export function greetingTo(greeting: string, name: string): string {
 
 // Said by opening the message, not by pressing for help with it.
 const OPENED = "\u0000";
+// Said by pressing "Write some anyway", and by nothing else.
+const ANYWAY = "\u0001";
 const firstAsks = new Map<string, Promise<OccasionDrafts>>();
 
 /** The first messages for someone, asked for once in this tab: opening theirs
@@ -63,11 +65,49 @@ const firstAsks = new Map<string, Promise<OccasionDrafts>>();
 function askOnce(key: string, ask: () => Promise<OccasionDrafts>): Promise<OccasionDrafts> {
   const before = firstAsks.get(key);
   if (before) return before;
-  const forget = () => firstAsks.delete(key);
   const made = ask();
+  keep(key, made);
+  return made;
+}
+
+function keep(key: string, made: Promise<OccasionDrafts>) {
+  const forget = () => {
+    if (firstAsks.get(key) === made) firstAsks.delete(key);
+  };
   firstAsks.set(key, made);
   made.then((result) => result.status !== "ready" && forget(), forget);
+}
+
+/** Others, asked for by pressing: opening theirs again shows the latest, or
+ * those before when these came to nothing. */
+function askAgain(key: string, ask: () => Promise<OccasionDrafts>): Promise<OccasionDrafts> {
+  const before = firstAsks.get(key);
+  const made = ask();
+  keep(
+    key,
+    made.then(
+      (result) =>
+        result.status === "ready" && (result.drafts.length > 0 || result.held_back)
+          ? result
+          : (before ?? result),
+      (error) => {
+        if (before) return before;
+        throw error;
+      },
+    ),
+  );
   return made;
+}
+
+/** As many of them as may be sent along, the latest first. */
+function upTo(limit: number, texts: string[]): string {
+  let all = "";
+  for (const text of texts) {
+    const next = all ? `${all}\n${text}` : text;
+    if (next.length > limit) break;
+    all = next;
+  }
+  return all;
 }
 
 interface Filled {
@@ -115,6 +155,12 @@ export function HolidayComposer({
   // The messages to choose from, and the one picked as it went into the box.
   const [options, setOptions] = React.useState<OccasionDrafts | null>(null);
   const [filled, setFilled] = React.useState<Filled | null>(null);
+  // Asked for after Diadi held back.
+  const [insisted, setInsisted] = React.useState(false);
+  // Every message offered here, the latest first, so others are really others.
+  const seen = React.useRef<string[]>([]);
+  // From the press itself: a second tap can come before the button is off.
+  const asking = React.useRef(false);
   const box = React.useRef<HTMLTextAreaElement>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
@@ -137,17 +183,30 @@ export function HolidayComposer({
           draftForOccasion(occasion.id, person.partner_id, { greeting: plainest }),
         );
       }
-      return draftForOccasion(occasion.id, person.partner_id, {
-        greeting: greetingNow,
-        about: untouched ? "" : words,
-        notThis: untouched
-          ? (options?.drafts ?? []).map((item) => item.text).join("\n").slice(0, MAX_MESSAGE)
-          : "",
-        anyway: true,
-      });
+      if (!untouched && words !== ANYWAY) {
+        return draftForOccasion(occasion.id, person.partner_id, {
+          greeting: greetingNow,
+          about: words,
+        });
+      }
+      return askAgain(firstKey, () =>
+        draftForOccasion(occasion.id, person.partner_id, {
+          greeting: greetingNow,
+          notThis: upTo(MAX_MESSAGE, seen.current),
+          anyway: insisted || words === ANYWAY,
+        }),
+      );
     },
     onSuccess: (made) => {
-      if (made.drafts.length > 0) setOptions(made);
+      if (made.drafts.length > 0) {
+        setOptions(made);
+        seen.current = [...made.drafts.map((item) => item.text), ...seen.current];
+      } else if (made.held_back) {
+        setOptions(null);
+      }
+    },
+    onSettled: () => {
+      asking.current = false;
     },
   });
   // Asked for once, by opening this.
@@ -159,6 +218,7 @@ export function HolidayComposer({
     // What you began isn't talked over, but what you could choose from comes back.
     if (!bare(text) && !firstAsks.has(firstKey)) return;
     if (!text.trim()) write(greetingTo(plainest, person.name));
+    asking.current = true;
     mutate(OPENED);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -181,13 +241,15 @@ export function HolidayComposer({
     if (filled?.text === text) setFilled({ ...filled, text: next });
     write(next);
   };
-  // Held back, or nothing found and nothing to ask: it says so, and not why.
+  // Held back: it says so, and not why.
   const result = draft.data;
   const quiet =
     result?.status === "ready" && !result.missing && !result.live && result.drafts.length === 0;
-
-  // Asked for by opening only, so there's more to ask.
-  const canInsist = quiet && !!result?.held_back && draft.variables === OPENED;
+  // Once, by its own button, and only while there are no words of yours to go on.
+  const heldBack = quiet && !!result?.held_back && !insisted;
+  const canInsist = heldBack && untouched;
+  // Asked for all the same, and still no: only your own words change that.
+  const refused = quiet && !!result?.held_back && insisted && untouched;
 
   // Nothing to go on: only the question, as nobody asked for more than that.
   const asksForMore =
@@ -269,8 +331,13 @@ export function HolidayComposer({
       <button
         type="button"
         className={cn(SOFT_ACTION, "mt-3")}
-        disabled={draft.isPending}
-        onClick={() => draft.mutate(text)}
+        disabled={draft.isPending || refused}
+        onClick={() => {
+          if (asking.current) return;
+          asking.current = true;
+          if (canInsist) setInsisted(true);
+          draft.mutate(canInsist ? ANYWAY : text);
+        }}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {canInsist
@@ -281,7 +348,7 @@ export function HolidayComposer({
       </button>
       {quiet && (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
-          {canInsist ? "Diadi held back on this one." : "Diadi has no message for this one."}
+          {heldBack ? "Diadi held back on this one." : "Diadi has no message for this one."}
         </p>
       )}
       {asksForMore && (

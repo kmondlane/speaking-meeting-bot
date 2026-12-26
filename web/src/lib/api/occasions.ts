@@ -22,8 +22,9 @@ export function markForOccasion(id: string, partnerId: string, mark: OccasionMar
 }
 
 /** Messages to one person for the holiday, to choose from, from your chat with them. `about`
- * is your own words for it, `notThis` those you want others than, and
- * `anyway` that you asked for them, not only opened it. Asks the model once; nothing is kept. */
+ * is your own words for it, `notThis` those you want others than, and `anyway`
+ * that you asked for them after they were held back. Asks the model once;
+ * nothing is kept. */
 export function draftForOccasion(
   id: string,
   partnerId: string,
