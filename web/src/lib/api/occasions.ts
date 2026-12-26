@@ -22,18 +22,23 @@ export function markForOccasion(id: string, partnerId: string, mark: OccasionMar
 }
 
 /** A message to one person for the holiday, from your chat with them. `about`
- * is your own words for it, `notThis` a draft you want something else than.
- * Asks the model once; nothing is kept. */
+ * is your own words for it, `notThis` a draft you want something else than, and
+ * `anyway` that you asked for one, not only opened it. Asks the model once; nothing is kept. */
 export function draftForOccasion(
   id: string,
   partnerId: string,
-  ask: { greeting: string; about?: string; notThis?: string },
+  ask: { greeting: string; about?: string; notThis?: string; anyway?: boolean },
 ): Promise<MessageDrafts> {
   return apiRequest<MessageDrafts>(
     `/occasions/${encodeURIComponent(id)}/people/${encodeURIComponent(partnerId)}/draft`,
     {
       method: "POST",
-      body: { greeting: ask.greeting, about: ask.about ?? "", not_this: ask.notThis ?? "" },
+      body: {
+        greeting: ask.greeting,
+        about: ask.about ?? "",
+        not_this: ask.notThis ?? "",
+        anyway: ask.anyway ?? false,
+      },
     },
   );
 }

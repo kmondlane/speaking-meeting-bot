@@ -151,6 +151,7 @@ export function HolidayComposer({
         greeting: greetingNow,
         about: again || bare(words) ? "" : words,
         notThis: again ? words : "",
+        anyway: true,
       });
     },
     onSuccess: (made) => {
@@ -182,10 +183,13 @@ export function HolidayComposer({
     if (filled?.text === text) setFilled({ ...filled, text: next });
     write(next);
   };
-  // Nothing found and nothing to ask: only that there's no message.
+  // Held back, or nothing found and nothing to ask: it says so, and not why.
   const result = draft.data;
   const quiet =
     result?.status === "ready" && !result.missing && !result.live && result.drafts.length === 0;
+
+  // Asked for by opening only, so there's more to ask.
+  const canInsist = quiet && !!result?.held_back && draft.variables === OPENED;
 
   // Nothing to go on: only the question, as nobody asked for more than that.
   const asksForMore =
@@ -256,11 +260,11 @@ export function HolidayComposer({
         onClick={() => draft.mutate(text)}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
-        {draft.isPending ? "Finding the words…" : "Help me word it"}
+        {draft.isPending ? "Finding the words…" : canInsist ? "Write one anyway" : "Help me word it"}
       </button>
       {quiet && (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
-          No message for this one.
+          {canInsist ? "Diadi held back on this one." : "Diadi has no message for this one."}
         </p>
       )}
       {asksForMore && (
