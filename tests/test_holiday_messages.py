@@ -139,6 +139,27 @@ def test_what_never_reaches_the_box(christmas, phone, reader, wisher, text, word
     assert made["missing"] == holiday_messages.MISSING
 
 
+def test_three_to_choose_from_in_one_call(christmas, phone, reader, wisher):
+    ana = _bring_in(christmas, phone, YEAR)
+    heron = "Merry Christmas Ana! Mind the heron"
+    warm = "Merry Christmas Ana! Still laughing about that heron. You make any river fun."
+    ladder = "Merry Christmas Ana! Thank you for the ladder"
+    kayaks = "Merry Christmas Ana! Those kayaks were a joy"
+    wisher.drafts = [
+        (heron, ["heron"]), (warm, ["heron"]), (ladder, ["ladder"]), (kayaks, ["Kayaks"])
+    ]
+    assert _texts(_draft(christmas, ana)) == [heron, warm, ladder]
+    assert len(wisher.calls) == 1
+    # One that doesn't hold up makes room, and the same one isn't offered twice.
+    wisher.drafts = [
+        ("Merry Christmas Ana! Sorry about the funeral", ["funeral"]),
+        (heron, ["heron"]), (heron, ["heron"]), (ladder, ["ladder"]),
+    ]
+    assert _texts(_draft(christmas, ana)) == [heron, ladder]
+    # Nor one the reader wants others than.
+    assert _texts(_draft(christmas, ana, not_this=f"{heron}\n{warm}")) == [ladder]
+
+
 def test_the_next_one_stands_in_for_one_that_is_dropped(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
     wisher.drafts = [
@@ -321,7 +342,7 @@ def test_a_slow_answer_is_given_up_on_and_not_asked_again(
 
 def test_asking_again_asks_for_something_else(christmas, phone, reader, wisher):
     ana = _bring_in(christmas, phone, YEAR)
-    _draft(christmas, ana, not_this="Merry Christmas Ana! Still laughing about that heron")
+    _draft(christmas, ana, not_this="Merry Christmas Ana! Mind the heron")
     asked = wisher.calls[-1]["messages"][1]["content"]
     assert "wants something different" in asked
 

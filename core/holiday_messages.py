@@ -1,8 +1,9 @@
-"""A holiday message to one person, made from what the two of them really
-wrote (Kris, 2026-12-25: "Doesn't feel very personalized.").
+"""Holiday messages to one person, made from what the two of them really
+wrote (Kris, 2026-12-25: "Doesn't feel very personalized.", then "Id like some
+options").
 
-Pressing Write on a holiday's page (core/occasions.py) asks for one, for that
-person only. The reader edits it and sends it from their own WhatsApp; nothing
+Pressing Write on a holiday's page (core/occasions.py) asks for three to choose
+from, in one call, for that person only. The reader picks one, edits it and sends it from their own WhatsApp; nothing
 here is kept. It goes the same way as Write's drafts (core/message_drafts.py),
 with the same things given to the model: the reader's kept chat with them, what
 to keep in mind from it, and how the reader describes the relationship.
@@ -26,7 +27,7 @@ from typing import Any, Optional
 
 from core import chat_analysis, greetings, keep_rules, message_drafts, moments, personal, talk_coach
 
-MAX_DRAFTS = 2
+MAX_DRAFTS = 3
 # Shorter than the model client's own limit, which would ask, and pay, again.
 ANSWER_SECS = 55.0
 
@@ -34,10 +35,13 @@ MISSING = "What's a memory you share, or something to thank them for?"
 
 SYSTEM = (
     "You help one person write a holiday message on WhatsApp to someone they know. From "
-    "their real chat, write what this reader would send this person and nobody else.\n"
+    "their real chat, write a few to choose from, each one this reader would send this "
+    "person and nobody else.\n"
     "Rules:\n"
     "- Only the reader sees what you write. They send the message themselves.\n"
-    "- Build it on one real thing between them: something they did together, something the "
+    "- Make them really different: the first short, one sentence after the greeting; the "
+    "second warmer and fuller; the others each about another real thing.\n"
+    "- Build each on one real thing between them: something they did together, something the "
     "other person did for them, something one of them is glad of or looking forward to, a "
     "running joke. One thing, not a list, and not a summary of their year.\n"
     "- Make it heartfelt, the way someone who means it would say it: name the actual "
@@ -79,11 +83,11 @@ SYSTEM = (
 
 SHAPE = (
     "Return JSON with exactly these keys:\n"
-    '  "drafts": up to 3 of {"text": the message, "why": 2 to 5 plain words on what it is '
+    '  "drafts": 4 of {"text": the message, "why": 2 to 5 plain words on what it is '
     'about (like "The ladder"), "uses": the ids (like "m12" or "k3") of the messages and '
     "things to keep in mind it draws on, an empty list when it only uses the reader's own "
     'words, "until": "YYYY-MM-DD", the last day it still fits as written when it is tied '
-    "to a day, otherwise null}, each about a different thing, the best first; fewer, or "
+    "to a day, otherwise null}, no two alike, in the order asked for; fewer, or "
     "none, when the chat gives nothing real,\n"
     '  "someone_at_risk": true when the messages show someone really afraid of the other, '
     "threatened, controlled or hurt by them, or thinking of harming themselves; false for every "
@@ -230,10 +234,10 @@ async def draft(
     theirs: Optional[dict[str, Any]] = None,
     heated: bool = False,
 ) -> dict[str, Any]:
-    """Up to two messages, the best first, opening with `opening` ("Merry
+    """Up to three messages to choose from, opening with `opening` ("Merry
     Christmas"), the greeting the reader chose.
 
-    `about` is what the reader wants in it, in their words; `not_this` one they
+    `about` is what the reader wants in it, in their words; `not_this` those they
     have seen and want something else than. `theirs` is the greeting the other
     person sent, still to answer. `since` is when this holiday's greetings start
     to count, and `day` the holiday itself. `heated`: their last messages are tense."""
@@ -252,8 +256,8 @@ async def draft(
         lines.append(f"What the reader wants to say, or began to write: {about}")
     if not_this.strip():
         lines.append(
-            "The reader has seen this one and wants something different, about something "
-            f"else: {' '.join(not_this.split())[:600]}"
+            "The reader has seen these and wants something different, about something "
+            f"else: {' '.join(not_this.split())}"
         )
     if theirs:
         said = " ".join(theirs["text"].split())[:300]
@@ -308,6 +312,8 @@ async def draft(
     # Which checks dropped a message, for the log: no words of anyone's.
     dropped: list[str] = []
 
+    kept: set[str] = set()
+
     def drop(why: str) -> None:
         dropped.append(why)
 
@@ -319,15 +325,23 @@ async def draft(
             return drop("shape")
         why_not, shown = checked(item, made)
         if shown:
-            return shown
+            return fresh(shown)
         parts = _SENTENCES.split(made["text"])
         # Never down to the greeting alone.
         for end in range(len(parts) - 1, 1, -1):
             _, shown = checked(item, {**made, "text": " ".join(parts[:end])})
             if shown:
                 drop(f"{why_not} (shortened)")
-                return shown
+                return fresh(shown)
         return drop(why_not)
+
+    def fresh(shown: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """Not one that is offered already, or that the reader wants others than."""
+        said = " ".join(shown["text"].casefold().split())
+        if said in kept or said in " ".join(not_this.casefold().split()):
+            return drop("same")
+        kept.add(said)
+        return shown
 
     def checked(item: Any, made: dict[str, Any]) -> tuple[str, Optional[dict[str, Any]]]:
         """The message if it may be shown, and otherwise which check said no."""
