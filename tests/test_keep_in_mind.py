@@ -360,3 +360,86 @@ def test_notes_are_not_kept_without_a_key(client, monkeypatch):
     carol = _carol(client)
     monkeypatch.setattr(partner_notes, "available", lambda: False)
     assert client.post(f"/partners/{carol}/notes", json={"text": "x"}).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "day, said, words, yearly, expected",
+    [
+        # A birthday or an anniversary: the one to come, whatever was said.
+        ("2026-01-02", "el 2 de enero", "Nuestro aniversario es el 2 de enero", True, "2027-01-02"),
+        ("2026-01-09", "9 January", "Her birthday was 9 January", True, "2027-01-09"),
+        # It may be a day already gone, whatever the weekday.
+        ("2026-01-09", "Saturday 9 January", "We met on Saturday 9 January", False, "2026-01-09"),
+        ("2026-01-09", "9 January", "We moved in on 9 January", False, "2026-01-09"),
+        ("2026-01-09", "9 January", "The recital is 9 January", False, "2026-01-09"),
+        ("2026-11-20", "20 November", "The recital is 20 November", False, "2026-11-20"),
+        # Right already, or not a slip of the year.
+        ("2027-01-09", "9 January", "The recital is 9 January", False, "2027-01-09"),
+        ("2026-12-28", "28 Dec", "The recital is 28 Dec", False, "2026-12-28"),
+        ("1990-01-09", "9 January", "Her birthday is 9 January", True, "1990-01-09"),
+        ("2026-07-20", "20 July", "Her birthday is 20 July", True, "2026-07-20"),
+        # The year was said.
+        ("2026-01-09", "9 January 2026", "Born 9 January 2026", True, "2026-01-09"),
+        ("2026-01-09", "9 Jan", "Born 9 Jan '26", True, "2026-01-09"),
+        ("2026-01-09", "9/1/26", "Born 9/1/26", True, "2026-01-09"),
+        # Not what the message says, or no such day.
+        ("2026-01-10", "9 January", "Her birthday is 9 January", True, "2026-01-10"),
+        ("2026-01-09", "9 January", "See you there", True, "2026-01-09"),
+        ("not a day", "9 January", "Her birthday is 9 January", True, "not a day"),
+    ],
+)
+def test_a_day_early_next_year_is_not_dated_this_year(day, said, words, yearly, expected):
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00", "text": words}
+    ]
+    point = {"title": "It", "date": day, "said": said, "yearly": yearly, "cites": ["a"]}
+    assert keep_rules.right_years([point], window) == [{**point, "date": expected}]
+
+
+def test_a_leap_day_has_no_next_year():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2028-12-24T10:00:00+00:00",
+         "text": "The party is 29 February"}
+    ]
+    point = {"title": "Party", "date": "2028-02-29", "said": "29 February", "yearly": True, "cites": ["a"]}
+    assert keep_rules.right_years([point], window) == [point]
+
+
+def test_a_read_keeps_a_january_birthday_in_the_right_year():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
+         "text": "My birthday is 9 Jan!"}
+    ]
+
+    def left(day):
+        point = {"title": "Ana's birthday", "date": day, "said": "9 Jan", "yearly": True,
+                 "cites": ["m1"], "health": False}
+        read = chat_analysis.parse(json.dumps({"dates": [point], "safety": False}), {"m1": "a"})
+        chat_analysis.check(read, window, "Ana")
+        return read["dates"]
+
+    assert left("2026-01-09") == left("2027-01-09") != []
+
+
+def test_a_day_that_may_be_gone_is_not_shown_as_coming():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
+         "text": "We moved in on Saturday 9 January, remember?"}
+    ]
+    point = {"title": "Moving in", "date": "2026-01-09", "said": "Saturday 9 January", "yearly": False,
+             "cites": ["m1"], "health": False}
+    read = chat_analysis.parse(json.dumps({"dates": [point], "safety": False}), {"m1": "a"})
+    chat_analysis.check(read, window, "Ana")
+    assert read["dates"] == []
+
+
+def test_a_day_given_in_both_years_is_kept_once():
+    window = [
+        {"message_id": "a", "from_me": False, "sent_at": "2026-12-24T10:00:00+00:00",
+         "text": "My birthday is 9 January"}
+    ]
+    point = {"title": "Birthday", "said": "9 January", "yearly": True, "cites": ["m1"], "health": False}
+    dates = [{**point, "date": "2026-01-09"}, {**point, "date": "2027-01-09"}]
+    read = chat_analysis.parse(json.dumps({"dates": dates, "safety": False}), {"m1": "a"})
+    chat_analysis.check(read, window, "Ana")
+    assert [d["date"] for d in read["dates"]] == ["2027-01-09"]

@@ -427,6 +427,20 @@ def _text(value: Any, limit: int) -> Optional[str]:
     return cleaned[:limit] if cleaned else None
 
 
+def _sentence(value: Any, limit: int, cites: Collection[str] = ()) -> Optional[str]:
+    """The model's own words, without the message numbers it was given.
+    `cites` are the ids they rest on; none for words the reader may send."""
+    if not isinstance(value, str):
+        return None
+    # Far more than is kept, so that a runaway answer isn't searched whole.
+    words = " ".join(value.split())[: 2 * limit + 200]
+    return _text(text_model.without_ids(words, cites), limit)
+
+
+# Words the reader may send, or someone's own: only numbers in brackets go.
+_AS_WRITTEN = frozenset({"draft", "try_saying", "said"})
+
+
 # Percentages and scores aren't allowed, whatever the model says.
 _SCORE_RE = re.compile(r"\d\s*%|\b\d+(?:\.\d+)?\s*(?:/|out of)\s*10\b", re.IGNORECASE)
 
@@ -439,12 +453,13 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
     cites = item.get("cites")
     if not isinstance(cites, list):
         return None
-    real = list(dict.fromkeys(ids[c] for c in text_model.cited(cites, ids)))
+    named = text_model.cited(cites, ids)
+    real = list(dict.fromkeys(ids[c] for c in named))
     if not real:
         return None
     point: dict[str, Any] = {"cites": real[:8]}
     for field, limit in fields.items():
-        value = _text(item.get(field), limit)
+        value = _sentence(item.get(field), limit, () if field in _AS_WRITTEN else named)
         if value is None or _SCORE_RE.search(value):
             return None
         point[field] = value
@@ -689,7 +704,8 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         if point is None or item.get("kind") not in SUGGESTION_KINDS:
             continue
         kind = item["kind"]
-        goal = _text(item.get("goal"), 200) if kind in CALM_KINDS else None
+        named = text_model.cited(item["cites"], ids)
+        goal = _sentence(item.get("goal"), 200, named) if kind in CALM_KINDS else None
         point["kind"] = kind
         point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
         until = moments._date(item.get("until"))
@@ -891,6 +907,15 @@ async def forget(partner_id: str) -> None:
     await db.commit()
 
 
+def check(result: dict[str, Any], window: list[dict[str, Any]], name: str) -> None:
+    """Hold a parsed read to the messages it was made from."""
+    _goal_rules(result, window, name)
+    _draft_rules(result, window, name)
+    result["dates"] = _with_ids(keep_rules.right_years(result["dates"], window))
+    keep_rules.apply(result, window, name)
+    keep_rules.standing(result, window)
+
+
 async def _run(partner_id: str, name: str, context: str) -> None:
     from core import rate_limit
 
@@ -905,10 +930,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         async with _reading_gate():
             answer = await _ask(user)
         result = parse(answer, ids)
-        _goal_rules(result, window, name)
-        _draft_rules(result, window, name)
-        keep_rules.apply(result, window, name)
-        keep_rules.standing(result, window)
+        check(result, window, name)
         before = (await _stored(partner_id) or {}).get("result")
         _stay_careful(result, before)
         _carry_over(result, before, window, messages)

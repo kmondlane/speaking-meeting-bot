@@ -341,6 +341,97 @@ def read_object(text: str) -> dict[str, Any]:
     raise ValueError("not a JSON object")
 
 
+# A message's number, alone, in a list or as a range: m12, "m12, k3", m12-m15.
+_ID = r"[mk]\d+\b"
+_JOINS = r"(?:\s*(?:[-,;&+/\u2010-\u2015\u2026]|\.{2,}(?!\.)|\b(?:and|to|through|y|e|et|und|en)\b))+\s*"
+_IDS_IN_BRACKETS = rf"{_ID}(?:{_JOINS}[mk]?\d+\b)*"
+# Outside brackets a bare number is an id only as the end of a range: in
+# "m12 and 2 days later" or "m12 - 2 days later" the 2 is the sentence's own.
+_IDS = rf"{_ID}(?:{_JOINS}{_ID}|[-\u2010-\u2013]\d+\b)*"
+_IN_BRACKETS = (
+    # "80 (m2)" is a size.
+    r"\s*(?!(?:(?<=\d)|(?<=\d\s))\(m[23]\))[(\[]\s*(?:"
+    r"(?i:(?:(?:as in|see|from|in|cf\.?|e\.g\.?,?|refs?\.?|cited)\s*:?\s+)?"
+    r"(?:(?:messages?|msgs?\.?|ids?|cites?|citations?|sources?)\s*:?\s*)?)"
+    rf"{_IDS_IN_BRACKETS}"
+    # "[citation IDs omitted]"
+    r"|(?i:(?:citations?|cites|message ids?|ids)(?:\s+ids?)?\s*:?\s+(?:omitted|removed|redacted|withheld))"
+    r")\s*[)\]]"
+)
+_BRACKETS = re.compile(_IN_BRACKETS)
+# "Thanks. (m12)." keeps one full stop.
+_AFTER_A_STOP = re.compile(rf"([.!?\u2026][\"'\u201d\u2019\u00bb]?){_IN_BRACKETS}\.")
+_LEAD = r"(?:in|see|from|between)(?:\s+messages?)?"
+# "In m12, Ana asked", where what follows starts the sentence instead.
+_AT_THE_START = re.compile(
+    rf"(?P<before>^|[.!?]\s+)(?:In|From|Between|Based on|According to)(?:\s+messages?)?"
+    rf"\s+(?P<ids>{_IDS}),\s*(?P<next>\w)"
+)
+# "m12-m15 show", where the sentence needs a word in their place.
+_AS_A_WORD = re.compile(
+    rf"(?P<before>^|[.!?]\s+)(?:Messages?\s+)?(?P<ids>{_IDS})(?=\s+[a-z])"
+)
+# Loose ones that carry no part of the sentence: "in m12", ", m12", or a list
+# or range where the sentence ends or pauses.
+_LOOSE = re.compile(
+    rf"[,:;]?(?:\s+both)?\s+{_LEAD}\s+(?P<led>{_IDS}(?:{_JOINS}{_LEAD}\s+{_IDS})*)"
+    rf"|\s*[,;:\u2013\u2014-]\s*(?P<after>{_IDS})(?=\s*(?:[.,!?;:]|$))"
+    rf"|\s+(?P<list>{_IDS})(?=\s*(?:[.,;:!?]|$))"
+)
+# What is left when a number did carry a part of the sentence.
+_LEFT_HANGING = re.compile(
+    r"(?:\b(?:and|or|both|as|of|to|with|near|the|a|an|at|on|is|are|by|for)|[,;:])\s*(?:[.,;:!?]|$)",
+    re.IGNORECASE,
+)
+
+
+def without_ids(text: str, cites: Collection[str] = ()) -> str:
+    """A sentence without the message numbers a model wrote into it, which mean
+    nothing to a reader: "You both laughed (m23-m25)." The messages it rests
+    on are in its list of ids, not here.
+
+    Numbers in brackets always go. Loose ones go only when they are, or take
+    in, one of the ids the sentence cites (`cites`): "m25 traffic" and "the m1,
+    m2 and m3" are words. So for words the reader may send, give no `cites`."""
+    numbers = [(c[0], int(c[1:])) for c in cites]
+
+    def ours(run: str) -> bool:
+        found = [int(n) for n in re.findall(r"\d+", run)]
+        return any(kind in run and min(found) <= n <= max(found) for kind, n in numbers)
+
+    def gone(found: re.Match[str]) -> str:
+        after = found.string[found.end() : found.end() + 1]
+        return " " if after.isalnum() else ""
+
+    def loose(found: re.Match[str]) -> str:
+        run = found["led"] or found["after"] or found["list"]
+        # One alone with nothing before it may be a word: "her laptop is an m1".
+        if not ours(run) or (found["list"] and not re.search(r"\d\D+\d", run)):
+            return found.group(0)
+        return gone(found)
+
+    def start(found: re.Match[str]) -> str:
+        if not ours(found["ids"]):
+            return found.group(0)
+        return found["before"] + found["next"].upper()
+
+    def word(found: re.Match[str]) -> str:
+        if not ours(found["ids"]):
+            return found.group(0)
+        many = re.search(r"\d\D+\d", found["ids"])
+        return found["before"] + ("These messages" if many else "This message")
+
+    text = _AFTER_A_STOP.sub(r"\1", text)
+    text = _BRACKETS.sub(gone, text)
+    if numbers:
+        text = _AT_THE_START.sub(start, text)
+        text = _AS_A_WORD.sub(word, text)
+        shorter = _LOOSE.sub(loose, text)
+        if len(_LEFT_HANGING.findall(shorter)) <= len(_LEFT_HANGING.findall(text)):
+            text = shorter
+    return text.strip()
+
+
 def _quoted(found: re.Match[str]) -> str:
     word = found.group(0)
     return word if word.startswith('"') else f'"{word}"'
