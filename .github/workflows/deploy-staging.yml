@@ -55,6 +55,8 @@ jobs:
           DIADI_TEXT_MODEL: ${{ vars.DIADI_TEXT_MODEL }}
           DIADI_TEXT_MODEL_URL: ${{ vars.DIADI_TEXT_MODEL_URL }}
           DIADI_TEXT_MODEL_EFFORT: ${{ vars.DIADI_TEXT_MODEL_EFFORT }}
+          DIADI_SAFETY_MODEL: ${{ vars.DIADI_SAFETY_MODEL }}
+          DIADI_BEDROCK_PROJECT: ${{ vars.DIADI_BEDROCK_PROJECT }}
         run: |
           # DIADI_CHAT_KEY is read only, pinned to the one version there is.
           SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest"
@@ -63,8 +65,13 @@ jobs:
           SECRETS="$SECRETS,DEEPGRAM_API_KEY=DEEPGRAM_API_KEY:latest"
           SECRETS="$SECRETS,RESEND_API_KEY=RESEND_API_KEY:latest"
           SECRETS="$SECRETS,DIADI_CHAT_KEY=DIADI_CHAT_KEY:1"
-          # Only a model that isn't OpenAI's needs a key of its own.
-          if [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
+          # Amazon is signed in to as a role, with no key kept. Its name holds
+          # the account's number, so it is a secret and not a variable: this
+          # repository's logs are public.
+          if [ -n "$DIADI_BEDROCK_PROJECT" ] && [ -n "$DIADI_TEXT_MODEL_URL" ]; then
+            SECRETS="$SECRETS,DIADI_AWS_ROLE=DIADI_AWS_ROLE:latest"
+          # Any other model that isn't OpenAI's may need a key of its own.
+          elif [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
             DIADI_TEXT_MODEL_KEY --project="$PROJECT_ID" >/dev/null 2>&1; then
             SECRETS="$SECRETS,DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
           elif [ -n "$DIADI_TEXT_MODEL_URL" ]; then
@@ -80,6 +87,8 @@ jobs:
           VARS="$VARS|DIADI_TEXT_MODEL=$DIADI_TEXT_MODEL"
           VARS="$VARS|DIADI_TEXT_MODEL_URL=$DIADI_TEXT_MODEL_URL"
           VARS="$VARS|DIADI_TEXT_MODEL_EFFORT=$DIADI_TEXT_MODEL_EFFORT"
+          VARS="$VARS|DIADI_SAFETY_MODEL=$DIADI_SAFETY_MODEL"
+          VARS="$VARS|DIADI_BEDROCK_PROJECT=$DIADI_BEDROCK_PROJECT"
           VARS="$VARS|BASE_URL=$BACKEND_URL|DIADI_APP_URL=$FRONTEND_URL"
           VARS="$VARS|CORS_ALLOW_ORIGINS=$FRONTEND_URL"
 

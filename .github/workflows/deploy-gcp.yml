@@ -65,7 +65,18 @@ jobs:
           DIADI_TEXT_MODEL: ${{ vars.DIADI_TEXT_MODEL }}
           DIADI_TEXT_MODEL_URL: ${{ vars.DIADI_TEXT_MODEL_URL }}
           DIADI_TEXT_MODEL_EFFORT: ${{ vars.DIADI_TEXT_MODEL_EFFORT }}
+          DIADI_SAFETY_MODEL: ${{ vars.DIADI_SAFETY_MODEL }}
+          DIADI_BEDROCK_PROJECT: ${{ vars.DIADI_BEDROCK_PROJECT }}
+          # "staging" while another model is tried there: a release for some
+          # other reason must not bring it here.
+          DIADI_TEXT_MODEL_ONLY: ${{ vars.DIADI_TEXT_MODEL_ONLY }}
         run: |
+          if [ "$DIADI_TEXT_MODEL_ONLY" = "staging" ]; then
+            DIADI_TEXT_MODEL="" DIADI_TEXT_MODEL_URL="" DIADI_TEXT_MODEL_EFFORT=""
+            DIADI_SAFETY_MODEL="" DIADI_BEDROCK_PROJECT=""
+            echo "::notice::The text model's settings are for staging only; the default is used here"
+          fi
+
           BACKUP_FLAGS=()
           if [ -n "$DIADI_BACKUP_BUCKET" ] || [ -n "$WAHA_URL" ]; then
             BACKUP_FLAGS+=(--execution-environment=gen2)
@@ -108,6 +119,8 @@ jobs:
           ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL=$DIADI_TEXT_MODEL"
           ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL_URL=$DIADI_TEXT_MODEL_URL"
           ENV_VARS="$ENV_VARS,DIADI_TEXT_MODEL_EFFORT=$DIADI_TEXT_MODEL_EFFORT"
+          ENV_VARS="$ENV_VARS,DIADI_SAFETY_MODEL=$DIADI_SAFETY_MODEL"
+          ENV_VARS="$ENV_VARS,DIADI_BEDROCK_PROJECT=$DIADI_BEDROCK_PROJECT"
           # Owners is a comma-separated list, so switch gcloud's separator to |.
           ENV_VARS="^|^${ENV_VARS//,/|}"
           if [ -n "$DIADI_WHATSAPP_OWNERS" ]; then
@@ -127,8 +140,13 @@ jobs:
               echo "::warning::Secret $NAME not found; see docs/diadi-deploy.md"
             fi
           done
-          # Only a model that isn't OpenAI's needs a key of its own.
-          if [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
+          # Amazon is signed in to as a role, with no key kept. Its name holds
+          # the account's number, so it is a secret and not a variable: this
+          # repository's logs are public.
+          if [ -n "$DIADI_BEDROCK_PROJECT" ] && [ -n "$DIADI_TEXT_MODEL_URL" ]; then
+            SECRETS="$SECRETS,DIADI_AWS_ROLE=DIADI_AWS_ROLE:latest"
+          # Any other model that isn't OpenAI's may need a key of its own.
+          elif [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
             DIADI_TEXT_MODEL_KEY --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
             SECRETS="$SECRETS,DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
           elif [ -n "$DIADI_TEXT_MODEL_URL" ]; then
