@@ -93,7 +93,7 @@ Variables):
 | `DIADI_TEXT_MODEL` | before 14 January 2027 | `gpt-4o`, which OpenAI shuts off that day. The model that reads chats, suggests messages, helps prepare and rehearse, and writes call summaries. See [diadi-text-model.md](diadi-text-model.md). |
 | `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_EFFORT` | no | OpenAI, and the model's own default. Where that model runs, and how hard it thinks first; same page. |
 | `DIADI_SAFETY_MODEL`, `DIADI_BEDROCK_PROJECT` | with an address at Amazon | Nothing is sent, and the log says which is missing. See [diadi-gemma.md](diadi-gemma.md). |
-| `DIADI_TEXT_MODEL_ONLY` | no | The settings above count on both sites. `staging` keeps them from production. |
+| `DIADI_TEXT_MODEL_LIVE` | no | With `DIADI_TEXT_MODEL_URL` set, a production release ignores the text model's settings and stays on `gpt-4o`; staging uses them. `yes` lets production use them too. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 

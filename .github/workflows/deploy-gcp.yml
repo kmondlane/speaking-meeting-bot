@@ -67,14 +67,15 @@ jobs:
           DIADI_TEXT_MODEL_EFFORT: ${{ vars.DIADI_TEXT_MODEL_EFFORT }}
           DIADI_SAFETY_MODEL: ${{ vars.DIADI_SAFETY_MODEL }}
           DIADI_BEDROCK_PROJECT: ${{ vars.DIADI_BEDROCK_PROJECT }}
-          # "staging" while another model is tried there: a release for some
-          # other reason must not bring it here.
-          DIADI_TEXT_MODEL_ONLY: ${{ vars.DIADI_TEXT_MODEL_ONLY }}
+          # "yes" when the live site may use a model at another address. Until
+          # then it is tried on staging only, and a release for some other
+          # reason doesn't bring it here.
+          DIADI_TEXT_MODEL_LIVE: ${{ vars.DIADI_TEXT_MODEL_LIVE }}
         run: |
-          if [ "$DIADI_TEXT_MODEL_ONLY" = "staging" ]; then
+          if [ -n "$DIADI_TEXT_MODEL_URL" ] && [ "$DIADI_TEXT_MODEL_LIVE" != "yes" ]; then
             DIADI_TEXT_MODEL="" DIADI_TEXT_MODEL_URL="" DIADI_TEXT_MODEL_EFFORT=""
             DIADI_SAFETY_MODEL="" DIADI_BEDROCK_PROJECT=""
-            echo "::notice::The text model's settings are for staging only; the default is used here"
+            echo "::warning::DIADI_TEXT_MODEL_LIVE isn't \"yes\", so the text model stays the default here"
           fi
 
           BACKUP_FLAGS=()

@@ -1,5 +1,6 @@
-"""The one question put to a second model beside each read of a chat: whether
-someone may be at risk (core/chat_analysis.py, DIADI_SAFETY_MODEL).
+"""The one question put to a second model beside each read of a chat, and each
+request for messages to send: whether someone may be at risk
+(core/chat_analysis.py, core/talk_coach.py, DIADI_SAFETY_MODEL).
 
 These words were tested as they stand on 60 made-up chats that neither the
 wording nor its author had seen (29 December 2026, Gemma 4 26B on Bedrock): 69 of

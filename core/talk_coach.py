@@ -19,9 +19,10 @@ DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off stops friction() from
 reading the chat.
 """
 
+import asyncio
 from typing import Any, Optional
 
-from core import chat_analysis
+from core import chat_analysis, moments
 from utils import text_model
 
 LLM_TIMEOUT_SECS = 60.0
@@ -131,6 +132,46 @@ async def _ask(system: str, user: str, max_tokens: int = 1200) -> dict[str, Any]
         client=client,
     )
     return text_model.read_object(answer)
+
+
+async def ask_for_messages(
+    system: str,
+    user: str,
+    *,
+    messages: list[dict[str, Any]],
+    other: str,
+    about: str = "",
+    key: str = "safety",
+) -> Optional[dict[str, Any]]:
+    """An answer that holds messages to send, or None when someone may be at
+    risk: by the model that wrote them, under `key`, or by the second one, asked
+    beside it about the chat and what the reader wants to say
+    (DIADI_SAFETY_MODEL). As with a read (chat_analysis._settle), a yes from
+    either is a yes, and a no takes a clear word from both: without one this
+    raises, and nothing is suggested."""
+    if text_model.safety_settings() is None:
+        data = await _ask(system, user)
+        return None if text_model.at_risk({"safety": data.get(key)}) else data
+    said = list(messages)
+    if about.strip():
+        now = moments.now().isoformat()
+        said.append({"message_id": "", "from_me": True, "sent_at": now, "text": about})
+    answer, second = await asyncio.gather(
+        _ask(system, user),
+        chat_analysis._ask_if_at_risk(
+            chat_analysis.build_safety_prompt(said, other), client
+        ),
+        return_exceptions=True,
+    )
+    if second is True:
+        return None
+    if isinstance(answer, BaseException):
+        raise answer
+    if text_model.at_risk({"safety": answer.get(key)}):
+        return None
+    if isinstance(second, BaseException):
+        raise second
+    return answer
 
 
 def _clean(value: Any, limit: int) -> Optional[str]:

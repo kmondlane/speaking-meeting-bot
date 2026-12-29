@@ -7,11 +7,12 @@ at Amazon Bedrock, and back. Nothing here is on until the settings are made.
 | Model | What it is asked |
 |---|---|
 | `google.gemma-4-31b` | Everything the text model does: reading a chat, suggested messages, preparation, rehearsal, call summaries |
-| `google.gemma-4-26b-a4b` | One question beside each read of a chat: whether someone may be at risk (`core/safety_question.py`) |
+| `google.gemma-4-26b-a4b` | One question, whether someone may be at risk (`core/safety_question.py`): beside each read of a chat, and beside each request for messages to send |
 
 ## What the code holds to
 
-- **Nothing is sent unless Amazon keeps nothing.** Before every request Diadi
+- **Nothing is sent unless Amazon keeps nothing.** Before every request, one
+  sent again after a failure included, Diadi
   reads its Bedrock project's setting. Unless data retention is `none`, or if
   Amazon doesn't say, it sends nothing and the log says so (`utils/bedrock.py`).
   `none` means neither what is sent nor the answer is stored, except what
@@ -21,9 +22,11 @@ at Amazon Bedrock, and back. Nothing here is on until the settings are made.
   last an hour, for a role that can ask these two models in this one project and
   read that project's settings, and nothing else.
 - **Danger from either model counts**, also when the other failed. A no takes both:
-  a missing, broken or late answer from either makes the read a failed one.
-- **No JSON mode at Amazon.** With `response_format` on, about half of the 31B's
+  a missing, broken or late answer from either makes the read a failed one, and
+  no message is suggested (`core/talk_coach.py`, `ask_for_messages`).
+- **No JSON mode for the 31B.** With `response_format` on, about half of its
   answers were broken scraps; without it none of 270 were, inside a code fence.
+  The 26B gave whole answers with it on and its question was tested so: it stays.
 - **No second choice.** If Amazon is down, a read fails. Nothing goes to OpenAI
   instead.
 
@@ -31,11 +34,14 @@ at Amazon Bedrock, and back. Nothing here is on until the settings are made.
 
 One time, by the owner of the AWS account, in the region Diadi will use
 (`us-east-2` below). `<account>`, `<project>` and `<number>` stand for values
-that must not be written into this public repository.
+that don't belong in this public repository. The project's id is no key, and
+the deploys' public logs show it (step 5).
 
 1. **A Bedrock project called `diadi`, set to keep nothing.** There is no screen
    for this setting; it takes a call with a Bedrock API key that may create
-   projects:
+   projects. A short-term key made from the owner's own sign-in may; a long-term
+   one may not until it is given more
+   ([Amazon](https://docs.aws.amazon.com/bedrock/latest/userguide/workspaces.html)):
 
    ```bash
    curl https://bedrock-mantle.us-east-2.api.aws/v1/organization/projects \
@@ -61,8 +67,12 @@ that must not be written into this public repository.
    ```
 
    Do the same for `meeting-bot-backend`. If both run as the same identity, one
-   number is enough. Anything else in the Google project that runs as it could
-   take on the role too, so an identity of Diadi's own is safer.
+   number is enough. The deploys name none, so it is probably the Google
+   project's default one, `...-compute@developer.gserviceaccount.com`. Then
+   whatever else runs as it, such as the web app, could take on the role too: it
+   could ask these two models at the account's cost, and nothing more. An
+   identity of the backend's own is safer, and needs the default one's access to
+   the secrets and the database's bucket.
 
 3. **An AWS role called `diadi-bedrock`** that only that identity can take on.
    Google is built in as an identity provider, so none has to be added. Its trust
@@ -122,26 +132,33 @@ that must not be written into this public repository.
      DIADI_AWS_ROLE --data-file=- --project diadi-486721
    ```
 
-   The identity from step 2 has to be able to read it, as it does the others.
+   The identity from step 2 has to be able to read it, as it does the others:
+
+   ```bash
+   gcloud secrets add-iam-policy-binding DIADI_AWS_ROLE --project diadi-486721 \
+     --member "serviceAccount:<that address>" --role roles/secretmanager.secretAccessor
+   ```
 
 5. **Repository variables** (GitHub, Settings, Secrets and variables, Actions,
-   Variables), the first one first:
+   Variables). Production ignores them until step 7:
 
    | Variable | Value |
    |---|---|
-   | `DIADI_TEXT_MODEL_ONLY` | `staging`: production releases ignore the rest until it is removed |
    | `DIADI_BEDROCK_PROJECT` | `proj_...` |
    | `DIADI_SAFETY_MODEL` | `google.gemma-4-26b-a4b` |
    | `DIADI_TEXT_MODEL_EFFORT` | `none` |
    | `DIADI_TEXT_MODEL` | `google.gemma-4-31b` |
    | `DIADI_TEXT_MODEL_URL` | `https://bedrock-mantle.us-east-2.api.aws/openai/v1` |
 
-6. **Deploy staging** (run its last deploy again). From then on, chats opened on
+6. **Deploy staging**: run its last deploy again. The next merge into `staging`
+   does the same, so make step 5's settings only when this is meant to happen.
+   From then on, chats opened on
    staging go to Amazon, and **staging holds a copy of production's real chats**.
    Its log says at the start `Amazon: signed in, and the project keeps nothing`,
    or `nothing will be sent` and why. No model is asked for that.
 
-7. **Production**: remove `DIADI_TEXT_MODEL_ONLY`, then deploy.
+7. **Production**: add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`,
+   then deploy. Without it a release stays on `gpt-4o` and says so in its log.
 
 ## Going back
 
@@ -162,8 +179,20 @@ either way. To shut Amazon's side at once, delete the role.
   Diadi reads it and that nobody is told. Asking the other person first is not built.
 - **Chats already read keep their read** until a new message arrives. So the
   safety question reaches a quiet chat only when it is read again.
-- **Writing to someone** has only the 31B's own answer on whether someone may be
-  at risk. The separate question is asked with the read of the chat.
+- **Writing to someone.** Drafts, ideas and holiday messages ask the separate
+  question too, about the chat and what the reader wants to say. A yes from either
+  model shows the help screen or nothing to send; no clear answer shows that it
+  failed. So a chat last read by `gpt-4o` is looked at again here.
+- **The call summary** has only the 31B's own answer on risk, beside what Diadi
+  heard during the call. Getting ready for a call, rehearsal and checking a message's
+  tone never asked about risk, and still don't.
+
+## On 14 January 2027
+
+A site that hasn't moved by then loses everything in the first table above: no
+chat is read again, and suggested messages, holiday messages, preparation,
+rehearsal and call summaries fail. **Moving staging alone doesn't help production:**
+it needs step 7. What was read before stays on show, and calls go on.
 
 ## What stays elsewhere
 
@@ -180,10 +209,12 @@ either way. To shut Amazon's side at once, delete the role.
 - The sign-in from Cloud Run to AWS, and the answer to the retention check, have
   only been run against stand-ins made from Amazon's documentation. The signature
   matches Amazon's published test cases.
-- The safety question was tested with these words, before and after the messages.
-  The rest of that call (the system message, the lines above the messages) was
-  rebuilt here, not copied from the test. Run the locked test chats through this
-  code before any real chat.
+- The safety question is asked as it was tested: the same system message, lines,
+  words, places and settings, but for a shorter limit on the answer. Beside a
+  message to write, the reader's own words come last among the messages, which was
+  not tested. Run the locked test chats through this code before any real chat.
+- Whether the texts carry message numbers ("(m12)"). None of 90 reads of the 31B at
+  Google did. The saved replies from Bedrock haven't been searched for them.
 - Whether the insights are good and the messages sound like the person writing.
   `scripts/diadi_writing_eval.py` puts Gemma beside `gpt-4o` on made-up chats and
   leaves a blind side-by-side to pick from. It has to run before 14 January, while

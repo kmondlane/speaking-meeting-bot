@@ -7,6 +7,8 @@ import json
 import re
 from types import SimpleNamespace
 
+import httpx
+import openai
 import pytest
 
 from core import moments
@@ -91,6 +93,47 @@ def test_what_a_person_judges_from_names_no_model(says, tmp_path):
     assert out["pick.md"].count(": A reply\n") == 2 * sum(len(w["asks"]) for w in writing.WRITERS.values())
 
 
+REQUEST = httpx.Request("POST", "https://model.example")
+
+
+def test_a_call_that_fails_is_counted_as_if_it_was_charged(says, monkeypatch):
+    monkeypatch.setattr(writing, "WAITS", (0.0, 0.0))
+    meter = writing.Meter(1.0)
+    body = {"model": writing.OPENAI, "max_tokens": 1000, "messages": [{"content": "x" * 3000}]}
+    most = meter.cost(writing.OPENAI, 1000, 1000)
+
+    async def down(**_):
+        raise openai.APITimeoutError(REQUEST)
+
+    says.create = down
+    with pytest.raises(openai.APITimeoutError):
+        asyncio.run(writing.Metered(says, meter).create(**body))
+    assert says.max_retries == 0
+    assert meter.calls[writing.OPENAI] == 3 and meter.spent == pytest.approx(3 * most)
+
+
+def test_a_key_that_has_ended_stops_the_run_and_judges_nobody(says, tmp_path):
+    """Gemma's answers must not read as missing because it was never asked."""
+    answer = says.create
+
+    async def refused(**body):
+        if body["model"] == writing.READER:
+            refusal = httpx.Response(401, request=REQUEST)
+            raise openai.AuthenticationError("no", response=refusal, body=None)
+        return await answer(**body)
+
+    says.create = refused
+    out = _run(tmp_path)
+    assert says.asked.count(writing.OPENAI) == 4
+    assert json.loads(out["key.json"])["pick"] == {} and "(nothing)" not in out["pick.md"]
+
+
+@pytest.mark.parametrize("coding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_a_key_saved_by_windows_is_read(tmp_path, coding):
+    (tmp_path / "key").write_bytes("made-up\r\n".encode(coding))
+    assert writing.key_in(tmp_path / "key") == "made-up"
+
+
 def test_it_stops_before_its_limit(says, tmp_path):
     _run(tmp_path)
     whole = len(says.asked)
@@ -101,4 +144,4 @@ def test_it_stops_before_its_limit(says, tmp_path):
 
 def test_the_estimate_is_far_below_the_limit():
     dollars, calls = writing.estimate(3)
-    assert calls == 108 and 0.1 < dollars < 1
+    assert calls == 144 and 0.1 < dollars < 1

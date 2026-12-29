@@ -369,9 +369,17 @@ async def draft(
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{message_drafts._stamp(message)}] {who}: {text}")
     data = await asyncio.wait_for(
-        talk_coach._ask(SYSTEM, SHAPE + "\nAsked:\n" + "\n".join(lines)), ANSWER_SECS
+        talk_coach.ask_for_messages(
+            SYSTEM,
+            SHAPE + "\nAsked:\n" + "\n".join(lines),
+            messages=recent,
+            other=other,
+            about=about,
+            key="someone_at_risk",
+        ),
+        ANSWER_SECS,
     )
-    if text_model.at_risk({"safety": data.get("someone_at_risk")}):
+    if data is None:
         return {"drafts": [], "safety": True, "missing": None, "quotes": {}, "dropped": []}
 
     today = moments.today()

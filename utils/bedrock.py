@@ -25,7 +25,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Generator, Optional
+from typing import Any, AsyncGenerator, Generator, Optional
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
@@ -68,14 +68,15 @@ _kept: Optional[tuple[str, str, Keys]] = None
 
 def _host(url: str) -> str:
     try:
-        return (urlsplit(url).hostname or "").lower()
+        # "api.aws." is the same place as "api.aws".
+        return (urlsplit(url).hostname or "").lower().rstrip(".")
     except ValueError:
         return ""
 
 
 def is_amazon(url: str) -> bool:
     """Any address of Amazon's, so that none is asked without the checks here."""
-    return _host(url).endswith((".api.aws", ".amazonaws.com"))
+    return _host(url).endswith((".aws", ".amazonaws.com"))
 
 
 def region(url: str) -> Optional[str]:
@@ -266,7 +267,27 @@ class _Bearer(httpx.Auth):
 # ---------------------------------------------------------------------------
 
 
-async def ready(url: str, key: str = "") -> httpx.Auth:
+class _EachTime(httpx.Auth):
+    """What ready() found, for the one request it was asked for. The library
+    sends a request again by itself when one fails, minutes later at worst:
+    then Amazon is asked again first, and the keys are looked at again."""
+
+    def __init__(self, auth: httpx.Auth, url: str, key: str) -> None:
+        self._auth: Optional[httpx.Auth] = auth
+        self._url, self._key = url, key
+
+    async def async_auth_flow(
+        self, request: httpx.Request
+    ) -> AsyncGenerator[httpx.Request, httpx.Response]:
+        await request.aread()
+        auth, self._auth = self._auth, None
+        if auth is None:
+            auth = (await ready(self._url, self._key))._auth
+        for signed in auth.auth_flow(request):
+            yield signed
+
+
+async def ready(url: str, key: str = "") -> _EachTime:
     """Sign in, and have Amazon say that the project keeps nothing. What comes
     back signs the requests. Raises BedrockError when either fails: then
     nothing may be sent. Asked before every request, so that a setting changed
@@ -300,4 +321,4 @@ async def ready(url: str, key: str = "") -> httpx.Auth:
             "the Bedrock project isn't confirmed to keep nothing: its data "
             'retention has to be "none"'
         )
-    return auth
+    return _EachTime(auth, url, key)

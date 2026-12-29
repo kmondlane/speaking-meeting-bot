@@ -7,20 +7,25 @@ OpenAI and once with Gemma at Amazon Bedrock, several times each:
     python scripts/diadi_writing_eval.py                  # what it would cost
     python scripts/diadi_writing_eval.py --run            # ask the models
 
-It needs OPENAI_API_KEY, DIADI_BEDROCK_PROJECT and a short-term Bedrock key
-in a file (--key-file, read again before every call, because such keys end
-within minutes; kept outside this public repository). No database is opened and nothing real is read. It stops before
-passing --limit dollars. In --out it leaves:
+It needs OPENAI_API_KEY, DIADI_BEDROCK_PROJECT (a project that keeps nothing,
+docs/diadi-gemma.md, step 1) and a short-term Bedrock key in a file kept outside
+this public repository (--key-file). Such keys can end within minutes and a run
+takes longer, so something has to keep writing a new one there: it is read again
+at each writer's turn. When a key or the account is refused, the run stops, so
+that a model isn't judged by answers it was never asked for. No database is
+opened and nothing real is read. It stops before passing --limit dollars, and a
+call that failed counts as if it had been charged in full. In --out it leaves:
 
 - pick.md: pairs with the writers' own words above them and the models' names
   left out, for one person to choose from. About ten minutes.
 - check.md: every insight with the messages it cites, to mark true, supported
   and useful, and every message to send, to mark for what the chat doesn't say.
   Models left out here too.
-- key.json: which was which. Open it last.
+- key.json: which was which. Open it last, with the two below.
 - counts.md: what code can count: answers that failed, messages Diadi's checks
   dropped or never got, message numbers in the text, and how near each message comes to its
   writer's length, capitals, full stops, exclamation marks, emoji and words.
+- all.json: everything the models gave.
 
 Counting can't say whether a message sounds like someone: pick.md is for that.
 Four writers by one author are a small test, and none of them is you.
@@ -43,15 +48,17 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import openai  # noqa: E402
+
 from core import chat_analysis, keep_rules, message_drafts, moments, personal  # noqa: E402
 from utils import text_model  # noqa: E402
 
 NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
 READER, CHECKER = "google.gemma-4-31b", "google.gemma-4-26b-a4b"
 OPENAI = text_model.DEFAULT_MODEL
-# Dollars per million tokens, in and out. OpenAI's list price for its model;
-# Amazon's for the reader. The checker's is a guess on the high side.
-PRICES = {OPENAI: (2.50, 10.00), READER: (0.14, 0.40), CHECKER: (0.28, 0.80)}
+# Dollars per million tokens, in and out: each company's list price in December
+# 2026 (Amazon's for its regions in the United States).
+PRICES = {OPENAI: (2.50, 10.00), READER: (0.14, 0.40), CHECKER: (0.13, 0.40)}
 SIDES = {
     "openai": {},
     "gemma": {
@@ -159,12 +166,14 @@ def chat_of(writer: dict[str, Any]) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-class OverLimit(RuntimeError):
-    pass
+class Stopped(RuntimeError):
+    """The run can't go on: the limit is near, or a model can't be asked."""
 
 
 class Meter:
-    """Counts what is spent, and refuses a call that could pass the limit."""
+    """Counts what is spent, and refuses a call that could pass the limit.
+    What a call could cost at most is counted before it is made, and made right
+    once its answer says what it did cost. One that fails stays counted."""
 
     def __init__(self, limit: float) -> None:
         self.limit, self.spent, self.calls = limit, 0.0, Counter()
@@ -173,16 +182,25 @@ class Meter:
         price = PRICES[model]
         return (sent * price[0] + got * price[1]) / 1_000_000
 
-    def before(self, body: dict[str, Any]) -> None:
+    def before(self, body: dict[str, Any]) -> float:
         words = sum(len(m["content"]) for m in body["messages"])
         most = body.get("max_tokens") or body.get("max_completion_tokens") or 0
         # Three characters a token is more than English or Spanish needs.
-        if self.spent + self.cost(body["model"], words / 3, most) > self.limit:
-            raise OverLimit(f"stopped at ${self.spent:.2f}, before passing the limit")
+        held = self.cost(body["model"], words / 3, most)
+        if self.spent + held > self.limit:
+            raise Stopped(f"stopped at ${self.spent:.2f}, before passing the limit")
+        self.spent += held
+        self.calls[body["model"]] += 1
+        return held
 
-    def after(self, model: str, usage: Any) -> None:
-        self.calls[model] += 1
-        self.spent += self.cost(model, usage.prompt_tokens, usage.completion_tokens)
+    def after(self, model: str, usage: Any, held: float) -> None:
+        if usage is not None:
+            self.spent += self.cost(model, usage.prompt_tokens, usage.completion_tokens) - held
+
+
+# Worth asking again, as Diadi's own client would.
+_AGAIN = (openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError)
+WAITS = (2.0, 8.0)
 
 
 class Metered:
@@ -190,6 +208,8 @@ class Metered:
 
     def __init__(self, real: Any, meter: Meter) -> None:
         self._real, self._meter = real, meter
+        # Asked again here and not by the library, so that each is counted.
+        real.max_retries = 0
         self.chat = self.completions = self
 
     async def __aenter__(self) -> "Metered":
@@ -200,10 +220,27 @@ class Metered:
         await self._real.__aexit__(*why)
 
     async def create(self, **body: Any) -> Any:
-        self._meter.before(body)
-        answer = await self._real.chat.completions.create(**body)
-        self._meter.after(body["model"], answer.usage)
-        return answer
+        for wait in (*WAITS, None):
+            held = self._meter.before(body)
+            try:
+                answer = await self._real.chat.completions.create(**body)
+            except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
+                raise Stopped(f"{body['model']} was refused: {type(exc).__name__}") from None
+            except _AGAIN:
+                if wait is None:
+                    raise
+                await asyncio.sleep(wait)
+                continue
+            self._meter.after(body["model"], answer.usage, held)
+            return answer
+
+
+def key_in(file: Path) -> str:
+    """The key, however Windows saved it: PowerShell's ">" writes UTF-16, and
+    other programs put a mark at the start."""
+    held = file.read_bytes()
+    wide = held.startswith((b"\xff\xfe", b"\xfe\xff"))
+    return held.decode("utf-16" if wide else "utf-8-sig").strip()
 
 
 def use(side: str, region: str, key_file: Path) -> None:
@@ -214,7 +251,7 @@ def use(side: str, region: str, key_file: Path) -> None:
     os.environ.update(SIDES[side])
     if side == "gemma":
         os.environ["DIADI_TEXT_MODEL_URL"] = f"https://bedrock-mantle.{region}.api.aws/openai/v1"
-        os.environ["DIADI_TEXT_MODEL_KEY"] = key_file.read_text(encoding="utf-8").strip()
+        os.environ["DIADI_TEXT_MODEL_KEY"] = key_in(key_file)
 
 
 async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
@@ -230,7 +267,7 @@ async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
             return_exceptions=True,
         )
         for answer in answers:
-            if isinstance(answer, OverLimit):
+            if isinstance(answer, (Stopped, text_model.NotAsked)):
                 raise answer
         result = chat_analysis._settle(*answers, ids)
     found = len(result["suggestions"])
@@ -250,8 +287,10 @@ async def one_round(name: str, writer: dict[str, Any]) -> dict[str, Any]:
     async def tried(what: str, asked: Any) -> Any:
         try:
             return await asked
-        except OverLimit:
+        except Stopped:
             raise
+        except text_model.NotAsked as exc:
+            raise Stopped(f"a model can't be asked: {exc}") from None
         except Exception as exc:
             out["failed"].append(f"{what}: {type(exc).__name__}")
             return None
@@ -338,7 +377,8 @@ def counted(rounds: dict[str, list[dict[str, Any]]]) -> str:
 
 
 def to_pick(rounds: dict[str, list[dict[str, Any]]], dice: random.Random) -> tuple[str, dict[str, Any]]:
-    """Pairs from the first round, each side's name left out."""
+    """Pairs from the first round, each side's name left out. A writer only one
+    side got to before the run stopped is left out too."""
     lines = [
         "# Which would you keep?",
         "",
@@ -349,6 +389,8 @@ def to_pick(rounds: dict[str, list[dict[str, Any]]], dice: random.Random) -> tup
     number = 0
     first = {side: {x["writer"]: x for x in reversed(r)} for side, r in rounds.items()}
     for name, writer in WRITERS.items():
+        if not all(name in made for made in first.values()):
+            continue
         lines += ["", f"## Writing to {writer['to']}", "", "Their own messages:", ""]
         lines += [f"> {text}  " for _, mine, text in writer["chat"] if mine]
         pairs = [("Insight", "points", "insight"), *((f"Asked for: {a}", "messages", a) for a in writer["asks"])]
@@ -358,7 +400,7 @@ def to_pick(rounds: dict[str, list[dict[str, Any]]], dice: random.Random) -> tup
             dice.shuffle(order)
             lines += ["", f"**{number}. {title}**", ""]
             for letter, side in zip("AB", order, strict=False):
-                made = first[side].get(name, {}).get(where, [])
+                made = first[side][name][where]
                 texts = [m["text"] for m in made if which in (m.get("kind"), m.get("about"))]
                 lines.append(f"- {letter}: {texts[0] if texts else '(nothing)'}")
             lines += ["", "Your pick: "]
@@ -409,13 +451,16 @@ def estimate(rounds: int) -> tuple[float, int]:
         user, _ = chat_analysis.build_prompt(chat, writer["to"], "")
         read = (len(chat_analysis.SYSTEM) + len(user)) / 4
         short = (len(message_drafts.DRAFT_SYSTEM) + len(message_drafts.DRAFT_SHAPE) + 2500) / 4
-        check = len(chat_analysis.build_safety_prompt(chat, writer["to"])) / 4
+        check = (
+            len(chat_analysis.SYSTEM) + len(chat_analysis.build_safety_prompt(chat, writer["to"]))
+        ) / 4
         jobs = [(read, 1100), *[(short, 250)] * (1 + len(writer["asks"]))]
         for model in (OPENAI, READER):
             total += sum(Meter(0).cost(model, *job) for job in jobs)
             calls += len(jobs)
-        total += Meter(0).cost(CHECKER, check, 40)
-        calls += 1
+        # Beside everything Gemma is asked for.
+        total += Meter(0).cost(CHECKER, check, 40) * len(jobs)
+        calls += len(jobs)
     return total * rounds, calls * rounds
 
 
@@ -431,7 +476,7 @@ async def run(args: argparse.Namespace) -> None:
                     use(side, args.region, args.key_file)
                     rounds[side].append(await one_round(name, writer))
                     print(f"{side}, {name}: ${meter.spent:.3f} so far")
-    except OverLimit as exc:
+    except Stopped as exc:
         print(exc)
     finally:
         text_model._make_client = make

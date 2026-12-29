@@ -11,7 +11,8 @@ Which model, and where it runs, is a setting (docs/diadi-text-model.md):
   sent to OpenAI.
 - DIADI_TEXT_MODEL_EFFORT: how hard a model that thinks first should think.
 - DIADI_SAFETY_MODEL: a second model at that address, asked one thing beside each
-  read of a chat: whether someone may be at risk (core/chat_analysis.py).
+  read of a chat (core/chat_analysis.py) and each request for messages to send
+  (core/talk_coach.py): whether someone may be at risk.
 
 At Amazon Bedrock (utils/bedrock.py) nothing is sent until Diadi has signed in
 and Amazon has said that it keeps nothing.
@@ -60,6 +61,10 @@ ENDING_MODELS = frozenset(
 
 class TextModelError(RuntimeError):
     """The model can't be asked, or gave nothing. Never holds what was sent."""
+
+
+class NotAsked(TextModelError):
+    """The model can't be asked as things are set, and nothing was sent."""
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,10 @@ def ending() -> Optional[str]:
 # What a server has said it doesn't take, so it isn't offered again.
 _refused: dict[tuple[str, str], set[str]] = {}
 _LIMITS = ("max_completion_tokens", "max_tokens")
+# With Bedrock's JSON mode on, about half of this model's answers came back as
+# broken scraps, and none of 270 without it (29 December 2026). Gemma 4 26B gave
+# whole answers with it, and its question on risk was tested that way.
+_NO_JSON_MODE = "gemma-4-31b"
 # Left out when refused: the answer can differ, but it is still an answer.
 _OPTIONAL = ("temperature", "seed", "response_format")
 _NOT_TAKEN = re.compile(
@@ -228,9 +237,7 @@ def _body(
     limit, other = _LIMITS if now.openai else _LIMITS[::-1]
     if limit in refused:
         limit = other
-    # With it on, about half of Gemma 4 31B's answers from Bedrock came back as
-    # broken scraps, and none of 270 without it (29 December 2026).
-    as_json = as_json and not now.amazon
+    as_json = as_json and not (now.amazon and _NO_JSON_MODE in now.model)
     asked: dict[str, Any] = {
         "temperature": temperature,
         "seed": seed,
@@ -311,7 +318,7 @@ async def ask(
     if client is None:
         wrong = problem()
         if wrong:
-            raise TextModelError(wrong)
+            raise NotAsked(wrong)
         if now.thinks:
             timeout += THINKING_SECS
         signed: tuple[Any, ...] = ()
@@ -320,7 +327,7 @@ async def ask(
                 signed = (await bedrock.ready(now.url, now.key),)
             except bedrock.BedrockError as exc:
                 logger.error(f"[TEXT MODEL] Amazon: nothing was sent: {exc}")
-                raise TextModelError(str(exc)) from None
+                raise NotAsked(str(exc)) from None
         async with _make_client(now, timeout, *signed) as made:
             return await _answer(
                 made, now, messages, max_tokens, temperature, seed, as_json
