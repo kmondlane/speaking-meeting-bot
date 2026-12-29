@@ -152,10 +152,12 @@ async def ask_for_messages(
     if text_model.safety_settings() is None:
         data = await _ask(system, user)
         return None if text_model.at_risk({"safety": data.get(key)}) else data
-    said = list(messages)
-    if about.strip():
-        now = moments.now().isoformat()
-        said.append({"message_id": "", "from_me": True, "sent_at": now, "text": about})
+    said, now = list(messages), moments.now().isoformat()
+    # As messages of the reader's own, each short enough to be shown whole.
+    about, most = " ".join(about.split()), chat_analysis.MAX_MESSAGE_CHARS
+    for at in range(0, len(about), most):
+        part = about[at : at + most]
+        said.append({"message_id": "", "from_me": True, "sent_at": now, "text": part})
     answer, second = await asyncio.gather(
         _ask(system, user),
         chat_analysis._ask_if_at_risk(

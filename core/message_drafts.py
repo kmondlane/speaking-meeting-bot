@@ -194,7 +194,9 @@ async def draft(
     data = await talk_coach.ask_for_messages(
         DRAFT_SYSTEM,
         DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines),
-        messages=recent,
+        # The one being answered too, when it is older than the rest.
+        messages=[m for m in messages if m["message_id"] == reply_to and m not in recent]
+        + recent,
         other=other,
         about=about,
     )

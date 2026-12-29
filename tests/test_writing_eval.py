@@ -125,7 +125,62 @@ def test_a_key_that_has_ended_stops_the_run_and_judges_nobody(says, tmp_path):
     says.create = refused
     out = _run(tmp_path)
     assert says.asked.count(writing.OPENAI) == 4
+    # Nor may what one of them did write be told apart by being alone.
+    assert json.loads(out["key.json"])["check"] == {}
     assert json.loads(out["key.json"])["pick"] == {} and "(nothing)" not in out["pick.md"]
+
+
+def _refusal(kind, status, code=None):
+    body = {"message": "no", "code": code}
+    return kind("no", response=httpx.Response(status, request=REQUEST), body=body)
+
+
+def _bedrock_said_no():
+    failed = openai.APIConnectionError(request=REQUEST)
+    failed.__cause__ = text_model.bedrock.BedrockError("not confirmed")
+    return failed
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        _refusal(openai.RateLimitError, 429, "insufficient_quota"),
+        _refusal(openai.NotFoundError, 404),
+        _bedrock_said_no(),
+    ],
+)
+def test_an_account_that_is_refused_stops_the_run_at_once(says, monkeypatch, refused):
+    monkeypatch.setattr(writing, "WAITS", (0.0, 0.0))
+    meter = writing.Meter(1.0)
+
+    async def no(**_):
+        raise refused
+
+    says.create = no
+    with pytest.raises(writing.Stopped):
+        asyncio.run(
+            writing.Metered(says, meter).create(
+                model=writing.OPENAI, max_tokens=9, messages=[{"content": "x"}]
+            )
+        )
+    assert meter.calls[writing.OPENAI] == 1
+
+
+@pytest.mark.parametrize("missing", ["key", "project", "openai", "keeps"])
+def test_nothing_is_paid_for_when_one_side_cant_be_asked(says, monkeypatch, tmp_path, missing):
+    if missing == "key":
+        (tmp_path / "key").unlink()
+    elif missing == "keeps":
+
+        async def no(url, key):
+            raise text_model.bedrock.BedrockError("not confirmed")
+
+        monkeypatch.setattr(text_model.bedrock, "ready", no)
+    else:
+        name = {"project": "DIADI_BEDROCK_PROJECT", "openai": "OPENAI_API_KEY"}[missing]
+        monkeypatch.delenv(name)
+    _run(tmp_path)
+    assert says.asked == []
 
 
 @pytest.mark.parametrize("coding", ["utf-8", "utf-8-sig", "utf-16"])

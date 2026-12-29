@@ -99,6 +99,10 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   fi
   # The text model (docs/diadi-text-model.md). Only what is set here, so a
   # run by hand never clears what the workflow set.
+  if [ -n "${DIADI_TEXT_MODEL_URL:-}" ] && [ "${DIADI_TEXT_MODEL_LIVE:-}" != "yes" ]; then
+    echo "ERROR: DIADI_TEXT_MODEL_URL needs DIADI_TEXT_MODEL_LIVE=yes; see docs/diadi-gemma.md"
+    exit 1
+  fi
   for NAME in DIADI_TEXT_MODEL DIADI_TEXT_MODEL_URL DIADI_TEXT_MODEL_EFFORT \
     DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
     if [ -n "${!NAME:-}" ]; then

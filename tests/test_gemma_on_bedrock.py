@@ -593,6 +593,19 @@ def test_what_you_want_to_say_is_looked_at_too(switched, monkeypatch):
     assert "] You: that I'm moving out\n" in asked[0]
 
 
+def test_nothing_the_reader_gave_is_cut_from_the_question(switched, monkeypatch):
+    asked = _writers(monkeypatch, SAFE, NO)
+    long = "so " * 400 + "I'm scared to tell her"
+    asyncio.run(message_drafts.draft(about=long, other="Ines", messages=YOURS))
+    assert "I'm scared to tell her" in asked[0]
+    # A message being answered that is too old to be read with the rest.
+    monkeypatch.setattr(chat_analysis, "MAX_MESSAGES", 1)
+    asyncio.run(
+        message_drafts.draft(about="ok", other="Ines", messages=YOURS, reply_to="c1")
+    )
+    assert asked[1].count("six bowls") == 1 and "the kiln" not in asked[1]
+
+
 def test_openais_model_writes_alone_as_before(monkeypatch):
     asked = _writers(monkeypatch, SAFE, YES)
     assert asyncio.run(_write())["safety"] is False and asked == []

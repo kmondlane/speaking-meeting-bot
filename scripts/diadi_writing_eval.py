@@ -200,6 +200,7 @@ class Meter:
 
 # Worth asking again, as Diadi's own client would.
 _AGAIN = (openai.APIConnectionError, openai.InternalServerError, openai.RateLimitError)
+_REFUSED = (openai.AuthenticationError, openai.PermissionDeniedError, openai.NotFoundError)
 WAITS = (2.0, 8.0)
 
 
@@ -224,9 +225,14 @@ class Metered:
             held = self._meter.before(body)
             try:
                 answer = await self._real.chat.completions.create(**body)
-            except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
+            except _REFUSED as exc:
                 raise Stopped(f"{body['model']} was refused: {type(exc).__name__}") from None
-            except _AGAIN:
+            except _AGAIN as exc:
+                # No credit left, or the check on what Amazon keeps said no.
+                if getattr(exc, "code", None) == "insufficient_quota" or isinstance(
+                    exc.__cause__, text_model.bedrock.BedrockError
+                ):
+                    raise Stopped(f"{body['model']} was refused: {type(exc).__name__}") from None
                 if wait is None:
                     raise
                 await asyncio.sleep(wait)
@@ -377,8 +383,8 @@ def counted(rounds: dict[str, list[dict[str, Any]]]) -> str:
 
 
 def to_pick(rounds: dict[str, list[dict[str, Any]]], dice: random.Random) -> tuple[str, dict[str, Any]]:
-    """Pairs from the first round, each side's name left out. A writer only one
-    side got to before the run stopped is left out too."""
+    """Pairs from the first round, each side's name left out. A writer the run
+    didn't get to before it stopped is left out too."""
     lines = [
         "# Which would you keep?",
         "",
@@ -464,18 +470,42 @@ def estimate(rounds: int) -> tuple[float, int]:
     return total * rounds, calls * rounds
 
 
+async def before_spending(args: argparse.Namespace) -> None:
+    """Whether both sides can be asked, before either is paid for. Free: at
+    Amazon only the project's setting is read."""
+    for side in SIDES:
+        try:
+            use(side, args.region, args.key_file)
+        except (OSError, ValueError) as exc:
+            raise Stopped(f"no key could be read: {type(exc).__name__}") from None
+        wrong = text_model.problem()
+        if wrong:
+            raise Stopped(wrong)
+        now = text_model.settings()
+        if now.amazon:
+            try:
+                await text_model.bedrock.ready(now.url, now.key)
+            except text_model.bedrock.BedrockError as exc:
+                raise Stopped(str(exc)) from None
+
+
 async def run(args: argparse.Namespace) -> None:
     meter = Meter(args.limit)
     make = text_model._make_client
     text_model._make_client = lambda *a: Metered(make(*a), meter)
     rounds: dict[str, list[dict[str, Any]]] = {side: [] for side in SIDES}
     try:
+        await before_spending(args)
         for _ in range(args.rounds):
             for name, writer in WRITERS.items():
+                made = {}
                 for side in SIDES:
                     use(side, args.region, args.key_file)
-                    rounds[side].append(await one_round(name, writer))
-                    print(f"{side}, {name}: ${meter.spent:.3f} so far")
+                    made[side] = await one_round(name, writer)
+                # Both or neither, so that what is left out gives nothing away.
+                for side, done in made.items():
+                    rounds[side].append(done)
+                print(f"{name}: ${meter.spent:.3f} so far")
     except Stopped as exc:
         print(exc)
     finally:
