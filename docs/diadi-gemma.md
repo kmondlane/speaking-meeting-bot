@@ -177,7 +177,8 @@ either way. To shut Amazon's side at once, delete the role.
 - **People whose chats are read are not asked.** No screen named OpenAI for this
   before, and none names Amazon now. The one who brings a chat in is told that
   Diadi reads it and that nobody is told. Asking the other person first is not built.
-- **Chats already read keep their read** until a new message arrives. So the
+- **Chats already read keep their read**, suggested messages included, until a new
+  message arrives: those aren't checked again for what they claim. So the
   safety question reaches a quiet chat only when it is read again.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
@@ -215,6 +216,14 @@ it needs step 7. What was read before stays on show, and calls go on.
   not tested. Run the locked test chats through this code before any real chat.
 - Whether the texts carry message numbers ("(m12)"). None of 90 reads of the 31B at
   Google did. The saved replies from Bedrock haven't been searched for them.
+- Whether both models follow the rules on what a message may say, and correct one
+  that says too much (`core/mending.py`): run against stand-ins only. In a blind test
+  before those rules, 41 of 141 messages said something the made-up chat didn't.
+  On 200 other made-up messages, first measured before anything was changed for them,
+  the checks in code saw 72 of the 90 that did (the ones before saw 21), and also
+  stopped 21 of the 110 that didn't: 5 to leave a gap, 16 to ask the model again.
+  Not covered: names in German, names that open a sentence or have no capital, and
+  holiday messages, whose days are checked in English only.
 - Whether the insights are good and the messages sound like the person writing.
   `scripts/diadi_writing_eval.py` puts Gemma beside `gpt-4o` on made-up chats and
   leaves a blind side-by-side to pick from. It has to run before 14 January, while

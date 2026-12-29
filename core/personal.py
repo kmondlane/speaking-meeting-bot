@@ -8,7 +8,8 @@ three things here, whatever the model answered:
 - specific: words that could be sent to anyone aren't enough. A goal, a hello
   or a thank-you names something from the messages it rests on.
 - honest: a number (a time, a date, a price) the reader never gave and the
-  chat never mentions is made up, so the draft is dropped.
+  chat never mentions is made up. What else a message may not say of its own
+  is in core/claims.py.
 - in the reader's voice: how they write to this person is counted from their
   own messages and handed to the model. Someone who never uses emoji here
   gets none.
@@ -23,6 +24,8 @@ import re
 from datetime import datetime
 from statistics import median
 from typing import Any, Iterable, Optional
+
+from core import figures, moments
 
 # Fewer of the reader's own messages than this say little about their voice.
 MIN_OWN_MESSAGES = 5
@@ -67,7 +70,6 @@ _ANYONE = frozenset(
 _WORD = re.compile(r"[^\W_]+")
 # Scripts written without spaces: compared two characters at a time.
 _UNSPACED = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]{2,}")
-_NUMBER = re.compile(r"\d+")
 _EMOJI = re.compile(
     "[\U0001f000-\U0001faff\u2600-\u27bf\u2b00-\u2bff]"
     "[\U0001f3fb-\U0001f3ff\ufe0f]*"
@@ -149,17 +151,11 @@ def sources_for(
 
 def made_up_number(text: str, material: Iterable[str]) -> bool:
     """Whether a text gives a number that nothing it was written from has.
-    "5pm" for "17:00" is the same number."""
-    known: set[int] = set()
-    for source in material:
-        for found in _NUMBER.findall(source):
-            number = int(found)
-            known.add(number)
-            if number <= 12:
-                known.add(number + 12)
-            elif number < 24:
-                known.add(number - 12)
-    return any(int(n) not in known for n in _NUMBER.findall(text))
+    "5pm" for "17:00" is the same number, and "the 8th" isn't "20:00"."""
+    known = figures.known(material, moments.today())
+    return any(not known.has_number(n, text) for n in figures.numbers(text)) or any(
+        day.kind == figures.DATE and not known.has_day(day, text) for day in figures.days(text)
+    )
 
 
 # ---------------------------------------------------------------------------

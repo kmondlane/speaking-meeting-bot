@@ -183,6 +183,7 @@ class _Coach:
                 ]
                 if hard
                 else [
+                    # Nobody said Saturday: it shows as "[day]".
                     {"text": "I can't make Sunday after all. Could we do Saturday instead?", "why": "Plain"},
                     {"text": "Sunday's off for me, sorry! Is Saturday any good?", "why": "Lighter"},
                 ],

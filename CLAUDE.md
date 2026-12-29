@@ -215,6 +215,13 @@ FastAPI Server (app/main.py:7014)
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
 │       in the owner's own voice there; otherwise Diadi says there isn't enough
+├── What a message may say (core/claims.py, core/figures.py, core/mending.py)
+│   └── nothing said to be done, no day, time, number, name or place that the
+│       chat or the owner's request doesn't give, in seven languages. A gap
+│       ("[day]") where one will do, else the model is asked once more with
+│       the reason, else it is dropped. Every message to send goes through
+│       mending.hold(); measure a change to the lists on
+│       tests/data/true_messages.json, good messages stopped included
 ├── A suggestion's moment (core/moments.py)
 │   └── every suggested message, idea and draft is shown only while its moment
 │       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the
@@ -238,8 +245,8 @@ FastAPI Server (app/main.py:7014)
 │   └── beside the message: status and reason, last messages, what's waiting,
 │       Coming up, Keep in mind and open goals (GET .../write/context), and a
 │       few things to say (POST .../write/ideas), each citing messages; none
-│       when at risk or muted, and none naming a person, place or day the
-│       messages don't (keep_rules.made_up_name). When it's been quiet or
+│       when at risk or muted, and none saying more than the messages do
+│       (core/mending.py). When it's been quiet or
 │       tense, "Give them a ring" (a tel: link: an ordinary call, no invite,
 │       recording or Diadi) sits beside Open in WhatsApp (health.ring); only
 │       with their number, never at risk or muted

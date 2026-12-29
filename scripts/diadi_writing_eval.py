@@ -23,7 +23,7 @@ call that failed counts as if it had been charged in full. In --out it leaves:
   Models left out here too.
 - key.json: which was which. Open it last, with the two below.
 - counts.md: what code can count: answers that failed, messages Diadi's checks
-  dropped or never got, message numbers in the text, and how near each message comes to its
+  left open, sent back, dropped or never got, message numbers in the text, and how near each message comes to its
   writer's length, capitals, full stops, exclamation marks, emoji and words.
 - all.json: everything the models gave.
 
@@ -50,7 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import openai  # noqa: E402
 
-from core import chat_analysis, keep_rules, message_drafts, moments, personal  # noqa: E402
+from core import chat_analysis, mending, message_drafts, moments, personal  # noqa: E402
 from utils import text_model  # noqa: E402
 
 NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
@@ -277,10 +277,7 @@ async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
                 raise answer
         result = chat_analysis._settle(*answers, ids)
     found = len(result["suggestions"])
-    chat_analysis._goal_rules(result, window, name)
-    chat_analysis._draft_rules(result, window, name)
-    keep_rules.apply(result, window, name)
-    keep_rules.standing(result, window)
+    result = await chat_analysis.finish(result, window, name)
     result["dropped"] = found - len(result["suggestions"])
     return result
 
@@ -288,6 +285,7 @@ async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
 async def one_round(name: str, writer: dict[str, Any]) -> dict[str, Any]:
     """Everything Diadi would write for one writer: points and messages."""
     chat, to = chat_of(writer), writer["to"]
+    mending.tally.clear()
     out: dict[str, Any] = {"writer": name, "points": [], "messages": [], "failed": [], "dropped": 0, "empty": 0}
 
     async def tried(what: str, asked: Any) -> Any:
@@ -321,6 +319,7 @@ async def one_round(name: str, writer: dict[str, Any]) -> dict[str, Any]:
             out["empty"] += 1
         for d in (made or {}).get("drafts", []):
             out["messages"].append({"about": about, "text": d["text"], "cites": d["cites"]})
+    out["said too much"] = dict(mending.tally)
     return out
 
 
@@ -355,6 +354,11 @@ def counted(rounds: dict[str, list[dict[str, Any]]]) -> str:
     row("Points shown", lambda r: sum(len(x["points"]) for x in r))
     row("Messages shown", lambda r: sum(len(x["messages"]) for x in r))
     row("Suggestions Diadi's checks dropped", lambda r: sum(x["dropped"] for x in r))
+    for what in ("left open", "corrected", "dropped"):
+        row(
+            f"Messages that said too much: {what}",
+            lambda r, what=what: sum(x["said too much"].get(what, 0) for x in r),
+        )
     row("Requests that got no message", lambda r: sum(x["empty"] for x in r))
     row(
         "Texts with a message number in them",
@@ -461,6 +465,9 @@ def estimate(rounds: int) -> tuple[float, int]:
             len(chat_analysis.SYSTEM) + len(chat_analysis.build_safety_prompt(chat, writer["to"]))
         ) / 4
         jobs = [(read, 1100), *[(short, 250)] * (1 + len(writer["asks"]))]
+        # One correction for each request, at most, beside its answer.
+        fix = (len(mending.SYSTEM) + len(mending.ASK) + 1500) / 4
+        jobs += [(fix, 250)] * len(jobs)
         for model in (OPENAI, READER):
             total += sum(Meter(0).cost(model, *job) for job in jobs)
             calls += len(jobs)
