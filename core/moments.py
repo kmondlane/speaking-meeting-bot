@@ -257,12 +257,17 @@ def _last_day_meant(until: Any, written: date, cited: list[date]) -> Optional[da
         return day
     if any(0 <= (day - said).days <= _HALF_A_YEAR for said in cited):
         return day
+    # Nor in a chat that has been quiet since then.
+    if cited and (written - max(cited)).days > _HALF_A_YEAR:
+        return day
+    # Without the reader's zone it may still be the day before where they are.
+    earliest = 0 if reader_zone() is not None else -1
     for year in (written.year, written.year + 1):
         coming = _date(f"{year}-{until.strip()[5:10]}")
         if (
             coming
             and year - day.year <= _YEARS_BEHIND
-            and 0 <= (coming - written).days <= _HALF_A_YEAR
+            and earliest <= (coming - written).days <= _HALF_A_YEAR
         ):
             return coming
     return day
