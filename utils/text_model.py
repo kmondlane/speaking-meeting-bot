@@ -10,6 +10,12 @@ Which model, and where it runs, is a setting (docs/diadi-text-model.md):
 - DIADI_TEXT_MODEL_KEY: the key for that server. OPENAI_API_KEY is only ever
   sent to OpenAI.
 - DIADI_TEXT_MODEL_EFFORT: how hard a model that thinks first should think.
+- DIADI_SAFETY_MODEL: a second model at that address, asked one thing beside each
+  read of a chat (core/chat_analysis.py) and each request for messages to send
+  (core/talk_coach.py): whether someone may be at risk.
+
+At Amazon Bedrock (utils/bedrock.py) nothing is sent until Diadi has signed in
+and Amazon has said that it keeps nothing.
 
 There is no second choice. When the model can't answer, the call fails and
 whoever asked says so: nothing is ever sent to another model or company
@@ -23,11 +29,13 @@ import json
 import os
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from loguru import logger
+
+from utils import bedrock
 
 DEFAULT_MODEL = "gpt-4o"
 OPENAI_URL = "https://api.openai.com/v1"
@@ -55,6 +63,10 @@ class TextModelError(RuntimeError):
     """The model can't be asked, or gave nothing. Never holds what was sent."""
 
 
+class NotAsked(TextModelError):
+    """The model can't be asked as things are set, and nothing was sent."""
+
+
 @dataclass(frozen=True)
 class Settings:
     model: str
@@ -67,6 +79,10 @@ class Settings:
         """Whether this is OpenAI itself, a regional address included."""
         host = _host(self.url)
         return host == "api.openai.com" or host.endswith(".api.openai.com")
+
+    @property
+    def amazon(self) -> bool:
+        return bedrock.is_amazon(self.url)
 
     @property
     def thinks(self) -> bool:
@@ -104,6 +120,16 @@ def settings() -> Settings:
     return found
 
 
+def safety_settings() -> Optional[Settings]:
+    """The model asked only whether someone may be at risk, or None when the
+    read's own answer is all there is. It runs where the text model does, so
+    without DIADI_TEXT_MODEL_URL its name isn't used."""
+    named = _env("DIADI_SAFETY_MODEL")
+    if not named or not _env("DIADI_TEXT_MODEL_URL"):
+        return None
+    return replace(settings(), model=named)
+
+
 def _private(host: str) -> bool:
     try:
         return ipaddress.ip_address(host).is_private
@@ -128,6 +154,12 @@ def problem() -> Optional[str]:
         return None if now.key else "OPENAI_API_KEY is not set"
     if not _named_model():
         return "DIADI_TEXT_MODEL_URL is set, but DIADI_TEXT_MODEL doesn't name its model"
+    if now.amazon:
+        # The model tested there misses most danger that is only hinted at
+        # when it is asked along with everything else.
+        if safety_settings() is None:
+            return "DIADI_SAFETY_MODEL has to be named with a text model at Amazon"
+        return bedrock.problem(now.url, now.key)
     return None
 
 
@@ -138,6 +170,25 @@ def available() -> bool:
 
 def is_openai() -> bool:
     return settings().openai
+
+
+def company() -> Optional[str]:
+    """The company that gets what is sent, or None for a server of one's own."""
+    now = settings()
+    return "OpenAI" if now.openai else "Amazon" if now.amazon else None
+
+
+async def check_at_start() -> None:
+    """At Amazon, whether Diadi can sign in and the project keeps nothing, for
+    the log. No model is asked and nothing of anyone's is sent."""
+    now = settings()
+    if not now.amazon or problem():
+        return
+    try:
+        await bedrock.ready(now.url, now.key)
+        logger.info("[TEXT MODEL] Amazon: signed in, and the project keeps nothing")
+    except bedrock.BedrockError as exc:
+        logger.error(f"[TEXT MODEL] Amazon: nothing will be sent: {exc}")
 
 
 def ending() -> Optional[str]:
@@ -159,6 +210,10 @@ def ending() -> Optional[str]:
 # What a server has said it doesn't take, so it isn't offered again.
 _refused: dict[tuple[str, str], set[str]] = {}
 _LIMITS = ("max_completion_tokens", "max_tokens")
+# With Bedrock's JSON mode on, about half of this model's answers came back as
+# broken scraps, and none of 270 without it (29 December 2026). Gemma 4 26B gave
+# whole answers with it, and its question on risk was tested that way.
+_NO_JSON_MODE = "gemma-4-31b"
 # Left out when refused: the answer can differ, but it is still an answer.
 _OPTIONAL = ("temperature", "seed", "response_format")
 _NOT_TAKEN = re.compile(
@@ -182,6 +237,7 @@ def _body(
     limit, other = _LIMITS if now.openai else _LIMITS[::-1]
     if limit in refused:
         limit = other
+    as_json = as_json and not (now.amazon and _NO_JSON_MODE in now.model)
     asked: dict[str, Any] = {
         "temperature": temperature,
         "seed": seed,
@@ -215,18 +271,25 @@ def _refusal(exc: Exception, sent: Mapping[str, Any]) -> Optional[str]:
     return found[0] if found else None
 
 
-def _make_client(now: Settings, timeout: float) -> Any:
+def _make_client(now: Settings, timeout: float, auth: Any = None) -> Any:
     """The only place that makes one. A server that takes no key still gets a
     word, because the library asks for one, and never OpenAI's key. A redirect
-    is not followed: it could take a chat to an address nobody chose."""
+    is not followed: it could take a chat to an address nobody chose. `auth`
+    signs what goes to Amazon, in the project that keeps nothing."""
     import openai
 
+    more: dict[str, Any] = {}
+    if auth is not None:
+        more["auth"] = auth
+        if bedrock.transport is not None:
+            more["transport"] = bedrock.transport
     return openai.AsyncOpenAI(
         api_key=now.key or "no-key",
         base_url=now.url,
         timeout=timeout,
+        project=bedrock.project() if now.amazon else None,
         http_client=openai.DefaultAsyncHttpxClient(
-            follow_redirects=False, timeout=timeout
+            follow_redirects=False, timeout=timeout, **more
         ),
     )
 
@@ -240,21 +303,32 @@ async def ask(
     as_json: bool = True,
     timeout: float = TIMEOUT_SECS,
     client: Any = None,
+    safety: bool = False,
 ) -> str:
-    """The model's answer, as text.
+    """The model's answer, as text. `safety` asks the model named for that one
+    question (DIADI_SAFETY_MODEL).
 
     `client` is a stand-in for tests and the walk-through. A setting that the
     server says it doesn't take is left out, or sent by its other name, and the
     same model is asked again. Anything else that goes wrong is raised.
     """
-    now = settings()
+    now = safety_settings() if safety else settings()
+    if now is None:
+        raise TextModelError("DIADI_SAFETY_MODEL is not set")
     if client is None:
         wrong = problem()
         if wrong:
-            raise TextModelError(wrong)
+            raise NotAsked(wrong)
         if now.thinks:
             timeout += THINKING_SECS
-        async with _make_client(now, timeout) as made:
+        signed: tuple[Any, ...] = ()
+        if now.amazon:
+            try:
+                signed = (await bedrock.ready(now.url, now.key),)
+            except bedrock.BedrockError as exc:
+                logger.error(f"[TEXT MODEL] Amazon: nothing was sent: {exc}")
+                raise NotAsked(str(exc)) from None
+        async with _make_client(now, timeout, *signed) as made:
             return await _answer(
                 made, now, messages, max_tokens, temperature, seed, as_json
             )

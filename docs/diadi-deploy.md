@@ -71,6 +71,7 @@ Secrets in Secret Manager:
 | `DIADI_CHAT_KEY` | for bringing people in from WhatsApp, and for choosing what a call keeps | Nothing is brought in: the picker says this Diadi has no key to keep messages with. No choice of what is kept is offered, and calls are recorded as before. A Fernet key (`python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Messages kept with it can't be read without it, so back it up; a new key makes them unreadable. The deploy mounts it when the secret exists. Create it without the key touching your screen or disk: `python -c "from cryptography.fernet import Fernet; import sys; sys.stdout.write(Fernet.generate_key().decode())" \| gcloud secrets create DIADI_CHAT_KEY --data-file=- --project=diadi-486721`. Never add a new version once messages or transcripts are kept. |
 | `DIADI_DEPLOYMENT` | no | Cloud Run's service name (`K_SERVICE`) says which deployment made a call's recording, and only that one deletes it by itself ([diadi-recording.md](diadi-recording.md)). Set it only if a service is renamed. |
 | `DIADI_TEXT_MODEL_KEY` | only with `DIADI_TEXT_MODEL_URL`, when that server wants a key | That server is asked without one. OpenAI's key is never sent to it. |
+| `DIADI_AWS_ROLE` | with `DIADI_BEDROCK_PROJECT` | The deploy fails, and the version before it keeps running. The AWS role Diadi signs in as; see [diadi-gemma.md](diadi-gemma.md). |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,
@@ -91,6 +92,8 @@ Variables):
 | `DIADI_MESSAGE_DRAFTS` | no | Diadi's read also suggests messages to send next, shown only to the person who brought the chat in; Diadi never sends them. Set to `off` to switch suggested messages off and keep the rest of the read. See docs/DIADI_PRD.md, section 2.1. |
 | `DIADI_TEXT_MODEL` | before 14 January 2027 | `gpt-4o`, which OpenAI shuts off that day. The model that reads chats, suggests messages, helps prepare and rehearse, and writes call summaries. See [diadi-text-model.md](diadi-text-model.md). |
 | `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_EFFORT` | no | OpenAI, and the model's own default. Where that model runs, and how hard it thinks first; same page. |
+| `DIADI_SAFETY_MODEL`, `DIADI_BEDROCK_PROJECT` | with an address at Amazon | Nothing is sent, and the log says which is missing. See [diadi-gemma.md](diadi-gemma.md). |
+| `DIADI_TEXT_MODEL_LIVE` | no | With `DIADI_TEXT_MODEL_URL` set, a production release ignores the text model's settings and stays on `gpt-4o`; staging uses them. `yes` lets production use them too. |
 | `WHATSAPP_MAX_NEW_GROUPS_PER_DAY` | no | Cap of 20 new WhatsApp groups a day. |
 | `WHATSAPP_MIN_SECONDS_BETWEEN_MESSAGES` | no | 3 seconds between messages to one group. |
 

@@ -260,6 +260,13 @@ def create_app() -> FastAPI:
         live_sync.start()
 
     @app.on_event("startup")
+    async def _check_text_model() -> None:
+        from utils import text_model
+
+        # Kept, or the loop may drop it half-way. Nothing waits for it.
+        app.state.text_model_check = asyncio.create_task(text_model.check_at_start())
+
+    @app.on_event("startup")
     async def _finish_deleting_recordings() -> None:
         # Recordings MeetingBaas hasn't confirmed deleting are asked for again.
         from core import kept_transcripts, recording_deletion

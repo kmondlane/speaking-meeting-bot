@@ -7,6 +7,7 @@ call, and one place makes its client: `utils/text_model.py`.
 ([OpenAI](https://developers.openai.com/api/docs/deprecations)). `gpt-4o` is
 still the default here, so before then `DIADI_TEXT_MODEL` has to name another
 model. Production logs a warning at every start until it does.
+[diadi-gemma.md](diadi-gemma.md) is how to move to Gemma at Amazon Bedrock.
 
 ## Settings
 
@@ -16,10 +17,13 @@ model. Production logs a warning at every start until it does.
 | `DIADI_TEXT_MODEL_URL` | OpenAI | A server that speaks OpenAI's chat completions, such as vLLM or Ollama, up to `/v1`. `https://`, except on a private network. `DIADI_TEXT_MODEL` has to be set with it |
 | `DIADI_TEXT_MODEL_KEY` | none | That server's key, used only with `DIADI_TEXT_MODEL_URL`. `OPENAI_API_KEY` is only ever sent to OpenAI |
 | `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it, and 50 seconds. A server of your own needs room for that in its context |
+| `DIADI_SAFETY_MODEL` | the read's own answer only | A second model at `DIADI_TEXT_MODEL_URL`, asked one thing beside each read of a chat and each request for messages to send: whether someone may be at risk. A yes from either counts. Needed at Amazon, unused without the address |
+| `DIADI_BEDROCK_PROJECT`, `DIADI_AWS_ROLE` | | Only at Amazon: the project that keeps nothing, and the role Diadi signs in as |
+| `DIADI_TEXT_MODEL_LIVE` | staging only | With an address set, a production deploy ignores all of these unless this is `yes` |
 
-The first two and the last are repository variables that both deploys pass on;
-the key is a Secret Manager secret of the same name, mounted when the address is
-set. A change takes effect at that site's next deploy, so staging can have it
+All but the key and the role are repository variables that both deploys pass on;
+those two are Secret Manager secrets of the same names, mounted when the address
+is set. A change takes effect at that site's next deploy, so staging can have it
 before production.
 
 ## Who uses it
@@ -60,16 +64,18 @@ post-meeting briefing (`utils/briefing.py`) take their model from
   saying so. A read, draft, idea or summary that leaves the question out has
   failed: it never counts as a no.
 
-## Before moving away from OpenAI
+## Moving to another company
 
-People agree to the call summary on a screen that says the transcript goes to
-OpenAI (`core/recording_choice.py`, `SUMMARY_SENTENCE`). While
-`DIADI_TEXT_MODEL_URL` points anywhere else, no transcript is sent and the
-summary stays at the facts. To bring it back, change that sentence, raise the
-wording version so everyone is asked again, and then change
-`SummaryService.ready`.
+People agree to the call summary on a screen that names the company the
+transcript goes to (`core/recording_choice.py`, `_SUMMARY_WORDINGS`): OpenAI, or
+Amazon while `DIADI_TEXT_MODEL_URL` points there. Each has its own wording number,
+so moving either way asks both people again. While the address points anywhere
+else, no transcript is sent and the summary stays at the facts. To bring it back
+there, add a sentence with a new number, and the company to
+`text_model.company()`.
 
 ## Testing
 
 `tests/test_text_model.py` uses made-up chats, a stand-in client and a small
-server on this machine. No test asks a real model (`tests/conftest.py`).
+server on this machine; `tests/test_gemma_on_bedrock.py` has stand-ins for Google
+and Amazon. No test asks a real model (`tests/conftest.py`).

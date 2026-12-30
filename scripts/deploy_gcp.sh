@@ -99,7 +99,12 @@ if [ "$DEPLOY_BACKEND" = true ]; then
   fi
   # The text model (docs/diadi-text-model.md). Only what is set here, so a
   # run by hand never clears what the workflow set.
-  for NAME in DIADI_TEXT_MODEL DIADI_TEXT_MODEL_URL DIADI_TEXT_MODEL_EFFORT; do
+  if [ -n "${DIADI_TEXT_MODEL_URL:-}" ] && [ "${DIADI_TEXT_MODEL_LIVE:-}" != "yes" ]; then
+    echo "ERROR: DIADI_TEXT_MODEL_URL needs DIADI_TEXT_MODEL_LIVE=yes; see docs/diadi-gemma.md"
+    exit 1
+  fi
+  for NAME in DIADI_TEXT_MODEL DIADI_TEXT_MODEL_URL DIADI_TEXT_MODEL_EFFORT \
+    DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
     if [ -n "${!NAME:-}" ]; then
       ENV_VARS="${ENV_VARS},${NAME}=${!NAME}"
     fi
@@ -117,11 +122,13 @@ if [ "$DEPLOY_BACKEND" = true ]; then
       echo "WARNING: secret ${NAME} not found; see docs/diadi-deploy.md"
     fi
   done
-  # Whenever it exists: the service may already have the address this key is
-  # for, and without an address the key isn't used.
-  if gcloud secrets describe DIADI_TEXT_MODEL_KEY >/dev/null 2>&1; then
-    SECRETS="${SECRETS},DIADI_TEXT_MODEL_KEY=DIADI_TEXT_MODEL_KEY:latest"
-  fi
+  # Whenever they exist: the service may already have the address this key or
+  # role is for, and without an address neither is used.
+  for NAME in DIADI_TEXT_MODEL_KEY DIADI_AWS_ROLE; do
+    if gcloud secrets describe "${NAME}" >/dev/null 2>&1; then
+      SECRETS="${SECRETS},${NAME}=${NAME}:latest"
+    fi
+  done
 
   gcloud run deploy "${BACKEND_SERVICE}" "${BACKUP_FLAGS[@]}" \
     --image "${REGISTRY}/${BACKEND_SERVICE}" \

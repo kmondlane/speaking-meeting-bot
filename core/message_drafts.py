@@ -191,8 +191,16 @@ async def draft(
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
-    data = await talk_coach._ask(DRAFT_SYSTEM, DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines))
-    if text_model.at_risk(data):
+    data = await talk_coach.ask_for_messages(
+        DRAFT_SYSTEM,
+        DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines),
+        # The one being answered too, when it is older than the rest.
+        messages=[m for m in messages if m["message_id"] == reply_to and m not in recent]
+        + recent,
+        other=other,
+        about=about,
+    )
+    if data is None:
         return {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
 
     live = talk_coach._plain(data.get("live"), {"reason": 300, "goal": 200})
@@ -428,8 +436,13 @@ async def ideas(
         text = " ".join(message["text"].split())[:300]
         lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
 
-    data = await talk_coach._ask(IDEAS_SYSTEM, IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines))
-    if text_model.at_risk(data):
+    data = await talk_coach.ask_for_messages(
+        IDEAS_SYSTEM,
+        IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines),
+        messages=recent,
+        other=other,
+    )
+    if data is None:
         found = {"safety": True, "ideas": [], "quotes": {}}
         _remember(key, found)
         return found

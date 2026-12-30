@@ -5,9 +5,10 @@ model is asked: it has nothing to say what was said or agreed. With one, the
 text model writes the summary (core/call_summary.py says when). An agreement
 or action it lists has to come with words that are in the transcript.
 
-Both people agreed to the transcript going to OpenAI
-(core/recording_choice.py SUMMARY_SENTENCE). While the text model runs
-anywhere else, no transcript is sent and the summary stays at the facts.
+Both people agreed to the transcript going to one company by name, the one
+whose model is in use (core/recording_choice.py). While the text model runs on
+a server that has no such wording, no transcript is sent and the summary stays
+at the facts.
 """
 
 import re
@@ -97,8 +98,9 @@ class SummaryService:
 
     def ready(self) -> bool:
         """Whether a transcript can be summarised: there is a model, and it is
-        the company's that both people agreed to."""
-        return text_model.is_openai() and (
+        a company's that people are asked about by name. Whether these two
+        said yes to that one is recording_choice.summary_allowed()."""
+        return text_model.company() is not None and (
             self.client is not None or text_model.available()
         )
 
