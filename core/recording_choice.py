@@ -37,8 +37,8 @@ _SUMMARY_WORDINGS = {
     "OpenAI": (WORDING_WITH_SUMMARY, SUMMARY_SENTENCE),
     "Amazon": (
         3,
-        "After the call, the transcript is sent to Amazon, where an AI model writes "
-        "the call summary you both see." + _SUMMARY_STAYS,
+        "After the call, the transcript is sent to Amazon, where AI models write "
+        "and check the call summary you both see." + _SUMMARY_STAYS,
     ),
 }
 

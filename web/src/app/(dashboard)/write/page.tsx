@@ -724,7 +724,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           {analysis?.read_by && (
             <p className="text-xs text-muted-foreground" data-testid="read-by">
               Your chat was read by {modelName(analysis.read_by)}.
-              {context?.trying && !isGemma(analysis.read_by) && " Gemma hasn't read it yet."}
+              {!isGemma(analysis.read_by) && " Gemma hasn't read it yet."}
             </p>
           )}
           {ideas}

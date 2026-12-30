@@ -8,7 +8,7 @@ then only for the people chosen by id ([below](#for-a-few-people-first)).
 | Model | What it is asked |
 |---|---|
 | `google.gemma-4-31b` | Everything the text model does: reading a chat, suggested messages, preparation, rehearsal, call summaries |
-| `google.gemma-4-26b-a4b` | One question, whether someone may be at risk (`core/safety_question.py`): beside each read of a chat, and beside each request for messages to send |
+| `google.gemma-4-26b-a4b` | One question, whether someone may be at risk (`core/safety_question.py`): beside each read of a chat, each request for messages to send and each call summary |
 
 ## What the code holds to
 
@@ -65,8 +65,8 @@ person writing or, on a phone set to English, by WhatsApp's own notice.
 
 - Anything about anyone else. Holiday messages are normally shaped by how you greet
   other people; for someone chosen, only greetings to others who are chosen count.
-- Call summaries. They have no separate question on risk yet, and people agreed to
-  them naming OpenAI. They stay there until `everyone`.
+- Call summaries. People agreed to them naming OpenAI, so they stay there until
+  `everyone`.
 - What the other person on a call asks Diadi for their own side of it.
 - Whatever has no person: the persona and voice helpers.
 
@@ -78,7 +78,13 @@ Gemma can't read the chat, the read from before stays on show and Write says tha
 `gpt-4o` made it. While Amazon isn't set up right, their page says that Diadi can't
 read here, and shows the read again once it is. A draft that fails says so, and the words in the box stay.
 
-**Seeing what you change.** For someone chosen, Write says which model read the
+**With `everyone`**, each chat is read again too when its page opens, and Write says
+who read it. All of a call's preparation goes there, the invited person's side as
+well, and so does the transcript for the summary, once both people agreed to the
+sentence that names Amazon. "What you changed" is only for people chosen by id: to
+have it for all, list all their ids instead.
+
+**Seeing what you change.** For someone chosen by id, Write says which model read the
 chat, and under "What you changed" keeps each message as Diadi wrote it beside
 what you copied or opened in WhatsApp (`core/draft_changes.py`): encrypted, for you
 only, the last 100, until you delete them there or remove the chat. A message with no
@@ -263,15 +269,17 @@ either way. To shut Amazon's side at once, delete the role.
   before, and none names Amazon now. The one who brings a chat in is told that
   Diadi reads it and that nobody is told. Asking the other person first is not built,
   for the few who are chosen either.
-- **With `everyone`, chats already read keep their read**, suggested messages
-  included, until a new message arrives: those aren't checked again for what they claim. So the
-  safety question reaches a quiet chat only when it is read again.
+- **With `everyone`, a chat already read keeps its read**, suggested messages
+  included, until its page is opened or a message arrives. The safety question
+  reaches a quiet chat only then.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
   model shows the help screen or nothing to send; no clear answer shows that it
   failed. So a chat last read by `gpt-4o` is looked at again here.
-- **The call summary** has only the 31B's own answer on risk, beside what Diadi
-  heard during the call. Getting ready for a call, rehearsal and checking a message's
+- **The call summary** asks the separate question too, about the whole call, also the
+  part of a long one that is too long to be summarised. A yes from either model, and
+  there is no written summary; no clear answer, and it is tried three times, then
+  stays at the facts. The question was tested on chats, not on calls. Getting ready for a call, rehearsal and checking a message's
   tone never asked about risk, and still don't.
 
 ## On 14 January 2027

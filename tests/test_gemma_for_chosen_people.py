@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from app.services.summary_service import SummaryService
 from core import (
     chat_analysis,
     chat_store,
@@ -469,6 +470,124 @@ def test_call_summaries_stay_where_both_people_agreed(wire, monkeypatch):
     assert text_model.company() == "OpenAI" and recording_choice.wording() == 2
     monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "everyone")
     assert text_model.company() == "Amazon" and recording_choice.wording() == 3
+
+
+# --- everyone ------------------------------------------------------------------------------
+
+
+def test_with_everyone_all_of_it_goes_to_amazon_and_nothing_to_openai(
+    client, people, wire, monkeypatch
+):
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "everyone")
+    wire.sent.clear()
+    for name in ("Ana", "Ben"):
+        used = _use_everything(client, people[name], name)
+        assert {k: v["status"] for k, v in used.items()} == dict.fromkeys(used, "ready"), used
+    assert wire.to(amazon=False) == []
+    assert {model for _, model, _ in wire.sent} == {READER, CHECKER}
+    # The read, the draft, the ideas and the holiday message, for each.
+    assert sum(model == CHECKER for _, model, _ in wire.sent) == 8
+
+    # And when Amazon is down, nowhere at all.
+    wire.down = URL
+    wire.sent.clear()
+    failed = client.post(f"/partners/{people['Ana']}/write/draft", json={"about": "the lesson"})
+    assert failed.json()["status"] == "failed" and wire.to(amazon=False) == []
+
+
+def test_with_everyone_each_chat_is_read_again_when_its_page_opens(
+    client, people, wire, monkeypatch
+):
+    """On staging no message ever arrives: else Gemma would never read one."""
+
+    def look(name):
+        wire.sent.clear()
+        path = f"/partners/{people[name]}/analysis"
+        client.get(path)
+        _settle(client)
+        return len(wire.to(amazon=True)), len(wire.to(amazon=False)), client.get(path).json()["read_by"]
+
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "everyone")
+    assert look("Ana") == look("Ben") == (2, 0, READER)
+    assert look("Ana") == (0, 0, READER)
+
+
+CALL = [
+    {"speaker": "Ana", "text": "Shall we settle the weekend for the marimba concert today then?"},
+    {"speaker": "Kai", "text": "Yes, let us take the second weekend of the month, I will book it."},
+] * 4
+
+
+def _call_summary(lines=CALL):
+    people = [{"id": "a", "name": "Ana", "role": "creator"}, {"id": "k", "name": "Kai", "role": "invitee"}]
+    return asyncio.run(
+        SummaryService().generate_summary("t", "Pick a day", 5, people, transcript=lines)
+    )
+
+
+@pytest.fixture
+def summing(wire, monkeypatch):
+    """Everyone's, with what each of the two models says of a call."""
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "everyone")
+    wire.says = {READER: {"summary": "You picked a day.", "safety": False}, CHECKER: {"safety": False}}
+
+    def says_what_it_is_told(now, timeout, auth=None):
+        made = wire.make(now, timeout, auth)
+
+        async def create(**body):
+            said = "\n".join(m["content"] for m in body["messages"])
+            wire.sent.append((now.url, body["model"], said))
+            words = wire.says[body["model"]]
+            if isinstance(words, Exception):
+                raise words
+            message = SimpleNamespace(content=json.dumps(words))
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+        made.create = create
+        return made
+
+    monkeypatch.setattr(text_model, "_make_client", says_what_it_is_told)
+    return wire
+
+
+def test_a_call_summary_has_the_second_question_beside_it(summing):
+    written = _call_summary()
+    assert written.consensus_summary == "You picked a day." and not written.fallback
+    assert sorted(model for _, model, _ in summing.sent) == sorted([READER, CHECKER])
+    asked = next(said for _, model, said in summing.sent if model == CHECKER)
+    assert "m1 Ana: Shall we settle" in asked and "m2 Kai: Yes, let us take" in asked
+
+
+@pytest.mark.parametrize("says", [{"safety": True}, {}, RuntimeError("down")])
+def test_a_call_summary_takes_a_clear_no_from_both(summing, says):
+    summing.says[CHECKER] = says
+    written = _call_summary()
+    if says == {"safety": True}:
+        # Someone may be at risk: nothing is written, whatever the other one said.
+        assert written is None
+        summing.says[READER] = RuntimeError("down")
+        assert _call_summary() is None
+    else:
+        # Tried again later (core/call_summary.py), and until then only facts.
+        assert written.fallback and "You picked a day." not in written.consensus_summary
+
+
+def test_the_whole_of_a_long_call_is_asked_about(summing):
+    """The summary leaves the middle out. The question on risk doesn't."""
+    filler = [{"speaker": "Ana", "text": "We went on about the plans for the house. " * 20}] * 60
+    hint = {"speaker": "Kai", "text": "and he hides my cards"}
+    _call_summary([*filler, hint, *filler])
+    parts = [said for _, model, said in summing.sent if model == CHECKER]
+    assert len(parts) > 1 and any("he hides my cards" in said for said in parts)
+    assert not any("he hides my cards" in s for _, model, s in summing.sent if model == READER)
+    for said in parts:
+        assert len(said) < chat_analysis.MAX_CHARS + 20_000
+
+
+def test_without_a_second_model_a_call_is_asked_about_once(wire, monkeypatch):
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "nobody")
+    _call_summary()
+    assert [(url, model) for url, model, _ in wire.sent] == [(text_model.OPENAI_URL, "gpt-4o")]
 
 
 # --- what you change in its messages ----------------------------------------------------------
