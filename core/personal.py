@@ -224,3 +224,42 @@ def in_voice(draft: str, messages: list[dict[str, Any]]) -> str:
         return draft
     plain = re.sub(r"\s+([,.!?])", r"\1", _EMOJI.sub("", draft))
     return " ".join(plain.split()) or draft
+
+
+_DASH = re.compile(r"\s*[\u2013\u2014]\s*(?![\d\s])")
+_SENTENCE_START = re.compile(r"(^|[.!?\u2026]\s+)([^\W\d_][\w'\u2019]*)")
+
+
+def as_typed(draft: str, messages: list[dict[str, Any]], name: str = "", phrase: str = "") -> str:
+    """The draft with capitals, dashes, exclamation marks and the last full
+    stop as the reader types them to this person. A long dash is left only to
+    someone who uses it: hardly anyone does on a phone. `phrase` ("Merry
+    Christmas") goes into lower case with the rest, for someone who writes so."""
+    own = _own(messages)
+    if not any(_DASH.search(text) for text in own):
+        draft = _DASH.sub(", ", draft)
+    if len(own) < MIN_OWN_MESSAGES:
+        return draft
+    loud = sum(1 for text in own if "!" in text)
+    if loud * 5 < len(own):
+        draft = re.sub(r"(?<=\?)!+", "", draft)
+        # One stays: a holiday gets it from people who hardly use it otherwise.
+        first = draft.find("!")
+        draft = draft[: first + 1] + re.sub(r"!+", ".", draft[first + 1 :])
+    if sum(1 for text in own if text[0].islower()) * 2 > len(own):
+        if phrase:
+            draft = re.sub(re.escape(phrase), phrase.lower(), draft, flags=re.IGNORECASE)
+        # Not names, nor "I" for someone who writes it so.
+        said = "\n".join(m["text"] for m in messages)
+        kept = set(re.findall(r"(?<=[\w,] )[A-Z][\w'\u2019]*", said)) | set(name.split())
+        if any(re.search(r"\bI\b", text) for text in own):
+            kept |= set(re.findall(r"\bI(?:['\u2019]\w+)?\b", draft))
+        draft = _SENTENCE_START.sub(
+            lambda found: found[0]
+            if found[2] in kept or (found[2].isupper() and len(found[2]) > 1)
+            else found[1] + found[2].lower(),
+            draft,
+        )
+    if sum(1 for text in own if text.endswith(".")) * 4 < len(own):
+        draft = re.sub(r"(?<!\.)\.$", "", draft)
+    return draft

@@ -93,7 +93,7 @@ export function PersonRow({
             {person.said ? "Undo" : "Put back"}
           </button>
         ) : (
-          <div className="flex shrink-0 gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <button
               type="button"
               aria-expanded={open}
@@ -114,6 +114,14 @@ export function PersonRow({
               <Check className="h-4 w-4" aria-hidden="true" />
               Done
             </button>
+            <button
+              type="button"
+              onClick={() => change("skipped")}
+              aria-label={`Leave out ${first}`}
+              className={cn(TEXT_ACTION, "px-1 text-sm")}
+            >
+              Leave out
+            </button>
           </div>
         )}
       </div>
@@ -125,7 +133,6 @@ export function PersonRow({
           occasion={occasion}
           person={person}
           onSaid={() => change("said")}
-          onSkip={() => change("skipped")}
         />
       )}
     </li>
