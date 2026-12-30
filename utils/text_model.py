@@ -11,8 +11,9 @@ Which model, and where it runs, is a setting (docs/diadi-text-model.md):
   sent to OpenAI.
 - DIADI_TEXT_MODEL_EFFORT: how hard a model that thinks first should think.
 - DIADI_SAFETY_MODEL: a second model at that address, asked one thing beside each
-  read of a chat (core/chat_analysis.py) and each request for messages to send
-  (core/talk_coach.py): whether someone may be at risk.
+  read of a chat (core/chat_analysis.py), each request for messages to send
+  (core/talk_coach.py) and each call summary (app/services/summary_service.py):
+  whether someone may be at risk.
 
 At Amazon Bedrock (utils/bedrock.py) nothing is sent until Diadi has signed in
 and Amazon has said that it keeps nothing. And only what is about someone in

@@ -1221,9 +1221,10 @@ async def start(partner_id: str) -> None:
 
 async def catch_up(partner_id: str) -> None:
     """Read a chat again whose kept read answered an older set of questions
-    (VERSION), or came from the model before Amazon's, for the screens that list everyone: without it such a chat has
-    no status until its page is opened. Once; a read that fails waits out
-    REREAD_SECONDS. Does nothing for a read that is up to date."""
+    (VERSION), or came from the usual model though it goes to Amazon's now, for
+    the screens that list everyone: without it such a chat has no status, or
+    keeps the old read, until its page is opened. Once; a read that fails waits
+    out REREAD_SECONDS. Does nothing for a read that is up to date."""
     if not analysis_enabled() or not chat_store.ready() or not model_available(partner_id):
         return
     stored = await _stored(partner_id)

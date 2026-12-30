@@ -2128,7 +2128,7 @@ class ChatAnalysis(BaseModel):
     )
     analysed_at: Optional[str] = None
     read_by: Optional[str] = Field(
-        None, description="The model that read it, for someone chosen to try another one with"
+        None, description="The model that read it, for someone whose chat goes to Amazon"
     )
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None

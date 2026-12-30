@@ -70,17 +70,18 @@ person writing or, on a phone set to English, by WhatsApp's own notice.
 - What the other person on a call asks Diadi for their own side of it.
 - Whatever has no person: the persona and voice helpers.
 
-When someone is added, their chat is read again by Gemma the next time their page,
-People or Write is opened, but not within ten minutes of the last read; when they
-are taken off, by
-the usual model. Nobody else's is read again.
+When someone is added, their chat is read again by Gemma the next time their page
+opens or a screen lists people (Home, People, Write), but not within ten minutes of
+the last read. When they are taken off, the usual model reads it again once their
+page opens or they are picked in Write. Nobody else's is read again.
 Things to keep in mind from earlier reads stay, whichever model found them. If
 Gemma can't read the chat, the read from before stays on show and Write says that
 `gpt-4o` made it. While Amazon isn't set up right, their page says that Diadi can't
 read here, and shows the read again once it is. A draft that fails says so, and the words in the box stay.
 
-**With `everyone`**, each chat is read again too, once People or Write lists it or its
-page opens, and Write says who read it. All of a call's preparation goes there, the invited person's side as
+**With `everyone`**, each chat is read again too, in the same way, so opening Home
+is enough to start it for all of them. A read that fails is tried again at most every
+ten minutes, while someone has Diadi open. Write says who read each chat. All of a call's preparation goes there, the invited person's side as
 well, and so does the transcript for the summary, once both people agreed to the
 sentence that names Amazon. "What you changed" is only for people chosen by id: to
 have it for all, list all their ids instead.
@@ -271,7 +272,7 @@ either way. To shut Amazon's side at once, delete the role.
   Diadi reads it and that nobody is told. Asking the other person first is not built,
   for the few who are chosen either.
 - **With `everyone`, a chat already read keeps its read**, suggested messages
-  included, until People, Write or its page is opened, or a message arrives. The safety question
+  included, until a screen lists it, its page is opened, or a message arrives. The safety question
   reaches a quiet chat only then.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
