@@ -531,9 +531,25 @@ def test_a_message_from_an_older_read_is_not_put_down_to_gemma(client, people, m
     """Suggested by gpt-4o's read, and used while Gemma was still reading."""
     _choose(monkeypatch, people["Ana"])
     for n, read_by in enumerate((None, "gpt-4o", READER, "someone else's")):
-        _change(client, people["Ana"], wrote=f"Message {n}", read_by=read_by)
+        _change(client, people["Ana"], wrote=f"Marimba {n}", read_by=read_by)
     models = [c[3] for c in _changes(client, people["Ana"])]
     assert models == [READER, READER, "gpt-4o", READER]
+
+
+@pytest.mark.parametrize(
+    "used,kept",
+    [
+        (WROTE, True),
+        ("marimba, over at mine?", True),
+        # Pasted over Diadi's, which the box can't tell from a change.
+        ("Did you get my note about the rent?", False),
+        ("ok \N{THUMBS UP SIGN}", False),
+    ],
+)
+def test_a_message_of_ones_own_is_not_kept(client, people, monkeypatch, used, kept):
+    _choose(monkeypatch, people["Ana"])
+    _change(client, people["Ana"], used=used)
+    assert bool(_changes(client, people["Ana"])) is kept
 
 
 def test_changes_outlast_a_page_opened_with_hardly_a_chat(client, people, wire, monkeypatch):
@@ -568,8 +584,8 @@ def test_only_so_many_changes_are_kept(client, people, monkeypatch):
     _choose(monkeypatch, people["Ana"])
     monkeypatch.setattr(draft_changes, "MAX_KEPT", 3)
     for n in range(5):
-        _change(client, people["Ana"], wrote=f"Message {n}")
-    assert [c[0] for c in _changes(client, people["Ana"])] == ["Message 4", "Message 3", "Message 2"]
+        _change(client, people["Ana"], wrote=f"Marimba {n}")
+    assert [c[0] for c in _changes(client, people["Ana"])] == ["Marimba 4", "Marimba 3", "Marimba 2"]
 
 
 def test_no_key_means_nothing_is_kept(client, people, monkeypatch):

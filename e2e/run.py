@@ -2852,6 +2852,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         read_by = alice.get_by_test_id("read-by")
         kept = alice.get_by_role("region", name="What you changed")
         used = "Can't do Sunday, sorry! Tuesday?"
+        # A chat read in the last STANDIN_REREAD_SECONDS isn't read again yet.
+        await asyncio.sleep(3)
         choose_for_gemma(ids["Dana"])
         try:
             await alice.goto(f"{WEB}/write?partner={ids['Dana']}")

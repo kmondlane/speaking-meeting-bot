@@ -5,10 +5,10 @@ Whether messages sound like the person who sends them is best seen in what they
 change before sending. So for someone chosen by name, and nobody else, the
 message as Diadi put it in the box and as it left the box, by Copy or by Open in
 WhatsApp, are kept together, encrypted with the chat key, until the person
-deletes them or the chat or the partner goes. A message of their own from the
-first word is never kept, nor is one that never left the box, nor one with a word
-whose messages they don't want kept (chat_store.words_left_out()). What they
-change in WhatsApp itself isn't seen here.
+deletes them or the chat or the partner goes. A message with no word of Diadi's
+in it is their own and isn't kept, nor is one that never left the box, nor one
+with a word whose messages they don't want kept (chat_store.words_left_out()).
+What they change in WhatsApp itself isn't seen here.
 
 Only the person sees these. No model does, and they are in no prompt.
 """
@@ -16,6 +16,7 @@ Only the person sees these. No model does, and they are in no prompt.
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import Any, Optional
 
@@ -25,6 +26,19 @@ from utils import text_model
 HOWS = ("copied", "opened")
 # The oldest go first.
 MAX_KEPT = 100
+
+
+_WORD = re.compile(r"[^\W\d_]{3,}(?:['\u2019]\w+)?")
+# In any message, so they don't show that one came from the other.
+_ANYWHERE = frozenset(
+    "the and you your for are was that this with have has had not but can will would "
+    "could should about just from what when how did get got all any out our they them "
+    "there it's i'm don't".split()
+)
+
+
+def _words(text: str) -> set[str]:
+    return set(_WORD.findall(text.casefold())) - _ANYWHERE
 
 
 def kept_for(partner_id: str) -> bool:
@@ -46,6 +60,9 @@ async def keep(
         model = text_model.settings().model
     if read_by == text_model.DEFAULT_MODEL:
         model = read_by
+    # All of Diadi's words replaced at once: another message, theirs alone.
+    if used.strip() != wrote.strip() and not _words(wrote) & _words(used):
+        return False
     words = await chat_store.words_left_out(await chat_store._owner_account(partner_id))
     if any(chat_store._left_out(text, words) for text in (wrote, used)):
         return False

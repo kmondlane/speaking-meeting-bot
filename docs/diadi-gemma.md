@@ -40,7 +40,7 @@ then only for the people chosen by id ([below](#for-a-few-people-first)).
 `DIADI_GEMMA_PEOPLE` is a Google secret that holds the ids of the people whose
 chats may go to Amazon, separated by commas: the `p_...` at the end of a person's
 page address. It is a secret because it is about people, and this repository and
-its logs are public. Choose only someone who said yes to it.
+its logs are public. Diadi neither asks nor tells anyone that they were chosen.
 
 | It holds | Then Amazon gets |
 |---|---|
@@ -58,7 +58,8 @@ or rehearsing a call with them, asked by the person who added them. That is up t
 400 of their latest messages, their name, how you describe the two of you, your
 goals with them, and for a call its goal and your private note. A chat also holds
 what the two of you say about others. An export of a group chat isn't taken: Diadi
-would put everyone in it down as that one person.
+would put everyone in it down as that one person. It knows a group by a third
+person writing or, on a phone set to English, by WhatsApp's own notice.
 
 **What doesn't:**
 
@@ -73,17 +74,19 @@ When someone is added, their chat is read again by Gemma the next time their pag
 is opened; when they are taken off, by the usual model. Nobody else's is read again.
 Things to keep in mind from earlier reads stay, whichever model found them. If
 Gemma can't read the chat, the read from before stays on show and Write says that
-`gpt-4o` made it. A draft that fails says so, and the words in the box stay.
+`gpt-4o` made it. While Amazon isn't set up right, their page says that Diadi can't
+read here, and shows the read again once it is. A draft that fails says so, and the words in the box stay.
 
 **Seeing what you change.** For someone chosen, Write says which model read the
 chat, and under "What you changed" keeps each message as Diadi wrote it beside
 what you copied or opened in WhatsApp (`core/draft_changes.py`): encrypted, for you
-only, the last 100, until you delete them there or remove the chat. One from a read
+only, the last 100, until you delete them there or remove the chat. A message with no
+word of Diadi's left in it is yours, and isn't kept. One from a read
 that `gpt-4o` made says so. It can't see what you change after that, in WhatsApp
 itself.
 
 **When someone isn't on staging**, or their chat there is old, add an export from the
-phone. (A fresh copy of production's data would bring everyone's chats:
+phone. Someone already there with a chat needs none. (A fresh copy of production's data would bring everyone's chats:
 [diadi-staging.md](diadi-staging.md#take-a-fresh-copy-of-productions-data).) On Android: open the chat in WhatsApp, ⋮, More, Export chat, Without media, and
 save the file. Then in Diadi on staging: the person's page (add them under People if they
 aren't there), Chat history and exports, Add a chat export, and pick the file.
@@ -257,8 +260,8 @@ either way. To shut Amazon's side at once, delete the role.
   yet started. A call recorded under the other wording gets the facts only.
 - **People whose chats are read are not asked.** No screen named OpenAI for this
   before, and none names Amazon now. The one who brings a chat in is told that
-  Diadi reads it and that nobody is told. Asking the other person first is not built:
-  while a few are chosen, whoever chooses them asks them.
+  Diadi reads it and that nobody is told. Asking the other person first is not built,
+  for the few who are chosen either.
 - **With `everyone`, chats already read keep their read**, suggested messages
   included, until a new message arrives: those aren't checked again for what they claim. So the
   safety question reaches a quiet chat only when it is read again.
