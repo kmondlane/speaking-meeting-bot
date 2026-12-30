@@ -73,7 +73,10 @@ export function getWriteIdeas(partnerId: string): Promise<WriteIdeas> {
 
 /** Keep a message Diadi wrote beside what you made of it. The server keeps it
  * only for someone chosen to try another model with. */
-export function keepChange(partnerId: string, change: DraftChange): Promise<void> {
+export function keepChange(
+  partnerId: string,
+  change: DraftChange & { read_by: string | null },
+): Promise<void> {
   return apiRequest<void>(partnerPath(partnerId, "write/changes"), {
     method: "POST",
     body: change,

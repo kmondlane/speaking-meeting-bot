@@ -28,8 +28,9 @@ engine. Only the calls that leave the server are replaced:
   /_standin/incoming signs a message event with the webhook key and posts it
   to the backend, as WAHA does when someone writes in the group (or, with
   chat_id, in a one-to-one chat, which live sync then reads again; with call
-  too, they call instead; with react_to, they react to that message). No real
-  WhatsApp service is involved.
+  too, they call instead; with react_to, they react to that message). POST
+  /_standin/choose names the one person to have Gemma at Amazon, or nobody. No
+  real WhatsApp service is involved.
 
 Run with the project's environment, for example:
     DIADI_DB_PATH=/tmp/run/diadi.db CORS_ALLOW_ORIGINS=http://localhost:3000 \
@@ -61,6 +62,34 @@ os.environ.setdefault("MEETING_BAAS_API_KEY", "standin-meetingbaas-key")
 # The token the bot process shows on /pipecat; the test plays the bot.
 os.environ.setdefault("PIPECAT_INTERNAL_TOKEN", "standin-pipecat-token")
 
+# Gemma at Amazon (docs/diadi-gemma.md), for the one person POST /_standin/choose
+# names. The stand-ins below answer for it, so nothing is signed in to or sent.
+GEMMA = {
+    "DIADI_TEXT_MODEL": "google.gemma-4-31b",
+    "DIADI_TEXT_MODEL_URL": "https://bedrock-mantle.us-east-2.api.aws/openai/v1",
+    "DIADI_SAFETY_MODEL": "google.gemma-4-26b-a4b",
+    "DIADI_BEDROCK_PROJECT": "proj_madeup",
+    "DIADI_AWS_ROLE": "arn:aws:iam::000000000000:role/diadi-made-up",
+}
+
+
+def _choose(partner_id: str) -> None:
+    """As a deploy with that list would have it; nobody: as without any of it."""
+    for name, value in {**GEMMA, "DIADI_GEMMA_PEOPLE": partner_id}.items():
+        if partner_id:
+            os.environ[name] = value
+        else:
+            os.environ.pop(name, None)
+
+
+def _no_risk(asked: dict):
+    """The second model's answer, when it is the one asked."""
+    if asked["model"] != GEMMA["DIADI_SAFETY_MODEL"]:
+        return None
+    message = SimpleNamespace(content='{"safety": false}')
+    return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
 class _ChatRead:
     """Stands in for the model reading a chat: cites the first and last
     messages it was given, so the citations point at real messages."""
@@ -73,6 +102,8 @@ class _ChatRead:
         # A real model takes seconds; STANDIN_READ_DELAY shows the loading
         # states when looking by hand. The walk leaves it unset.
         await asyncio.sleep(float(os.environ.get("STANDIN_READ_DELAY", "0")))
+        if no_risk := _no_risk(kwargs):
+            return no_risk
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
         first, last = ids[:1], ids[-1:]
         # A goal must name something from the message it cites.
@@ -161,6 +192,8 @@ class _Coach:
     """Stands in for the model helping someone get ready for a talk."""
 
     async def create(self, **kwargs):
+        if no_risk := _no_risk(kwargs):
+            return no_risk
         system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
         if "write a WhatsApp message" in system:
             # Drafting what someone wants to say (core/message_drafts.py).
@@ -543,6 +576,9 @@ class _Waha(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         if path == "/_standin/incoming":
             return self._incoming(self._body())
+        if path == "/_standin/choose":
+            _choose(self._body()["partner_id"])
+            return self._json(200, {})
         if path == "/_standin/session":
             type(self).status = self._body()["status"]
             return self._json(200, {"status": type(self).status})

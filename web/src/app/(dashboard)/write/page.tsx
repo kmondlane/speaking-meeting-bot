@@ -38,7 +38,7 @@ import {
   suggestionAction,
   writePath,
 } from "@/components/write/suggestions";
-import { Changes, modelName, useKeepChange } from "@/components/write/changes";
+import { Changes, isGemma, modelName, useKeepChange, type Wrote } from "@/components/write/changes";
 import { Drafts, FAILED, NO_MODEL } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
@@ -280,7 +280,7 @@ interface Replaced {
   replyTo: ReplyTarget | null;
   about: string;
   gaps: string[];
-  wrote: string | null;
+  wrote: Wrote | null;
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -308,7 +308,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // can't be copied or opened in WhatsApp. Brackets of your own are yours.
   const [gaps, setGaps] = React.useState<string[]>([]);
   // The message as Diadi put it in the box, while what's there comes from it.
-  const [wrote, setWrote] = React.useState<string | null>(null);
+  const [wrote, setWrote] = React.useState<Wrote | null>(null);
   const keepChange = useKeepChange(partner.id, Boolean(context?.trying));
   const [stopped, setStopped] = React.useState(false);
   // The message of theirs this one answers, and whether it goes along on top.
@@ -340,7 +340,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
     setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
-    setWrote(words);
+    setWrote({ text: words, readBy: suggestion && analysis?.read_by });
     setFrom(suggestion);
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
@@ -375,7 +375,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (picked) {
       setText(picked.draft);
       setGaps(gapsIn(picked.draft));
-      setWrote(picked.draft);
+      setWrote({ text: picked.draft, readBy: analysis.read_by });
       setFrom(picked);
       setReplyTo(replyTarget(picked.reply_to, analysis.quotes));
     }
@@ -724,6 +724,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           {analysis?.read_by && (
             <p className="text-xs text-muted-foreground" data-testid="read-by">
               Your chat was read by {modelName(analysis.read_by)}.
+              {context?.trying && !isGemma(analysis.read_by) && " Gemma hasn't read it yet."}
             </p>
           )}
           {ideas}

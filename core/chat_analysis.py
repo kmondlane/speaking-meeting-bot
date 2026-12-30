@@ -1069,8 +1069,6 @@ async def forget(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     # What the person said about its suggestions goes with the read.
     await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
-    # And what they changed in the messages written from it (core/draft_changes.py).
-    await db.execute("DELETE FROM draft_changes WHERE partner_id = ?", (partner_id,))
     # And which of its goals they dismissed. A goal they kept stays: it is theirs.
     await db.execute(
         "DELETE FROM partner_goals WHERE partner_id = ? AND status = 'dismissed' "
@@ -1468,6 +1466,10 @@ async def read(
         )
     )
     shown.pop("expired", None)
+    # For someone chosen, a read from before, or one that Amazon's model couldn't
+    # replace, says whose it is: it isn't the one being tried.
+    if text_model.trying(partner_id):
+        shown["read_by"] = result.get("read_by") or text_model.DEFAULT_MODEL
     shown["suggestions"] = [
         {**s, "reply_to": _answers(s, by_id), "around": around(s["cites"], messages)}
         for s in shown["suggestions"]

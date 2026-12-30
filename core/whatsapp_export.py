@@ -27,6 +27,7 @@ from core.whatsapp_gateway import ChatMessage
 # The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
 MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 MAX_BYTES = 10 * 1024 * 1024
+MAX_NAME = 60
 
 # Invisible marks WhatsApp puts around names and numbers. The left-to-right
 # mark (U+200E) is kept until each message is read: an iPhone starts
@@ -148,6 +149,12 @@ def parse(data: bytes) -> Parsed:
     if not lines:
         raise ExportError("That doesn't look like a WhatsApp chat export.")
     senders = list(dict.fromkeys(s for s, _, _ in lines))
+    # In a chat with one person, everyone but you is them: a group's messages
+    # would all be put down to one. A name this long is a notice of WhatsApp's.
+    if sum(len(s) <= MAX_NAME for s in senders) > 2:
+        raise ExportError(
+            "That looks like a group chat. Export your chat with one person."
+        )
     return Parsed(senders=senders, lines=lines)
 
 

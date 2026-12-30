@@ -240,6 +240,42 @@ def test_the_list_means_nothing_without_amazon(wire, monkeypatch):
         assert text_model.settings().openai
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://bedrock-mantle.us-east-2.api.aw/openai/v1",
+        "https://bedrock-mantle.us-east-2.api.aws.example/openai/v1",
+        "bedrock-mantle.us-east-2.api.aws/openai/v1",
+        "http://bedrock-mantle.us-east-2.api.aws/openai/v1",
+        "https://bedrock-mantle.us-east-2.api.aws/v1",
+        "https://",
+    ],
+)
+@pytest.mark.parametrize("listed", ["nobody", "", CHOSEN, "everyone"])
+def test_amazons_address_written_wrong_gets_nobodys_chat(wire, monkeypatch, url, listed):
+    """Else it would be one more server, which everyone's chats go to."""
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", listed)
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", url)
+    for whose in (OTHER, None, CHOSEN):
+        with text_model.about(whose):
+            if text_model.at_amazon(whose):
+                with pytest.raises(text_model.NotAsked):
+                    asyncio.run(text_model.ask(ASK, max_tokens=5))
+            else:
+                asyncio.run(text_model.ask(ASK, max_tokens=5))
+    assert {u for u, _, _ in wire.sent} <= {text_model.OPENAI_URL} and wire.amazon.seen == []
+    assert len(wire.sent) == {"everyone": 0, CHOSEN: 2}.get(listed, 3)
+    assert "DIADI_TEXT_MODEL_URL" in text_model.amazon_problem()
+
+
+def test_a_server_of_ones_own_and_openais_need_no_list(wire, monkeypatch):
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://eu.api.openai.com/v1")
+    assert text_model.settings().url == "https://eu.api.openai.com/v1"
+    monkeypatch.delenv("DIADI_BEDROCK_PROJECT")
+    monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1")
+    assert text_model.settings().url == "https://model.example/v1" and text_model.available()
+
+
 def test_requests_side_by_side_keep_apart(wire, monkeypatch):
     """Many at once, each waiting while the others go on."""
     _choose(monkeypatch, CHOSEN)
@@ -410,6 +446,24 @@ def test_being_chosen_has_the_chat_read_again_and_only_theirs(client, people, wi
     assert look("Ben") == (0, 0, None)
 
 
+def test_a_read_that_gemma_couldnt_make_says_whose_the_old_one_is(
+    client, people, wire, monkeypatch
+):
+    path = f"/partners/{people['Ana']}/analysis"
+    before = client.get(path).json()
+    _choose(monkeypatch, people["Ana"])
+    wire.down = URL
+    wire.sent.clear()
+    client.get(path)
+    _settle(client)
+    after = client.get(path).json()
+    # Nothing is lost, nothing went to OpenAI instead, and it isn't Gemma's.
+    assert after["insight"] == before["insight"] and after["status"] == "ready"
+    assert after["read_by"] == "gpt-4o"
+    _settle(client)
+    assert wire.to(amazon=True) and wire.to(amazon=False) == []
+
+
 def test_call_summaries_stay_where_both_people_agreed(wire, monkeypatch):
     _choose(monkeypatch, CHOSEN)
     assert text_model.company() == "OpenAI" and recording_choice.wording() == 2
@@ -424,8 +478,8 @@ WROTE = "Lovely to hear about the marimba! Would you like to come over?"
 USED = "haha love the marimba, come over sat?"
 
 
-def _change(client, partner_id, wrote=WROTE, used=USED, how="opened"):
-    body = {"wrote": wrote, "used": used, "how": how}
+def _change(client, partner_id, wrote=WROTE, used=USED, how="opened", **more):
+    body = {"wrote": wrote, "used": used, "how": how, **more}
     response = client.post(f"/partners/{partner_id}/write/changes", json=body)
     assert response.status_code == 204, response.text
 
@@ -471,6 +525,35 @@ def test_what_you_change_is_kept_for_the_chosen_only(client, people, wire, monke
     assert len(_changes(client, people["Ana"])) == 2
     assert client.delete(path).status_code == 204
     assert _changes(client, people["Ana"]) == []
+
+
+def test_a_message_from_an_older_read_is_not_put_down_to_gemma(client, people, monkeypatch):
+    """Suggested by gpt-4o's read, and used while Gemma was still reading."""
+    _choose(monkeypatch, people["Ana"])
+    for n, read_by in enumerate((None, "gpt-4o", READER, "someone else's")):
+        _change(client, people["Ana"], wrote=f"Message {n}", read_by=read_by)
+    models = [c[3] for c in _changes(client, people["Ana"])]
+    assert models == [READER, READER, "gpt-4o", READER]
+
+
+def test_changes_outlast_a_page_opened_with_hardly_a_chat(client, people, wire, monkeypatch):
+    """With too few messages to read, opening the page forgets the read each
+    time: what was changed in messages from their own words stays."""
+    made = client.post("/partners", json={"name": "Una"}).json()["id"]
+    _choose(monkeypatch, made)
+    _change(client, made)
+    assert client.get(f"/partners/{made}/analysis").json()["status"] == "too_few"
+    assert _changes(client, made) == [(WROTE, USED, "opened", READER)]
+
+
+def test_words_left_out_are_left_out_of_changes_too(client, people, wire, monkeypatch):
+    _choose(monkeypatch, people["Ana"])
+    _change(client, people["Ana"])
+    _change(client, people["Ana"], wrote="See you on Sunday", used="See you Sunday!")
+    client.put("/whatsapp/manage/words", json={"words": ["marimba"]})
+    assert [c[0] for c in _changes(client, people["Ana"])] == ["See you on Sunday"]
+    _change(client, people["Ana"])
+    assert [c[0] for c in _changes(client, people["Ana"])] == ["See you on Sunday"]
 
 
 @pytest.mark.parametrize("gone", ["/partners/{}/history", "/partners/{}"])

@@ -82,8 +82,7 @@ class Settings:
     @property
     def openai(self) -> bool:
         """Whether this is OpenAI itself, a regional address included."""
-        host = _host(self.url)
-        return host == "api.openai.com" or host.endswith(".api.openai.com")
+        return _openais(self.url)
 
     @property
     def amazon(self) -> bool:
@@ -104,6 +103,11 @@ def _host(url: str) -> str:
         return (urlsplit(url).hostname or "").lower()
     except ValueError:
         return ""
+
+
+def _openais(url: str) -> bool:
+    host = _host(url)
+    return host == "api.openai.com" or host.endswith(".api.openai.com")
 
 
 def _named_model() -> str:
@@ -154,8 +158,14 @@ def everyone() -> bool:
 
 
 def amazon_set() -> bool:
-    """Whether the text model's address is Amazon's, whoever it is for."""
-    return bedrock.is_amazon(_env("DIADI_TEXT_MODEL_URL"))
+    """Whether the text model's address is Amazon's, whoever it is for. An
+    address nobody knows counts as well while there is a Bedrock project or a
+    list of people: then it is Amazon's written wrong, and not one more place
+    for everyone's chats to go. _problem() keeps the chosen ones from it."""
+    url = _env("DIADI_TEXT_MODEL_URL")
+    if not url or bedrock.is_amazon(url):
+        return bool(url)
+    return bool(bedrock.project() or _listed()) and not _openais(url)
 
 
 def trying(partner_id: Optional[str]) -> bool:
@@ -237,6 +247,11 @@ def _problem(now: Settings) -> Optional[str]:
         return None if now.key else "OPENAI_API_KEY is not set"
     if not _named_model():
         return "DIADI_TEXT_MODEL_URL is set, but DIADI_TEXT_MODEL doesn't name its model"
+    if not now.amazon and amazon_set():
+        return (
+            "DIADI_TEXT_MODEL_URL isn't an address of Amazon's, and "
+            "DIADI_BEDROCK_PROJECT or DIADI_GEMMA_PEOPLE is set"
+        )
     if now.amazon:
         # The model tested there misses most danger that is only hinted at
         # when it is asked along with everything else.

@@ -2275,6 +2275,14 @@ class DraftChange(BaseModel):
     how: Literal["copied", "opened"]
 
 
+class DraftChangeAsk(DraftChange):
+    read_by: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="For a message suggested by a read of the chat: ChatAnalysis.read_by",
+    )
+
+
 class KeptDraftChange(DraftChange):
     id: str
     at: str

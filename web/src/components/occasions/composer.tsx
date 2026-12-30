@@ -287,7 +287,7 @@ export function HolidayComposer({
       await navigator.clipboard.writeText(text);
       setCopied("yes");
       setHandedOver(true);
-      keepChange(filled?.text ?? null, text, "copied");
+      keepChange(filled, text, "copied");
     } catch {
       setCopied("failed");
     }
@@ -415,7 +415,7 @@ export function HolidayComposer({
             if (cantOpen) event.preventDefault();
             else {
               setHandedOver(true);
-              keepChange(filled?.text ?? null, text, "opened");
+              keepChange(filled, text, "opened");
             }
           }}
           className={cn(

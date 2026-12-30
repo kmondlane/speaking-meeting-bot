@@ -49,14 +49,16 @@ its logs are public. Choose only someone who said yes to it.
 | `everyone`, alone | everything the text model does, call summaries too |
 
 Anything else in it, a name for instance, is nobody, and the log says that it is
-there without saying what it is.
+there without saying what it is. An address that isn't Amazon's, such as one
+written wrong, gets nothing either while the project or the list is set.
 
 **What goes to Amazon for someone chosen:** reading their chat, suggested
 messages, Write's drafts, ideas and check, holiday messages, and getting ready for
 or rehearsing a call with them, asked by the person who added them. That is up to
 400 of their latest messages, their name, how you describe the two of you, your
 goals with them, and for a call its goal and your private note. A chat also holds
-what the two of you say about others.
+what the two of you say about others. An export of a group chat isn't taken: Diadi
+would put everyone in it down as that one person.
 
 **What doesn't:**
 
@@ -69,16 +71,26 @@ what the two of you say about others.
 
 When someone is added, their chat is read again by Gemma the next time their page
 is opened; when they are taken off, by the usual model. Nobody else's is read again.
-Things to keep in mind from earlier reads stay, whichever model found them.
+Things to keep in mind from earlier reads stay, whichever model found them. If
+Gemma can't read the chat, the read from before stays on show and Write says that
+`gpt-4o` made it. A draft that fails says so, and the words in the box stay.
 
 **Seeing what you change.** For someone chosen, Write says which model read the
 chat, and under "What you changed" keeps each message as Diadi wrote it beside
 what you copied or opened in WhatsApp (`core/draft_changes.py`): encrypted, for you
-only, the last 100, until you delete them there or remove the chat. It can't see
-what you change after that, in WhatsApp itself.
+only, the last 100, until you delete them there or remove the chat. One from a read
+that `gpt-4o` made says so. It can't see what you change after that, in WhatsApp
+itself.
+
+**When someone isn't on staging**, or their chat there is old, add an export from the
+phone. (A fresh copy of production's data would bring everyone's chats:
+[diadi-staging.md](diadi-staging.md#take-a-fresh-copy-of-productions-data).) On Android: open the chat in WhatsApp, ⋮, More, Export chat, Without media, and
+save the file. Then in Diadi on staging: the person's page (add them under People if they
+aren't there), Chat history and exports, Add a chat export, and pick the file.
 
 **To change the list**, add a version to the secret, then run that site's last
-deploy again: it is read when the server starts.
+deploy again: it is read when the server starts. Staging also starts afresh by itself
+after a quiet spell, and then has the new list without a deploy.
 
 ```bash
 printf 'p_...,p_...' | gcloud secrets versions add DIADI_GEMMA_PEOPLE \

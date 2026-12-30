@@ -6,8 +6,9 @@ change before sending. So for someone chosen by name, and nobody else, the
 message as Diadi put it in the box and as it left the box, by Copy or by Open in
 WhatsApp, are kept together, encrypted with the chat key, until the person
 deletes them or the chat or the partner goes. A message of their own from the
-first word is never kept, nor is one that never left the box. What they change
-in WhatsApp itself isn't seen here.
+first word is never kept, nor is one that never left the box, nor one with a word
+whose messages they don't want kept (chat_store.words_left_out()). What they
+change in WhatsApp itself isn't seen here.
 
 Only the person sees these. No model does, and they are in no prompt.
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from core import chat_store, database, moments
 from utils import text_model
@@ -31,14 +32,23 @@ def kept_for(partner_id: str) -> bool:
     return text_model.trying(partner_id) and chat_store.ready()
 
 
-async def keep(partner_id: str, wrote: str, used: str, how: str) -> bool:
+async def keep(
+    partner_id: str, wrote: str, used: str, how: str, read_by: Optional[str] = None
+) -> bool:
     """Keep one pair. The same message copied and then opened is one, as it was
-    last. False when nothing is kept for this person."""
+    last. `read_by`: for a message suggested by a read of the chat, the model that
+    made that read, which can be the usual one until the chat is read again.
+    False when nothing is kept for this person."""
     fernet = chat_store._fernet()
     if how not in HOWS or fernet is None or not kept_for(partner_id):
         return False
     with text_model.about(partner_id):
         model = text_model.settings().model
+    if read_by == text_model.DEFAULT_MODEL:
+        model = read_by
+    words = await chat_store.words_left_out(await chat_store._owner_account(partner_id))
+    if any(chat_store._left_out(text, words) for text in (wrote, used)):
+        return False
     before = await listed(partner_id)
     db = database.get_db()
     if before and before[0]["wrote"] == wrote:
@@ -74,6 +84,16 @@ async def listed(partner_id: str) -> list[dict[str, Any]]:
         except Exception:  # made with another key: it can't be shown
             continue
     return out
+
+
+async def leave_out(partner_id: str, words: list[str]) -> None:
+    """Delete the pairs with any of these words in them, as the messages with
+    them are."""
+    db = database.get_db()
+    for pair in await listed(partner_id):
+        if any(chat_store._left_out(pair[side], words) for side in ("wrote", "used")):
+            await db.execute("DELETE FROM draft_changes WHERE id = ?", (pair["id"],))
+    await db.commit()
 
 
 async def forget(partner_id: str) -> None:

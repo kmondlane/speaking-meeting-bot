@@ -51,7 +51,7 @@ from app.diadi_access import (
 )
 from app.diadi_models import (
     DraftAsk,
-    DraftChange,
+    DraftChangeAsk,
     DraftChanges,
     MessageCheckAsk,
     MessageDrafts,
@@ -169,12 +169,12 @@ async def mute_suggestions(partner_id: str, body: SuggestionsMuted, client_reque
 
 
 @router.post("/partners/{partner_id}/write/changes", status_code=204)
-async def keep_change(partner_id: str, body: DraftChange, client_request: Request):
+async def keep_change(partner_id: str, body: DraftChangeAsk, client_request: Request):
     """What you made of a message Diadi wrote. Kept only for someone chosen to
     try another model with; for anyone else nothing is, and nothing is said."""
     row = await my_partner_row(partner_id, client_request)
     limit(client_request, "suggestion_mark", 300, "Too many changes. Try again later.")
-    await draft_changes.keep(row["id"], body.wrote, body.used, body.how)
+    await draft_changes.keep(row["id"], body.wrote, body.used, body.how, body.read_by)
 
 
 @router.get("/partners/{partner_id}/write/changes", response_model=DraftChanges)
