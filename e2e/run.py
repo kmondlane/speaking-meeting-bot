@@ -2847,6 +2847,34 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         return {p["name"]: p["id"] for p in listed}
 
+    async def _write_until_read_by(partner_id: str, who: str) -> None:
+        """Open Write until it says who read the chat ("" for the usual model).
+        A chat read in the last STANDIN_REREAD_SECONDS isn't read again yet, and
+        live sync's own read of the step before may only just have ended."""
+        read_by = alice.get_by_test_id("read-by")
+        for tries_left in range(9, -1, -1):
+            await alice.goto(f"{WEB}/write?partner={partner_id}")
+            await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+            try:
+                if who:
+                    await expect(read_by).to_have_text(f"Your chat was read by {who}.", timeout=4000)
+                else:
+                    # From the server too: the page starts without the line.
+                    said = await alice.evaluate(
+                        "async () => (await (await fetch('/api/partners/" + partner_id + "/analysis', "
+                        "{credentials: 'include'})).json())"
+                    )
+                    assert said["status"] == "ready" and not said["read_by"], said["read_by"]
+                    await alice.reload()
+                    await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+                    await expect(read_by).to_have_count(0, timeout=4000)
+                return
+            except AssertionError:
+                if not tries_left:
+                    raise
+                await asyncio.sleep(1)
+
     async def tries_gemma_with_dana():
         # The people chosen for Gemma (docs/diadi-gemma.md): Write says who read
         # the chat, and keeps what Diadi wrote beside what Alice sent off.
@@ -2856,13 +2884,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         copy = alice.get_by_role("button", name="Copy", exact=True)
         copied = alice.get_by_role("button", name="Copied")
         used = "Can't do Sunday, sorry! Tuesday?"
-        # A chat read in the last STANDIN_REREAD_SECONDS isn't read again yet.
-        await asyncio.sleep(3)
         choose_for_gemma(ids["Dana"])
-        await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
-        await expect(alice.get_by_test_id("read-by")).to_have_text(
-            "Your chat was read by Gemma.", timeout=60_000
-        )
+        await _write_until_read_by(ids["Dana"], "Gemma")
         await expect(kept).to_have_count(0)
         # Browsers differ in who may copy: here every copy works.
         await alice.evaluate(
@@ -2910,12 +2933,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(kept).to_have_count(0, timeout=WAIT)
         finally:
             choose_for_gemma("")
-        # Taken off the list: read again by the usual model, which isn't named,
-        # once the last read is older than STANDIN_REREAD_SECONDS.
-        await asyncio.sleep(3)
-        await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
-        await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
-        await expect(read_by).to_have_count(0, timeout=60_000)
+        # Taken off the list: read again by the usual model, which isn't named.
+        await _write_until_read_by(ids["Dana"], "")
 
     async def wishes_people_a_merry_christmas():
         # A holiday's page (core/occasions.py), from set answers so it is

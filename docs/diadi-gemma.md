@@ -71,7 +71,8 @@ person writing or, on a phone set to English, by WhatsApp's own notice.
 - Whatever has no person: the persona and voice helpers.
 
 When someone is added, their chat is read again by Gemma the next time their page
-is opened; when they are taken off, by the usual model. Nobody else's is read again.
+is opened, but not within ten minutes of the last read; when they are taken off, by
+the usual model. Nobody else's is read again.
 Things to keep in mind from earlier reads stay, whichever model found them. If
 Gemma can't read the chat, the read from before stays on show and Write says that
 `gpt-4o` made it. While Amazon isn't set up right, their page says that Diadi can't
