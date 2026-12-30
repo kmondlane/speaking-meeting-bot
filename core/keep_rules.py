@@ -18,8 +18,8 @@ Checked here on the read's answer (core/chat_analysis.py):
   and "tomorrow" can be a day off for the reader, and they are over too soon
   to be worth keeping. So is a weekday that doesn't match the date. A plan
   for "4 January", said in December and dated the January before, is given
-  the year to come, unless the message speaks of something gone by
-  (coming_years).
+  the year to come when the message speaks of it as ahead (coming_years, in
+  English only).
 - Nothing else the law treats as sensitive (sexuality, religion, politics,
   crime) nor immigration or money trouble, and nothing told in confidence.
 - What was said, not what someone is or feels: no labels, and a feeling only
@@ -293,13 +293,18 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
 
 # A year someone wrote: "2026", "'26", "9/1/26".
 _YEAR = re.compile(r"\b(?:19|20)\d\d\b|['\u2019]\d\d\b|\b\d{1,2}([/.-])\d{1,2}\1\d{2}\b")
-# Something gone by, matched without accents.
+# A plan, in the words English has for one. "Grandpa died on 4 January" and "we
+# moved in on 4 January", said in December, are the January gone by.
+_TO_COME = re.compile(
+    r"\b(?:is|are|will|won'?t|going to|gonna|see you|can'?t wait|until|shall we|are you|can you|do you|fancy|"
+    r"starts?|opens?|leaves?|flies|lands?|begins?|(?:mov|fly|leav|start|travell?|visit|arriv|com|return|driv|head|open|perform|play|host|marry|gett)ing)\b|"
+    r"\b(?:i|we|he|she|they|it|that)'(?:ll|re|s|m)\b|\?",
+    re.IGNORECASE,
+)
 _GONE_BY = re.compile(
     r"\b(?:was|were|wasn'?t|weren'?t|had|went|did|didn'?t|got|saw|came|met|been|ago|last|yesterday|since|back in|remember\w*|"
-    r"fue|fuimos|era|estuv\w*|tuv\w*|pasad[oa]|hace|ayer|desde|foi|fomos|passad[oa]|ontem|etait|etais|dernier\w*|hier|depuis|"
-    r"war|waren|hatte\w*|letzte\w*|gestern|seit|stat[oaie]|scors[oa]|ieri|vorige|gisteren|sinds)\b|"
-    # "Moved in on 4 January", not "booked for".
-    r"\b(?!(?:booked|planned|scheduled|supposed|invited|moved to|pushed|need|based|excited|confirmed)\b)[a-z]{3,}ed\b",
+    r"died|dead|passed|lost|left|fell|born|bought|sold|gave|said|began|took|broke|wrote|told|sent|made|ran|won|split|"
+    r"[a-z]{2,}ed)\b",
     re.IGNORECASE,
 )
 
@@ -328,9 +333,10 @@ def _coming_year(point: dict[str, Any], cited: list[dict[str, Any]]) -> dict[str
     if point["yearly"] or day is None or not sources:
         return point
     sent = max(_sent(m) for m in sources)
-    if day >= sent or any(
-        _YEAR.search(m["text"]) or _GONE_BY.search(_bare(_apostrophes(m["text"]))) for m in sources
-    ):
+    if day >= sent or any(_YEAR.search(m["text"]) for m in sources):
+        return point
+    texts = [_apostrophes(m["text"]) for m in sources]
+    if any(_GONE_BY.search(text) or not _TO_COME.search(text) for text in texts):
         return point
     try:
         coming = day.replace(year=day.year + 1)
