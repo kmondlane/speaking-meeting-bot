@@ -278,6 +278,7 @@ interface Replaced {
   from: MessageSuggestion | null;
   replyTo: ReplyTarget | null;
   about: string;
+  gaps: string[];
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -326,9 +327,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     setTyped(true);
   };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about });
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps });
     put(words);
-    setGaps((before) => [...before, ...gapsIn(words)]);
+    // Brackets you typed yourself, and had back in a draft, are still yours.
+    const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
+    setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
     setFrom(suggestion);
     setReplyTo(to);
@@ -343,10 +346,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (!replaced) return;
     edit(replaced.text);
     // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about } : null);
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps } : null);
     setFrom(replaced.from);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
+    setGaps(replaced.gaps);
     box.current?.focus({ preventScroll: true });
   };
 

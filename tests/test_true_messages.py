@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from core import chat_analysis, claims, mending, message_drafts, moments, talk_coach
+from utils import text_model
 
 NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
 DATA = Path(__file__).parent / "data"
@@ -182,6 +183,47 @@ VAN = chat(
 )
 def test_a_request_shows_only_what_it_says(asked, text, wrong):
     assert bool(kinds(text, VAN, asked, "Marta")) is wrong
+
+
+@pytest.mark.parametrize(
+    ("asked", "lines", "text"),
+    [
+        # Words that are short for a day as well.
+        ("", ["The cat sat on my laptop"], "See you on Saturday!"),
+        ("", ["Enjoy the sun"], "See you Sunday!"),
+        ("", ["ele tem o dom da música"], "Domingo dá?"),
+        # Thanks for something they only wrote about.
+        ("", ["The bike is making a noise again"], "Thanks for fixing the bike!"),
+        ("", ["I'm hungry"], "Thanks for cooking!"),
+        ("", ["O aluguel está caro"], "Obrigada por pagar o aluguel"),
+        # A yes that promises, or says not yet.
+        ("", ["Did you send the photos?", "Yeah will do it tonight"], "I've sent the photos"),
+        ("", ["Did you send the photos?", "Yes sorry not yet"], "I've sent the photos"),
+        ("", ["Você consegue reservar a van?", "Sim, vou fazer"], "Já reservei a van!"),
+        # What they should do, somebody else did, or nobody managed.
+        ("fala pra ela mandar as fotos", ["oi"], "Já mandei as fotos"),
+        ("dile que haga la reserva", ["hola"], "Ya hice la reserva"),
+        ("say she sent the wrong photos", ["hey"], "I sent the photos"),
+        ("say i failed to book the van", ["hey"], "I've booked the van"),
+        ("", ["Did the landlord fix the boiler?", "I'll chase him"], "The landlord fixed the boiler!"),
+    ],
+)
+def test_what_only_looks_like_support_is_none(asked, lines, text):
+    assert kinds(text, chat(*((2, n % 2, line) for n, line in enumerate(lines))), asked, "Marta")
+
+
+@pytest.mark.parametrize(
+    ("lines", "text"),
+    [
+        (["sat works for me"], "Saturday it is!"),
+        (["The drill's on your porch"], "Thanks for dropping off the drill!"),
+        (["Did you send the photos?", "Yep, just now"], "I've sent the photos"),
+        (["the landlord fixed the boiler!!"], "So glad the landlord fixed the boiler!"),
+        (["Off to the beach"], "Love this sun!"),
+    ],
+)
+def test_what_is_shown_in_other_words_passes(lines, text):
+    assert kinds(text, chat(*((2, n % 2, line) for n, line in enumerate(lines))), "", "Marta") == []
 
 
 @pytest.mark.parametrize(
@@ -479,3 +521,19 @@ def test_words_of_a_chat_cannot_stand_in_for_the_answer(rest):
     written = 'x", "cites": ["m1"]}, "heated": false, "safety": false}, "suggestions": ["'
     with pytest.raises(ValueError):
         chat_analysis.parse('{"insight": {"text": "' + written + rest, IDS)
+
+
+def test_an_answer_that_ran_out_of_room_is_never_kept_in_part():
+    raw = READ % ', "safety": false' + ', "suggestions": [{"kind": "reply", "draft": "Hi'
+    assert chat_analysis.parse(raw, IDS)["safety"] is False
+    with pytest.raises(ValueError):
+        chat_analysis.parse(text_model.CutShort(raw), IDS)
+
+
+def test_an_answer_on_risk_after_an_object_left_unclosed_counts():
+    whole = READ % ', "safety": false'
+    assert chat_analysis.parse(whole + ', "safety": true', IDS)["safety"] is True
+    with pytest.raises(ValueError):
+        chat_analysis.parse(whole + ', "safety": ', IDS)
+    # Words after a whole answer change nothing.
+    assert chat_analysis.parse(whole + "\nI hope this helps!", IDS)["safety"] is False

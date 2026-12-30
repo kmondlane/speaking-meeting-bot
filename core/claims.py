@@ -88,6 +88,10 @@ class Basis:
             for n, message in enumerate(self.said)
             if n in around and not message["from_me"]
             for said in _so(message["text"], asked=False)
+            # Something that was done, or is there now, and not only a complaint.
+            if _IS_THERE.search(said)
+            or _HAS.search(said)
+            or any(True for _ in _acts(said, self.name, loose=True))
         ]
         # What the other person wrote of doing, done or not.
         self.offered = {
@@ -326,6 +330,8 @@ _I_HAVE_DE = re.compile(
     r"\b(?:hab|habe|haben|heb|hebben|bin|ben) (?:ich|wir|ik|we|wij)|^\s*(?:hab|habe|heb|bin|ben))\b"
 )
 _YOU_HAVE_DE = re.compile(r"\b(?:du (?:\w+ )?hast|hast du|ihr habt|je (?:\w+ )?hebt|heb je|jullie hebben|du(?= .*\bhast\b)|je(?= .*\bhebt\b))\b")
+# "The landlord fixed the boiler": someone else, who is neither of the two.
+_THEY_HAVE = re.compile(r"\b(?:my|our|the) (?!one\b|way\b|time\b)\w+ (?:has |have )?" + _ADVERBS)
 # "The invoice is paid", "it's all sorted", "ya está hecho".
 _IT_IS = re.compile(
     r"(?:\b(?:is|are|was|were|has been|have been|(?:has|have) (?:now|already|all|just) been)|'s|'re)\s(?:been )?" + _ADVERBS + r"|"
@@ -615,7 +621,7 @@ def _in_clause(
     for match in _DID_PLAIN.finditer(clause):
         if new(match.start(), match.end()):
             yield _group(match), "me", match.start(), match.end()
-    for who, by in ((_I_HAVE, "me"), (_YOU_HAVE, "you"), (_IT_IS, "it")):
+    for who, by in ((_I_HAVE, "me"), (_YOU_HAVE, "you"), (_IT_IS, "it"), (_THEY_HAVE, "it")):
         for subject in who.finditer(clause):
             act = _IS_ACT.match(clause, subject.end())
             if act and by == "it" and (act[0] in ("read", "made", "found", "left", "packed") or re.search(r"(?:'re|are) told$", clause[: act.end()])):
@@ -744,8 +750,13 @@ class _Shown:
     near: frozenset[str]
 
 
-_DID_YOU = re.compile(r"\b(?:did|have|has) (?:you|u|the|it)\b|\b(?:has|hast|heb je|hai|as|avez|voce|ya|ja)\b")
+_DID_YOU = re.compile(
+    r"\b(?:did|have|has) (?:you|u|the|it)\b|"
+    r"\b(?:has|hast|heb je|hai|as|avez|ya|ja|voce (?:ja )?\w+(?:ou|eu|iu|ez))\b"
+)
 _SAID_YES = re.compile(r"^\W*(?:yes|yep|yeah|yup|ye|sure did|i did|all done|done|si|sim|oui|ja|ouais|claro|\u2705|\U0001f44d)\b")
+# "Yes sorry, not yet", "sim, pode deixar": no deed.
+_NOT_YET = re.compile(r"\b(?:not|yet|nao|ainda|todavia|luego|depois|pode deixar)\b")
 _HAS = re.compile(
     r"\b(?:i'?ve got|i have|i got|got|we have|we'?ve got|tengo|tenemos|tenho|temos|j'ai|on a|ich hab(?:e)?|wir haben|"
     r"ho|abbiamo|ik heb|we hebben|here(?:'s| is| are)|aqui (?:esta|tienes|van?)|voici|hier ist|ecco|hier is|arrived|"
@@ -784,7 +795,13 @@ def _shown(basis: Basis) -> Iterator[_Shown]:
         if _HAS.search(low) and not _UNDONE.search(low):
             yield _Shown("have", "reader" if mine else "other", "me" if mine else "you", words[n], near)
         # "Did you book it?" "Yep"
-        if n and _SAID_YES.search(low) and basis.said[n - 1]["from_me"] != message["from_me"]:
+        if (
+            n
+            and _SAID_YES.search(low)
+            and not _LATER.search(low)
+            and not _NOT_YET.search(low)
+            and basis.said[n - 1]["from_me"] != message["from_me"]
+        ):
             asked = folded(texts[n - 1])
             if "?" in asked and _DID_YOU.search(asked):
                 for verb in (*_IS_VERB.finditer(asked), *_IS_ACT.finditer(asked)):
@@ -820,7 +837,9 @@ _NEXT_ORDER = re.compile(
 _ORDER = re.compile(
     r"^\W*(?:(?:please|pls|just|and|y|e|can you|could you|to) )*(?:ask|remind|see if|check (?:if|whether|with)|find out|"
     r"(?:tell|get|beg) (?:him|her|them|\w+) to|preguntal[ea]s?|pregunta\w*|pidel[ea]s?|pedir?(?:le|lhe)?|recuerdal[ea]s?|"
+    r"dil[ea]s? que (?:(?:me|nos|te|le|lo|la) )?(?:haga|traiga|venga|ponga|diga|vaya|salga|recoja)n?\b|"
     r"dil[ea]s? que (?:me|nos|te|le|lo|la)? ?(?!ya\b|esta\b)\w+[ea]\b(?! (?:un|el|la|los|las|mi|que))|"
+    r"(?:fala|diz|diga|avisa|manda)\w* (?:pra|para|a) (?!que)\w+ (?!que\b)\w+[aei]r\b|nudge|offer|"
     r"pergunt\w*|pede|peca|lembr\w*|demande\w*|rappelle\w*|frag\w*|erinner\w*|chiedi\w*|ricorda\w*|vraag\w*|"
     r"herinner\w*)\b"
 )
@@ -831,6 +850,7 @@ _TELLING = re.compile(
 )
 _ONLY_WANTED = re.compile(
     r"\b(?:have to|has to|got to|gotta|trying to|plan(?:ning)? to|hop(?:e|ing) to|about to|to do|"
+    r"failed to|refused? to|forgot to|couldn'?t|tentando|tratando de|intentando|"
     r"ten(?:go|emos) que|hay que|quiero|queremos|me gustaria|voy|vamos|preciso|precisamos|tenho que|temos que|"
     r"tem que|quero|queria|gostaria)\b"
 )
@@ -857,7 +877,8 @@ def _asked_for(clause: str, raw: str, basis: Basis) -> Iterator[_Shown]:
         return
     theirs = bool(_FOR_THEM.search(clause))
     for act in _acts(raw, basis.name, loose=True):
-        by = "you" if theirs else "me" if act.by == "me" and _WHO_DID.search(clause[: act.end]) else "it"
+        named = [m for m in _WHO_DID.finditer(told[: act.end])]
+        by = "you" if theirs or (named and not named[-1][1]) else "me" if act.by == "me" and named else "it"
         yield _Shown(act.what, "asked", by, about, about)
     if _UNDONE.search(clause):
         return
@@ -874,7 +895,7 @@ def _supported(act: _Act, basis: Basis) -> bool:
         return _reported(act, basis)
     # Thanked for, in other words than theirs: "drill's on your porch", so
     # "thanks for dropping it off". Not for what they only asked or promised.
-    if act.thanks and any(_share(act.about, said) if act.about else said for said in basis.theirs):
+    if act.thanks and any(not act.about or _share(act.about, said) for said in basis.theirs):
         return True
     if act.what not in _ACTS:
         # A verb the lists don't have: whether anyone used it of something done,
@@ -1173,8 +1194,12 @@ _AS_IT_IS = re.compile(
     r"precisa|faz|est|sont|fait|ist|sind|macht|braucht|e|sono|fa|is|zijn|maakt)\b"
 )
 _ALL_WELL = re.compile(
-    r"\b(?:work(?:s|ing)|as new|good|great|perfect\w*|fine|better|up and running|again|back|no more|in place|funciona\w*|bien|"
-    r"como nuev[oa]|mejor|bem|como nov[oa]|melhor|otim[oa]|marche|mieux|lauft|wieder|besser|weer|beter)\b"
+    r"\b(?:work(?:s|ing)|as new|good|great|perfect\w*|fine|better|up and running|in place|funciona\w*|bien|"
+    r"como nuev[oa]|mejor|bem|como nov[oa]|melhor|otim[oa]|marche|mieux|lauft|besser|beter)\b"
+)
+_ALL_WRONG = re.compile(
+    r"\b(?:broke|broken|breaks?|lost|due|noise|hate|worse|dead|stuck|leak\w*|wrong|rot[oa]|ruido|barulho|quebr\w+|vence|odio|"
+    r"peor|pior|mal|casse|kaputt|kapot|rotto)\b"
 )
 # Said to have been done, but no work on the thing itself.
 _NO_WORK = frozenset("pay ask tell say said love call check read write choose start".split())
@@ -1194,7 +1219,7 @@ def shows(source: str, mine: bool, text: str, basis: Basis, asked: bool = False)
     for said in _so(source, asked):
         if not _share(_thing(said, basis.name), about):
             continue
-        if _AS_IT_IS.search(said) and not _ALL_WELL.search(said):
+        if _ALL_WRONG.search(said) or (_AS_IT_IS.search(said) and not _ALL_WELL.search(said)):
             continue
         if {act.what for act in _acts(said, basis.name, loose=True)} & _NO_WORK:
             continue

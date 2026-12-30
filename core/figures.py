@@ -121,18 +121,21 @@ _SAID = "|".join(
     )
 )
 _NAMED = re.compile(rf"(?<![\w])(?:{_SAID})(?![\w])")
-# "Sat works", "te va el vie?". "Sat" and "sun" are words too, so as a day a
-# message names only where one would stand.
+# "Sat works", "te va el vie?". "Sat" and "sun" are words too, so only where a
+# day would stand.
 _SHORT_DAYS = {
     name: n
     for n, names in enumerate(
-        ("mon lun seg", "tue mar", "wed mie", "thu jue", "fri vie sex", "sat sab", "sun dom")
+        ("mon lun", "tue tues", "wed mie", "thu jue", "fri vie", "sat sab", "sun dom")
     )
     for name in names.split()
 }
-_SHORT_DAY = re.compile(rf"\b(?:{'|'.join(_SHORT_DAYS)})\b")
+_SHORT_DAY_STANDS = re.compile(
+    rf"(?:^|[.!?,\n]\s*|\b(?:on|this|next|or|and|until|till|el|este|proximo|o|ou|y|e|na|no|for|about|how about) )"
+    rf"(?P<day>{'|'.join(_SHORT_DAYS)})\b(?=\s*(?:[?!.,;)]|$|at \d|or |and |works?\b|night|morning|afternoon|eve|\d))"
+)
 _SHORT_DAY_NAMED = re.compile(
-    r"(?:(?<=\bon )|(?<=\bthis )|(?<=\bnext )|(?<=\babout )|(?<=\bfor )|(?<=\buntil )|(?<=\btill )|(?<=\btil )|(?<=\byou )|(?<=\bor ))"
+    r"(?:(?<=\bon )|(?<=\bnext )|(?<=\bhow about )|(?<=\bwhat about )|(?<=\buntil )|(?<=\btill )|(?<=\btil )|(?<=\byou )|(?<=\bor ))"
     r"(?P<day>mon|tue|wed|thu|fri|sat|sun)\b(?=\s*(?:[?!.,;)]|$|at |or |and |then|night|morning|afternoon|eve))"
 )
 # "20 February", "February 20", "el 8 de enero", "8. Januar", "le 1er mars".
@@ -363,7 +366,8 @@ class Known:
         if dates:
             low = folded(text)
             named += [
-                Day(WEEKDAY, (_SHORT_DAYS[m[0]],), *m.span()) for m in _SHORT_DAY.finditer(low)
+                Day(WEEKDAY, (_SHORT_DAYS[m["day"]],), *m.span("day"))
+                for m in _SHORT_DAY_STANDS.finditer(low)
             ]
             for match in _MAYBE_DATE.finditer(low):
                 if 1 <= int(match["e"] or match["d"]) <= 31:

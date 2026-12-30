@@ -368,6 +368,7 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
             f"[TEXT MODEL] {where}: the answer was cut short. For a model that "
             "thinks first, set DIADI_TEXT_MODEL_EFFORT"
         )
+        text = CutShort(text)
     if not text.strip():
         logger.error(f"[TEXT MODEL] {where}: an empty answer")
         raise TextModelError("an empty answer")
@@ -387,18 +388,23 @@ _SAID_AT_RISK = re.compile(
 )
 
 
+class CutShort(str):
+    """An answer that ran out of room before its end."""
+
+
 def _one_word_on_risk(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """An object as json makes it, where the last of two keys holds, but for the
     answer on risk: given twice, a yes holds, and two that differ are no answer."""
     out = dict(pairs)
-    said = [value for key, value in pairs if key == "safety"]
+    said = [value for key, value in pairs if key.strip().lower() == "safety"]
     if len(said) > 1:
-        try:
-            risks = [at_risk({"safety": value}) for value in said]
-            out["safety"] = any(risks)
-        except ValueError:
-            # One of them is unclear. A yes beside it is still a yes.
-            out["safety"] = True if any(value is True for value in said) else None
+        risks: set[Optional[bool]] = set()
+        for value in said:
+            try:
+                risks.add(at_risk({"safety": value}))
+            except ValueError:
+                risks.add(None)
+        out["safety"] = True if True in risks else None if None in risks else False
     return out
 
 
@@ -413,6 +419,7 @@ def read_object(
     `sure`: keys that make an answer worth keeping when it was closed too soon
     and went on, most often with its `last` key (_closed_too_soon). `within`:
     the keys that may stand inside that one."""
+    cut = isinstance(text, CutShort)
     text = (text or "").strip()
     # In what starts as the answer, "</think>" can only be a chat's own words.
     if not text.startswith(("{", "```")):
@@ -423,6 +430,13 @@ def read_object(
             text = ""
     match = re.search(r"\{.*\}", text, re.DOTALL)
     found = match.group(0) if match else text
+    after = text[match.end() :].strip("` \n") if match else ""
+    if cut:
+        # What it says on risk may be in the part that is gone.
+        found, sure = "" if after else found, ()
+    elif re.search(r"""\bsafety\b["']?\s*:""", after, re.IGNORECASE):
+        # Said again after the object: a yes counts below, and no is no answer.
+        found, sure = "", ()
     for written in (found, _STRING_OR_ID.sub(_quoted, found)):
         try:
             data = json.loads(written, object_pairs_hook=_one_word_on_risk)

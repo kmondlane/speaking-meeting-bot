@@ -385,7 +385,7 @@ def test_no_draft_when_someone_may_be_at_risk(client, writer):
     writer.answer = {"drafts": [{"text": "x", "why": "y"}], "live": None, "safety": True}
     body = client.post(f"/partners/{carol}/write/draft", json={"about": "I'm scared of her"}).json()
     assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None,
-                    "missing": None, "quotes": {}}
+                    "missing": None, "unsure": False, "quotes": {}}
 
 
 def test_a_message_can_be_checked_before_sending(client, writer):
