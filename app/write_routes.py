@@ -113,6 +113,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         drafts=result["drafts"],
         live=result["live"],
         missing=result["missing"],
+        unsure=result["unsure"],
         quotes=result["quotes"],
     )
 

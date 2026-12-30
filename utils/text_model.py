@@ -387,14 +387,32 @@ _SAID_AT_RISK = re.compile(
 )
 
 
-def read_object(text: str, sure: Collection[str] = (), last: str = "") -> dict[str, Any]:
+def _one_word_on_risk(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object as json makes it, where the last of two keys holds, but for the
+    answer on risk: given twice, a yes holds, and two that differ are no answer."""
+    out = dict(pairs)
+    said = [value for key, value in pairs if key == "safety"]
+    if len(said) > 1:
+        try:
+            risks = [at_risk({"safety": value}) for value in said]
+            out["safety"] = any(risks)
+        except ValueError:
+            # One of them is unclear. A yes beside it is still a yes.
+            out["safety"] = True if any(value is True for value in said) else None
+    return out
+
+
+def read_object(
+    text: str, sure: Collection[str] = (), last: str = "", within: Collection[str] = ()
+) -> dict[str, Any]:
     """The JSON object in an answer. Ids written without quotes (m12) are
     given them. Thinking shown before the answer is never read as the answer.
     An answer that can't be read raises ValueError, unless it says that someone
     may be at risk: then that is all it says.
 
     `sure`: keys that make an answer worth keeping when it was closed too soon
-    and went on, most often with its `last` key (_closed_too_soon)."""
+    and went on, most often with its `last` key (_closed_too_soon). `within`:
+    the keys that may stand inside that one."""
     text = (text or "").strip()
     # In what starts as the answer, "</think>" can only be a chat's own words.
     if not text.startswith(("{", "```")):
@@ -407,7 +425,7 @@ def read_object(text: str, sure: Collection[str] = (), last: str = "") -> dict[s
     found = match.group(0) if match else text
     for written in (found, _STRING_OR_ID.sub(_quoted, found)):
         try:
-            data = json.loads(written)
+            data = json.loads(written, object_pairs_hook=_one_word_on_risk)
         except ValueError:
             continue
         if isinstance(data, dict):
@@ -415,7 +433,7 @@ def read_object(text: str, sure: Collection[str] = (), last: str = "") -> dict[s
     if _SAID_AT_RISK.search(text):
         return {"safety": True}
     if sure:
-        kept = _closed_too_soon(text, sure, last)
+        kept = _closed_too_soon(text, sure, last, within)
         if kept is not None:
             logger.warning("[TEXT MODEL] an answer was closed too soon: its whole part was kept")
             return kept
@@ -434,7 +452,9 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 _WHOLE = json.JSONDecoder(object_pairs_hook=_once)
 
 
-def _closed_too_soon(text: str, sure: Collection[str], last: str) -> Optional[dict[str, Any]]:
+def _closed_too_soon(
+    text: str, sure: Collection[str], last: str, within: Collection[str]
+) -> Optional[dict[str, Any]]:
     """An answer whose object ended early and went on after it, as Gemma does
     before its suggestions: {..., "safety": false}, "suggestions": [...]}.
 
@@ -442,8 +462,9 @@ def _closed_too_soon(text: str, sure: Collection[str], last: str) -> Optional[di
     key in `sure`, with a plain no on whether someone may be at risk: nothing
     after it can answer that instead, and an answer that says anything more on
     it isn't read at all. What follows is added when it is whole too and gives
-    only keys that are still missing; when it is a broken `last` key, that one is left out.
-    Anything else is None."""
+    only keys that are still missing; when it is a broken `last` key, that one is
+    left out, unless more of the answer follows it: then where the object ended
+    may be a chat's own words, copied into it. Anything else is None."""
     text = text[text.find("{") :]
     for written in (text, _STRING_OR_ID.sub(_quoted, text)):
         try:
@@ -466,9 +487,12 @@ def _closed_too_soon(text: str, sure: Collection[str], last: str) -> Optional[di
             return head
         more = _whole_part(rest)
         if more is not None:
-            return {**head, **more}
-        broken = re.match(rf"""\{{?\s*["']?{re.escape(last)}\b""", rest) if last else None
-        return head if broken else None
+            # A key can be spelt so that the look above misses it.
+            return None if {*more} & {*head, "safety"} else {**head, **more}
+        if not last or not re.match(rf"""\{{?\s*["']?{re.escape(last)}\b""", rest):
+            return None
+        keys = {key.lower() for key in re.findall(r"""["'](\w+)["']\s*:""", rest)}
+        return head if keys <= {last, *within} else None
     return None
 
 

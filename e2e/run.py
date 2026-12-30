@@ -2768,6 +2768,17 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(message).to_have_value("I can't make Sunday and want another day")
         await drafts.get_by_role("button", name="Use this").first.click()
         await expect(message).to_have_value("I can't make Sunday after all. Could we do [day] instead?")
+        # With the day still open, it can't be copied or opened in WhatsApp.
+        for name in ("Copy", "Open in WhatsApp"):
+            await alice.get_by_role("button", name=name, exact=True).click()
+            await expect(alice.get_by_test_id("fill-in-first")).to_have_text("Fill in [day] first.")
+        await expect(alice.get_by_role("link", name="Open in WhatsApp")).to_have_count(0)
+        await _midshot(alice, walk, "write-fill-in")
+        # The gap is selected: typing fills it.
+        await alice.keyboard.type("Tuesday")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do Tuesday instead?")
+        await expect(alice.get_by_test_id("fill-in-first")).to_have_count(0)
+        assert "Tuesday" in (await send.get_attribute("href") or "")
         # It still answers Dana's question, until Alice says it doesn't.
         replying = alice.locator("[data-testid=reply-to]:has(button)")
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")

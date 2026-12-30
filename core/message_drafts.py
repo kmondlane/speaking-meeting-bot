@@ -278,7 +278,7 @@ async def draft(
             wrong,
             basis=basis([]),
             voice=voice,
-            seconds=min(mending.FIX_SECS, mending.WHOLE_SECS - (time.monotonic() - started)),
+            seconds=mending.seconds_left(started),
             ask=talk_coach._ask,
         )
 
@@ -303,7 +303,7 @@ async def draft(
         if c
     }
     quotes = {**chat_analysis._around_quotes(drafts, by_id), **quotes}
-    return {"drafts": drafts, "live": live, "safety": False, "missing": missing, "quotes": quotes}
+    return {"drafts": drafts, "live": live, "safety": False, "missing": missing, "unsure": bool(lost and not drafts), "quotes": quotes}
 
 
 # ---------------------------------------------------------------------------
@@ -534,7 +534,7 @@ async def ideas(
             wrong,
             basis=basis([]),
             voice=voice,
-            seconds=min(mending.FIX_SECS, mending.WHOLE_SECS - (time.monotonic() - started)),
+            seconds=mending.seconds_left(started),
             ask=talk_coach._ask,
         )
 

@@ -27,6 +27,8 @@ _AWAY = {TODAY: 0, TONIGHT: 0, YESTERDAY: -1, TOMORROW: 1, AFTER: 2}
 def folded(text: str) -> str:
     """Lower case, without accents and with plain apostrophes, letter for
     letter, so that a place in it is the same place in the text."""
+    if text.isascii():
+        return text.lower()
     out = []
     for char in text:
         first = unicodedata.normalize("NFD", char.lower())[:1]
@@ -62,7 +64,7 @@ class Number:
 
 _FEIRA = (
     # "Segunda" is also "second": a day where nothing it could count follows.
-    r"(?:(?<=\bna )|(?<=\bate )|(?<=\bnesta )|(?<=\bdesta )|(?<=\bessa )){0}(?![- ]feira| (?:vez|opcao|parte|fase|"
+    r"(?:(?<=\bna )|(?<=\bate )|(?<=[a-z][a-z][a-z]o de )|(?<=\bnesta )|(?<=\bdesta )|(?<=\bessa )){0}(?![- ]feira| (?:mao|classe|categoria|vez|opcao|parte|fase|"
     r"rodada|aula|casa|semana|reuniao|viagem|feira))|"
     r"(?<!\bla )(?<!\buna )\b{0}(?:[- ]feira|(?=\s*(?:[,.!?;:)]|$|as \d|a noite|a tarde|de manha|que vem|"
     r"ou|e (?:terca|quarta|quinta|sexta|sabado)|mesmo|eu|voce|te|ta|pode|da|serve|funciona)))"
@@ -119,18 +121,33 @@ _SAID = "|".join(
     )
 )
 _NAMED = re.compile(rf"(?<![\w])(?:{_SAID})(?![\w])")
+# "Sat works", "te va el vie?". "Sat" and "sun" are words too, so as a day a
+# message names only where one would stand.
+_SHORT_DAYS = {
+    name: n
+    for n, names in enumerate(
+        ("mon lun seg", "tue mar", "wed mie", "thu jue", "fri vie sex", "sat sab", "sun dom")
+    )
+    for name in names.split()
+}
+_SHORT_DAY = re.compile(rf"\b(?:{'|'.join(_SHORT_DAYS)})\b")
+_SHORT_DAY_NAMED = re.compile(
+    r"(?:(?<=\bon )|(?<=\bthis )|(?<=\bnext )|(?<=\babout )|(?<=\bfor )|(?<=\buntil )|(?<=\btill )|(?<=\btil )|(?<=\byou )|(?<=\bor ))"
+    r"(?P<day>mon|tue|wed|thu|fri|sat|sun)\b(?=\s*(?:[?!.,;)]|$|at |or |and |then|night|morning|afternoon|eve))"
+)
 # "20 February", "February 20", "el 8 de enero", "8. Januar", "le 1er mars".
 _DATE = re.compile(
     rf"\b(?P<a>\d{{1,2}})(?:st|nd|rd|th|er|e|\.|º|°)?(?: of| de| d')? ?(?:{_ANY_MONTH})\b"
     rf"|\b(?:{_ANY_MONTH}),? (?:the )?(?P<b>\d{{1,2}})(?:st|nd|rd|th)?\b(?!:)"
     # "8/1" is day first for most of the world and month first for the rest.
-    r"|\b(?P<c>\d{1,2})[/](?P<c2>\d{1,2})(?:/\d{2,4})?\b"
+    # "24/7" is always.
+    r"|\b(?!24/7\b)(?P<c>\d{1,2})[/](?P<c2>\d{1,2})(?:/\d{2,4})?\b"
     # "the 8th", but not "the 1st one" or "my 2nd coffee".
     r"|\b(?P<d>\d{1,2})(?:st|nd|rd|th)\b(?=\s*(?:[^\w\s]|$|at|if|or|and|for|works?|is|then|instead|"
     r"we|i|you|from|until|onwards|in|to|with|though|still|suits?|sounds?|would|could)(?![\w]))"
     # "el 8", "dia 8", "le 8", "am 8.", "il 8", "de 8e".
     r"|\bdia (?P<f>\d{1,2})\b(?!:)"
-    r"|\b(?:el|il|le|l'|am|zum|bis|den|vom|op|de)\s?(?P<e>\d{1,2})(?:er|e|\.|o)?"
+    r"|\b(?:el|il|le|l'|am|zum|bis|den|vom|op|(?<!\d )de(?! \d{1,2} (?:a|as|ate) \d))\s?(?P<e>\d{1,2})(?:er|e|\.|o)?"
     r"(?=\s*(?:[^\w\s%$€£/]|$|(?:a las|as|a|alle|um|om|si|se|ob|ou|o|y|e|et|und|oder|en|of|me|te|nos|"
     r"va|passt|geht|esta|ist|is|para|pour|por|kan|de manha|de tarde|de noche|matin|soir|abends)(?![\w%])))"
 )
@@ -140,6 +157,10 @@ _DATE = re.compile(
 # taking a count for one does no harm.
 _MAYBE_DATE = re.compile(
     r"\b(?:the|el|dia|il|le|am|zum|den|vom|op|de|on) (?P<e>\d{1,2})(?:st|nd|rd|th|er|e|\.)?(?![\w:%/])|\b(?P<d>\d{1,2})(?:st|nd|rd|th)\b"
+)
+_MONTH_END = re.compile(
+    r"\b(?:end of (?:the |this )?month|month end|(?:fim|final) do mes|(?:fin|final|finales) de(?:l)? mes|fin du mois|"
+    r"monatsende|ende des monats|fine (?:del )?mese|eind(?:e)? van de maand)\b"
 )
 # Days everyone calls by name.
 _FESTIVE = (
@@ -186,6 +207,8 @@ def days(text: str) -> list[Day]:
             found.append(Day(what, (n,), match.start(), match.end()))
         else:
             found.append(Day(kind, None, match.start(), match.end()))
+    for match in _SHORT_DAY_NAMED.finditer(low):
+        found.append(Day(WEEKDAY, (_SHORT_DAYS[match["day"]],), match.start(), match.end()))
     return sorted(found, key=lambda d: d.start)
 
 
@@ -215,6 +238,23 @@ _NUMBER_WORDS = {
     }.items()
     for word in words.split()
 }
+# "The third time this month" gives a three as well.
+_ORDINALS = {
+    word: n
+    for n, words in {
+        2: "second twice segundo segunda",
+        3: "third thrice tercer tercero tercera terceiro terceira",
+        4: "fourth cuarto cuarta quarto quarta",
+        5: "fifth quinto quinta",
+        6: "sixth sexto sexta",
+        7: "seventh septimo septima setimo setima",
+        8: "eighth octavo octava oitavo oitava",
+        9: "ninth noveno novena nono nona",
+        10: "tenth decimo decima",
+    }.items()
+    for word in words.split()
+}
+_ORDINAL = re.compile(rf"\b(?:{'|'.join(_ORDINALS)})\b")
 # Words above that mean something else in another of the languages ("once"
 # in English, "sei" in German, "sept", "dix") only ever help a number in.
 _WORD_NUMBER = re.compile(rf"\b(?:{'|'.join(_NUMBER_WORDS)})\b")
@@ -240,12 +280,12 @@ _HALF = re.compile(
     rf"|halb (?:{'|'.join(_HOURS['um|gegen|ab'].split())}))\b"
 )
 _CLOCK = re.compile(
-    r"\b(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?:am|pm|a\.m\.?|p\.m\.?|uhr|uur|o'clock|hrs|horas|heures)(?![\w])"
+    r"\b(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?:am|pm|a\.m\.?|p\.m\.?|uhr|uur|o'clock|hrs|horas|heures|-?ish)(?![\w])"
     r"|\b(?P<h2>\d{1,2}):(?P<m2>\d{2})\b"
     r"|\b(?P<h3>\d{1,2}) ?h(?:s\b)? ?(?P<m3>\d{2})?\b"
     r"|(?<![$€£.\d])\b(?P<h5>\d{1,2})\.(?P<m5>00|15|30|45)\b(?!\s?(?:[$€£%.]|\d|euros?|quid|pounds|km|kg))"
     r"|\b(?:at|around|about|by|before|after|from|till|until|a las|a la|sobre las|as|a partir das|vers|"
-    r"um|gegen|ab|alle|verso le|dalle|om|rond|vanaf) (?P<h4>\d{1,2})(?:[:.](?P<m4>\d{2}))?\b"
+    r"um|gegen|ab|alle|verso le|dalle|om|rond|vanaf) (?P<h4>\d{1,2})(?:[:.](?P<m4>\d{2}))?(?=\b|am\b|pm\b|ish\b)(?!:\d)"
     r"(?!\s?(?:%|[$€£]|euros?|quid|pounds|dollars|people|personas|pessoas|personnes|personen|persone|"
     r"min\w*|hours?|horas?|days?|dias?|weeks?|months?|years?|km|kg|of|/|-\d))"
 )
@@ -259,6 +299,7 @@ def numbers(text: str) -> list[Number]:
     it gives in words."""
     low = folded(text)
     taken = [(d.start, d.end) for d in days(text) if d.kind == DATE]
+    taken += [m.span() for m in re.finditer(r"\b24/7\b", low)]
     found: list[Number] = []
 
     def free(at: int) -> bool:
@@ -321,9 +362,15 @@ class Known:
         named = days(text) if dates else []
         if dates:
             low = folded(text)
+            named += [
+                Day(WEEKDAY, (_SHORT_DAYS[m[0]],), *m.span()) for m in _SHORT_DAY.finditer(low)
+            ]
             for match in _MAYBE_DATE.finditer(low):
                 if 1 <= int(match["e"] or match["d"]) <= 31:
                     self._add_date((int(match["e"] or match["d"]),), on)
+            if _MONTH_END.search(low):
+                last = (on.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1)
+                self.dates.update((last, last - timedelta(days=1)))
             for month, number, names in _FESTIVE_DAYS:
                 if names.search(low):
                     self._add_date((number, -month), on)
@@ -359,6 +406,7 @@ class Known:
         if bare and len(text.split()) <= 3:
             self.alone.update(n.value for n in bare)
         self.counts.update(_NUMBER_WORDS[w] for w in _WORD_NUMBER.findall(folded(text)))
+        self.counts.update(_ORDINALS[w] for w in _ORDINAL.findall(folded(text)))
 
     def _add_date(self, which: tuple[int, ...], on: date) -> None:
         pairs = [(n, -m) for n, m in (which,)] if len(which) == 2 and which[1] < 0 else []
@@ -403,9 +451,11 @@ class Known:
                 return True
             # Looking back: "how was Saturday?", "I left it there on Sunday".
             sentence = re.split(r"[.!?\n]", folded(text[: day.start]))[-1]
-            sentence += " " + re.split(r"[.!?\n]", folded(text[day.end :]))[0]
+            after = re.split(r"[.!?\n]", text[day.end :])[0]
+            sentence += " " + folded(after)
+            own = re.split(r"[.!?\n]", text[: day.start])[-1] + " " + after
             back = _GONE.search(folded(text[: day.start])[-40:]) or (
-                (_PAST.search(sentence) or _ACCENTED.search(text)) and not _AHEAD.search(sentence)
+                (_PAST.search(sentence) or _ACCENTED.search(own)) and not _AHEAD.search(sentence)
             )
             return bool(back) and any(
                 d.weekday() == n and 0 < (self.today - d).days <= 8 for d in self.sent | self.dates
@@ -454,21 +504,26 @@ STALE_DAYS = 14
 SOON_DAYS = 13
 _ANY = re.compile(r"\b(?:any|every|each|most|cualquier|cada|todos|qualquer|todo|chaque|tous|jeden|immer|ogni|elke|iedere|\w+days|\w+tags)\b")
 _GONE = re.compile(
-    r"\b(?:last|that|since|how was|how did|how were|thanks for|thank you for|about|pasado|passado|dernier|letzten|"
+    r"\b(?:last|that|on a|num|numa|since|how was|how did|how were|thanks for|thank you for|(?<!how )(?<!what )about|pasado|passado|dernier|letzten|"
     r"scorso|scorsa|vorige|afgelopen|desde|seit|depuis|como fue|como foi|gracias por|obrigad[oa] por|merci pour|"
     r"danke fur|grazie per|bedankt voor|wie war|hoe was|com'e andat[oa]|ese|aquel)\b[^.!?]*$"
 )
-_ACCENTED = re.compile(r"\w{2,}[éíó](?![\w])")
+# "Llamé", "comí", "llegó", but not "qué", "así" or "café".
+_ACCENTED = re.compile(
+    r"\b(?!(?:qu[eé]|porqué|aquí|ah[ií]|allí|así|café|josé|bebé|olé|você|até|pois|avó|só)\b)\w{2,}[éíó](?![\w])",
+    re.IGNORECASE,
+)
 _AHEAD = re.compile(
     r"\b(?:will|'ll|ill|going to|gonna|by|shall|should|could|can|let's|want|thinking|voy|vamos|vou|puedo|posso|peux|vais|"
-    r"werde|kann|konnen|soll|posso|vado|zal|kan)\b"
+    r"werde|kann|konnen|soll|posso|vado|zal|kan|see (?:you|u|ya)|nos vemos|te veo|te vejo|(?:a gente )?se ve|"
+    r"quedamos|on se voit|ci vediamo|sehen uns|zie je)\b"
 )
 # Something in a sentence that has happened. Rough: it only lets a day pass
 # that a message was sent on.
 _PAST = re.compile(
     r"\b(?:\w{3,}ed|wasn'?t|weren'?t|didn'?t|felt|was|were|did|got|put|left|sent|went|had|made|took|brought|found|told|said|gave|read|came|saw|"
     r"i'?ve|we'?ve|he|hemos|ha|han|(?:j|l|t|m)'ai|je (?:\w+ )?ai|on a|ho|abbiamo|hab|habe|haben|hat|war|heb|hebben|heeft|"
-    r"sono \w+|siamo \w+|e stat[oa]|hast|bin|sind|ben|suis|sommes|era|fue|fui|foi|fiquei|\w{2,}(?:ei|aste|aron|aram|ou|iu))\b"
+    r"sono \w+|siamo \w+|e stat[oa]|hast|bin|sind|ben|suis|sommes|era|fue|fui|foi|fiquei|(?!estou|\w+remos\b)\w{2,}(?:ei|aste|aron|aram|ou|iu))\b"
 )
 _FOR = re.compile(r"\b(?:for|para|pra|pour|fur|per|voor|a) $")
 

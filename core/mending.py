@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -27,17 +28,31 @@ from utils import text_model
 FIX_SECS = 30.0
 WHOLE_SECS = 100.0
 LEAST_SECS = 4.0
+
+
+def seconds_left(since: float) -> float:
+    """What a correction may take in a request that someone is waiting for,
+    begun at `since` (time.monotonic())."""
+    return min(_fix_secs(), WHOLE_SECS - (time.monotonic() - since))
+
+
+def _fix_secs() -> float:
+    return FIX_SECS + (text_model.THINKING_SECS if text_model.settings().thinks else 0)
+
+
 MAX_CHARS = 300
 KEPT = "kept"
 
 # For the prompts that ask for messages to send.
 PROMPT_RULE = (
-    "- Never say that something was done unless a message or the reader's own request says "
-    "it was. If they only said they would do it, or were asked to, it isn't done: write it "
+    "- Never say that something was done, or how it went, unless a message or the reader's own "
+    "request says so. If they only said they would do it, or were asked to, it isn't done: write it "
     'as still to come ("I\'ll read it [day]"), or ask. No "I\'ve read it", "it\'s booked", '
     '"found it", "thanks for sorting it" of your own.\n'
     "- Name no day, time, price, place or person that they don't. Leave a gap in square "
     "brackets, like [day], [time] or [place], or word it so that none is needed.\n"
+    "- These two change what a message says, never how: it stays as short, as casual and as "
+    "warm as the reader writes.\n"
 )
 # Two keys beside each message, so that the model looks for what shows it.
 SHAPE = (
@@ -121,7 +136,7 @@ def hold(
     if not own and not others and not extra:
         return texts[main], None
     if own and not others and not extra:
-        opened = claims.left_open(texts[main], own)
+        opened = claims.left_open(texts[main], own, basis.spoken())
         if opened:
             tally["left open"] += 1
             return opened, None
@@ -133,15 +148,14 @@ async def mend(
     *,
     basis: claims.Basis,
     voice: str,
-    seconds: float,
+    seconds: Optional[float] = None,
     ask: Callable[[str, str], Any],
 ) -> Optional[list[Optional[dict[str, Any]]]]:
     """Each item again with its texts corrected, or None where it can't be. One
     question for all of them. None in place of the list when the model says
     that someone may be at risk."""
     nothing: list[Optional[dict[str, Any]]] = [None] * len(wrong)
-    if text_model.settings().thinks:
-        seconds += text_model.THINKING_SECS
+    seconds = _fix_secs() if seconds is None else seconds
     if seconds < LEAST_SECS:
         return nothing
     try:
@@ -179,13 +193,14 @@ def _defended(one: Unsure, shown_by: Any, basis: claims.Basis) -> bool:
         return False
     source = shown_by.strip(" []").casefold()
     if source == "asked":
-        return claims.may_show(basis.asked, basis)
-    near = {f"c{n}": m for n, m in enumerate(basis.near(), start=1)}
-    if source not in near:
-        return False
-    # Only the reader's own word for it shows what the reader did.
-    about = " ".join(one.texts.values()) if near[source]["from_me"] else ""
-    return claims.may_show(near[source]["text"], basis, about)
+        message = {"text": basis.asked, "from_me": True}
+    else:
+        message = {f"c{n}": m for n, m in enumerate(basis.near(), start=1)}.get(source)
+    return message is not None and all(
+        claims.shows(message["text"], bool(message["from_me"]), text, basis, source == "asked")
+        for text in one.texts.values()
+        if any(f.words in text for f in one.faults)
+    )
 
 
 def _question(wrong: list[Unsure], basis: claims.Basis, voice: str) -> str:

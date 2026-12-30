@@ -222,6 +222,9 @@ it needs step 7. What was read before stays on show, and calls go on.
   On 200 other made-up messages, first measured before anything was changed for them,
   the checks in code saw 72 of the 90 that did (the ones before saw 21), and also
   stopped 21 of the 110 that didn't: 5 to leave a gap, 16 to ask the model again.
+  A second review wrote 150 more: 47 of 60 seen, 12 of 90 good ones stopped (6 after
+  what they showed was changed). A made-up day, name or number is nearly always seen,
+  something said to be done about half the time by the lists alone.
   Not covered: names in German, names that open a sentence or have no capital, and
   holiday messages, whose days are checked in English only.
 - Whether the insights are good and the messages sound like the person writing.

@@ -80,8 +80,15 @@ class Basis:
         self.words = personal.words_in(
             " ".join([self.name, self.asked, *self.also, *(m["text"] for m in self.said)])
         )
-        self.asked_words = _thing(" ".join([self.asked, *self.also]), self.name)
         self.shown = list(_shown(self))
+        self.told = _told(self)
+        around = self._around(LATEST // 2)
+        self.theirs = [
+            _thing(said, self.name)
+            for n, message in enumerate(self.said)
+            if n in around and not message["from_me"]
+            for said in _so(message["text"], asked=False)
+        ]
         # What the other person wrote of doing, done or not.
         self.offered = {
             _group(verb)
@@ -98,6 +105,11 @@ class Basis:
             if message["message_id"] in cites:
                 out.update(range(max(0, n - personal.NEARBY), min(count, n + personal.NEARBY + 1)))
         return out
+
+    def spoken(self) -> str:
+        """What the reader last wrote here, which shows their language."""
+        mine = [m["text"] for m in self.said if m["from_me"]] or [m["text"] for m in self.said]
+        return " ".join([self.asked, *mine[-6:]])
 
     def near(self) -> list[dict[str, Any]]:
         """The messages it most likely rests on, oldest first."""
@@ -117,9 +129,9 @@ _ACTS: dict[str, str] = {
     "book": r"booked|reserved|reservad[oa]s?|reservee?s?|prenotat[oaie]|gebucht|reserviert|geboekt|"
     r"gereserveerd|marcad[oa]s?|agendad[oa]s?",
     "buy": r"bought|ordered|purchased|comprad[oa]s?|achetee?s?|commandee?s?|gekauft|bestellt|besorgt|"
-    r"gekocht|besteld|comprat[oaie]|pres[oaie]|conseguid[oa]s?|ordinat[oaie]|encomendad[oa]s?|encargad[oa]s?|pedid[oa]s?|geholt|gehaald|"
+    r"gekocht|besteld|comprat[oaie]|pres[oaie]|conseguid[oa]s?|ordinat[oaie]|encomendad[oa]s?|encargad[oa]s?|pedid[oa]s?(?! (?:perdon|desculpa|disculpa|ajuda|ayuda))|geholt|gehaald|"
     r"got (?:us|you|him|her|them) (?!covered|into|out|to|on|in|home|all to)\w+|(?:just|finally|already) got (?:the|us|your)",
-    "send": r"sent|emailed|mailed|posted|forwarded|shared|uploaded|texted|dm'?d|enviad[oa]s?|mandad[oa]s?|"
+    "send": r"sent|(?:went|gone|gone and went) (?:off|out|over) to|emailed|mailed|posted|forwarded|shared|uploaded|texted|dm'?d|enviad[oa]s?|mandad[oa]s?|"
     r"envoyee?s?|transmise?s?|geschickt|verschickt|gesendet|gemailt|weitergeleitet|gestuurd|verstuurd|"
     r"doorgestuurd|inviat[oaie]|mandat[oaie]|spedit[oaie]|girat[oaie]|inoltrat[oaie]|reenviad[oa]s?|renvoyee?s?|passad[oa]s? (?:por|o|a)",
     "write": r"wrote|written|drafted|typed up|escrit[oa]s?|ecrite?s?|redigee?s?|geschrieben|verfasst|"
@@ -128,14 +140,14 @@ _ACTS: dict[str, str] = {
     r"achad[oa]s?|gefunden|gevonden|trovat[oaie]|localizad[oa]s?|retrouvee?s?|rausgesucht",
     "fix": r"fixed|repaired|mended|patched|arreglad[oa]s?|reparad[oa]s?|consertad[oa]s?|reparee?s?|"
     r"changed|updated|adjusted|tightened|aangepast|angepasst|adaptad[oa]s?|adaptee?s?|modifiee?s?|repariert|gerepareerd|aggiustat[oaie]|riparat[oaie]|geflickt",
-    "do": r"done|did (?:it|that|the)|sorted|finished|completed|wrapped up|taken care of|took care of|handled|"
+    "do": r"done|ya quedo|did (?:it|that|the)|sorted|finished|completed|wrapped up|taken care of|took care of|handled|"
     r"dealt with|nailed down|geklart|geregeld|hech[oa]s?|terminad[oa]s?|acabad[oa]s?|resuelt[oa]s?|solucionad[oa]s?|"
     r"feit[oa]s?|resolvid[oa]s?|concluid[oa]s?|faite?s?|finie?s?|terminee?s?|erledigt|gemacht|geschafft|"
     r"fertig(?:gemacht|gestellt)?|geregelt|beendet|abgeschlossen|fatt[oaie]|finit[oaie]|sistemat[oaie]|"
     r"risolt[oaie]|completat[oaie]|gedaan|geregeld|afgerond|gemaakt|afgemaakt|ready|list[oa]s?|"
     r"pront[oaie]s?|prete?s?|klaar",
     "read": r"read(?: through)?|leid[oa]s?|lido|lida|lue?s?|gelesen|durchgelesen|gelezen|doorgelezen|lett[oaie]",
-    "check": r"checked(?: with)?|double[- ]checked|looked (?:at|over|into|through|up)|reviewed|"
+    "check": r"checked(?: with)?|double[- ]checked|looked (?:at|over|into|through|up)|sat down with|reviewed|"
     r"durchgegangen|doorgenomen|"
     r"(?:gone|went) (?:through|over)|(?:had|taken|took|given it) a (?:\w+ )?(?:look|read|think)|verified|"
     r"compared|tested|(?:gave|given) " + _IT + r"(?:a (?:\w+ )?)?(?:look|read|go|once[- ]over)|mirad[oa]s?|revisad[oa]s?|consultad[oa]s?|olhad[oa]s?|verificad[oa]s?|regardee?s?|"
@@ -152,7 +164,7 @@ _ACTS: dict[str, str] = {
     r"inscrit[oae]s?|apuntad[oa]s?|registrad[oa]s?|assinad[oa]s?|signee?s?|remplie?s?|unterschrieben|"
     r"angemeldet|eingetragen|ausgefullt|eingereicht|ondertekend|getekend|ingeschreven|aangemeld|ingevuld|"
     r"iscritt[oaie]|firmat[oaie]|compilat[oaie]|presentad[oa]s?",
-    "cook": r"fed|baked|cooked|made (?:the|a|an|some|us|you|two|it)|hornead[oa]s?|cocinad[oa]s?|preparad[oa]s?|"
+    "cook": r"fed|baked|cooked|made (?:the|a|an|some|us|you|two|it(?! about| to| up| home| clear))|hornead[oa]s?|cocinad[oa]s?|preparad[oa]s?|"
     r"cozinhad[oa]s?|assad[oa]s?|cuisinee?s?|preparee?s?|gebacken|gekocht|vorbereitet|zubereitet|gebakken|"
     r"voorbereid|cucinat[oaie]|preparat[oaie]|prepared",
     "return": r"returned|(?:brought|given|gave|put|popped|dropped) " + _IT + r"back|devuelt[oa]s?|"
@@ -160,8 +172,8 @@ _ACTS: dict[str, str] = {
     r"restituit[oaie]|riportat[oaie]",
     "bring": r"brought|(?:took|taken) (?:it|them|that|the|your|my|some)|(?:dropped|popped|posted|left|stuck) " + _IT + r"(?:off|round|by|at|in|into|under|on|with)|delivered|"
     r"picked " + _IT + r"up|collected|packed|put " + _IT + r"(?:in|on|by|out|under|through|at)\b|"
-    r"puest[oa]s?|metid[oa]s?|colocad[oa]s?|mise?s?|glissee?s?|gelegt|gestellt|eingeworfen|gehangt|gelegd|gezet|mess[oaie]|"
-    r"llevad[oa]s?|traid[oa]s?|recogid[oa]s?|dejad[oa]s?|empaquetad[oa]s?|levad[oa]s?|"
+    r"puest[oa]s?|metid[oa]s?|colocad[oa]s?|mis(?:es?)?|glissee?s?|gelegt|gestellt|eingeworfen|gehangt|gelegd|gezet|mess[oaie]|"
+    r"llevad[oa]s?|traid[oa]s?|recogid[oa]s?|dejad[oa]s?(?! (?:fuera|de lado|solo|plantad|esperando|colgad|sol[oa]|tirad))|empaquetad[oa]s?|levad[oa]s?|"
     r"trazid[oa]s?|buscad[oa]s?|deixad[oa]s?|embalad[oa]s?|apportee?s?|deposee?s?|"
     r"recuperee?s?|emballee?s?|gebracht|mitgebracht|abgeholt|abgegeben|"
     r"eingepackt|gepackt|opgehaald|afgegeven|ingepakt|portat[oaie]|"
@@ -187,7 +199,7 @@ _ACTS: dict[str, str] = {
     r"treinad[oa]s?|repetee?s?|geubt|geprobt|geoefend|gerepeteerd|provat[oaie]",
     "print": r"printed|impress?[oa]s?|imprimid[oa]s?|imprimee?s?|ausgedruckt|gedruckt|uitgeprint|geprint|stampat[oaie]",
     "watch": r"watched|listened to|seen the|saw the|vist[oaie]s?|vue?s?|gesehen|gezien|escuchad[oa]s?|ouvid[oa]s?|ecoutee?s?|angehort|beluisterd|ascoltat[oaie]",
-    "arrive": r"arrived|turned up|showed up|been delivered|llegad[oa]s?|llego|llegaron|chegou|chegaram|chegad[oa]s?|"
+    "arrive": r"arrived|turned up|showed up|been delivered|landed|(?:come|came) through|llegad[oa]s?|llego|llegaron|chegou|chegaram|chegad[oa]s?|"
     r"arrivee?s?|angekommen|arrivat[oaie]|aangekomen",
     "add": r"added|updated|anadid[oa]s?|adicionad[oa]s?|ajoutee?s?|hinzugefugt|toegevoegd|aggiunt[oaie]|"
     r"actualizad[oa]s?|atualizad[oa]s?",
@@ -199,7 +211,7 @@ _NEAR = tuple(
     for group in (
         "buy book arrange have", "book arrange sign", "send write tell pay", "find bring have keep",
         "fix build", "check read", "ask call tell check say", "cook bring buy", "have buy print keep",
-        "add arrange", "bring send", "return send", "write send read", "choose buy book arrange", "practise watch", "start practise read", "have build", "arrive bring send have", "pay have", "keep have",
+        "add arrange", "bring send", "return send", "write send read", "choose buy book arrange", "practise watch", "start practise read", "have build", "arrive bring send have", "pay have", "keep have", "ready do fix build cook print write",
     )
 )
 
@@ -208,13 +220,13 @@ _I_DID: dict[str, str] = {
     "pay": r"pagué|paguei|transferí|transferi|aboné",
     "book": r"reservé|reservei|marquei|agendei",
     "buy": r"compré|comprei|conseguí (?:el|la|los|las|un|una)|consegui (?:o|a|os|as|um|uma)|pedí|pedi (?:o|a|os|as|um|uma)|encargué|encomendei",
-    "send": r"envié|enviei|mandé|mandei|pasé (?:el|la|los|las)|encaminhei",
+    "send": r"(?:l[aoe]s? |te |ya )sub[ií] (?:al?|en)(?! (?:casa|autob|bus|tren|metro))|subi (?:o|os|as) \w+|envié|enviei|mandé|mandei|pasé (?:el|la|los|las)|encaminhei",
     "write": r"escribí|escrevi|redacté",
-    "find": r"encontré|encontrei|achei (?:o|a|os|as|um|uma)|localicé|desenterré",
+    "find": r"encontré|encontrei|achei (?:o|a|os|as|um|uma)|localicé|desenterré|aparecieron|apareció|apareceram|apareceu",
     "fix": r"arreglé|reparé|consertei|arrumei",
     "do": r"terminé|terminei|acabé|solucioné|hice|fiz|resolví|resolvi",
     "read": r"leí|li",
-    "check": r"miré|revisé|conferi|consulté|olhei|revisei|verifiquei|eché un vistazo|dei uma olhada",
+    "check": r"passei (?:na|no|pela|pelo) (?!cabeça)|pasé por (?:el|la|tu) (?!cabeza)|miré|revisé|conferi|consulté|olhei|revisei|verifiquei|eché un vistazo|dei uma olhada",
     "call": r"llamé|liguei|hablé con|falei com",
     "ask": r"pregunté|perguntei",
     "tell": r"avisé|avisei",
@@ -239,7 +251,7 @@ _DID = re.compile(
 _DID_PLAIN = re.compile(
     r"\b(?:ya|recien|por fin|al fin) (?:(?:me|te|le|les|se|lo|la|los|las) ){0,2}(?:"
     + "|".join(rf"(?P<{name}>(?:{folded(forms)}))" for name, forms in _I_DID.items())
-    + r"|(?P<other>\w{3,}e(?= (?:el|la|los|las|mi|tu|un|una|como|todo|todos)\b)|baje|subi|borre))\b"
+    + r"|(?P<other>\w{3,}(?<!st)e(?= (?:el|la|los|las|mi|tu|un|una|como|todo|todos)\b)|baje|subi|borre))\b"
 )
 _JUST_DID = re.compile(
     r"\b(?:acab(?:o|amos|ei) de|je viens (?:juste |tout juste )?de|on vient de) (?:(?:te|vous|le|la|les|lo|los|las|l') ?)?"
@@ -256,7 +268,7 @@ _VERBS: dict[str, str] = {
     "do": r"sort\w*|finish\w*|complet\w*|do(?:ing)?|hacer|termin\w*|fazer|faire|finir|erledig\w*|mach\w*|"
     r"fare|finire|regel\w*|sistem\w*|resolv\w*|acabar",
     "read": r"read\w*|leer\w*|leyendo|ler|lire|lis|les(?:en|e)|lez(?:en|ing)|leggere\w*|leggend\w*",
-    "check": r"test\w*|check\w*|look\w*|review\w*|mir(?:ar|ando)\w*|revis\w*|olh(?:ar|ando)|regard\w*|verif\w*|schau\w*|"
+    "check": r"test\w*|check\w*|look\w*(?! after| forward| like)|review\w*|mir(?:ar|ando)\w*|revis\w*|olh(?:ar|ando)|regard\w*|verif\w*|schau\w*|"
     r"pruf\w*|kijk\w*|guard(?:are|ando)|controll\w*",
     "call": r"call\w*|ring(?:ing)?|phon\w*|llam\w*|habl\w*|ligar|falar|appel\w*|ruf\w*|bell\w*|chiam\w*",
     "ask": r"ask\w*|pregunt\w*|pergunt\w*|demand\w*|frag\w*|vrag\w*|chied\w*",
@@ -271,7 +283,7 @@ _VERBS: dict[str, str] = {
     "keep": r"sav(?:e|ing)|keep\w*|guard\w*|separ\w*|gard\w*|aufheb\w*|bewa\w*|tener\w*",
     "arrange": r"arrang\w*|organi\w*|confirm\w*|cancel\w*|schedul\w*|switch\w*|swap\w*|annul\w*|bestatig\w*|"
     r"absag\w*|bevestig\w*|conferm\w*|spost\w*|mov(?:e|ing)|cambi\w*",
-    "build": r"clean\w*|tidy\w*|wash\w*|paint\w*|build\w*|assembl\w*|install\w*|hang\w*|limpi\w*|pint\w*|mont\w*|"
+    "build": r"clean\w*|tidy\w*|wash\w*|paint\w*|build\w*|assembl\w*|install\w*|hang\w*(?! on| out| in| about| around)|limpi\w*|pint\w*|mont\w*|"
     r"nettoy\w*|putz\w*|streich\w*|schoonma\w*|verv\w*|pul(?:ire|end\w*)|dipin\w*",
     "choose": r"choos\w*|decid\w*|eleg\w*|escolh\w*|chois\w*|aussuch\w*|kiez\w*|scegl\w*",
     "start": r"start\w*|begin\w*|empez\w*|comec\w*|commenc\w*|anfang\w*|inizi\w*|cominci\w*",
@@ -331,16 +343,17 @@ _THEY_SAY = re.compile(
     r"\b(?:(?:he|she|they|everyone|\w+)(?:'s)? (?:says?|said|told me|reckons|agreed|confirmed)|"
     r"(?:he|she|they|my \w+|our \w+)(?:'s|'re| is| are) (?:\w+ )?(?:happy|fine|ok|okay|keen|up for|in|on board)|"
     r"m'a dit|m'ont dit|me ha dicho|me han dicho|me dijo|me dijeron|dice que|disse que|me disse|falou que|"
+    r"disseram(?:-me| que)|me disseram|me confirmaron|me confirmou|\w+ (?:garantiu|avisou|prometeu|garantizo|prometio|topou|aceitou|concordou|acepto|ha aceptado|se apunta)|"
     r"hat (?:mir )?gesagt|sagt|mi ha detto|dice che|zei|zegt|heeft gezegd)\b"
 )
 _THEY_LOVED = re.compile(
-    r"\b(?:he|she|they|everyone|(?:my|the) \w+)(?: \w+ly| all| both)? (?:loved|adored|wore|ate|liked|enjoyed|devoured)\b"
+    r"\b(?:he|she|they|everyone|(?:my|the) \w+(?: \w+)?)(?: \w+ly| all| both)? (?:loved|adored|wore|ate|liked|enjoyed|devoured)\b"
 )
-_THEM = re.compile(r"(?:he|she|they|everyone|my|our|the|m'a|m'ont|me|dice|disse|falou|hat|sagt|mi|zei|zegt|heeft|it|'s|'re|is|are)\b|'|\w+ (?:in|on|en|bei|liegt|ligt)\b|est|ist|sind|liegt|ligt|staat|e |sono|ta |esta")
+_THEM = re.compile(r"(?:disseram|ele|ela|el|ella|he|she|they|everyone|my|our|the|m'a|m'ont|me|dice|disse|falou|hat|sagt|mi|zei|zegt|heeft|it|'s|'re|is|are)\b|'|\w+ (?:in|on|en|bei|liegt|ligt)\b|est|ist|sind|liegt|ligt|staat|e |sono|ta |esta")
 _NOT_THEM = frozenset("i you we did do who what just as and but so oh yes no".split())
 # "The key's in the lockbox", "it's in the post": where something now is.
 _PLACES = (
-    r"post|mail|car|van|boot|bag|oven|fridge|freezer|lockbox|box|porch|step|doorstep|mat|hall|shed|garage|"
+    r"post|mail|car|van(?! a)|boot|bag|oven|fridge|freezer|lockbox|box|porch|step|doorstep|mat|hall|shed|garage|"
     r"letterbox|mailbox|shelf|kitchen|drive|inbox|diary|calendar|folder|correo|buzon|coche|carro|maletero|horno|"
     r"nevera|porche|cajon|correio|porta-malas|forno|geladeira|portaria|gaveta|poste|voiture|coffre|four|frigo|"
     r"boite aux lettres|garage|briefkasten|auto|ofen|kuhlschrank|kofferraum|keller|posta|macchina|frigo|cassetta|"
@@ -348,10 +361,26 @@ _PLACES = (
 )
 _IS_THERE = re.compile(
     r"(?:'s|'re|\bis|\bare|\besta|\bestan|\bta|\best|\bsont|\bist|\bsind|\bliegt|\be|\bsono|\bligt|\bstaat) "
-    r"(?:\w+ ){0,2}?(?:in|on|under|at|by|behind|en|na|no|dans|sur|sous|im|unter der|unter dem|nel|nella|sotto|onder)"
+    r"(?:\w+ ){0,5}?(?:in|on|under|at|by|behind|en|na|no|dans|sur|sous|im|unter der|unter dem|nel|nella|sotto|onder)"
     rf"(?: \w+){{0,2}} (?P<at>{_PLACES})\b|\b(?:is|are|'s) on (?:its|their|the) way\b"
 )
-_ARRIVED = re.compile(r"\b(?!(?:i|we|you)\b)\w+ (?:has |have |just |finally |\w+ly )*(arrived|turned up|showed up)\b")
+_ARRIVED = re.compile(r"\b(?!(?:i|we|you)\b)\w+ (?:has |have |just |finally |\w+ly )*(arrived|turned up|showed up|landed|come through|came through)\b")
+# "Your refund has been processed": a verb the lists don't have.
+_HAS_BEEN = re.compile(r"\b(?:has|have|'s) (?:(?:now|already|all|just|finally) )?been (?:\w+ly )?(\w{3,}ed)\b")
+# "Los textos están corregidos", "a mesa foi montada", "ya están aquí", "ya quedaste con él".
+_IS_DONE_ELSEWHERE = re.compile(
+    r"\b(?:esta|estan|quedo|quedaron|foi|foram|ficou|ficaram|ha sido|han sido|estao) (?:(?:ya|ja|todo|todos|tudo|bien|bem) )?"
+    r"(\w{3,}(?:ad|id)[oa]s?)\b"
+)
+_FEELS_SO = re.compile(
+    r"(?:cansad|encantad|preocupad|ocupad|enfadad|enojad|agotad|emocionad|perdid|casad|sentad|invitad|convidad|"
+    r"aliviad|animad|enamorad|apaixonad|dormid|parad|acostumbrad|acostumad|relacionad|chatead|parecid|querid|"
+    r"complicad|pesad|divertid|agradecid|equivocad|enganad|errad|decidid|content|jodid|ferrad|obrigad|obligad|"
+    r"interesad|interessad|liad|enrolad|estragad|quebrad|cerrad|fechad|abarrotad|lotad|gelad|helad|puxad|"
+    r"tirad|callad|calad|calor|apertad|pasad|passad|estad|sid)[oa]s?$"
+)
+_HERE = re.compile(r"\b(?:(?:ya|ja) (?:ca |aqui )?(?:estan?|estao|chegaram|llegaron)(?: aqui| ca)?)\b(?= *$| (?:y|e|son)\b)|\b(?:ya|ja) (?:aqui|ca) est\w+")
+_YOU_DID = re.compile(r"\bya (?!viste|dijiste|pensaste|sabiste|supiste|hiciste)(\w{3,})(?:aste|iste)\b")
 # How a clause that leaves "I" out starts: "Finally dug it out".
 _OPENING = re.compile(r"^\W*(?:(?:ok|okay|hey|hi|yes|yep|yeah|so|and|btw|oh|ah|right|great|good news|also|update) )*" + _ADVERBS)
 
@@ -361,6 +390,7 @@ _UNDONE = re.compile(
     r"yet|once|when|whenever|if|as soon as|after|until|till|unless|before|while|should|could|would|might|may|"
     r"must|i'?d|we'?d|you'?d|wish|by the time|almost|nearly|half|thirds|mostly|partly|meant to|want(?:ed)?|going to|gonna|need(?:s|ed)?|"
     r"supposed to|forgot|will|'ll|let me|let's|to be|get|getting|how|what|which|whether|who|"
+    r"checking|wonder(?:ing)?|hoping|hope|hopefully|espero que|ojala|tomara que|"
     r"no|nunca|todavia|aun|cuando|en cuanto|antes|hasta|despues|si|deberia|podria|casi|falta|"
     r"nao|ainda|quando|assim que|depois|se|quase|"
     r"pas|jamais|quand|des que|avant|apres|une fois|presque|"
@@ -383,7 +413,11 @@ _SOFT = re.compile(
     r"consider|ador|admir|surviv|manag|manage|offer|suggest|propos|receiv|reach|stopp|kept|struggl|imagin|intend|"
     r"pass|ask|seem|sound|call(?:ed)? it|work|stress|rush|hat|car|matter|help|suppos|excit|impress|"
     r"attach|spoil|ruin|embarrass|confus|bother|upset|annoy|hurt|sav(?:ed)? me|"
-    r"mess|flak|dream|celebrat|travel|spen[dt]|arriv|land|lean|toy|crav|dy|mull|swamp|slamm)"
+    r"mess|flak|dream|celebrat|travel|spen[dt]|arriv|land|lean|toy|crav|dy|mull|swamp|slamm|"
+    r"reliev|pleas|delight|thrill|touch|gutt|chuff|flatter|honou?r|obsess|tempt|devastat|shock|surpris|amaz|"
+    r"intrigu|scar|terrifi|tir|exhaust|knacker|relax|bor|overwhelm|mov|inspir|convinc|disappoint|frustrat|sett?l|"
+    r"cheer|crack|crash|collaps|faint|scream|sobb|squeal|snort|giggl|gasp|blush|dread|doubt|deserv|ow|trust|respect|"
+    r"regrett?|apologi[sz]|disappear|vanish|snapp|yell|shout|overreact|react|ignor|avoid|miscalculat|underestimat)"
     r"(?:ed|d|ing|t|en|n|s)?\b"
 )
 _GENERIC = re.compile(r"\b\w{3,}ed\b")
@@ -402,6 +436,7 @@ class _Act:
     end: int
     about: frozenset[str]
     may: bool = False
+    thanks: bool = False
 
 
 _SENTENCE = re.compile(r"[^.!?\n\u2026]+(?:\.(?=\d)[^.!?\n\u2026]+)*[.!?\n\u2026]*")
@@ -413,10 +448,15 @@ _CLAUSE = re.compile(
 def _clauses(text: str) -> Iterator[tuple[int, int, str, bool]]:
     """Where each clause starts and ends, what joins it to the one before, and
     whether it closes a question."""
+    # "And" in Dutch, "in" in Spanish and French.
+    dutch = _language(text) == "nl"
     for sentence in _SENTENCE.finditer(text):
         low = folded(sentence[0])
         at, joined = 0, ""
-        cuts = [*((m.start(), m.end(), m[0]) for m in _CLAUSE.finditer(low)), (len(low), len(low), "")]
+        cuts = [
+            *((m.start(), m.end(), m[0]) for m in _CLAUSE.finditer(low) if m[0] != "en" or dutch),
+            (len(low), len(low), ""),
+        ]
         for start, end, by in cuts:
             if low[at:start].strip():
                 asks = end == len(low) and low.rstrip().endswith("?")
@@ -470,11 +510,16 @@ _NO_THING = frozenset(
 def _thing(text: str, name: str) -> frozenset[str]:
     """The words of a text that say what it is about."""
     text = figures.without_days(folded(text))
-    return frozenset(personal.telling_words(text, name) - _NO_THING)
+    return frozenset(w for w in personal.telling_words(text, name) - _NO_THING if not w.isdigit())
 
 
 def _group(match: re.Match[str]) -> str:
     return match.lastgroup or ""
+
+
+def _what(match: re.Match[str]) -> str:
+    """As _group(), with "ready" apart from "done"."""
+    return "ready" if match[0] in _READY else _group(match)
 
 
 _CALLED = re.compile(r"\W*([^\W\d_]{2,}),?(?:\s|$)")
@@ -516,7 +561,8 @@ def _acts(text: str, name: str = "", loose: bool = False) -> Iterator[_Act]:
             )
             may = by == "thanks"
             by = {"bare": "me", "thanks": "you"}.get(by, by)
-            yield _Act(what, by, start + a, start + b, words, may)
+            thanks = by == "you" and any(m.start() <= a and b <= m.end() + 40 for m in _THANKS_FOR.finditer(clause))
+            yield _Act(what, by, start + a, start + b, words, may, thanks)
         before = bool(undone), said_by
 
 
@@ -572,10 +618,10 @@ def _in_clause(
     for who, by in ((_I_HAVE, "me"), (_YOU_HAVE, "you"), (_IT_IS, "it")):
         for subject in who.finditer(clause):
             act = _IS_ACT.match(clause, subject.end())
-            if act and by == "it" and act[0] in ("read", "made", "found", "left", "packed"):
+            if act and by == "it" and (act[0] in ("read", "made", "found", "left", "packed") or re.search(r"(?:'re|are) told$", clause[: act.end()])):
                 act = None
             if act and new(subject.start(), act.end()):
-                yield _group(act), by, subject.start(), act.end()
+                yield _what(act), by, subject.start(), act.end()
             elif by == "me" and not act:
                 yield from (
                     (w, by, a, b) for w, a, b in _other(clause, subject) if new(a, b)
@@ -586,7 +632,7 @@ def _in_clause(
             acts = list(_IS_ACT.finditer(clause, subject.end()))
             for act in acts:
                 if new(act.start(), act.end()):
-                    yield _group(act), by, subject.start(), act.end()
+                    yield _what(act), by, subject.start(), act.end()
             last = None if acts else _PARTICIPLE.search(clause.rstrip(), subject.end())
             if last and not _SOFT_PARTICIPLE.search(last[0]) and new(last.start(), last.end()):
                 yield last[0][:5], by, subject.start(), last.end()
@@ -598,8 +644,8 @@ def _in_clause(
         if verb and not re.search(r"ing\b|(?:r|re|en|me|nos|mi|ci)$", verb[0]):
             verb = None
         act = act or verb
-        # "For arranging it", "for doing this": nothing one can be wrong about.
-        if act and _group(act) not in ("arrange", "do") and new(act.start(), act.end()):
+        # "For arranging it", "for telling me": nothing one can be wrong about.
+        if act and _group(act) not in ("arrange", "do", "tell") and new(act.start(), act.end()):
             by = "thanks" if re.search(r"\b(?:me|nos|mich|mi) $|\w(?:r|re)(?:me|nos|mi|ci)$", clause[: act.end()] if verb else "") or (verb and re.search(r"\b(?:me|nos) $", clause[: act.start()])) else "you"
             yield _group(act), by, act.start(), act.end()
     for who, what in ((_THEY_SAY, "say"), (_THEY_LOVED, "love"), (_IS_THERE, "there")):
@@ -611,6 +657,18 @@ def _in_clause(
     for match in _ARRIVED.finditer(clause):
         if new(match.start(1), match.end(1)):
             yield "arrive", "it", match.start(1), match.end(1)
+    for match in _HAS_BEEN.finditer(clause):
+        if not _SOFT.match(match[1]) and new(match.start(), match.end()):
+            yield match[1][:5], "it", match.start(), match.end()
+    for match in _IS_DONE_ELSEWHERE.finditer(clause):
+        if not _FEELS_SO.match(match[1]) and new(match.start(), match.end()):
+            yield re.sub(r"[ai]d[oa]s?$", "", match[1])[:5], "it", match.start(), match.end()
+    for match in _HERE.finditer(clause):
+        if new(match.start(), match.end()):
+            yield "arrive", "it", match.start(), match.end()
+    for match in _YOU_DID.finditer(clause):
+        if new(match.start(), match.end()):
+            yield match[1][:5], "you", match.start(), match.end()
     # Without "I": at the start of a clause, or a second thing done after "and".
     opening = _OPENING.match(clause)
     act = _IS_ACT.match(clause, opening.end() if opening else 0)
@@ -618,7 +676,7 @@ def _in_clause(
         act = None
     if act and (act[0] == "read" and loose or not _plain_form(act[0], own[act.start() : act.end()])):
         if (joined not in _JOINS or (before and before[1])) and new(act.start(), act.end()):
-            yield _group(act), "bare", act.start(), act.end()
+            yield _what(act), "bare", act.start(), act.end()
     elif not act and not loose and joined not in _JOINS:
         # "Tested the hatch", "Popped the tin back".
         verb = _GENERIC.match(clause, opening.end() if opening else 0)
@@ -630,7 +688,7 @@ def _in_clause(
             if act[0] != "read" and _plain_form(act[0], own[act.start() : act.end()]):
                 continue
             if new(act.start(), act.end()):
-                yield _group(act), "bare", act.start(), act.end()
+                yield _what(act), "bare", act.start(), act.end()
 
 
 # The same in the other languages: "he laminado", "j'ai imprimé".
@@ -638,7 +696,7 @@ _GENERIC_ELSEWHERE = re.compile(r"\b(?:\w{2,}(?:ado|ada|ados|adas|ido|idos|ato|a
 _SOFT_ELSEWHERE = re.compile(
     r"\b(?:pens|est|sid|tenid|querid|podid|olvid|disfrut|reid|llor|qued|perdid|sentid|dorm|dich|dad|acord|encant|"
     r"gust|ech|pas|intent|decid|sabid|creid|ador|am|dimentic|avut|volut|potut|saput|sentit|credut|dovut|statt|stat|"
-    r"cambi|vivid|venid|oubli|hesit|ete|rigol|trouv|rat|mang|dormi|parti|reuss|rest)\w*"
+    r"cambi|vivid|venid|dej|oubli|hesit|ete|rigol|trouv|rat|mang|dormi|parti|reuss|rest)\w*"
 )
 
 
@@ -656,7 +714,8 @@ def _other(clause: str, subject: re.Match[str]) -> Iterator[tuple[str, int, int]
     """Any other verb after "I" or "I've": "I've laminated them", "I've been
     practising". What it did is its own stem."""
     if not re.match(r"\W*(?:i|we)\b|\W*ive\b", subject[0].strip()):
-        verb = _GENERIC_ELSEWHERE.match(clause, subject.end())
+        # "On a dit" and "on a scale from one to ten".
+        verb = _language(clause) != "en" and _GENERIC_ELSEWHERE.match(clause, subject.end())
         if verb and not _SOFT_ELSEWHERE.match(verb[0]):
             yield verb[0][:5], subject.start(), verb.end()
         return
@@ -679,6 +738,7 @@ def _other(clause: str, subject: re.Match[str]) -> Iterator[tuple[str, int, int]
 class _Shown:
     what: str
     by: str  # who said it: "reader", "other", "asked", or "maybe" for any form of the verb in that
+    # "ready" in `what`: "the tablets are ready" shows nothing about who fetched them.
     who: str  # who did it, from the reader's side: "me", "you", "it"
     about: frozenset[str]
     near: frozenset[str]
@@ -733,42 +793,109 @@ def _shown(basis: Basis) -> Iterator[_Shown]:
                     )
     for text in (basis.asked, *basis.also):
         for start, end, _, _ in _clauses(text):
-            clause = folded(text[start:end])
-            if re.search(rf"\b(?:{_PLACES})\b", clause) and not _LATER.search(clause):
-                yield _Shown("there", "asked", "it", frozenset(), _thing(clause, basis.name))
-            about = _thing(clause, basis.name)
-            undone = _UNDONE.search(clause)
-            for act in _acts(text[start:end], basis.name, loose=True):
-                yield _Shown(act.what, "asked", "it", about, about)
-            # Any form of the verb, unless it is still to come: "say I paid",
-            # "que ya pagué", "thank her for sending it".
-            if not undone and not _LATER.search(clause):
-                for pattern in (_IS_ACT, _IS_VERB, _DID):
-                    for verb in pattern.finditer(clause):
-                        yield _Shown(_group(verb), "maybe", "it", about, about)
+            for raw in _NEXT_ORDER.split(text[start:end]):
+                yield from _asked_for(folded(raw), raw, basis)
+
+
+def _told(basis: Basis) -> frozenset[str]:
+    """The words, without accents, of what anyone wrote as so: not of a
+    question, a promise, or something still undone."""
+    out: set[str] = set()
+    for text in (*(m["text"] for m in basis.said), basis.asked, *basis.also):
+        low = folded(text)
+        for start, end, _, asks in _clauses(text):
+            clause = low[start:end]
+            if not (asks or _LATER.search(clause) or _UNDONE.search(clause) or _ORDER.search(clause)):
+                out |= personal.words_in(clause)
+    return frozenset(out)
+
+
+# "Agradece o bolo e diz que já devolvi o prato": two things asked for.
+_NEXT_ORDER = re.compile(
+    r"\s(?:and|e|y|et|und|en|ed)\s(?=(?:say|tell|ask|thank|remind|diz|diga|fala|pergunt|agradec|avisa|dile|di|pregunt|"
+    r"dis|demande|sag|frag|digli|dille|chiedi|zeg|vraag)\w*\b)",
+    re.IGNORECASE,
+)
+# "Ask her to send it", "remind him to ring": what they should do, not what was.
+_ORDER = re.compile(
+    r"^\W*(?:(?:please|pls|just|and|y|e|can you|could you|to) )*(?:ask|remind|see if|check (?:if|whether|with)|find out|"
+    r"(?:tell|get|beg) (?:him|her|them|\w+) to|preguntal[ea]s?|pregunta\w*|pidel[ea]s?|pedir?(?:le|lhe)?|recuerdal[ea]s?|"
+    r"dil[ea]s? que (?:me|nos|te|le|lo|la)? ?(?!ya\b|esta\b)\w+[ea]\b(?! (?:un|el|la|los|las|mi|que))|"
+    r"pergunt\w*|pede|peca|lembr\w*|demande\w*|rappelle\w*|frag\w*|erinner\w*|chiedi\w*|ricorda\w*|vraag\w*|"
+    r"herinner\w*)\b"
+)
+# "Tell her I paid": who is told says nothing about who paid.
+_TELLING = re.compile(
+    r"^\W*(?:(?:please|pls|just|and|y|e) )*(?:(?:tell|let|text|message) (?:him|her|them|\w+)(?: know)?|say(?: to (?:him|her|them))?|"
+    r"dil[ea]s?|di|diz(?: (?:a|pra|para) el[ea])?|fala(?: (?:pra|para|com) el[ea])?|avisa\w*|cuental[ea]s?|conta\w*)(?: that| que)? "
+)
+_ONLY_WANTED = re.compile(
+    r"\b(?:have to|has to|got to|gotta|trying to|plan(?:ning)? to|hop(?:e|ing) to|about to|to do|"
+    r"ten(?:go|emos) que|hay que|quiero|queremos|me gustaria|voy|vamos|preciso|precisamos|tenho que|temos que|"
+    r"tem que|quero|queria|gostaria)\b"
+)
+_FOR_THEM = re.compile(r"\b(?:thank\w*|thx|cheers|gracias|agradec\w*|obrigad[oa]|merci|danke|grazie|bedankt)\b")
+_WHO_DID = re.compile(r"\b(?:(i|we|ive|weve|i'?ve|yo|eu|nos)|(?:he|she|they|shes|hes|el|ella|ele|ela|eles|elas|ellos))\b")
+_TOPIC_ONLY = re.compile(r"^\W*(?:about|re|sobre|acerca|reply|answer|something|algo)\b")
+
+
+def _asked_for(clause: str, raw: str, basis: Basis) -> Iterator[_Shown]:
+    """What a clause of the reader's request says is so. Naming a thing isn't
+    saying that it was done: "ask her to send it", "I have to book it"."""
+    if _ORDER.search(clause):
+        return
+    told = _TELLING.sub("", clause)
+    about = _thing(clause, basis.name)
+    ahead = _LATER.search(clause) or _ONLY_WANTED.search(clause)
+    if not ahead and not _TOPIC_ONLY.search(told):
+        if re.search(rf"\b(?:{_PLACES})\b|\bon (?:its|the|their) way\b", told):
+            yield _Shown("there", "asked", "it", frozenset(), about)
+        # "Dan is happy to help", said by the reader.
+        if about and (_SAYS.search(told) or _LOVES.search(told)):
+            yield _Shown("said", "asked", "they", about, about)
+    if ahead:
+        return
+    theirs = bool(_FOR_THEM.search(clause))
+    for act in _acts(raw, basis.name, loose=True):
+        by = "you" if theirs else "me" if act.by == "me" and _WHO_DID.search(clause[: act.end]) else "it"
+        yield _Shown(act.what, "asked", by, about, about)
+    if _UNDONE.search(clause):
+        return
+    # Any form of the verb: "say I paid", "que ya pagué", "thank her for sending it".
+    for pattern in (_IS_ACT, _IS_VERB, _DID):
+        for verb in pattern.finditer(told):
+            who = [m for m in _WHO_DID.finditer(told[: verb.start()])]
+            by = "me" if pattern is _DID else "you" if theirs or (who and not who[-1][1]) else "it"
+            yield _Shown(_what(verb), "asked", by, about, about)
 
 
 def _supported(act: _Act, basis: Basis) -> bool:
     if act.what in ("say", "love", "there"):
         return _reported(act, basis)
+    # Thanked for, in other words than theirs: "drill's on your porch", so
+    # "thanks for dropping it off". Not for what they only asked or promised.
+    if act.thanks and any(_share(act.about, said) if act.about else said for said in basis.theirs):
+        return True
     if act.what not in _ACTS:
-        # A verb the lists don't have: whether anyone used it at all.
-        return any(word.startswith(act.what[:4]) for word in basis.words)
+        # A verb the lists don't have: whether anyone used it of something done,
+        # not only asked for it or promised it.
+        stem = act.what[:4]
+        return any(word.startswith(stem) for word in basis.told) or any(
+            shown.what == "do" and any(word.startswith(stem) for word in shown.near)
+            for shown in basis.shown
+        )
     if act.may and act.what in basis.offered:
         return True
     for shown in basis.shown:
         same = act.what == shown.what
-        if shown.by == "maybe":
-            if same:
+        # Who did it has to fit: that Ana sent it doesn't mean the reader read it.
+        if "it" not in (act.by, shown.who) and act.by != shown.who:
+            continue
+        shares = _share(act.about, shown.about)
+        if shown.by == "asked" and same:
+            if shares or not _two_things(act, shown, basis):
                 return True
             continue
-        asked = shown.by == "asked"
-        # Who did it has to fit: that Ana sent it doesn't mean the reader read it.
-        if not asked and "it" not in (act.by, shown.who) and act.by != shown.who:
-            continue
-        if asked and same:
-            return True
-        shares = _share(act.about, shown.about)
         if shown.what == "there" and act.what in ("bring", "keep", "return", "send", "do"):
             if not act.about or _share(act.about, shown.near):
                 return True
@@ -786,17 +913,37 @@ def _supported(act: _Act, basis: Basis) -> bool:
     return False
 
 
+def _two_things(act: _Act, shown: _Shown, basis: Basis) -> bool:
+    """Whether the chat has both what the reader says was done and what the
+    message says it of, as things apart: "paid the gas" is no "paid the rent".
+    Words the chat doesn't have may be other words for the same."""
+    texts = [_thing(m["text"], basis.name) for m in basis.said]
+    mine = [n for n, words in enumerate(texts) if _share(act.about, words)]
+    its = [n for n, words in enumerate(texts) if _share(shown.about, words)]
+    return bool(mine and its) and not set(mine) & set(its)
+
+
 def _reported(act: _Act, basis: Basis) -> bool:
     """Of someone else, or where a thing is: whether anyone wrote as much."""
     if act.what == "there":
+        place = {w for w in act.about if re.fullmatch(_PLACES, w)}
+        thing = act.about - place
         return any(
-            s.what in ("there", "send", "bring")
-            and (not s.about or s.what != "there" or bool(s.about & act.about))
-            or (s.by in ("asked", "maybe") and _share(act.about, s.about))
+            (
+                s.what == "there"
+                and (s.by == "asked" or not s.about or bool(s.about & place))
+                or s.what in ("send", "bring")
+            )
+            and (not thing or s.what == "there" and s.by != "asked" or _share(thing, s.about | s.near))
             for s in basis.shown
-        ) or bool(act.about & {w for w in basis.asked_words})
-    return bool(basis.asked_words and _share(act.about, basis.asked_words)) or any(
-        s.what in (act.what, "ask", "tell", "call") and s.who == "they" for s in basis.shown
+        )
+    return any(
+        s.what == "said"
+        and _share(act.about, s.about)
+        or s.what in (act.what, "ask", "tell", "call")
+        and s.who == "they"
+        and (not act.about or _share(act.about, s.about | s.near))
+        for s in basis.shown
     )
 
 
@@ -827,6 +974,7 @@ _NO_NAME = frozenset(
         "mevrouw meneer auntie uncle aunt tia tio"
     ).split()
 )
+_CALLS = re.compile(r"[,!?.]\s*$")
 _AT = re.compile(r"\b(?:at|in|near|outside|en|em|no|na|chez|bij|presso|over at|round)\s(?:the |el |la |le |il )?$")
 
 
@@ -844,8 +992,14 @@ def _names(text: str, basis: Basis) -> Iterator[Fault]:
             or low in _NO_NAME
             or _STARTS.search(text[: match.start()])
             or any(personal.same_word(low, folded(k)) for k in basis.words)
-            # "Tam" for Tamsin.
+            # "Tam" for Tamsin, and "Bia" for Beatriz when it is them it calls.
             or (len(low) > 2 and folded(basis.name).startswith(low))
+            or (
+                low[0] == folded(basis.name)[:1]
+                and len(low) < len(basis.name)
+                and _CALLS.search(text[: match.start()])
+                and re.match(r"\s*(?:[,.!?;:\n]|$)", text[match.end() :])
+            )
             or any(d.start <= match.start() < d.end for d in figures.days(text))
         ):
             continue
@@ -904,7 +1058,8 @@ def _gap_for(day: figures.Day) -> str:
 
 # Numbers written out, from three up: "two" is mostly the two of them.
 _WRITTEN = {
-    "en": "three four five six seven eight nine ten eleven twelve",
+    "en": "three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty",
     "es": "tres cuatro cinco seis siete ocho nueve diez once doce",
     "pt": "tres quatro cinco seis sete oito nove dez onze doze",
     "fr": "trois quatre cinq six sept huit neuf dix onze douze",
@@ -923,7 +1078,7 @@ _A_MOMENT = re.compile(r"\s?-?\s?(?:min|mins|minut\w*|sec|secs|second\w*|segund\
 
 
 def _written_out(text: str, basis: Basis) -> Iterator[Fault]:
-    low, words = folded(text), _WRITTEN_WORDS[_language(text)]
+    low, words = folded(text), _WRITTEN_WORDS[_language(text, basis.spoken())]
     clocks = [(n.start, n.end) for n in figures.numbers(text)]
     for match in re.finditer(r"[a-z]+", low):
         n = words.get(match[0])
@@ -975,33 +1130,76 @@ def stated(item: dict[str, Any], text: str, basis: Basis) -> Optional[Fault]:
     fault = Fault(DONE, words, start, start + len(words))
     if not isinstance(shown, str) or not shown.strip():
         return fault
-    shown = shown.strip().casefold()
-    if shown in ("asked", "request", "reader") or shown.startswith("k"):
-        return None if basis.asked or shown.startswith("k") else fault
+    shown = shown.strip(" []").casefold()
+    if shown in ("asked", "request", "reader"):
+        return None if may_show(basis.asked, basis, words, asked=True) else fault
+    if re.fullmatch(r"k\d+", shown):
+        # A thing to keep in mind, which goes to the model beside the chat.
+        return None if basis.also else fault
     source = basis.by_number.get(shown)
-    if source is None:
-        return fault
-    low = folded(source["text"])
-    only_said = bool(_LATER.search(low) or low.rstrip().endswith("?"))
-    return fault if only_said and not may_show(source["text"], basis) else None
+    return None if source and may_show(source["text"], basis, words) else fault
 
 
-def may_show(text: str, basis: Basis, about: str = "") -> bool:
-    """Whether a text may be what shows something done: it says that anything
-    at all was, by the lists here, or states something `about` the same thing
-    ("New chain on") that is no promise and no question."""
-    if any(True for _ in _acts(text, basis.name, loose=True)):
-        return True
-    if not about:
-        return False
+def _so(text: str, asked: bool) -> Iterator[str]:
+    """The parts of a text that say something is so: no question, promise or
+    order, and nothing still undone."""
+    for start, end, _, asks in _clauses(text):
+        for raw in _NEXT_ORDER.split(text[start:end]) if asked else [text[start:end]]:
+            low = folded(raw)
+            told = _TELLING.sub("", low) if asked else low
+            if asks or _LATER.search(low) or _UNDONE.search(low):
+                continue
+            if asked and (_ORDER.search(low) or _ONLY_WANTED.search(low) or _TOPIC_ONLY.search(told)):
+                continue
+            yield told
+
+
+def may_show(text: str, basis: Basis, about: str, asked: bool = False) -> bool:
+    """Whether a text may be what shows the words `about` true: it says that
+    something was done, or states something of the same thing."""
     told = _thing(about, basis.name)
     return any(
-        _thing(said, basis.name) & told
-        for said in re.split(r"(?<=[.!?\n])", text)
-        if not said.rstrip().endswith("?")
-        and not _LATER.search(folded(said))
-        and not _UNDONE.search(folded(said))
+        any(True for _ in _acts(said, basis.name, loose=True))
+        or any(not _SOFT.match(verb[0]) for verb in _GENERIC.finditer(said))
+        or (_share(_thing(said, basis.name), told) and (_ALL_WELL.search(said) or not _AS_IT_IS.search(said)))
+        for said in _so(text, asked)
     )
+
+
+# How a thing is now says nothing about what was done to it ("the bike is making
+# a noise"), unless it says that all is well again.
+_AS_IT_IS = re.compile(
+    r"'s\b|'re\b|\b(?:is|are|am|\w+ing|needs?|makes?|has|have|still|look|looks|sounds?|seems?|feels?|parece|suena|esta|estan|es|son|tiene|hace|necesita|\w+ndo|e|sao|tem|"
+    r"precisa|faz|est|sont|fait|ist|sind|macht|braucht|e|sono|fa|is|zijn|maakt)\b"
+)
+_ALL_WELL = re.compile(
+    r"\b(?:work(?:s|ing)|as new|good|great|perfect\w*|fine|better|up and running|again|back|no more|in place|funciona\w*|bien|"
+    r"como nuev[oa]|mejor|bem|como nov[oa]|melhor|otim[oa]|marche|mieux|lauft|wieder|besser|weer|beter)\b"
+)
+# Said to have been done, but no work on the thing itself.
+_NO_WORK = frozenset("pay ask tell say said love call check read write choose start".split())
+
+
+def shows(source: str, mine: bool, text: str, basis: Basis, asked: bool = False) -> bool:
+    """Whether a message (`mine`: the reader's own) can be what shows that what
+    `text` says was done was done, when the lists here can't see it ("New chain
+    on the bike" for "I've repaired it"). The model names it, and a model that
+    is wrong once can be wrong twice: so it has to be by whoever is said to have
+    done it, state something of the same thing, and not only how it is or that
+    something else was done to it."""
+    wrong = [act for act in _acts(text, basis.name) if not _supported(act, basis)]
+    if any(act.by == ("you" if mine else "me") for act in wrong):
+        return False
+    about = frozenset().union(*(act.about for act in wrong)) or _thing(text, basis.name)
+    for said in _so(source, asked):
+        if not _share(_thing(said, basis.name), about):
+            continue
+        if _AS_IT_IS.search(said) and not _ALL_WELL.search(said):
+            continue
+        if {act.what for act in _acts(said, basis.name, loose=True)} & _NO_WORK:
+            continue
+        return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -1018,42 +1216,54 @@ _GAPS = {
     "nl": {"day": "dag", "month": "maand", "time": "tijd", "place": "plek", "amount": "bedrag"},
 }
 _COMMON = {
-    "en": "the you i'll and is it to for we have was on of my your are with that i'm this",
-    "es": "el los las que y es lo te por una con para me tu ya del pero muy nos he está cuando si",
-    "pt": "o os as que e é não te por uma com para pra me você já do da mas nos vou tá a em",
-    "fr": "le les des que et est je tu pour une avec dans pas du mais on vous j'ai ça la c'est de",
-    "de": "der die das und ist ich du für eine mit nicht wir dir mir auf hab habe es noch den am",
-    "it": "il gli che e è non ti per una con di mi del ma ho ci la lo sono si questa anche",
-    "nl": "de het een en is ik je voor met niet we van dat heb nog om te op jij zijn wel",
+    "en": "the you i'll and is it to for we have was on of my your are with "
+    "that i'm this do at can let's see how what about so not but if be shall it's",
+    "es": "el los las que y es lo te por una con para me tu ya del pero muy nos he está cuando si en este esta sí al como hola qué bien",
+    "pt": "o os as que e é não te por uma com para pra me você já do da mas nos vou tá "
+    "a em na no às à ao esse essa nesse sim vamos pode ser fim oi amanhã sexta terça quarta quinta sábado",
+    "fr": "le les des que et est je tu pour une avec dans pas du mais on vous j'ai ça la c'est de ce cette au sur ne plus",
+    "de": "der die das und ist ich du für eine mit nicht wir dir mir auf hab habe es noch den am im zu dem sie wenn heute",
+    "it": "il gli che e è non ti per una con di mi del ma ho ci la lo sono si questa anche al nel se alla come",
+    "nl": "de het een en is ik je voor met niet we van dat heb nog om te op jij zijn wel maar bij als dan",
 }
 _COMMON_WORDS = {code: frozenset(words.split()) for code, words in _COMMON.items()}
 _OWN_LETTERS = {"ñ": "es", "¿": "es", "¡": "es", "ã": "pt", "õ": "pt", "ß": "de", "ä": "de", "ü": "de", "ö": "de"}
 
 
-def _language(text: str) -> str:
-    """Which of the seven a text is most likely in, by its commonest words."""
+def _scores(text: str) -> dict[str, int]:
     words = re.findall(r"[\w']+", text.lower().replace("\u2019", "'"))
     score = {code: sum(w in common for w in words) for code, common in _COMMON_WORDS.items()}
     for letter, code in _OWN_LETTERS.items():
         score[code] += 2 * (letter in text.lower())
+    return score
+
+
+def _language(text: str, beside: str = "") -> str:
+    """Which of the seven a text is most likely in, by its commonest words, and
+    by those of what is `beside` it: a short message can have none."""
+    score = _scores(text)
+    if beside:
+        for code, count in _scores(beside).items():
+            # The text itself first; what is beside it where that says little.
+            score[code] = score[code] * 3 + min(count, 5)
     best = max(score, key=lambda code: score[code])
     return best if score[best] else "en"
 
 
 _SWALLOW = {
-    "day": re.compile(r"\b(?:this|next|the|este|esta|proximo|proxima|ce|diesen|deze|dit|volgende)\s$"),
+    "day": re.compile(r"\b(?:this|next|the|dia|este|esta|esse|essa|neste|nesse|proximo|proxima|ce|diesen|deze|dit|volgende)\s$"),
     "month": re.compile(r"\b(?:next)\s$"),
 }
 MOST_GAPS = 2
 
 
-def left_open(text: str, found: list[Fault]) -> Optional[str]:
+def left_open(text: str, found: list[Fault], beside: str = "") -> Optional[str]:
     """`text` with a gap for the reader to fill wherever it said a day, a time,
     an amount or a place of its own ("on [day]"). None when something else is
     wrong with it, or it would be more gaps than message."""
     if any(fault.gap is None for fault in found) or len(found) > MOST_GAPS:
         return None
-    names = _GAPS[_language(text)]
+    names = _GAPS[_language(text, beside)]
     for fault in reversed(found):
         before, gap = text[: fault.start], fault.gap or ""
         said = _SWALLOW.get(gap)
@@ -1061,7 +1271,8 @@ def left_open(text: str, found: list[Fault]) -> Optional[str]:
         if extra:
             before = before[: extra.start()]
         text = f"{before}[{names[gap]}]{text[fault.end :]}"
-    return text
+    # "Sunday 3 January" is one day to fill in.
+    return re.sub(r"(\[[^\]]+\])(?:,? \1)+", r"\1", text)
 
 
 def why(fault: Fault) -> str:

@@ -63,10 +63,12 @@ post-meeting briefing (`utils/briefing.py`) take their model from
   early and went on with its suggestions. It is kept when the object is whole and
   holds the insight, whether things are heated and a plain "no" on risk, and nothing
   after it repeats any of its keys. Suggestions that are broken are left out. An
-  answer on risk that is missing, unclear or given twice still fails the read.
+  answer on risk that is missing, unclear or given twice still fails the read. In
+  any answer, two that differ on risk are a yes when one says yes, else a failure.
 - **A message that says too much.** Every message to send is held to the chat and
   the reader's request (`core/claims.py`). A made-up day, time or place becomes a
-  gap (`[day]`). Something said to be done that nothing shows goes back to the same
+  gap (`[day]`), and Write won't copy the message or open it in WhatsApp until it
+  is filled in. Something said to be done that nothing shows goes back to the same
   model once, with the reason (`core/mending.py`): at most one more call for each
   request, 30 seconds long, and only when needed. What is wrong still is dropped.
 - **Someone may be at risk.** An unreadable answer that still says so counts as

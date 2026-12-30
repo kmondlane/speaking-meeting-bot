@@ -221,7 +221,8 @@ FastAPI Server (app/main.py:7014)
 │       ("[day]") where one will do, else the model is asked once more with
 │       the reason, else it is dropped. Every message to send goes through
 │       mending.hold(); measure a change to the lists on
-│       tests/data/true_messages.json, good messages stopped included
+│       tests/data/true_messages*.json, good messages stopped included. Write
+│       holds a message back until its gaps are filled (web/src/lib/gaps.ts)
 ├── A suggestion's moment (core/moments.py)
 │   └── every suggested message, idea and draft is shown only while its moment
 │       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the

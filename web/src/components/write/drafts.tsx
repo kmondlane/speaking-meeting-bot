@@ -64,12 +64,14 @@ export function Drafts({
           )}
           {result.missing && (
             <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-missing">
-              <p>
-                {result.uses_chat
-                  ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
-                  : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
-              </p>
-              <p className="mt-1 font-semibold">{result.missing}</p>
+              {!result.unsure && (
+                <p className="mb-1">
+                  {result.uses_chat
+                    ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
+                    : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
+                </p>
+              )}
+              <p className="font-semibold">{result.missing}</p>
               <p className="mt-1 text-muted-foreground">Add it to your message above and ask again.</p>
             </div>
           )}

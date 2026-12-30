@@ -494,10 +494,15 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
 # What a read closed too soon has to hold to be kept (utils/text_model.py):
 # one complete insight, and the two answers every rule here waits on.
 _SURE = ("insight", "heated", "safety")
+_IN_A_SUGGESTION = (
+    "kind", "reason", "draft", "goal", "until", "says_done", "shown_by", "cites"
+)
 
 
 def _object(content: str) -> dict[str, Any]:
-    return text_model.read_object(content, sure=_SURE, last="suggestions")
+    return text_model.read_object(
+        content, sure=_SURE, last="suggestions", within=_IN_A_SUGGESTION
+    )
 
 
 def parse(content: str, ids: dict[str, str], at_risk: bool = False) -> dict[str, Any]:
@@ -854,7 +859,6 @@ async def _corrected(
         wrong,
         basis=claims.Basis("", window, [context], name, cites),
         voice=personal.voice(window, name),
-        seconds=mending.FIX_SECS,
         ask=_ask_again,
     )
     if fixed is None:
