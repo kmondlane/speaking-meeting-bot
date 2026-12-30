@@ -11,7 +11,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, greetings, holiday_messages, message_drafts, moments, talk_coach
+from core import (
+    chat_analysis,
+    greetings,
+    holiday_messages,
+    keep_rules,
+    message_drafts,
+    moments,
+    talk_coach,
+)
 
 NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
 YES = "Yes, let's paint the boat! I'll bring the brushes."
@@ -116,6 +124,18 @@ def test_a_suggestion_ends_on_the_day_that_was_meant():
         # Half a year off is no slip of the year.
         assert moments.over_at(draft=YES, made_at=NOW, cited=cited, until="2026-08-01") < NOW
         assert moments.over_at(draft=YES, made_at=NOW, cited=cited, until="2024-02-29") < NOW
+        # Nor is a day that an older message of the same chat was about.
+        old = {"text": "Boat on the 9th?", "sent_at": "2026-01-05T10:00:00+00:00"}
+        assert moments.over_at(draft=YES, made_at=NOW, cited=[old, *cited], until="2026-01-09") < NOW
+        # The 29th of February in a year without one still ends.
+        leap = datetime(2028, 2, 20, 17, tzinfo=timezone.utc)
+        said = [{"text": "Help with the boat?", "sent_at": "2028-02-19T10:00:00+00:00"}]
+        assert moments.over_at(
+            draft=YES, made_at=leap, cited=said, until="2027-02-29"
+        ) == datetime(2028, 3, 1, tzinfo=timezone.utc)
+        assert moments.over_at(
+            draft=YES, made_at=NOW, cited=cited, until="2027-02-29"
+        ) == datetime(2027, 3, 1, tzinfo=timezone.utc)
     finally:
         moments.set_zone(None)
 
@@ -137,6 +157,8 @@ def test_diadi_says_so_when_the_day_has_passed(monkeypatch):
         (NOW, "Happy New Year Ana! See you at the boat", "2027-01-09", 1, True),
         # The holiday itself is no last day for its message, in any year.
         (datetime(2027, 1, 2, 9, tzinfo=timezone.utc), "Happy New Year Ana! See you at the boat", "2026-01-01", 4, True),
+        # The holiday a year ago, in a chat from back then, is one.
+        (NOW, "Happy New Year Ana! See you at the boat", "2026-01-01", 362, False),
         # Ahead back then, in a chat a year old.
         (NOW, "Happy New Year Ana! See you at the boat", "2026-01-09", 362, False),
         (NOW, "Happy New Year Ana! See you at the boat", "2026-12-20", 12, False),
@@ -153,3 +175,57 @@ def test_holiday_messages_too(monkeypatch, now, text, until, ago, shown):
         )
     )
     assert bool(made["drafts"]) is shown, made["dropped"]
+
+
+# --- dates kept in mind ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "given", "kept"),
+    [
+        ("My exam is on 14 January", "14 January", "2026-01-14", "2027-01-14"),
+        ("Moving house on the 9th!", "on the 9th", "2026-01-09", "2027-01-09"),
+        ("Saturday 9 January, my place?", "Saturday 9 January", "2026-01-09", "2027-01-09"),
+        ("El 14 de enero me mudo", "14 de enero", "2026-01-14", "2027-01-14"),
+        ("My exam is on 14 January", "14 January", "2027-01-14", "2027-01-14"),
+        # Gone by, given with its year, or too far off to tell.
+        ("My exam was on 14 January", "14 January", "2026-01-14", None),
+        ("We moved in on 14 January", "14 January", "2026-01-14", None),
+        ("El 14 de enero fue mi examen", "14 de enero", "2026-01-14", None),
+        ("The lease runs from 14 January 2026", "14 January 2026", "2026-01-14", None),
+        ("My exam is on 14 August", "14 August", "2026-08-14", None),
+        ("See you on the 27th", "on the 27th", "2026-12-27", None),
+        # The weekday says it is another day.
+        ("Friday 9 January, my place?", "Friday 9 January", "2026-01-09", None),
+    ],
+)
+def test_a_planned_day_kept_in_mind_is_the_coming_one(text, said, given, kept):
+    window = [{"message_id": "x1", "from_me": False, "sent_at": "2026-12-28T10:00:00+00:00", "text": text}]
+    point = {"title": "Ana's day", "date": given, "said": said, "yearly": False, "cites": ["x1"]}
+    found = {"getting_on": [], "keep_in_mind": [], "dates": keep_rules.coming_years([point], window)}
+    keep_rules.apply(found, window, "Ana")
+    assert [p["date"] for p in found["dates"]] == ([kept] if kept else [])
+
+
+def test_a_birthday_is_left_to_come_round():
+    window = [{"message_id": "x1", "from_me": False, "sent_at": "2026-12-28T10:00:00+00:00", "text": "My birthday is 14 January"}]
+    point = {"title": "Ana's birthday", "date": "2026-01-14", "said": "14 January", "yearly": True, "cites": ["x1"]}
+    assert keep_rules.coming_years([point], window) == [point]
+
+
+def test_a_read_keeps_the_planned_day_once():
+    messages = chat(NOW)
+    messages[-1]["text"] = "Will you paint the boat with me on 14 January?"
+    day = {
+        "title": "Painting Ana's boat", "said": "on 14 January", "yearly": False, "cites": ["m6"], "health": False,
+    }
+    read = {
+        "insight": {"text": "You talk about the boat.", "cites": ["m1"]}, "heated": False, "safety": False,
+        "dates": [{**day, "date": "2026-01-14"}, {**day, "date": "2027-01-14"}],
+    }
+    result = chat_analysis.parse(json.dumps(read), {f"m{n}": f"x{n}" for n in range(1, 7)})
+    dates = asyncio.run(chat_analysis.finish(result, messages, "Ana"))["dates"]
+    assert [d["date"] for d in dates] == ["2027-01-14"]
+    # Known by its own day, so that putting it away holds.
+    right = chat_analysis._with_ids([{k: v for k, v in dates[0].items() if k != "id"}])
+    assert dates[0]["id"] == right[0]["id"]

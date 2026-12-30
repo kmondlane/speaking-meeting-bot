@@ -1228,6 +1228,19 @@ _BACK = re.compile(
 )
 
 
+# "I'll try them again", "I'll keep looking for it", "I'll finish the last coat":
+# a promise that says it was begun.
+_BEGUN = re.compile(
+    r"\b(?:again|another (?:go|try|look|shot|crack)|(?:keep|keeping|carry on|carrying on|go on|continue|continuing|still) (?:with |to )?\w+|"
+    r"finish(?:ing)? (?:it |them )?off|the (?:last|final|other|second|next) (?:\w+ )?(?:coat|half|part|bit|batch|load|section|chapter|page|layer|box|boxes|lot|leg)|"
+    r"the rest(?! of (?:the|your|my|our) (?:day|week|evening|night))|chas(?:e|ing)|leftovers|"
+    r"(?:it'?s|its|they'?re) (?:all )?(?:\w{3,}ed|fixed|done|ready|found|clean|dry|good as new)|found (?:it|them|your|ur)|"
+    r"in hand|the (?:refund|confirmation|approval|acceptance)|"
+    r"sigo|seguimos|seguire|otra vez|de nuevo|continuo|de novo|outra vez|continue a|encore|a nouveau|weiter|wieder|nochmal|noch mal|"
+    r"continuo a|di nuovo|ancora|un'altra volta|opnieuw|nog (?:een keer|eens)|verder)\b"
+)
+
+
 def _still_to_come(words: str, start: int, text: str) -> bool:
     """Whether the words a model gives as done are only what the reader is to
     do: "I'll settle the invoice today". Each clause they are in has to say so
@@ -1242,7 +1255,12 @@ def _still_to_come(words: str, start: int, text: str) -> bool:
         clause, raw = low[a : waits.start() if waits else b], text[a:b]
         if waits and not clause.strip():
             continue
-        if _BACK.search(clause) or _HOLDS_MORE.search(clause) or _has_deed(clause, raw, joined):
+        if (
+            _BACK.search(clause)
+            or _HOLDS_MORE.search(clause)
+            or _BEGUN.search(clause)
+            or _has_deed(clause, raw, joined)
+        ):
             return False
         spoken = _language(text)
         # In German every noun has a capital.

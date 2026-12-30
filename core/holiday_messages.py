@@ -480,11 +480,13 @@ async def draft(
         # its message, unless that is the day it speaks of: a late one still fits.
         ahead = [part for part in _SENTENCES.split(text) if _AHEAD.search(part)]
         until = item.get("until") if ahead else None
-        # Whatever the year: around New Year a model gets it wrong (core/moments.py).
-        if str(until)[4:] == day[4:] and not any(_THAT_DAY.search(part) for part in ahead):
-            until = None
         # Only when the cited ones were sent, not the time words in them.
         dates = [{**m, "text": ""} for m in cited]
+        # Around New Year a model gets the year wrong (core/moments.py).
+        if moments.holiday_itself(until, day, today, dates) and not any(
+            _THAT_DAY.search(part) for part in ahead
+        ):
+            until = None
         if not chat_analysis._fits_now({"draft": text, "until": until}, dates):
             return "over", None
         # A thank-you for the summer still fits; "see you Sunday" for a Sunday gone doesn't.
