@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from statistics import median
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from core import figures, moments
 
@@ -246,11 +246,39 @@ _DASH = re.compile(r"\s*[\u2013\u2014]\s*(?![\d\s])")
 _SENTENCE_START = re.compile(r"(^|[.!?\u2026]\s+)([^\W\d_][\w'\u2019]*)")
 
 
+# "St. Pauls", "e.g. this one": no sentence starts there.
+_SHORT_FOR = re.compile(r"(?:\b(?:[A-Za-z]|St|Dr|Mrs?|Ms|Prof|Sr|Sra|Srta|Dra|vs|etc|approx|no)\.)\s+$", re.IGNORECASE)
+# What typing habits may not touch: an address, "P!nk", "Yahoo! for", and a name
+# with a capital of its own inside ("iPhone", "McDonald's").
+_AS_IT_IS = re.compile(
+    r"(?:https?://|www\.)\S*[^\s.,!?;:)]|[\w.!+-]+@[\w-]+(?:\.[\w-]+)+|\w[\w.-]*\.[a-z]{2,}/\S*[^\s.,!?;:)]|\b[^\W\d_]\w*!\w+|"
+    r"\b(?:Yahoo|Wham|Jeopardy|Mamma Mia)!(?= [a-z])|"
+    r"\b(?:[A-Z]\.){2,}|\b[A-Za-z]['\u2019][A-Z]\w+|"
+    r"\b(?:[a-z]{1,2}[A-Z]|[A-Z][a-z]+[A-Z])\w*(?:['\u2019]\w+)?"
+)
+
+
+def _leaving_names(change: Callable[[str], str], draft: str) -> str:
+    """The draft, changed everywhere but in _AS_IT_IS."""
+    held: list[str] = []
+
+    def hold(found: re.Match[str]) -> str:
+        held.append(found[0])
+        return chr(0xE000 + len(held) - 1)
+
+    draft = change(_AS_IT_IS.sub(hold, draft))
+    return re.sub("[\ue000-\uf8ff]", lambda m: held[ord(m[0]) - 0xE000] if ord(m[0]) - 0xE000 < len(held) else m[0], draft)
+
+
 def as_typed(draft: str, messages: list[dict[str, Any]], name: str = "", phrase: str = "") -> str:
     """The draft with capitals, dashes, exclamation marks and the last full
     stop as the reader types them to this person. A long dash is left only to
     someone who uses it: hardly anyone does on a phone. `phrase` ("Merry
     Christmas") goes into lower case with the rest, for someone who writes so."""
+    return _leaving_names(lambda text: _as_typed(text, messages, name, phrase), draft)
+
+
+def _as_typed(draft: str, messages: list[dict[str, Any]], name: str, phrase: str) -> str:
     own = _own(messages)
     if not any(_DASH.search(text) for text in own):
         draft = _DASH.sub(", ", draft)
@@ -260,8 +288,9 @@ def as_typed(draft: str, messages: list[dict[str, Any]], name: str = "", phrase:
     if loud * 5 < len(own):
         draft = re.sub(r"(?<=\?)!+", "", draft)
         # One stays: a holiday gets it from people who hardly use it otherwise.
-        first = draft.find("!")
-        draft = draft[: first + 1] + re.sub(r"!+", ".", draft[first + 1 :])
+        first = re.search("!+", draft)
+        if first:
+            draft = draft[: first.start()] + "!" + _quiet(draft[first.end() :])
     if sum(1 for text in own if text[0].islower()) * 2 > len(own):
         if phrase:
             draft = re.sub(re.escape(phrase), phrase.lower(), draft, flags=re.IGNORECASE)
@@ -272,13 +301,20 @@ def as_typed(draft: str, messages: list[dict[str, Any]], name: str = "", phrase:
             kept |= set(re.findall(r"\bI(?:['\u2019]\w+)?\b", draft))
         draft = _SENTENCE_START.sub(
             lambda found: found[0]
-            if found[2] in kept or (found[2].isupper() and len(found[2]) > 1)
+            if re.split("['\u2019]", found[2])[0] in kept or found[2] in kept
+            or (found[2].isupper() and len(found[2]) > 1)
+            or _SHORT_FOR.search(found.string[: found.start(2)])
             else found[1] + found[2].lower(),
             draft,
         )
     if sum(1 for text in own if text.endswith(".")) * 4 < len(own):
         draft = re.sub(r"(?<!\.)\.$", "", draft)
     return draft
+
+
+def _quiet(draft: str) -> str:
+    """The draft without exclamation marks, nor the "¡" that opens for one."""
+    return re.sub(r"\s*!+", ".", re.sub(r"\u00a1(?=[^!]*!)", "", draft))
 
 
 # "Mon–Fri" is no pause.
@@ -290,12 +326,23 @@ _AFTER_A_STOP = re.compile(r"(?<=[.!?,;:])\s*[\u2013\u2014]\s*")
 _LONE_I = r"(?:['\u2019]?(?:m|ll|ve|d)\b| (?:am|have|will|can|was|think|know|love|need|want|got|just|did|do|don|had|hope|should|could|would)\b)"
 
 
+# "Part I will", "World War I was".
+_NUMBERED = re.compile(r"(?:\b(?i:part|war|act|chapter|volume|phase|stage|level|type|grade|book)|(?<=[a-z] )[A-Z][a-z]+) $")
+# Nobody types these as loud as good news.
+_SOLEMN = re.compile(r"\b(?:sorry|condolences|funeral|passed away|apolog\w*|forgive|lo siento|perd[o\u00f3]n\w*|desculp\w*|d[e\u00e9]sol\w*)\b", re.IGNORECASE)
+
+
 def as_written(draft: str, messages: list[dict[str, Any]], name: str = "") -> str:
     """An everyday draft with its emoji, capitals, dashes, exclamation marks and
     last full stop as the reader types them to this person: as_typed(), and what
     a holiday greeting doesn't need. Only from their messages to this person."""
+    draft = in_voice(draft, messages)
+    return _leaving_names(lambda text: _as_written(text, messages, name), draft)
+
+
+def _as_written(draft: str, messages: list[dict[str, Any]], name: str) -> str:
     own = _own(messages)
-    draft = _AFTER_A_STOP.sub(" ", in_voice(draft, messages))
+    draft = _AFTER_A_STOP.sub(" ", draft)
     if not any(_RANGE.search(text) for text in own):
         draft = _RANGE.sub("-", draft)
     if any(_SPACED.search(text) for text in own):
@@ -304,17 +351,42 @@ def as_written(draft: str, messages: list[dict[str, Any]], name: str = "") -> st
     elif own:
         draft = _SPACED.sub(", ", draft)
     if len(own) < MIN_OWN_MESSAGES:
-        return as_typed(draft, messages, name)
-    run = _usual_run(own)
-    if run:
-        draft = re.sub(r"(?<!\?)!+", "!" * run, draft)
-    else:
-        draft = re.sub(r"!+", ".", re.sub(r"(?<=\?)!+", "", draft))
-    draft = as_typed(draft, messages, name)
+        return _as_typed(draft, messages, name, "")
+    draft = _as_loud(draft, own)
+    draft = _as_typed(draft, messages, name, "")
     said, starts_low = "\n".join(own), sum(text[0].islower() for text in own) * 2 > len(own)
     if (starts_low or re.search(rf"\bi{_LONE_I}", said)) and not re.search(r"\bI\b", said):
-        draft = re.sub(rf"\bI(?={_LONE_I})", "i", draft)
+        draft = re.sub(
+            rf"\bI(?={_LONE_I})",
+            lambda found: "I" if _NUMBERED.search(found.string[: found.start()]) else "i",
+            draft,
+        )
     letters = [text for text in own if text[0].isalpha()]
     if letters and sum(text[0].isupper() for text in letters) * 5 >= len(letters) * 4:
-        draft = _SENTENCE_START.sub(lambda m: m[1] + m[2][0].upper() + m[2][1:], draft)
+        draft = _SENTENCE_START.sub(
+            lambda found: found[0]
+            if _SHORT_FOR.search(found.string[: found.start(2)]) or found[1].startswith("\u2026")
+            or found.string[: found.start() + 1].endswith("..")
+            else found[1] + found[2][0].upper() + found[2][1:],
+            draft,
+        )
     return draft
+
+
+def _as_loud(draft: str, own: list[str]) -> str:
+    """The draft with its exclamation marks as they put them: as many in a row,
+    and in no more places of one message. Never loud where it is sorry."""
+    run = _usual_run(own)
+    if not run:
+        return _quiet(re.sub(r"(?<=\?)!+", "", draft))
+    if not any("\u00a1" in text for text in own):
+        draft = re.sub(r"\u00a1(?=[^!]*!)", "", draft)
+    places = sorted(len(re.findall(r"!+", text)) for text in own if "!" in text)
+    left = 0 if _SOLEMN.search(draft) else places[len(places) // 2]
+
+    def put(found: re.Match[str]) -> str:
+        nonlocal left
+        left -= 1
+        return "!" * run if left >= 0 else "!"
+
+    return re.sub(r"(?<!\?)!+", put, draft)

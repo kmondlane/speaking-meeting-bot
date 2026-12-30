@@ -78,6 +78,33 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         ("such a pain in my side", [], True),
         ("nan's in good condition after the op", [], True),
         ("it was sick on the carpet again", [], True),
+        # The people in a place, not the place.
+        ("the whole house was sick last week", [], True),
+        ("our flat was sick, all four of us", [], True),
+        ("the party was sick after the oysters", [], True),
+        ("that place was sick", ["whole table got food poisoning"], True),
+        ("your flat is sick", [], False),
+        # Fed up with the weather, or with everything.
+        ("sick of the group chat already", [], False),
+        ("I'm sick of living", [], True),
+        ("sick of it all, don't want to be here anymore", [], True),
+        ("so sick of my own head", [], True),
+        ("sick of him hitting me", [], True),
+        ("sick of pretending I'm ok", [], True),
+        # Each the start of an idiom, and none.
+        ("she's got a little rash, watching it overnight", [], True),
+        ("that was a bit rash of him", [], False),
+        ("in stitches after the dog bite, six of them", [], True),
+        ("they want to scan it again", [], True),
+        ("can you scan it for me", [], False),
+        ("he starts the special treatment monday", [], True),
+        ("this week was mental, he was sectioned", [], True),
+        ("such a pain, can't lift the arm", [], True),
+        ("mum's in good condition considering", [], True),
+        ("he's addicted to that game, sold the car", [], True),
+        ("fever dream all night, 39.5", [], True),
+        ("bring the sick bowl", [], True),
+        ("sick puppy photos", [], True),
     ],
 )
 def test_what_makes_it_slang(text, rests_on, held):
@@ -120,6 +147,7 @@ HYPHENS = chat(
     ("me", "all sorted"),
 )
 DASHES = chat(*(("me", f"Right \u2014 number {n}, done!") for n in range(5)))
+ONCE = chat(("me", "WHAT!!!!!"), *(("me", f"ok {n}") for n in range(6)))
 FEW = chat(("me", "hi"), ("them", "Hello"))
 
 
@@ -131,11 +159,23 @@ FEW = chat(("me", "hi"), ("them", "Hello"))
             LOWER,
             "that set was sick!!! i'd love to go again, Thursday works and i'm free",
         ),
-        ("Priya said yes! See you on [day]!", LOWER, "Priya said yes!!! see you on [day]!!!"),
+        ("Priya said yes! See you on [day]!", LOWER, "Priya said yes!!! see you on [day]!"),
         ("Great! \u2014 are you coming?! can't wait!!!", PLAIN, "Great. Are you coming? Can't wait."),
         ("Yes \u2014 I'll bring it", HYPHENS, "yes - i'll bring it"),
         ("Yes \u2014 I'll bring it", DASHES, "Yes \u2014 I'll bring it"),
         ("Open Mon\u2013Fri, 9\u20135", PLAIN, "Open Mon-Fri, 9-5"),
+        # Nothing of a name, a link or an address changes.
+        ("P!nk is on! iPhone or eBay?", PLAIN, "P!nk is on. iPhone or eBay?"),
+        ("iPhone tickets, Yahoo! has them!", LOWER, "iPhone tickets, Yahoo! has them!!!"),
+        ("It's at www.Site.com/A!b!", LOWER, "it's at www.Site.com/A!b!!!"),
+        ("Ask J. Smith at St. Pauls. Priya knows", LOWER, "ask J. Smith at St. Pauls. Priya knows"),
+        ("Part I will be long", LOWER, "part I will be long"),
+        ("It's here, e.g. on Friday. so... maybe", PLAIN, "It's here, e.g. on Friday. So... maybe"),
+        # Not "!.", nor half of a Spanish pair, nor every mark as loud.
+        ("Great!! See you!", ONCE, "great! see you"),
+        ("\u00a1Hola! \u00bfVienes?", PLAIN, "Hola. \u00bfVienes?"),
+        ("Yes! Friday! Wow!", LOWER, "yes!!! friday! wow!"),
+        ("So sorry to hear that!", LOWER, "so sorry to hear that!"),
         # Too little to tell by: only the long dash goes.
         ("Yes \u2014 see you there!!", FEW, "Yes, see you there!!"),
     ],
