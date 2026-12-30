@@ -218,13 +218,27 @@ _NUMBER_WORDS = {
 # Words above that mean something else in another of the languages ("once"
 # in English, "sei" in German, "sept", "dix") only ever help a number in.
 _WORD_NUMBER = re.compile(rf"\b(?:{'|'.join(_NUMBER_WORDS)})\b")
-_HALF_PAST = frozenset("three four five six seven eight nine ten eleven twelve one two".split())
+# The hours from two to twelve, and what comes before one when it is a time. Each
+# language's own: "at once" isn't Spanish for eleven, nor "um dos" two o'clock.
+_HOURS = {
+    "at|around|by": "two three four five six seven eight nine ten eleven twelve",
+    "a las|sobre las": "dos tres cuatro cinco seis siete ocho nueve diez once doce",
+    "as": "duas tres quatro cinco seis sete oito nove dez onze doze",
+    "um|gegen|ab": "zwei drei vier funf sechs sieben acht neun zehn elf zwolf",
+    "alle|verso le": "due tre quattro cinque sei sette otto nove dieci undici dodici",
+    "om|rond": "twee drie vier vijf zes zeven acht negen tien elf twaalf",
+}
 _CLOCK_WORDS = re.compile(
-    r"\b(?:at|around|by|a las|as|um|gegen|alle|verso le|om|rond) "
-    rf"(?P<w>{'|'.join(_NUMBER_WORDS)})\b(?! (?:of|people|personas|pessoas|personen|times|minutes))"
+    r"\b(?:"
+    + "|".join(rf"(?:{at}) (?:{'|'.join(hours.split())})" for at, hours in _HOURS.items())
+    + r")\b(?! (?:of|people|personas|pessoas|personen|times|minutes))"
 )
 # "Half elf", 10:30, and "half eleven", 11:30.
-_HALF = re.compile(rf"\b(?P<half>half|halb) (?P<w>{'|'.join(_NUMBER_WORDS)})\b")
+_HALF_PAST = frozenset(_HOURS["at|around|by"].split())
+_HALF = re.compile(
+    rf"\b(?:half (?:{'|'.join([*_HALF_PAST, *_HOURS['om|rond'].split()])})"
+    rf"|halb (?:{'|'.join(_HOURS['um|gegen|ab'].split())}))\b"
+)
 _CLOCK = re.compile(
     r"\b(?P<h>\d{1,2})(?:[:.](?P<m>\d{2}))? ?(?:am|pm|a\.m\.?|p\.m\.?|uhr|uur|o'clock|hrs|horas|heures)(?![\w])"
     r"|\b(?P<h2>\d{1,2}):(?P<m2>\d{2})\b"
@@ -260,13 +274,17 @@ def numbers(text: str) -> list[Number]:
             found.append(Number(int(hour), at, end, True, int(minutes or 0)))
             taken.append((at, end))
     for match in _HALF.finditer(low):
-        hour = _NUMBER_WORDS[match["w"]]
-        if match["w"] not in _HALF_PAST:
+        word = match[0].split()[-1]
+        hour = _NUMBER_WORDS[word]
+        if word not in _HALF_PAST:
             hour = (hour - 1) % 12
         found.append(Number(hour, *match.span(), True, 30))
         taken.append(match.span())
     for match in _CLOCK_WORDS.finditer(low):
-        found.append(Number(_NUMBER_WORDS[match["w"]], match.start("w"), match.end("w"), True))
+        word = match[0].split()[-1]
+        if free(match.end() - len(word)):
+            at = match.end() - len(word)
+            found.append(Number(_NUMBER_WORDS[word], at, match.end(), True))
     for match in _DIGITS.finditer(low):
         if free(match.start()):
             money = bool(

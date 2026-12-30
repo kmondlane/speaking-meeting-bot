@@ -114,6 +114,14 @@ def test_a_date_is_no_hour_and_an_hour_no_date():
     assert kinds("Shall we say 21:00?", said) == ["number"]
 
 
+def test_a_word_for_an_hour_in_one_language_is_none_in_another():
+    said = chat((2, 0, "Yes, at ten"), (0, 0, "Morgen zwemmen? 10.30 bij de ingang?"))
+    for text in ("I'll do it at once!", "Você é um dos melhores", "Half a dozen eggs, please"):
+        assert kinds(text, said) == [], text
+    assert kinds("Half elf morgen is prima!", said) == []
+    assert kinds("Shall we say half eight?", said) == ["number"]
+
+
 @pytest.mark.parametrize(
     ("text", "shown"),
     [
