@@ -2792,6 +2792,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(missing).to_contain_text("What would you like to do with Dana?", timeout=WAIT)
         await expect(drafts).not_to_contain_text("We should spend more time together!")
         await _midshot(alice, walk, "write-missing")
+        # A message for a day gone by: Diadi says so instead of showing nothing.
+        await message.fill("Wish Dana luck for the quiz")
+        await alice.get_by_role("button", name="Help me word it").click()
+        await expect(missing).to_contain_text("That day looks to have passed.", timeout=WAIT)
+        await expect(drafts).not_to_contain_text("Good luck at the quiz!")
+        await expect(drafts).not_to_contain_text("didn't find enough")
+        await _midshot(alice, walk, "write-day-passed")
         await message.fill("Tell Dana she was wrong about the rota")
         await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)

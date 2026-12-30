@@ -46,6 +46,7 @@ import threading
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 from types import SimpleNamespace
@@ -176,6 +177,21 @@ class _Coach:
                 }
                 content = json.dumps(answer)
                 return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+            today = datetime.now(timezone.utc).date()
+            if "for the quiz" in user:
+                # For a day gone by: Diadi has to say so, not show nothing.
+                over = (today - timedelta(days=3)).isoformat()
+                answer = {
+                    "vague": False,
+                    "drafts": [{"text": "Good luck at the quiz!", "why": "Short", "uses": [], "until": over}],
+                    "live": None,
+                    "safety": False,
+                }
+                content = json.dumps(answer)
+                return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+            # As models write it around New Year: in the year just gone.
+            soon = today + timedelta(days=6)
+            soon = f"{soon.year - 1}-{soon:%m}-{min(soon.day, 28):02d}"
             answer = {
                 "vague": False,
                 "drafts": [
@@ -184,7 +200,7 @@ class _Coach:
                 if hard
                 else [
                     # Nobody said Saturday: it shows as "[day]".
-                    {"text": "I can't make Sunday after all. Could we do Saturday instead?", "why": "Plain"},
+                    {"text": "I can't make Sunday after all. Could we do Saturday instead?", "why": "Plain", "until": soon},
                     {"text": "Sunday's off for me, sorry! Is Saturday any good?", "why": "Lighter"},
                 ],
                 "live": {

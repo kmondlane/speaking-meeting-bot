@@ -129,6 +129,8 @@ MISSING = "What do you have in mind: a plan, a place, something you talked about
 # Asked when every draft said something of its own that couldn't be put right.
 UNSURE_DONE = "Is it done already, or still to do?"
 UNSURE_DETAIL = "Which day, time or place do you mean?"
+# Asked when every draft was for a moment gone by (core/moments.py).
+MOMENT_OVER = "That day looks to have passed. What would you like to say now?"
 
 MESSAGE_TONE_SYSTEM = (
     "You help one person check how a message they are about to send to someone "
@@ -234,11 +236,13 @@ async def draft(
     said = [m for m in messages if m["message_id"] == reply_to and m not in recent] + recent
     also = [context, *(f["text"] for f in facts)]
     numbered = {n: by_id[c] for n, c in ids.items()}
+    too_late = False
 
     def basis(cites: list[str]) -> claims.Basis:
         return claims.Basis(about, said, also, other, cites, numbered)
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
+        nonlocal too_late
         made = talk_coach._plain(item, {"text": 700, "why": 80})
         if not made:
             return None
@@ -263,6 +267,7 @@ async def draft(
         if not chat_analysis._fits_now(
             {"draft": made["text"], "until": item.get("until")}, answered
         ):
+            too_late = True
             return None
         rests_on = [c for c in (made["reply_to"], *cites) if c]
         text, unsure = mending.hold(item, "text", basis(rests_on), {"text": made["text"]})
@@ -290,6 +295,8 @@ async def draft(
     if not drafts and lost:
         done = any(fault.kind == claims.DONE for unsure in lost for fault in unsure.faults)
         missing = UNSURE_DONE if done else UNSURE_DETAIL
+    elif not drafts and too_late and not live:
+        missing = MOMENT_OVER
     elif needs_source and not drafts:
         missing = talk_coach._clean(data.get("missing"), 200) or MISSING
     quotes = {
@@ -303,7 +310,14 @@ async def draft(
         if c
     }
     quotes = {**chat_analysis._around_quotes(drafts, by_id), **quotes}
-    return {"drafts": drafts, "live": live, "safety": False, "missing": missing, "unsure": bool(lost and not drafts), "quotes": quotes}
+    return {
+        "drafts": drafts,
+        "live": live,
+        "safety": False,
+        "missing": missing,
+        "unsure": not drafts and (bool(lost) or missing == MOMENT_OVER),
+        "quotes": quotes,
+    }
 
 
 # ---------------------------------------------------------------------------
