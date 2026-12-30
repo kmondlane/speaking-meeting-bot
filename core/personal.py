@@ -206,11 +206,31 @@ def voice(messages: list[dict[str, Any]], name: str) -> str:
         lines.append("- Usually starts in lower case.")
     if sum(1 for text in own if text.endswith(".")) * 4 < len(own):
         lines.append("- Rarely ends with a full stop.")
+    lines += _marks(own)
     openings = _openings(messages)[-4:]
     if openings:
         said = "; ".join(f'"{text}"' for text in openings)
         lines.append(f"- How they opened recent conversations: {said}")
     return "\n".join(lines)
+
+
+def _marks(own: list[str]) -> list[str]:
+    """What they do with exclamation marks and dashes, for the model."""
+    loud = [text for text in own if "!" in text]
+    lines = ["- Exclamation marks: never."]
+    if loud:
+        usual = "!" * _usual_run(own)
+        often = f", mostly {usual}" if len(usual) > 1 else ""
+        lines = [f"- Exclamation marks: in {len(loud)} of {len(own)} messages{often}."]
+    if not any(_DASH.search(text) or _SPACED.search(text) for text in own):
+        lines.append("- Dashes: never.")
+    return lines
+
+
+def _usual_run(own: list[str]) -> int:
+    """How many exclamation marks they put in a row, as a rule."""
+    runs = sorted(len(run) for text in own for run in re.findall("!+", text))
+    return min(runs[len(runs) // 2], 4) if runs else 0
 
 
 def in_voice(draft: str, messages: list[dict[str, Any]]) -> str:
@@ -258,4 +278,43 @@ def as_typed(draft: str, messages: list[dict[str, Any]], name: str = "", phrase:
         )
     if sum(1 for text in own if text.endswith(".")) * 4 < len(own):
         draft = re.sub(r"(?<!\.)\.$", "", draft)
+    return draft
+
+
+# "Mon–Fri" is no pause.
+_RANGE = re.compile(r"(?<=\w)\u2013(?=\w)")
+# A hyphen with room around it does for a dash: "yes - see you there".
+_SPACED = re.compile(r"(?<=[^\W\d]) - (?=[^\W\d])")
+_AFTER_A_STOP = re.compile(r"(?<=[.!?,;:])\s*[\u2013\u2014]\s*")
+# "i" for "I", which other languages have as a word of its own.
+_LONE_I = r"(?:['\u2019]?(?:m|ll|ve|d)\b| (?:am|have|will|can|was|think|know|love|need|want|got|just|did|do|don|had|hope|should|could|would)\b)"
+
+
+def as_written(draft: str, messages: list[dict[str, Any]], name: str = "") -> str:
+    """An everyday draft with its emoji, capitals, dashes, exclamation marks and
+    last full stop as the reader types them to this person: as_typed(), and what
+    a holiday greeting doesn't need. Only from their messages to this person."""
+    own = _own(messages)
+    draft = _AFTER_A_STOP.sub(" ", in_voice(draft, messages))
+    if not any(_RANGE.search(text) for text in own):
+        draft = _RANGE.sub("-", draft)
+    if any(_SPACED.search(text) for text in own):
+        if not any(_DASH.search(text) for text in own):
+            draft = _DASH.sub(" - ", draft)
+    elif own:
+        draft = _SPACED.sub(", ", draft)
+    if len(own) < MIN_OWN_MESSAGES:
+        return as_typed(draft, messages, name)
+    run = _usual_run(own)
+    if run:
+        draft = re.sub(r"(?<!\?)!+", "!" * run, draft)
+    else:
+        draft = re.sub(r"!+", ".", re.sub(r"(?<=\?)!+", "", draft))
+    draft = as_typed(draft, messages, name)
+    said, starts_low = "\n".join(own), sum(text[0].islower() for text in own) * 2 > len(own)
+    if (starts_low or re.search(rf"\bi{_LONE_I}", said)) and not re.search(r"\bI\b", said):
+        draft = re.sub(rf"\bI(?={_LONE_I})", "i", draft)
+    letters = [text for text in own if text[0].isalpha()]
+    if letters and sum(text[0].isupper() for text in letters) * 5 >= len(letters) * 4:
+        draft = _SENTENCE_START.sub(lambda m: m[1] + m[2][0].upper() + m[2][1:], draft)
     return draft

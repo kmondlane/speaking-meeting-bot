@@ -214,7 +214,12 @@ FastAPI Server (app/main.py:7014)
 │       follow-up is counted
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
-│       in the owner's own voice there; otherwise Diadi says there isn't enough
+│       in the owner's own voice there; otherwise Diadi says there isn't enough.
+│       Every draft goes out through personal.as_written(): emoji, dashes,
+│       capitals and exclamation marks as they type them to that person.
+│       core/slang.py tells "that set was sick" from illness in words to send;
+│       measure a change to it on tests/data/slang.json, where nothing real may
+│       slip by. What is kept in mind stays with core/keep_rules.py alone
 ├── What a message may say (core/claims.py, core/figures.py, core/mending.py)
 │   └── nothing said to be done, no day, time, number, name or place that the
 │       chat or the owner's request doesn't give, in seven languages. A gap
