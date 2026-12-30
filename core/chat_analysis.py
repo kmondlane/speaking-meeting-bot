@@ -152,8 +152,10 @@ def drafts_enabled() -> bool:
     return analysis_enabled() and own not in ("off", "0", "false", "no")
 
 
-def model_available() -> bool:
-    return client is not None or text_model.available()
+def model_available(partner_id: str) -> bool:
+    """Whether there is a model to read this person's chat with."""
+    with text_model.about(partner_id):
+        return client is not None or text_model.available()
 
 
 def _now() -> str:
@@ -222,9 +224,16 @@ def _window(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
-def fingerprint(window: list[dict[str, Any]], name: str, context: str) -> str:
+def fingerprint(
+    window: list[dict[str, Any]], name: str, context: str, partner_id: Optional[str] = None
+) -> str:
     drafts = "drafts" if drafts_enabled() else "no drafts"
     digest = hashlib.sha256(f"{VERSION}\n{drafts}\n{name}\n{context}\n".encode())
+    if text_model.trying(partner_id):
+        # Someone chosen for Amazon's model is read again by it, and by the usual
+        # one once they no longer are. Nobody else's kept read is touched.
+        with text_model.about(partner_id):
+            digest.update(f"{text_model.settings().model}\n".encode())
     for message in window:
         digest.update(message["message_id"].encode() + b"\n")
     return digest.hexdigest()
@@ -1060,6 +1069,8 @@ async def forget(partner_id: str) -> None:
     await db.execute("DELETE FROM chat_analyses WHERE partner_id = ?", (partner_id,))
     # What the person said about its suggestions goes with the read.
     await db.execute("DELETE FROM chat_suggestion_marks WHERE partner_id = ?", (partner_id,))
+    # And what they changed in the messages written from it (core/draft_changes.py).
+    await db.execute("DELETE FROM draft_changes WHERE partner_id = ?", (partner_id,))
     # And which of its goals they dismissed. A goal they kept stays: it is theirs.
     await db.execute(
         "DELETE FROM partner_goals WHERE partner_id = ? AND status = 'dismissed' "
@@ -1070,6 +1081,12 @@ async def forget(partner_id: str) -> None:
 
 
 async def _run(partner_id: str, name: str, context: str) -> None:
+    # Said here, whoever started the read: it decides where the chat is sent.
+    with text_model.about(partner_id):
+        await _read_and_keep(partner_id, name, context)
+
+
+async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
     from core import rate_limit
 
     try:
@@ -1078,7 +1095,9 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         await _save(partner_id, attempted_at=_now())
         messages = await chat_store.messages_for(partner_id)
         window = _window(messages)
-        mark = fingerprint(window, name, context)
+        mark = fingerprint(window, name, context, partner_id)
+        # Which model, when it isn't the usual one, so the person can tell.
+        read_by = text_model.settings().model if text_model.trying(partner_id) else None
         user, ids = build_prompt(window, name, context)
         if text_model.safety_settings() is None:
             async with _reading_gate():
@@ -1099,6 +1118,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
         result["version"] = VERSION
+        result["read_by"] = read_by
         fernet = chat_store._fernet()
         if fernet is None:
             raise RuntimeError("no key")
@@ -1168,7 +1188,7 @@ async def catch_up(partner_id: str) -> None:
     (VERSION), for the screens that list everyone: without it such a chat has
     no status until its page is opened. Once; a read that fails waits out
     REREAD_SECONDS. Does nothing for a read that is up to date."""
-    if not analysis_enabled() or not chat_store.ready() or not model_available():
+    if not analysis_enabled() or not chat_store.ready() or not model_available(partner_id):
         return
     stored = await _stored(partner_id)
     result = (stored or {}).get("result")
@@ -1183,7 +1203,7 @@ async def soon(partner_id: str) -> None:
     """Read a chat that changed by itself (core/live_sync.py): now if it
     hasn't been read in the last REREAD_SECONDS, otherwise once that time is
     up. However many messages arrive meanwhile, one read is waiting."""
-    if not analysis_enabled() or not chat_store.ready() or not model_available():
+    if not analysis_enabled() or not chat_store.ready() or not model_available(partner_id):
         return
     stored = await _stored(partner_id)
     wait_for = 0.0
@@ -1234,7 +1254,7 @@ async def state(partner_id: str, imported: Optional[dict[str, Any]]) -> Optional
     still being brought in. `imported` is the chat's row in chat_imports."""
     if not analysis_enabled() or not chat_store.ready():
         return "off"
-    if not model_available():
+    if not model_available(partner_id):
         return "no_model"
     if not imported or imported["status"] not in ("done", "failed"):
         return None
@@ -1410,14 +1430,14 @@ async def read(
     """
     if not analysis_enabled() or not chat_store.ready():
         return {"status": "off"}
-    if not model_available():
+    if not model_available(partner_id):
         return {"status": "no_model"}
     messages = await chat_store.messages_for(partner_id)
     if len(messages) < MIN_MESSAGES:
         await forget(partner_id)
         # "early" only where there is a chat to speak of.
         return {"status": "too_few", "messages": len(messages), "early": bool(messages)}
-    current = fingerprint(_window(messages), name, context)
+    current = fingerprint(_window(messages), name, context, partner_id)
     stored = await _stored(partner_id)
     changed = stored is None or stored["fingerprint"] != current
     fresh = bool(stored and _recent(stored["attempted_at"]))
@@ -1947,7 +1967,7 @@ async def _read_when_over(partner_id: str, stored: dict[str, Any]) -> None:
     """A suggestion's moment is over and the chat is quiet: read it again, so
     what is suggested fits today. As often as any read: not while one runs,
     nor within REREAD_SECONDS of the last."""
-    if analysis_enabled() and model_available() and not running(partner_id):
+    if analysis_enabled() and model_available(partner_id) and not running(partner_id):
         if not _recent(stored.get("attempted_at")):
             await chat_store.read_now(partner_id)
 

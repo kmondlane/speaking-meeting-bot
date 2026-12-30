@@ -239,7 +239,13 @@ FastAPI Server (app/main.py:7014)
 │       the model, its address and key. Never make a client elsewhere, never
 │       fall back to another model, and read "safety" only with at_risk(): left out is a failure, not a no
 │       At Amazon (utils/bedrock.py) nothing is sent until the project says it keeps nothing,
-│       and a second model is asked core/safety_question.py: don't change a word untested
+│       and a second model is asked core/safety_question.py: don't change a word untested.
+│       Only what is about someone in DIADI_GEMMA_PEOPLE goes there: wrap whatever asks
+│       about a person in text_model.about(partner_id), and put nothing from anyone
+│       else's chat in it (tests/test_gemma_for_chosen_people.py)
+├── What you change in a draft (core/draft_changes.py, components/write/changes.tsx)
+│   └── only for someone in DIADI_GEMMA_PEOPLE: the message as Diadi wrote it beside
+│       what left the box. Encrypted, the person's alone, never in a prompt
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
 │       agreements, action items or invented balance: it states who, the goal
@@ -440,6 +446,7 @@ Optional:
 - `DIADI_REMINDERS` - `on` lets people turn on the weekly note and sends it; also needs `DIADI_REMINDERS_TOKEN`, email and `DIADI_APP_URL`. Default off. Never on staging.
 - `DIADI_TEXT_MODEL`, `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_KEY`, `DIADI_TEXT_MODEL_EFFORT` - The model outside live calls (default: OpenAI's `gpt-4o`, shut off 14 January 2027); see `docs/diadi-text-model.md`.
 - `DIADI_SAFETY_MODEL`, `DIADI_BEDROCK_PROJECT`, `DIADI_AWS_ROLE` - Gemma on Amazon Bedrock (off until set); see `docs/diadi-gemma.md`.
+- `DIADI_GEMMA_PEOPLE` - Whose chats may go to Amazon: partner ids, or `everyone` (default: nobody). Never put a real id in the repository.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)

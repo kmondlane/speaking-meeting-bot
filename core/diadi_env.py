@@ -110,7 +110,9 @@ def production_problems() -> list[str]:
         if not os.getenv(name, "").strip():
             problems.append(f"{name} is not set: {effect}")
     # Without a key the line above says so already.
-    for said in (text_model.problem(), text_model.ending()):
+    for said in dict.fromkeys(
+        (text_model.problem(), text_model.amazon_problem(), text_model.ending())
+    ):
         if said and said != "OPENAI_API_KEY is not set":
             problems.append(said)
     if not (os.getenv("RESEND_API_KEY") and os.getenv("DIADI_EMAIL_FROM")):

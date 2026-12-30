@@ -38,6 +38,7 @@ import {
   suggestionAction,
   writePath,
 } from "@/components/write/suggestions";
+import { Changes, modelName, useKeepChange } from "@/components/write/changes";
 import { Drafts, FAILED, NO_MODEL } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
@@ -279,6 +280,7 @@ interface Replaced {
   replyTo: ReplyTarget | null;
   about: string;
   gaps: string[];
+  wrote: string | null;
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -305,6 +307,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // The gaps ("[day]") in what Diadi wrote: with one still in the message, it
   // can't be copied or opened in WhatsApp. Brackets of your own are yours.
   const [gaps, setGaps] = React.useState<string[]>([]);
+  // The message as Diadi put it in the box, while what's there comes from it.
+  const [wrote, setWrote] = React.useState<string | null>(null);
+  const keepChange = useKeepChange(partner.id, Boolean(context?.trying));
   const [stopped, setStopped] = React.useState(false);
   // The message of theirs this one answers, and whether it goes along on top.
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
@@ -325,14 +330,17 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const edit = (next: string) => {
     put(next);
     setTyped(true);
+    // Emptied: what comes next is yours from the first word.
+    if (!next.trim()) setWrote(null);
   };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps });
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps, wrote });
     put(words);
     // Brackets you typed yourself, and had back in a draft, are still yours.
     const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
     setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
+    setWrote(words);
     setFrom(suggestion);
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
@@ -346,11 +354,12 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (!replaced) return;
     edit(replaced.text);
     // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps } : null);
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps, wrote } : null);
     setFrom(replaced.from);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
     setGaps(replaced.gaps);
+    setWrote(replaced.wrote);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -366,6 +375,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (picked) {
       setText(picked.draft);
       setGaps(gapsIn(picked.draft));
+      setWrote(picked.draft);
       setFrom(picked);
       setReplyTo(replyTarget(picked.reply_to, analysis.quotes));
     }
@@ -384,6 +394,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
 
   const mark = (action: "copied" | "opened") => {
     if (from) markSuggestion(partner.id, from.id, { action, kind: from.kind }).catch(() => undefined);
+    // Your words only, without the quote of theirs that goes on top.
+    keepChange(wrote, text, action);
   };
   const copy = async () => {
     try {
@@ -608,6 +620,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         <Drafts
           partner={partner}
           draft={draft}
+          keptChanges={Boolean(context?.trying)}
           onUse={(words, to) => use(words, null, to)}
           onCall={startTalk}
         />
@@ -708,6 +721,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
               Diadi is reading your chat with {first}…
             </p>
           )}
+          {analysis?.read_by && (
+            <p className="text-xs text-muted-foreground" data-testid="read-by">
+              Your chat was read by {modelName(analysis.read_by)}.
+            </p>
+          )}
           {ideas}
           <WriteIdeasList
             partner={partner}
@@ -718,6 +736,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
               setAbout(idea.title);
             }}
           />
+          <Changes partnerId={partner.id} trying={Boolean(context?.trying)} />
         </div>
       </section>
       <WriteContextPanel

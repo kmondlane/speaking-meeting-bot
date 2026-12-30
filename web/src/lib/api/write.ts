@@ -5,6 +5,8 @@
 import { apiRequest } from "./client";
 import type {
   DismissWhy,
+  DraftChange,
+  DraftChanges,
   MessageDrafts,
   SuggestionKind,
   ToneCheck,
@@ -67,4 +69,21 @@ export function getWriteContext(partnerId: string): Promise<WriteContext> {
  * when the chat changes. */
 export function getWriteIdeas(partnerId: string): Promise<WriteIdeas> {
   return apiRequest<WriteIdeas>(partnerPath(partnerId, "write/ideas"), { method: "POST" });
+}
+
+/** Keep a message Diadi wrote beside what you made of it. The server keeps it
+ * only for someone chosen to try another model with. */
+export function keepChange(partnerId: string, change: DraftChange): Promise<void> {
+  return apiRequest<void>(partnerPath(partnerId, "write/changes"), {
+    method: "POST",
+    body: change,
+  });
+}
+
+export function getChanges(partnerId: string): Promise<DraftChanges> {
+  return apiRequest<DraftChanges>(partnerPath(partnerId, "write/changes"));
+}
+
+export function deleteChanges(partnerId: string): Promise<void> {
+  return apiRequest<void>(partnerPath(partnerId, "write/changes"), { method: "DELETE" });
 }

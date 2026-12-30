@@ -258,6 +258,8 @@ def use(side: str, region: str, key_file: Path) -> None:
     for name in (*SIDES["gemma"], "DIADI_TEXT_MODEL_URL", "DIADI_TEXT_MODEL_KEY"):
         os.environ.pop(name, None)
     os.environ.pop("DIADI_ANALYSIS_MODEL", None)
+    # Only made-up chats are here, and none of them is anyone's partner.
+    os.environ["DIADI_GEMMA_PEOPLE"] = text_model.EVERYONE
     os.environ.update(SIDES[side])
     if side == "gemma":
         os.environ["DIADI_TEXT_MODEL_URL"] = f"https://bedrock-mantle.{region}.api.aws/openai/v1"

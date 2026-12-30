@@ -146,6 +146,14 @@ jobs:
           # repository's logs are public.
           if [ -n "$DIADI_BEDROCK_PROJECT" ] && [ -n "$DIADI_TEXT_MODEL_URL" ]; then
             SECRETS="$SECRETS,DIADI_AWS_ROLE=DIADI_AWS_ROLE:latest"
+            # Whose chats may go there (docs/diadi-gemma.md). A secret too, since
+            # it is about people. Without it, or with it empty: nobody's.
+            if gcloud secrets describe DIADI_GEMMA_PEOPLE \
+              --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
+              SECRETS="$SECRETS,DIADI_GEMMA_PEOPLE=DIADI_GEMMA_PEOPLE:latest"
+            else
+              echo "::warning::Secret DIADI_GEMMA_PEOPLE not found; nobody's chats go to Amazon"
+            fi
           # Any other model that isn't OpenAI's may need a key of its own.
           elif [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \
             DIADI_TEXT_MODEL_KEY --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then

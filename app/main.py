@@ -265,6 +265,17 @@ def create_app() -> FastAPI:
 
         # Kept, or the loop may drop it half-way. Nothing waits for it.
         app.state.text_model_check = asyncio.create_task(text_model.check_at_start())
+        named = sorted(text_model.chosen()) if text_model.amazon_set() else []
+        if named:
+            from core.database import get_db
+
+            marks = ",".join("?" for _ in named)
+            cursor = await get_db().execute(
+                f"SELECT COUNT(*) FROM partners WHERE id IN ({marks})", named
+            )
+            (here,) = await cursor.fetchone()
+            # How many, never who.
+            logger.info(f"[TEXT MODEL] {here} of the {len(named)} chosen are kept here")
 
     @app.on_event("startup")
     async def _finish_deleting_recordings() -> None:

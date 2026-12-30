@@ -2127,6 +2127,9 @@ class ChatAnalysis(BaseModel):
         "are left out as when `early`",
     )
     analysed_at: Optional[str] = None
+    read_by: Optional[str] = Field(
+        None, description="The model that read it, for someone chosen to try another one with"
+    )
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None
     focus: Optional[AnalysisPoint] = None
@@ -2254,9 +2257,35 @@ class WriteContext(BaseModel):
     whatsapp_number: Optional[str] = None
     at_risk: bool = False
     ring: Optional[str] = None
+    trying: bool = Field(
+        False,
+        description="This person was chosen to try another model with: what you change "
+        "in its messages is kept (POST /partners/{id}/write/changes)",
+    )
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)
     goals: List[GoalItem] = Field(default_factory=list)
+
+
+class DraftChange(BaseModel):
+    """A message as Diadi put it in the box, and as it left the box."""
+
+    wrote: str = Field(..., min_length=1, max_length=1500)
+    used: str = Field(..., min_length=1, max_length=1500)
+    how: Literal["copied", "opened"]
+
+
+class KeptDraftChange(DraftChange):
+    id: str
+    at: str
+    model: str
+
+
+class DraftChanges(BaseModel):
+    """What you changed in Diadi's messages to someone, the latest first. Only
+    you see it."""
+
+    changes: List[KeptDraftChange] = Field(default_factory=list)
 
 
 class WriteIdea(BaseModel):
