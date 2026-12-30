@@ -1221,7 +1221,7 @@ async def start(partner_id: str) -> None:
 
 async def catch_up(partner_id: str) -> None:
     """Read a chat again whose kept read answered an older set of questions
-    (VERSION), for the screens that list everyone: without it such a chat has
+    (VERSION), or came from the model before Amazon's, for the screens that list everyone: without it such a chat has
     no status until its page is opened. Once; a read that fails waits out
     REREAD_SECONDS. Does nothing for a read that is up to date."""
     if not analysis_enabled() or not chat_store.ready() or not model_available(partner_id):
@@ -1230,8 +1230,11 @@ async def catch_up(partner_id: str) -> None:
     result = (stored or {}).get("result")
     if not result or running(partner_id) or _recent(stored["attempted_at"]):
         return
-    # Version 8 reads were first kept without saying so.
-    if result.get("version", 8 if "standing" in result else 0) < VERSION:
+    # Version 8 reads were first kept without saying so. And a chat that goes to
+    # Amazon's model now, last read by the usual one, is read by it.
+    if result.get("version", 8 if "standing" in result else 0) < VERSION or (
+        text_model.at_amazon(partner_id) and not result.get("read_by")
+    ):
         await chat_store.read_now(partner_id)
 
 

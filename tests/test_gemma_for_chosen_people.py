@@ -512,6 +512,22 @@ def test_with_everyone_each_chat_is_read_again_when_its_page_opens(
     assert look("Ana") == (0, 0, READER)
 
 
+def test_the_list_of_everyone_has_each_chat_read_once_by_gemma(client, people, wire, monkeypatch):
+    def list_them():
+        wire.sent.clear()
+        assert client.get("/chats/glances").status_code == 200
+        _settle(client)
+        assert wire.to(amazon=False) == []
+        return len(wire.to(amazon=True))
+
+    assert list_them() == 0
+    _choose(monkeypatch, people["Ana"])
+    assert list_them() == 2
+    monkeypatch.setenv("DIADI_GEMMA_PEOPLE", "everyone")
+    assert list_them() == 2 * (len(people) - 1)
+    assert list_them() == 0
+
+
 CALL = [
     {"speaker": "Ana", "text": "Shall we settle the weekend for the marimba concert today then?"},
     {"speaker": "Kai", "text": "Yes, let us take the second weekend of the month, I will book it."},
