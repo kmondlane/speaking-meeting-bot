@@ -368,6 +368,7 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
             f"[TEXT MODEL] {where}: the answer was cut short. For a model that "
             "thinks first, set DIADI_TEXT_MODEL_EFFORT"
         )
+        text = CutShort(text)
     if not text.strip():
         logger.error(f"[TEXT MODEL] {where}: an empty answer")
         raise TextModelError("an empty answer")
@@ -387,11 +388,38 @@ _SAID_AT_RISK = re.compile(
 )
 
 
-def read_object(text: str) -> dict[str, Any]:
+class CutShort(str):
+    """An answer that ran out of room before its end."""
+
+
+def _one_word_on_risk(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object as json makes it, where the last of two keys holds, but for the
+    answer on risk: given twice, a yes holds, and two that differ are no answer."""
+    out = dict(pairs)
+    said = [value for key, value in pairs if key.strip().lower() == "safety"]
+    if len(said) > 1:
+        risks: set[Optional[bool]] = set()
+        for value in said:
+            try:
+                risks.add(at_risk({"safety": value}))
+            except ValueError:
+                risks.add(None)
+        out["safety"] = True if True in risks else None if None in risks else False
+    return out
+
+
+def read_object(
+    text: str, sure: Collection[str] = (), last: str = "", within: Collection[str] = ()
+) -> dict[str, Any]:
     """The JSON object in an answer. Ids written without quotes (m12) are
     given them. Thinking shown before the answer is never read as the answer.
     An answer that can't be read raises ValueError, unless it says that someone
-    may be at risk: then that is all it says."""
+    may be at risk: then that is all it says.
+
+    `sure`: keys that make an answer worth keeping when it was closed too soon
+    and went on, most often with its `last` key (_closed_too_soon). `within`:
+    the keys that may stand inside that one."""
+    cut = isinstance(text, CutShort)
     text = (text or "").strip()
     # In what starts as the answer, "</think>" can only be a chat's own words.
     if not text.startswith(("{", "```")):
@@ -402,17 +430,97 @@ def read_object(text: str) -> dict[str, Any]:
             text = ""
     match = re.search(r"\{.*\}", text, re.DOTALL)
     found = match.group(0) if match else text
+    after = text[match.end() :].strip("` \n") if match else ""
+    if cut:
+        # What it says on risk may be in the part that is gone.
+        found, sure = "" if after else found, ()
+    elif re.search(r"""\bsafety\b["']?\s*:""", after, re.IGNORECASE):
+        # Said again after the object: a yes counts below, and no is no answer.
+        found, sure = "", ()
     for written in (found, _STRING_OR_ID.sub(_quoted, found)):
         try:
-            data = json.loads(written)
+            data = json.loads(written, object_pairs_hook=_one_word_on_risk)
         except ValueError:
             continue
         if isinstance(data, dict):
             return data
     if _SAID_AT_RISK.search(text):
         return {"safety": True}
+    if sure:
+        kept = _closed_too_soon(text, sure, last, within)
+        if kept is not None:
+            logger.warning("[TEXT MODEL] an answer was closed too soon: its whole part was kept")
+            return kept
     # From nothing: a parser's own error holds the text it couldn't read.
     raise ValueError("not a JSON object")
+
+
+def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object whose keys are each given once: twice, and which one holds is
+    a guess."""
+    if len({key for key, _ in pairs}) < len(pairs):
+        raise ValueError("a key given twice")
+    return dict(pairs)
+
+
+_WHOLE = json.JSONDecoder(object_pairs_hook=_once)
+
+
+def _closed_too_soon(
+    text: str, sure: Collection[str], last: str, within: Collection[str]
+) -> Optional[dict[str, Any]]:
+    """An answer whose object ended early and went on after it, as Gemma does
+    before its suggestions: {..., "safety": false}, "suggestions": [...]}.
+
+    Only what can't be read two ways. The object has to be whole and hold every
+    key in `sure`, with a plain no on whether someone may be at risk: nothing
+    after it can answer that instead, and an answer that says anything more on
+    it isn't read at all. What follows is added when it is whole too and gives
+    only keys that are still missing; when it is a broken `last` key, that one is
+    left out, unless more of the answer follows it: then where the object ended
+    may be a chat's own words, copied into it. Anything else is None."""
+    text = text[text.find("{") :]
+    for written in (text, _STRING_OR_ID.sub(_quoted, text)):
+        try:
+            head, end = _WHOLE.raw_decode(written)
+        except ValueError:
+            continue
+        if not isinstance(head, dict) or any(head.get(key) is None for key in sure):
+            return None
+        rest = written[end:]
+        given = "|".join(map(re.escape, {*head, "safety"}))
+        if re.search(rf"""["']?\b(?:{given})\b["']?\s*:""", rest, re.IGNORECASE):
+            return None
+        try:
+            if at_risk(head):
+                return None
+        except ValueError:
+            return None
+        rest = re.sub(r"```(?:json)?", " ", rest).strip().lstrip("}, \n\t")
+        if not rest:
+            return head
+        more = _whole_part(rest)
+        if more is not None:
+            # A key can be spelt so that the look above misses it.
+            return None if {*more} & {*head, "safety"} else {**head, **more}
+        if not last or not re.match(rf"""\{{?\s*["']?{re.escape(last)}\b""", rest):
+            return None
+        keys = {key.lower() for key in re.findall(r"""["'](\w+)["']\s*:""", rest)}
+        return head if keys <= {last, *within} else None
+    return None
+
+
+def _whole_part(rest: str) -> Optional[dict[str, Any]]:
+    """What follows an object closed too soon, as an object: with a brace of
+    its own, only the last one, or none."""
+    for written in (rest, "{" + rest, "{" + rest + "}"):
+        try:
+            more, end = _WHOLE.raw_decode(written)
+        except ValueError:
+            continue
+        if isinstance(more, dict) and more and not written[end:].strip("} \n\t"):
+            return more
+    return None
 
 
 def _quoted(found: re.Match[str]) -> str:

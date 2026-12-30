@@ -478,7 +478,7 @@ def test_openais_model_is_asked_once_as_before(client, phone, model):
 
 
 def test_the_checks_on_a_draft_hold_for_a_fenced_answer(switched, monkeypatch):
-    """What the chat doesn't say is dropped, whichever model wrote it."""
+    """What the chat doesn't say is left open, whichever model wrote it."""
     drafts = [
         {"text": "bring the bowls, kiln's hot", "why": "Short", "uses": ["m2"]},
         {"text": "bring the bowls at 7:45", "why": "Suggests a time", "uses": ["m2"]},
@@ -493,7 +493,9 @@ def test_the_checks_on_a_draft_hold_for_a_fenced_answer(switched, monkeypatch):
         talk_coach, "client", SimpleNamespace(chat=SimpleNamespace(completions=Says()))
     )
     found = asyncio.run(message_drafts.draft(about="the bowls", other="Ines", messages=YOURS))
-    assert [d["text"] for d in found["drafts"]] == ["bring the bowls, kiln's hot"]
+    assert [d["text"] for d in found["drafts"]] == [
+        "bring the bowls, kiln's hot", "bring the bowls at [time]"
+    ]
     assert found["drafts"][0]["cites"] == ["c1"]
 
 

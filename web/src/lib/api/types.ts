@@ -1084,6 +1084,8 @@ export interface MessageDrafts {
   drafts: { text: string; why: string; reply_to?: string | null; cites: string[]; around?: string[] }[];
   /** Set when there was nothing specific to write from: what to add. */
   missing?: string | null;
+  /** What was drafted said something nothing shows, or was for a day gone by, and `missing` asks about it. */
+  unsure?: boolean;
   /** The messages the drafts answer or were made from, by id. */
   quotes: Record<string, CitedMessage>;
   /** Set when this goes better out loud: the drafts then ask for a talk. */

@@ -2206,6 +2206,11 @@ class MessageDrafts(BaseModel):
     missing: Optional[str] = Field(
         None, description="Set when nothing specific was found to write from: what to add"
     )
+    unsure: bool = Field(
+        False,
+        description="What was drafted said something nothing shows, or was for a day gone by, "
+        "and missing asks about it",
+    )
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the drafts answer or cite, by id"
     )

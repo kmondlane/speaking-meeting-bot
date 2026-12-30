@@ -2753,20 +2753,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "write")
 
         # In her own words: Diadi drafts, and says when a call is better.
+        # The day the model made up is left for her to fill in.
         await message.fill("I can't make Sunday and want another day")
         await alice.get_by_role("button", name="Help me word it").click()
         drafts = alice.get_by_test_id("drafts")
-        await expect(drafts).to_contain_text("Could we do Saturday instead?", timeout=WAIT)
+        await expect(drafts).to_contain_text("Could we do [day] instead?", timeout=WAIT)
         await expect(drafts).to_contain_text("Nothing you asked here is kept.")
         await drafts.get_by_role("button", name="Use this").first.click()
-        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do [day] instead?")
         # It took the place of words Alice typed, which she can have back, even
         # after touching the suggestion.
         await message.press_sequentially(" ")
         await alice.get_by_role("button", name="Bring my words back").click()
         await expect(message).to_have_value("I can't make Sunday and want another day")
         await drafts.get_by_role("button", name="Use this").first.click()
-        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do [day] instead?")
+        # With the day still open, it can't be copied or opened in WhatsApp.
+        for name in ("Copy", "Open in WhatsApp"):
+            await alice.get_by_role("button", name=name, exact=True).click()
+            await expect(alice.get_by_test_id("fill-in-first")).to_have_text("Fill in [day] first.")
+        await expect(alice.get_by_role("link", name="Open in WhatsApp")).to_have_count(0)
+        await _midshot(alice, walk, "write-fill-in")
+        # The gap is selected: typing fills it.
+        await alice.keyboard.type("Tuesday")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do Tuesday instead?")
+        await expect(alice.get_by_test_id("fill-in-first")).to_have_count(0)
+        assert "Tuesday" in (await send.get_attribute("href") or "")
         # It still answers Dana's question, until Alice says it doesn't.
         replying = alice.locator("[data-testid=reply-to]:has(button)")
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")
@@ -2780,6 +2792,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(missing).to_contain_text("What would you like to do with Dana?", timeout=WAIT)
         await expect(drafts).not_to_contain_text("We should spend more time together!")
         await _midshot(alice, walk, "write-missing")
+        # A message for a day gone by: Diadi says so instead of showing nothing.
+        await message.fill("Wish Dana luck for the quiz")
+        await alice.get_by_role("button", name="Help me word it").click()
+        await expect(missing).to_contain_text("That day looks to have passed.", timeout=WAIT)
+        await expect(drafts).not_to_contain_text("Good luck at the quiz!")
+        await expect(drafts).not_to_contain_text("didn't find enough")
+        await _midshot(alice, walk, "write-day-passed")
         await message.fill("Tell Dana she was wrong about the rota")
         await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)

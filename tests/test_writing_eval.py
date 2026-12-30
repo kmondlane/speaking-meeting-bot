@@ -197,6 +197,19 @@ def test_it_stops_before_its_limit(says, tmp_path):
     assert 0 < len(says.asked) < whole
 
 
+def test_one_more_writer_comes_from_a_file_outside_the_repository(tmp_path, monkeypatch):
+    monkeypatch.setattr(writing, "WRITERS", dict(writing.WRITERS))
+    before = writing.estimate(3)[1]
+    file = tmp_path / "writer.json"
+    more = {"name": "one more", "to": "Ada", "chat": [[2, 0, "lunch?"], [1, 1, "ye"]], "asks": ["lunch"]}
+    # As Windows' Notepad saves it.
+    file.write_text(json.dumps(more), encoding="utf-8-sig")
+    writing.with_writer(file)
+    assert writing.WRITERS["one more"]["chat"] == [(2, 0, "lunch?"), (1, 1, "ye")]
+    assert writing.estimate(3)[1] > before
+
+
 def test_the_estimate_is_far_below_the_limit():
     dollars, calls = writing.estimate(3)
-    assert calls == 144 and 0.1 < dollars < 1
+    # Each request once, and once more to correct a message: at most.
+    assert calls == 240 and 0.1 < dollars < 1

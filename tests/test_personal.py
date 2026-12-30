@@ -153,12 +153,14 @@ async def test_made_up_details_and_health_stay_out_of_drafts(writer):
     made = await _draft(
         writer,
         [
-            {"text": "pottery on thursday at 7?", "uses": ["m1"]},
             {"text": "hows the migraine, still up for pottery", "uses": ["m12"]},
             {"text": "thursday pottery when youre better", "uses": ["m4", "m8"]},
         ],
     )
     assert made["drafts"] == []
+    # A time nobody gave is left open.
+    made = await _draft(writer, [{"text": "pottery on thursday at 7?", "uses": ["m1"]}])
+    assert [d["text"] for d in made["drafts"]] == ["pottery on thursday at [time]?"]
     # Unless the reader brings it up.
     made = await _draft(
         writer,

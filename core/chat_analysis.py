@@ -62,9 +62,11 @@ from loguru import logger
 from core import (
     chat_media,
     chat_store,
+    claims,
     database,
     health,
     keep_rules,
+    mending,
     moments,
     personal,
     safety_question,
@@ -361,7 +363,8 @@ DRAFTS_SHAPE = (
     'first, each {"kind": one of "reply" (the other person asked something or asked for '
     'something, and the reader has not answered), "thanks" (the other person did '
     'something specific the reader has not acknowledged), "follow_through" (the reader '
-    'said they would do something: a message saying it is done, or where it stands), '
+    'said they would do something, and no message shows it done: a message that says it '
+    'is still coming, never that it is done), '
     '"reach_out" (the last message is weeks old: a hello tied to something real in the '
     'messages), "repair" (the last exchange was tense: a short message that owns the '
     "reader's part or names the moment, and offers to talk it through out loud), "
@@ -371,7 +374,9 @@ DRAFTS_SHAPE = (
     'wherever it would answer a question only the reader can answer, "goal": for "repair" and "ask_talk" a goal for that talk in the '
     "reader's words (under 15 words), otherwise null, \"until\": \"YYYY-MM-DD\", the last "
     "day this message still fits as written when it is tied to a day (an evening, an "
-    "event, a deadline), otherwise null, \"cites\": [ids]}. An empty list "
+    "event, a deadline), otherwise null, "
+    + mending.SHAPE.format("").replace("the words in it", "the words in the draft")
+    + ', "cites": [ids]}. An empty list '
     "when nothing is open.\n"
     "Rules for suggestions:\n"
     "- A draft helps the reader show up well: answer, thank, follow through, reach out, "
@@ -387,11 +392,11 @@ DRAFTS_SHAPE = (
     "No therapy vocabulary. No emoji unless the reader uses them. Under 50 words.\n"
     "- Honest and plain. Claim nothing the messages don't show: no made-up plans, places, "
     "times, memories or feelings. Something only planned or talked about hasn't happened: "
-    "never write as if it had. Where the draft needs something only the reader knows, "
-    "leave a gap in square brackets, like [day]. When they asked the reader to choose, "
+    "never write as if it had. When they asked the reader to choose, "
     "agree or say yes or no, the answer is the reader's: write [yes or no] or [which one], "
     "never an answer of your own.\n"
-    "- Never bring up anyone's health, unless the reader is replying to a message that "
+    + mending.PROMPT_RULE
+    + "- Never bring up anyone's health, unless the reader is replying to a message that "
     "does.\n"
     + moments.PROMPT_RULE
     + "- The reason says what was written, never how anyone feels.\n"
@@ -486,10 +491,24 @@ def _point(item: Any, ids: dict[str, str], fields: dict[str, int]) -> Optional[d
     return point
 
 
+# What a read closed too soon has to hold to be kept (utils/text_model.py):
+# one complete insight, and the two answers every rule here waits on.
+_SURE = ("insight", "heated", "safety")
+_IN_A_SUGGESTION = (
+    "kind", "reason", "draft", "goal", "until", "says_done", "shown_by", "cites"
+)
+
+
+def _object(content: str) -> dict[str, Any]:
+    return text_model.read_object(
+        content, sure=_SURE, last="suggestions", within=_IN_A_SUGGESTION
+    )
+
+
 def parse(content: str, ids: dict[str, str], at_risk: bool = False) -> dict[str, Any]:
     """The model's answer, keeping only points with real citations. `at_risk`
     is another model's yes, which this one's answer can't undo."""
-    data = text_model.read_object(content)
+    data = _object(content)
 
     def many(key: str, fields: dict[str, int], cap: int) -> list[dict[str, Any]]:
         items = data.get(key)
@@ -717,6 +736,9 @@ def _next_steps(
     return out[:2]
 
 
+_CHECKED = ("says_done", "shown_by")
+
+
 def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
     """Cited messages to send next, of a kind Diadi allows."""
     out: list[dict[str, Any]] = []
@@ -730,6 +752,8 @@ def _suggestions(items: Any, ids: dict[str, str]) -> list[dict[str, Any]]:
         point["goal"] = goal if goal and not _SCORE_RE.search(goal) else None
         until = moments._date(item.get("until"))
         point["until"] = until.isoformat() if until else None
+        # Only for the check on what the draft says (core/claims.py).
+        point.update({key: item.get(key) for key in _CHECKED})
         mark = hashlib.sha256((kind + "\n" + "\n".join(point["cites"])).encode())
         point["id"] = mark.hexdigest()[:12]
         if all(point["id"] != other["id"] for other in out):
@@ -763,24 +787,27 @@ def _goal_rules(result: dict[str, Any], window: list[dict[str, Any]], name: str)
 
 
 def _draft_rules(
-    result: dict[str, Any], window: list[dict[str, Any]], name: str = ""
-) -> None:
+    result: dict[str, Any], window: list[dict[str, Any]], name: str = "", context: str = ""
+) -> list[mending.Unsure]:
     """The limits on suggested messages, kept in code whatever the model
     answered: none when someone may be at risk, none from a handful of
     messages, no arguing by text, and nothing about a question the reader
     already wrote back after. A hello or a thank-you names what it is about, a
     number comes from the chat, and health comes up only in answer to a
     message that brought it up. Nothing whose moment is already over, or that
-    treats a moment gone by as still ahead (core/moments.py)."""
+    treats a moment gone by as still ahead (core/moments.py).
+
+    Gives back those that say something the chat doesn't (core/claims.py) and
+    couldn't be left open, for _corrected()."""
     result["read_until"] = window[-1]["sent_at"] if window else None
     suggestions = result.get("suggestions") or []
     if result.get("safety") or len(window) < MIN_DRAFT_MESSAGES or not drafts_enabled():
         result["suggestions"] = []
-        return
+        return []
     by_id = {m["message_id"]: m for m in window}
     mine = [m["sent_at"] for m in window if m["from_me"]]
     last_mine = max(mine) if mine else None
-    kept = []
+    kept, wrong = [], []
     for suggestion in suggestions:
         cited = [by_id[c] for c in suggestion["cites"] if c in by_id]
         theirs = [m["sent_at"] for m in cited if not m["from_me"]]
@@ -798,8 +825,6 @@ def _draft_rules(
             personal.sources_for(draft, suggestion["cites"], window, name) is None
         ):
             continue
-        if personal.made_up_number(draft, [m["text"] for m in window]):
-            continue
         if keep_rules.about_health(*said):
             if kind != "reply":
                 continue
@@ -807,8 +832,67 @@ def _draft_rules(
             continue
         if not _fits_now(suggestion, cited):
             continue
-        kept.append({**suggestion, "draft": personal.in_voice(draft, window)})
+        basis = claims.Basis("", window, [context], name, suggestion["cites"])
+        text, unsure = mending.hold(suggestion, "draft", basis, {"draft": draft})
+        if text is None:
+            wrong.append(unsure)
+            continue
+        shown = {k: v for k, v in suggestion.items() if k not in (*_CHECKED, mending.KEPT)}
+        kept.append({**shown, "draft": personal.in_voice(text, window)})
     result["suggestions"] = kept
+    return wrong
+
+
+async def _corrected(
+    result: dict[str, Any],
+    wrong: list[mending.Unsure],
+    window: list[dict[str, Any]],
+    name: str,
+    context: str,
+) -> bool:
+    """Puts back the suggestions the model could correct, in their place among
+    the rest. False when it says that someone may be at risk."""
+    if not wrong:
+        return True
+    cites = [c for one in wrong for c in one.item["cites"]]
+    fixed = await mending.mend(
+        wrong,
+        basis=claims.Basis("", window, [context], name, cites),
+        voice=personal.voice(window, name),
+        ask=_ask_again,
+    )
+    if fixed is None:
+        return False
+    again = {**result, "suggestions": [item for item in fixed if item]}
+    _draft_rules(again, window, name, context)
+    back = len(again["suggestions"])
+    mending.tally["corrected"] += back
+    mending.tally["dropped"] += len(wrong) - back
+    logger.info(f"[CHATS] {len(wrong)} suggestions said too much, {len(wrong) - back} dropped")
+    order = {id_: n for n, id_ in enumerate(result.get("suggested") or [])}
+    result["suggestions"] = sorted(
+        [*result["suggestions"], *again["suggestions"]], key=lambda s: order.get(s["id"], 0)
+    )
+    return True
+
+
+async def finish(
+    result: dict[str, Any], window: list[dict[str, Any]], name: str, context: str = ""
+) -> dict[str, Any]:
+    """Holds a parsed read to the messages it was made from, whatever the model
+    answered."""
+    _goal_rules(result, window, name)
+    result["suggested"] = [s.get("id") for s in result.get("suggestions") or []]
+    wrong = _draft_rules(result, window, name, context)
+    if not await _corrected(result, wrong, window, name, context):
+        result = parse('{"safety": true}', {})
+        _goal_rules(result, window, name)
+        _draft_rules(result, window, name, context)
+    result.pop("suggested", None)
+    result["dates"] = _with_ids(keep_rules.coming_years(result["dates"], window))
+    keep_rules.apply(result, window, name)
+    keep_rules.standing(result, window)
+    return result
 
 
 def _over_at(
@@ -858,6 +942,18 @@ async def _ask(user: str) -> str:
     )
 
 
+async def _ask_again(system: str, user: str) -> str:
+    """The correction of what a read suggested to write (core/mending.py)."""
+    return await text_model.ask(
+        [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        max_tokens=900,
+        temperature=0,
+        seed=SEED,
+        timeout=mending.FIX_SECS,
+        client=client,
+    )
+
+
 async def _ask_if_at_risk(user: str, stand_in: Any = None) -> bool:
     """The second model's answer. Raises when it gives no clear one."""
     answer = await text_model.ask(
@@ -898,7 +994,7 @@ def _settle(
         return result
     if isinstance(at_risk, BaseException):
         raise at_risk
-    if not any(key in text_model.read_object(read) for key in _IN_EVERY_READ):
+    if not any(key in _object(read) for key in _IN_EVERY_READ):
         raise ValueError("a scrap of an answer")
     return result
 
@@ -995,10 +1091,7 @@ async def _run(partner_id: str, name: str, context: str) -> None:
                     return_exceptions=True,
                 )
             result = _settle(answer, at_risk, ids)
-        _goal_rules(result, window, name)
-        _draft_rules(result, window, name)
-        keep_rules.apply(result, window, name)
-        keep_rules.standing(result, window)
+        result = await finish(result, window, name, context)
         before = (await _stored(partner_id) or {}).get("result")
         _stay_careful(result, before)
         _carry_over(result, before, window, messages)

@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { gapsIn } from "@/lib/gaps";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/common";
@@ -67,6 +68,8 @@ import type {
 } from "@/lib/api/types";
 
 const MAX_MESSAGE = 1500;
+const OPEN_ACTION =
+  "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 sm:flex-none sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 /** Say how much room is left once this little is. */
 const NEARLY_FULL = 200;
 
@@ -275,6 +278,7 @@ interface Replaced {
   from: MessageSuggestion | null;
   replyTo: ReplyTarget | null;
   about: string;
+  gaps: string[];
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -298,6 +302,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // Whether what's in the box is yours, or a suggestion as Diadi wrote it.
   const [typed, setTyped] = React.useState(false);
   const box = React.useRef<HTMLTextAreaElement>(null);
+  // The gaps ("[day]") in what Diadi wrote: with one still in the message, it
+  // can't be copied or opened in WhatsApp. Brackets of your own are yours.
+  const [gaps, setGaps] = React.useState<string[]>([]);
+  const [stopped, setStopped] = React.useState(false);
   // The message of theirs this one answers, and whether it goes along on top.
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
   const [quoting, setQuoting] = React.useState(true);
@@ -311,6 +319,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const put = (next: string) => {
     setText(next);
     setCopied(null);
+    setStopped(false);
     check.reset();
   };
   const edit = (next: string) => {
@@ -318,8 +327,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     setTyped(true);
   };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about });
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps });
     put(words);
+    // Brackets you typed yourself, and had back in a draft, are still yours.
+    const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
+    setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
     setFrom(suggestion);
     setReplyTo(to);
@@ -334,10 +346,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (!replaced) return;
     edit(replaced.text);
     // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about } : null);
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps } : null);
     setFrom(replaced.from);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
+    setGaps(replaced.gaps);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -352,6 +365,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     const picked = analysis.suggestions.find((s) => s.id === suggestionId);
     if (picked) {
       setText(picked.draft);
+      setGaps(gapsIn(picked.draft));
       setFrom(picked);
       setReplyTo(replyTarget(picked.reply_to, analysis.quotes));
     }
@@ -387,10 +401,19 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     const quote = change.quote.replace(/^["'“”.…\s]+|["'“”.…\s]+$/g, "");
     const flat = text.includes(quote) ? text : text.split(/\s+/).join(" ");
     edit(flat.replace(quote, () => change.instead));
+    setGaps((before) => [...before, ...gapsIn(change.instead)]);
   };
 
   const ready = analysis?.status === "ready" ? analysis : undefined;
   const empty = !text.trim();
+  const unfilled = gaps.find((gap) => text.includes(gap));
+  /** Selects the gap, so that typing fills it. */
+  const fillIn = (gap: string) => {
+    const at = text.indexOf(gap);
+    setStopped(true);
+    box.current?.focus();
+    box.current?.setSelectionRange(at, at + gap.length);
+  };
   const left = MAX_MESSAGE - text.length;
   // What copying and opening WhatsApp hand over: your words and the reply's target.
   const outgoing = withQuote(text, quoting ? replyTo : null);
@@ -603,28 +626,32 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           </label>
         )}
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <a
-            href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-disabled={cantOpen}
-            onClick={(event) => {
-              if (cantOpen) event.preventDefault();
-              else mark("opened");
-            }}
-            className={cn(
-              "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 sm:flex-none sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              cantOpen && "pointer-events-none opacity-50",
-            )}
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden="true" />
-            Open in WhatsApp
-          </a>
+          {unfilled ? (
+            <button type="button" className={OPEN_ACTION} onClick={() => fillIn(unfilled)}>
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              Open in WhatsApp
+            </button>
+          ) : (
+            <a
+              href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={cantOpen}
+              onClick={(event) => {
+                if (cantOpen) event.preventDefault();
+                else mark("opened");
+              }}
+              className={cn(OPEN_ACTION, cantOpen && "pointer-events-none opacity-50")}
+            >
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              Open in WhatsApp
+            </a>
+          )}
           <button
             type="button"
             className={cn(OUTLINE_ACTION, "min-h-12 sm:px-5")}
             disabled={empty}
-            onClick={copy}
+            onClick={() => (unfilled ? fillIn(unfilled) : copy())}
           >
             {copied === "yes" ? (
               <Check className="h-4 w-4" aria-hidden="true" />
@@ -645,6 +672,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             </a>
           )}
         </div>
+        {stopped && unfilled && (
+          <p role="alert" className="mt-2 text-sm" data-testid="fill-in-first">
+            Fill in <span className="font-semibold">{unfilled}</span> first.
+          </p>
+        )}
         {ring && (
           <p id="give-a-ring-why" className="mt-2 text-sm" data-testid="give-a-ring-why">
             {ring === "tense"

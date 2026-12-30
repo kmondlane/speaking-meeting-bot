@@ -6,6 +6,7 @@ OpenAI and once with Gemma at Amazon Bedrock, several times each:
 
     python scripts/diadi_writing_eval.py                  # what it would cost
     python scripts/diadi_writing_eval.py --run            # ask the models
+    ... --writer C:\\path\\outside\\this\\repository.json  # and one more writer
 
 It needs OPENAI_API_KEY, DIADI_BEDROCK_PROJECT (a project that keeps nothing,
 docs/diadi-gemma.md, step 1) and a short-term Bedrock key in a file kept outside
@@ -23,12 +24,15 @@ call that failed counts as if it had been charged in full. In --out it leaves:
   Models left out here too.
 - key.json: which was which. Open it last, with the two below.
 - counts.md: what code can count: answers that failed, messages Diadi's checks
-  dropped or never got, message numbers in the text, and how near each message comes to its
-  writer's length, capitals, full stops, exclamation marks, emoji and words.
+  left open, sent back, dropped or never got, message numbers in the text, and
+  how near each message comes to its writer's length, capitals, full stops,
+  exclamation marks, emoji and words.
 - all.json: everything the models gave.
 
 Counting can't say whether a message sounds like someone: pick.md is for that.
-Four writers by one author are a small test, and none of them is you.
+Four writers by one author are a small test, and none of them is you: --writer
+adds one who types as you do, from a file kept outside this public repository
+(with_writer() says what it holds).
 """
 
 from __future__ import annotations
@@ -50,7 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import openai  # noqa: E402
 
-from core import chat_analysis, keep_rules, message_drafts, moments, personal  # noqa: E402
+from core import chat_analysis, mending, message_drafts, moments, personal  # noqa: E402
 from utils import text_model  # noqa: E402
 
 NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
@@ -277,10 +281,7 @@ async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
                 raise answer
         result = chat_analysis._settle(*answers, ids)
     found = len(result["suggestions"])
-    chat_analysis._goal_rules(result, window, name)
-    chat_analysis._draft_rules(result, window, name)
-    keep_rules.apply(result, window, name)
-    keep_rules.standing(result, window)
+    result = await chat_analysis.finish(result, window, name)
     result["dropped"] = found - len(result["suggestions"])
     return result
 
@@ -288,6 +289,7 @@ async def read_chat(chat: list[dict[str, Any]], name: str) -> dict[str, Any]:
 async def one_round(name: str, writer: dict[str, Any]) -> dict[str, Any]:
     """Everything Diadi would write for one writer: points and messages."""
     chat, to = chat_of(writer), writer["to"]
+    mending.tally.clear()
     out: dict[str, Any] = {"writer": name, "points": [], "messages": [], "failed": [], "dropped": 0, "empty": 0}
 
     async def tried(what: str, asked: Any) -> Any:
@@ -321,6 +323,7 @@ async def one_round(name: str, writer: dict[str, Any]) -> dict[str, Any]:
             out["empty"] += 1
         for d in (made or {}).get("drafts", []):
             out["messages"].append({"about": about, "text": d["text"], "cites": d["cites"]})
+    out["said too much"] = dict(mending.tally)
     return out
 
 
@@ -355,6 +358,11 @@ def counted(rounds: dict[str, list[dict[str, Any]]]) -> str:
     row("Points shown", lambda r: sum(len(x["points"]) for x in r))
     row("Messages shown", lambda r: sum(len(x["messages"]) for x in r))
     row("Suggestions Diadi's checks dropped", lambda r: sum(x["dropped"] for x in r))
+    for what in ("left open", "corrected", "dropped"):
+        row(
+            f"Messages that said too much: {what}",
+            lambda r, what=what: sum(x["said too much"].get(what, 0) for x in r),
+        )
     row("Requests that got no message", lambda r: sum(x["empty"] for x in r))
     row(
         "Texts with a message number in them",
@@ -461,12 +469,15 @@ def estimate(rounds: int) -> tuple[float, int]:
             len(chat_analysis.SYSTEM) + len(chat_analysis.build_safety_prompt(chat, writer["to"]))
         ) / 4
         jobs = [(read, 1100), *[(short, 250)] * (1 + len(writer["asks"]))]
+        # Beside everything Gemma is asked for, but not beside a correction.
+        total += Meter(0).cost(CHECKER, check, 40) * len(jobs)
+        calls += len(jobs)
+        # One correction for each request, at most, after its answer.
+        fix = (len(mending.SYSTEM) + len(mending.ASK) + 1500) / 4
+        jobs += [(fix, 250)] * len(jobs)
         for model in (OPENAI, READER):
             total += sum(Meter(0).cost(model, *job) for job in jobs)
             calls += len(jobs)
-        # Beside everything Gemma is asked for.
-        total += Meter(0).cost(CHECKER, check, 40) * len(jobs)
-        calls += len(jobs)
     return total * rounds, calls * rounds
 
 
@@ -526,19 +537,32 @@ async def run(args: argparse.Namespace) -> None:
     print(f"Spent about ${meter.spent:.2f} on {dict(meter.calls)}. Failed: {failed or 'none'}. See {args.out}")
 
 
+def with_writer(path: Path) -> None:
+    """Adds a made-up writer from a file of one's own, such as one who types as
+    the person judging does, which has no place in a public repository:
+    {"name": ..., "to": ..., "chat": [[days ago, 1 when the writer's, words]], "asks": [...]}."""
+    more = json.loads(path.read_text(encoding="utf-8-sig"))
+    WRITERS[more["name"]] = {
+        "to": more["to"], "chat": [tuple(line) for line in more["chat"]], "asks": list(more["asks"])
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--run", action="store_true", help="ask the models, which costs money")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--limit", type=float, default=2.00, help="dollars")
+    parser.add_argument("--writer", type=Path, help="one more made-up writer, from a JSON file")
     parser.add_argument("--region", default="us-east-2")
     parser.add_argument("--key-file", type=Path, default=Path.home() / "diadi-bedrock-key.txt")
     parser.add_argument("--out", type=Path, default=Path.home() / "diadi-writing-eval")
     parser.add_argument("--seed", type=int, default=random.randrange(10**6))
     args = parser.parse_args()
     moments.now = lambda: NOW
+    if args.writer:
+        with_writer(args.writer)
     dollars, calls = estimate(args.rounds)
-    print(f"{calls} calls, about ${dollars:.2f}; it stops before ${args.limit:.2f}")
+    print(f"At most {calls} calls, about ${dollars:.2f}; it stops before ${args.limit:.2f}")
     if not args.run:
         print("Nothing was asked. Add --run to ask the models.")
         return
