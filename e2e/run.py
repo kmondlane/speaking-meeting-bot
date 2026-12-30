@@ -2910,7 +2910,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(kept).to_have_count(0, timeout=WAIT)
         finally:
             choose_for_gemma("")
-        # Taken off the list: read again by the usual model, which isn't named.
+        # Taken off the list: read again by the usual model, which isn't named,
+        # once the last read is older than STANDIN_REREAD_SECONDS.
+        await asyncio.sleep(3)
         await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
         await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
         await expect(read_by).to_have_count(0, timeout=60_000)
