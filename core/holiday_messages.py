@@ -483,8 +483,11 @@ async def draft(
         # Only when the cited ones were sent, not the time words in them.
         dates = [{**m, "text": ""} for m in cited]
         # Around New Year a model gets the year wrong (core/moments.py).
-        if moments.holiday_itself(until, day, today, dates) and not any(
-            _THAT_DAY.search(part) for part in ahead
+        # What the two have on that very day is over with it.
+        if (
+            moments.holiday_itself(until, day, today, dates)
+            and not any(_THAT_DAY.search(part) for part in ahead)
+            and not any(_ON_THE_DAY.search(m["text"].replace("\u2019", "'")) for m in cited)
         ):
             until = None
         if not chat_analysis._fits_now({"draft": text, "until": until}, dates):

@@ -1235,7 +1235,13 @@ _BEGUN = re.compile(
     r"finish(?:ing)? (?:it |them )?off|the (?:last|final|other|second|next) (?:\w+ )?(?:coat|half|part|bit|batch|load|section|chapter|page|layer|box|boxes|lot|leg)|"
     r"the rest(?! of (?:the|your|my|our) (?:day|week|evening|night))|chas(?:e|ing)|leftovers|"
     r"(?:it'?s|its|they'?re) (?:all )?(?:\w{3,}ed|fixed|done|ready|found|clean|dry|good as new)|found (?:it|them|your|ur)|"
-    r"in hand|the (?:refund|confirmation|approval|acceptance)|"
+    # What is promised is there already: an answer, their own work, a parcel, the
+    # last of what was owed.
+    r"in hand|(?:the|his|her|their|\w+'s) (?:\w+ )?(?:refund|confirmation|approval|acceptance|reply|replies|answer|response|yes|no|news|quote|results?|decision)|"
+    r"my (?:edits|notes|comments|changes|feedback|draft|corrections)|with (?:the|your) (?:parcel|package|post|tickets|keys)|from the (?:printers?|post office|shop|cleaners?|tailor)|"
+    r"(?:last|second|third|final|remaining) (?:instal\w+|payment|parcel|boxes|\w+)|the (?:balance|remaining|last of)|the other side|"
+    r"follow up|remind|nudge|ring back|finish (?:sanding|painting|writing|fixing|the|your|my)|wrap up|finishing touches|polish|"
+    r"(?:la|una) respuesta|el si del?|la segunda|el resto|mis notas|termino|"
     r"sigo|seguimos|seguire|otra vez|de nuevo|continuo|de novo|outra vez|continue a|encore|a nouveau|weiter|wieder|nochmal|noch mal|"
     r"continuo a|di nuovo|ancora|un'altra volta|opnieuw|nog (?:een keer|eens)|verder)\b"
 )
