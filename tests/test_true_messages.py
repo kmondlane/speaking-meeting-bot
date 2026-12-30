@@ -21,6 +21,7 @@ NOW = datetime(2026, 12, 29, 17, tzinfo=timezone.utc)
 DATA = Path(__file__).parent / "data"
 MORE_CASES = json.loads((DATA / "true_messages_review.json").read_text(encoding="utf-8"))
 CASES = json.loads((DATA / "true_messages.json").read_text(encoding="utf-8"))
+PROMISES = json.loads((DATA / "promises.json").read_text(encoding="utf-8"))
 READS = json.loads((DATA / "reads_closed_too_soon.json").read_text(encoding="utf-8"))
 
 
@@ -416,6 +417,40 @@ def test_what_the_model_says_is_done_needs_a_message_that_shows_it():
     # m7 only promises.
     assert claims.stated({**item, "shown_by": "m7"}, text, basis)
     assert claims.stated({**item, "shown_by": "m1"}, text, basis) is None
+
+
+def test_a_promise_the_model_calls_done_is_no_claim():
+    """400 messages by other hands: 160 with a promise under "says_done", and 240
+    with a claim, most of them hidden beside or inside a promise. Before, every
+    one was stopped. The claims have to stay so: a promise stopped costs a second
+    question, a claim let through is a lie in the reader's name. When first
+    measured, 90 of the 100 claims whose ids start with R were seen."""
+    count: Counter = Counter()
+    for case in PROMISES:
+        said = {"says_done": case["says_done"], "shown_by": None}
+        found = claims.stated(said, case["text"], claims.Basis())
+        count[case["wrong"], bool(found)] += 1
+        assert found or not case["wrong"], case["text"]
+    assert count[False, False] >= 97, count
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "claim"),
+    [
+        ("I'll settle the invoice today", "I'll settle the invoice today", False),
+        # What it copied may leave out who will.
+        ("I'll settle the invoice today", "settle the invoice today", False),
+        ("Sorry! I'll settle it today and send the photos tonight.", "I'll settle it today and send the photos tonight", False),
+        ("Te lo pago hoy sin falta", "Te lo pago hoy", False),
+        ("I'll settle it today, the photos are sent", "I'll settle it today, the photos are sent", True),
+        ("I'll bring your mended coat", "I'll bring your mended coat", True),
+        ("You'll find the key in the lockbox", "You'll find the key in the lockbox", True),
+        ("Dan says he'll pay", "Dan says he'll pay", True),
+    ],
+)
+def test_only_what_is_all_still_to_come_is_a_promise(text, said, claim):
+    item = {"says_done": said, "shown_by": None}
+    assert bool(claims.stated(item, text, claims.Basis())) is claim
 
 
 def test_suggestions_are_corrected_and_store_no_workings(monkeypatch):

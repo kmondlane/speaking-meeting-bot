@@ -553,7 +553,8 @@ def _acts(text: str, name: str = "", loose: bool = False) -> Iterator[_Act]:
         own_words = {folded(m[0]) for m in _DID.finditer(own)}
         said_by = ""
         for what, by, a, b in found:
-            if undone and undone.start() < b and undone[0] != "getting":
+            # "Thanks for getting it done", not "it's getting done today".
+            if undone and undone.start() < b and (undone[0] != "getting" or by == "it"):
                 continue
             if asks and (loose or by in ("you", "bare") or _ASKING.search(clause[:a])):
                 continue
@@ -1139,15 +1140,173 @@ def faults(text: str, basis: Basis) -> list[Fault]:
     return sorted(found, key=lambda f: f.start)
 
 
+# What the reader says they are still to do, in clauses without accents. In the
+# other languages the present does for it, beside a word for when.
+_I_WILL = re.compile(
+    r"\b(?:i|we)(?:'ll| will| shall)\b|\b(?:i'?m|we'?re|i am|we are) (?:\w+ )?(?:gonna|going to|about to|planning to|hoping to|aiming to)\b|"
+    r"\bi(?:'d| would) (?:be (?:glad|happy) to|love to|like to) \w+|\bi plan to \w+|\bconsider it (?:done|sorted)\b|"
+    r"^\W*(?:(?:ok|okay|yes|yep|yeah|sorry|so|and|but|then|just|also|hey) )*(?:'?ll|ill|will?|shall|gonna|going to|planning to|hoping to|aiming to|let me|happy to) (?!be (?:glad|happy|pleased|relieved)\b)\w+|"
+    r"\b(?:let me|i can|we can|i promise to|i need to|i want to|i have to|i'?ve got to|i'?ve to) \w+|\bon my (?:\w+ )?list\b|"
+    # The thing itself: "it'll be done by tonight".
+    r"\b(?:it|that|this|they|all|everything|(?:the|your|my) \w+)(?:'?ll| will| should) (?:\w+ )?be (?:all |fully )?(?:done|paid|sorted|settled|sent|"
+    r"fixed|finished|booked|ready|with you|on its way|in your inbox)\b|"
+    r"\b(?:you|u)(?:'?ll| will) (?:have|get) (?:it|them|that|this|(?:the|your|my) \w+)\b|"
+    r"\b(?:voy|vamos) a \w+r|\bme pongo (?:con|a)\b|\b(?:vou|vamos) (?:(?:te|me|lhe|la|nos) )?\w+r|\b(?:je|j'|on|nous) ?(?:vais|va|allons)\b(?: \w+'?)* \w+(?:er|ir|re)\b|"
+    r"\b(?:ich|wir) (?:\w+ )?werden?\b|\bwerden? (?:ich|wir)\b|\bwird (?:\w+ ){0,3}(?:erledigt|bezahlt|gemacht|geschickt|fertig)\b|"
+    r"\b(?:ik|we|wij) (?:zal|zullen|ga|gaan)\b|\b(?:zal|ga) ik\b|\bwordt (?:\w+ ){0,3}(?:betaald|geregeld|gedaan|gemaakt|gestuurd)\b|"
+    r"\b(?:sto|stiamo) per \w+|\bvado a \w+"
+)
+# And in English, beside a day: "I'm settling it tonight", "it's getting paid today".
+_AM_DOING = re.compile(
+    r"(?:\b(?:i'?m|we'?re|i am|we are) |^\W*)(?:just |also |still |finally )?"
+    # Not how the reader is, or what they are at.
+    r"(?!(?:feel|look|do|be|hav|lov|enjoy|miss|hop|think|wonder|struggl|dy|liv|sitt|recover|heal|cop|celebrat|expect|bleed)ing\b|"
+    r"getting (?!it|that|the|your|my))\w{2,}ing\b|"
+    r"\b(?:it|that|they|(?:the|your|my) \w+)(?:'s| is|'re| are)? (?:getting|gets?) (?!better|worse|old|late|there)\w+"
+)
+# "I'll have it settled": the deed is part of the promise.
+_HAVE_IT_DONE = re.compile(r"(?:'?ll|\bwill|\bto|\bgonna|\blet me) (?:have|get) (?:[\w']+ ){1,5}$|\b(?:wird|wordt) (?:\w+ ){0,3}$")
+# "... and tell you once it's done": what waits on it isn't so yet.
+_ONCE = re.compile(
+    r"\b(?:once|when|as soon as|after|if|en cuanto|cuando|assim que|quando|des que|quand|une fois|sobald|wenn|appena|zodra|als)\b.*"
+)
+# What goes on from a promise: "and let you know".
+_GOES_ON = re.compile(
+    r"\b(?:" + "|".join(_VERBS.values()) + r")\b"
+    r"|\b(?:let|give|show|come|get|take|put|help|see|have|text|message|msg|meet|sit|sort|settle|shift|move|carry|hide|wrap|hang|feed|walk|te|ti|vous?|dir|je)\b"
+)
+# A promise with room in it for something that is so: "I'll tell you how it
+# went", "the photos that came", "for driving us", "now the tiles are up".
+_HOLDS_MORE = re.compile(
+    r"\b(?:tell|say|show|thank|forget|remember|admit|explain|mention|pass on|confess|wear\w*|frame|celebrat\w*|know|see (?:that|how)|"
+    r"that|who|whose|which|what|how|why|now|since|because|though|for \w+ing|is(?! (?:on my|getting)\b)|are(?! getting\b)|was|were|has|had|been|did|does|"
+    r"que|qui|quem|quien|che|porque|perche|parce|dass|weil|dat|omdat|(?:die|der|das|wat|was|wie|waar|wo) (?:\w+ )?(?:ich|du|er|sie|wir|ihr|ik|je|jij|hij|zij|we|wij|jullie)|"
+    r"he|has|ha|hemos|han|ho|hai|abbiamo|hanno|ai|as|avez|ont|hab|habe|haben|hast|hat|heb|hebt|heeft|hebben|foi|fue|"
+    r"dir[eoi]?|digo|cuento|decir\w*|contar\w*|dizer|falar|contare|sagen|sage|erzahl\w*|zeig\w*|zeggen|zeg|vertel\w*)\b|"
+    r"qu'|\w's (?!mine\b)\w+(?:ed|en|n)\b"
+)
+# "Your repaired bike", "la bici arreglada": what is promised was done to it.
+_DONE_TO_IT = re.compile(
+    r"\b(?:your|my|the|our|his|her|their|a|an|some|that|freshly|newly) (?:\w+ )?(?!hundred)\w{3,}ed\b|"
+    r"\b(?!(?:sabado|comida|bebida|salida|partido|cuidado|pescado|helado|mercado|vestido|saida|pedido)s?\b)\w{3,}(?:ad|id)[oa]s?\b|"
+    r"\b\w{3,}(?:ate|ati|ite|iti|ute|uti)\b|\b(?:\w{0,4}ge(?!ld|gen|nau|rade|rne|meinsam|sicht|schenk|makkelijk|woon|zellig)\w{3,}(?:d|t|de|te|en|ene?))\b"
+)
+_DONE_TO_IT_FR = re.compile(r"\b\w{3,}(?<!journ)(?<!soir)(?<!ann)(?<!mus)ée?s?\b")
+# The future in one word, where only the accent sets it apart from other forms.
+_FUTURE = re.compile(
+    r"\b\w{2,}(?:aré|eré|iré|dré|bré|remos)\b|\b(?:haré|diré|querré)\b|\b\w{2,}(?:arei|erei|irei)\b|\b(?:farei|direi|trarei)\b|"
+    r"\b(?:je|j') ?(?:\w+'? ){0,2}\w+rai\b|\bon (?:\w+'? ){0,2}\w+ra\b|\b\w{2,}rò\b|\bce sera \w+é\b"
+)
+_NOW_I = re.compile(
+    r"\b(?:te|os|le|lo|la|los|las|se|ti|ci|vi|gli|li|ve|glielo|telo|hoy|manana|hoje|amanha|oggi|domani|stasera|luego|y|e|ya|ja|ahora|agora|noche|noite|tarde|mismo|mesmo|que|eu|yo|io)?\s?"
+    r"(?:pago|mando|envi?o|llamo|llevo|miro|leo|hago|paso|arreglo|reservo|compro|busco|traigo|preparo|termino|escribo|confirmo|digo|dejo|"
+    r"pongo|recojo|reviso|subo|imprimo|pregunto|saco|encargo|ligo|levo|olho|leio|faco|passo|arrumo|trago|escrevo|deixo|vejo|resolvo|falo|"
+    r"porto|chiamo|leggo|guardo|sistemo|prenoto|finisco|scrivo|faccio|invio|chiedo|metto|sbrigo|ocupo|occupo|encarrego)\b|"
+    r"\b(?:je|j')\s?(?:(?:te|t'|le|la|les|l'|vous|lui|leur|m'en|me|m'|y|en) ?){0,3}(?:paie|paye|regle|envoie|occupe|appelle|regarde|fais|passe|"
+    r"lis|reserve|achete|apporte|prepare|termine|finis|ecris|mets|charge|depose|rappelle)\b|"
+    # "Ich bezahle", but not "ich bezahlte" or "ich habe".
+    r"\bich (?!habe\b|hatte\b|bin\b|war\b)(?:\w+(?<!t)e|mach|schick|bring|ruf|schau|hol|kauf|zahl|bezahl|erledig|les|schreib|buch|meld|frag|kummer|kummere)\b|"
+    r"\b(?!habe\b|hatte\b)(?:\w+(?<!t)e|mach|schick|bring|ruf|schau|hol|kauf|zahl|bezahl|erledig|les|schreib|buch|meld|frag) ich\b|"
+    r"\b(?:ik (?:betaal|stuur|bel|kijk|lees|regel|boek|koop|breng|haal|maak|schrijf|doe|kom|neem|zet|print|vraag|pak)|"
+    r"(?:betaal|stuur|bel|kijk|lees|regel|boek|koop|breng|haal|maak|schrijf|doe|kom|neem|zet|print|vraag|pak) ik)\b"
+)
+_WHEN = re.compile(
+    r"\b(?:today|tonight|tomorrow|tmrw|tmr|this (?:evening|afternoon|week)|later|in a (?:bit|sec|minute)|by \w+|next \w+|hoy|manana|esta (?:tarde|noche)|luego|ahora|en un rato|este finde|enseguida|hoje|amanha|logo|agora|daqui a pouco|mais tarde|"
+    r"fim de semana|aujourd'hui|ce soir|demain|tout a l'heure|tout de suite|cet aprem\w*|cet apres-midi|ce week-?end|heute|morgen|gleich|"
+    r"spater|nachher|sofort|wochenende|oggi|stasera|domani|subito|dopo|piu tardi|entro|vandaag|vanavond|straks|zo|meteen|weekend|"
+    + "|".join(figures._WEEKDAYS)
+    + r")\b|\["
+)
+# Said of something gone by, whatever else the clause promises: "the receipt I
+# got yesterday", "it's paid", "Dan says".
+_BACK = re.compile(
+    r"\b(?:yesterday|last (?:night|week|month|year|time)|ago|already|earlier|this morning|ayer|anoche|hace|ontem|deja|gestern|vorhin|schon|"
+    r"bereits|gia|ieri|gisteren|daarnet)\b|"
+    r"\b(?:i|we|you|he|she|they|who|that|which)(?:'?ve| have| had)? (?:\w+ly )?(?:got|had|was|were|did|made|found|took|bought|saw|wrote|brought|left|sent|gave|"
+    r"put|said|told|\w{3,}ed)\b|\b(?:he|she|they|\w+) (?:says?|said|reckons)\b|\b(?:is|are|was|were|has|have|'s|'re|'ve) (?:now |all |already |just )*(?:done|paid|sorted|sent|"
+    r"here|ready|booked|fixed|settled|in the|on the|at the|with)\b"
+)
+
+
+def _still_to_come(words: str, start: int, text: str) -> bool:
+    """Whether the words a model gives as done are only what the reader is to
+    do: "I'll settle the invoice today". Each clause they are in has to say so
+    itself, or go on from one that does ("and send you the photos"); one that
+    says anything was done, or is so, keeps it a claim."""
+    low, end, promised, before = folded(text), start + len(words), False, False
+    for a, b, joined, _ in _clauses(text):
+        if b <= start or a >= end:
+            before = False
+            continue
+        waits = _ONCE.search(low, a, b)
+        clause, raw = low[a : waits.start() if waits else b], text[a:b]
+        if waits and not clause.strip():
+            continue
+        if _BACK.search(clause) or _HOLDS_MORE.search(clause) or _has_deed(clause, raw, joined):
+            return False
+        spoken = _language(text)
+        # In German every noun has a capital.
+        if spoken != "de" and _SOMEONE_DID.search(raw):
+            return False
+        if spoken == "fr" and _DONE_TO_IT_FR.search(raw.lower()):
+            return False
+        if any(
+            not _HAVE_IT_DONE.search(clause[: clause.rindex(done[0].split()[-1], 0, done.end())])
+            for done in _DONE_TO_IT.finditer(clause)
+        ):
+            return False
+        opens = _OPENING.match(clause)
+        ahead = bool(
+            _I_WILL.search(clause)
+            or _FUTURE.search(raw.lower())
+            or (_WHEN.search(clause) and (_AM_DOING.search(clause) or _NOW_I.search(clause)))
+            or (before and joined in _JOINS and _GOES_ON.match(clause, opens.end() if opens else 0))
+        )
+        if not (ahead or _ONLY_SORRY.match(clause)):
+            return False
+        before = ahead
+        promised = promised or ahead
+    return promised
+
+
+def _has_deed(clause: str, raw: str, joined: str) -> bool:
+    """Whether a clause says something was done, other than as what is
+    promised: "I'll have it settled", "it's getting paid"."""
+    for _, _, start, end in _in_clause(clause, raw, joined, None, False):
+        verb = _IS_ACT.search(clause, start, end)
+        doing = _AM_DOING.search(clause)
+        if doing and doing.start() < end and start < doing.end():
+            continue
+        if not (verb and _HAVE_IT_DONE.search(clause[: verb.start()])):
+            return True
+    return False
+
+
+# "The picture Leo drew": someone named, and what may be what they did.
+_SOMEONE_DID = re.compile(
+    r"(?<=\w )[A-Z\u00c0-\u00de][^\W\d_]+ (?!(?:to|on|at|in|for|with|and|or|by|from|about|round|over|tonight|tomorrow|today|this|next|"
+    r"morning|afternoon|evening|night|first|as|a|the|your|my|if|when|while|once|y|e|et|und|en|para|por|a|al|pour|fur|mit|voor|met)\b)[a-z]"
+)
+_ONLY_SORRY = re.compile(
+    r"\W*(?:(?:so |very |really |really really )?sorry(?: (?:for|about) (?:the|my|this)(?: \w+)? (?:wait|delay|silence|hassle|trouble))?|"
+    r"(?:i )?(?:promise|swear)(?: you)?|no worries|don'?t worry|ok|okay|yes|yep|yeah|right|hey|hi|today|tonight|tomorrow|first thing|all of it|giuro|"
+    r"perdon\w*|lo siento|prometido|te lo prometo|desculpa\w*|prometo|juro|desole\w*|pardon|promis|sorry|versprochen|scusa\w*|promesso|beloofd|"
+    r"lo prometo|de hoy no pasa|sin falta|sem falta|si|sim|oui|ja)\W*$"
+)
+
+
 def stated(item: dict[str, Any], text: str, basis: Basis) -> Optional[Fault]:
     """What the model itself says is done in its message ("says_done"), when it
     could name nothing that shows it ("shown_by"), or named a message that only
     promises or asks. It covers what the lists here can't know: "the key's in
-    the lockbox"."""
+    the lockbox". A model gives a promise of the reader's own as done now and
+    then, which is no claim."""
     words, shown = item.get("says_done"), item.get("shown_by")
     if not isinstance(words, str) or not words.strip(" .!") or words not in text:
         return None
     start = text.index(words)
+    if _still_to_come(words, start, text):
+        return None
     fault = Fault(DONE, words, start, start + len(words))
     if not isinstance(shown, str) or not shown.strip():
         return fault
