@@ -10,7 +10,9 @@ lasts (Kris, 2026-12-24):
   weekend", "on Friday"), counted from the day each was sent;
 - the time words in the draft itself ("see you tonight"), counted from the day
   it was written;
-- the last day the model says it fits ("until"), when it gives one.
+- the last day the model says it fits ("until"), when it gives one. Around New
+  Year a model writes it in the year just gone, which is put right
+  (_last_day_meant).
 
 The earliest of these is when it is over. A draft written after the moment
 was over may still answer it ("sorry I missed it, how did it go?"), but not
@@ -220,13 +222,68 @@ def today_ends(text: str, said_at: datetime, at: Optional[datetime] = None) -> O
 def _date(value: Any) -> Optional[date]:
     if not isinstance(value, str):
         return None
+    value = value.strip()[:10]
     try:
-        day = date.fromisoformat(value.strip()[:10])
+        day = date.fromisoformat(value)
     except ValueError:
-        return None
+        # The last of February, in a year that has no 29th.
+        if not re.fullmatch(r"\d{4}-02-29", value):
+            return None
+        day = date.fromisoformat(value[:8] + "28")
     # A year no message means ("9999-12-31") is no day, and would run off the
     # end of the calendar when its end is worked out.
     return day if 2000 <= day.year <= 2100 else None
+
+
+# Nearer ahead than behind: "2026-01-03", written on 29 December 2026.
+_HALF_A_YEAR = 183
+# A model may be a year or two behind, not more.
+_YEARS_BEHIND = 2
+
+
+def _last_day_meant(until: Any, written: date, cited: list[date]) -> Optional[date]:
+    """The model's last day for a message it wrote on `written`, resting on
+    messages sent on the days `cited`.
+
+    A last day long gone when the message was written is the coming one with
+    the wrong year (eight of 60 drafts vanished that way in a test on 29
+    December 2026), as long as it is soon and the messages came after it: a
+    message can't have run out before what it answers was said. A chat that
+    goes back a year may have one of each: where any was said in the months up
+    to that day, it may well be the day that was meant, and isn't moved.
+    Otherwise the model is taken at its word, and the message is over."""
+    day = _date(until)
+    if day is None or day >= written or (cited and max(cited) <= day):
+        return day
+    if any(0 <= (day - said).days <= _HALF_A_YEAR for said in cited):
+        return day
+    # Nor in a chat that has been quiet since then.
+    if cited and (written - max(cited)).days > _HALF_A_YEAR:
+        return day
+    # Without the reader's zone it may still be the day before where they are.
+    earliest = 0 if reader_zone() is not None else -1
+    for year in (written.year, written.year + 1):
+        coming = _date(f"{year}-{until.strip()[5:10]}")
+        if (
+            coming
+            and year - day.year <= _YEARS_BEHIND
+            and earliest <= (coming - written).days <= _HALF_A_YEAR
+        ):
+            return coming
+    return day
+
+
+def holiday_itself(until: Any, day: str, written: date, cited: Iterable[dict[str, Any]]) -> bool:
+    """Whether the model's last day for a holiday's message is the holiday
+    `day` itself, with the wrong year too, and not the one a year ago that
+    messages from back then speak of."""
+    said_on = [_day_said(when(message["sent_at"])) for message in cited]
+    meant = _last_day_meant(until, written, said_on)
+    # The day after the holiday, it is over by now and still the one meant.
+    return meant is not None and (
+        meant.isoformat() == day
+        or (meant.isoformat()[4:] == day[4:] and not any(said <= meant for said in said_on))
+    )
 
 
 def over_at(
@@ -242,7 +299,7 @@ def over_at(
     when it was written; `until` the model's last day for it.
 
     A thank-you looks back: what it thanks for having passed doesn't end it."""
-    made_at = made_at or now()
+    made_at, cited = made_at or now(), list(cited)
     found: list[datetime] = []
     if kind != "thanks":
         for message in cited:
@@ -260,7 +317,8 @@ def over_at(
     own = ends(draft, made_at)
     if own is not None:
         found.append(own)
-    day = _date(until)
+    said_on = [_day_said(when(message["sent_at"])) for message in cited]
+    day = _last_day_meant(until, _day_said(made_at), said_on)
     if day is not None:
         found.append(_end_of(day))
     return min(found) if found else None
