@@ -127,6 +127,9 @@ def test_a_suggestion_ends_on_the_day_that_was_meant():
         # Nor is a day that an older message of the same chat was about.
         old = {"text": "Boat on the 9th?", "sent_at": "2026-01-05T10:00:00+00:00"}
         assert moments.over_at(draft=YES, made_at=NOW, cited=[old, *cited], until="2026-01-09") < NOW
+        # Nor in a chat quiet since just after it.
+        after = [{"text": "Shame you missed the boat", "sent_at": "2026-01-10T10:00:00+00:00"}]
+        assert moments.over_at(draft=YES, made_at=NOW, cited=after, until="2026-01-09") < NOW
         # The 29th of February in a year without one still ends.
         leap = datetime(2028, 2, 20, 17, tzinfo=timezone.utc)
         said = [{"text": "Help with the boat?", "sent_at": "2028-02-19T10:00:00+00:00"}]
@@ -148,6 +151,9 @@ def test_a_suggestion_ends_on_the_day_that_was_meant():
         (NOW, "Happy New Year Ana! See you at the boat", "2027-01-09", 1, True),
         # The holiday itself is no last day for its message, in any year.
         (datetime(2027, 1, 2, 9, tzinfo=timezone.utc), "Happy New Year Ana! See you at the boat", "2026-01-01", 4, True),
+        # What is on that day is over after it, whatever the year given.
+        (datetime(2027, 1, 5, 9, tzinfo=timezone.utc), "Happy New Year Ana! See you for brunch", "2026-01-01", 7, False),
+        (datetime(2027, 1, 5, 9, tzinfo=timezone.utc), "Happy New Year Ana! See you for brunch", "2027-01-01", 7, False),
         # The holiday a year ago, in a chat from back then, is one.
         (NOW, "Happy New Year Ana! See you at the boat", "2026-01-01", 362, False),
         # Ahead back then, in a chat a year old.
@@ -157,12 +163,15 @@ def test_a_suggestion_ends_on_the_day_that_was_meant():
 )
 def test_holiday_messages_too(monkeypatch, now, text, until, ago, shown):
     monkeypatch.setattr(moments, "now", lambda: now)
+    messages = chat(now, ago)
+    if "brunch" in text:
+        messages[-1]["text"] = "Brunch at mine on New Year's Day?"
     item = {"text": text, "why": "The boat", "uses": ["m6"], "until": until}
     monkeypatch.setattr(talk_coach, "client", Model({"drafts": [item], "someone_at_risk": False}))
     made = asyncio.run(
         holiday_messages.draft(
             other="Ana", holiday="New Year", opening="Happy New Year", greeting=greetings.NEW_YEAR,
-            since="2026-12-29T00:00:00+00:00", day="2027-01-01", messages=chat(now, ago),
+            since="2026-12-29T00:00:00+00:00", day="2027-01-01", messages=messages,
         )
     )
     assert bool(made["drafts"]) is shown, made["dropped"]
