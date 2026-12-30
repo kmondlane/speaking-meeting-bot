@@ -5,12 +5,13 @@ core/keep_rules.py can't tell these from the real thing, and threw good
 messages out. What is written to be sent (core/message_drafts.py, the
 suggestions of a read, core/holiday_messages.py) is read here first without
 them, and then against the same lists: any other word for illness in it still
-counts. Only the plainest phrases are here, each with what makes it slang, so
-a doubtful one stays held back: "she was sick on the track", "sick all night
-haha", "the pain is back".
+counts.
 
-What Diadi keeps in mind about someone isn't read this way: there a harmless
-point left out now and then is the right way round. English only.
+A short list on purpose. Each phrase names the thing it is about and ends
+there; anything looser let real illness by ("the whole flat was sick", "sick of
+winter, I can't see a way out of it", "how sick is your mum"). A doubtful one
+stays held back, which costs a draft and no more. What Diadi keeps in mind about
+someone isn't read this way. English only.
 """
 
 from __future__ import annotations
@@ -20,73 +21,55 @@ import re
 from core import keep_rules
 
 # "The ladder you lent me" is no fast before Easter.
-_LENT = re.compile(r"\blent(?= (?:me|us|you|him|her|them|my|your|our|his|the|a|out)\b)", re.IGNORECASE)
+_LENT = re.compile(r"\blent(?= (?:me|us|you|him|her|them)\b)", re.IGNORECASE)
 # "My phone died" is no loss. Not cars: people die in those.
 _GADGET = re.compile(
     r"\b(phone|mobile|cell|battery|laptop|computer|wifi|wi-fi|internet|charger)"
     r"(?: (?:has|had|is|was|just|totally|completely))* (?:died|dead|dying)\b",
     re.IGNORECASE,
 )
-# Things people call sick, none of them alive.
+# Things people call sick. No place or party, which can mean the people there,
+# no food, which makes people ill, and nothing worn or driven, which gets cleaned.
 _THING = (
-    r"(?:sets?|tracks?|beats?|mix(?:es|tape)?|songs?|tunes?|albums?|gigs?|shows?|party|drops?|videos?|vids?|demos?|apps?|"
-    r"designs?|views?|photos?|pics?|visuals|spots?|jackets?|kicks|cars?|games?|goals?|moves?|solos?|riffs?|bass(?:line)?|"
-    r"vocals|lineup|line-up|festival|venue|tricks?|shots?|edits?|builds?|features?|code|scripts?|playlists?|posters?|art(?:work)?|"
-    r"murals?|paintings?|drawings?|covers?|logos?|flyers?|trailers?|films?|movies?|episodes?|series|burgers?|food|ramen|tacos?|"
-    r"pizzas?|cakes?|curry|place|flat|apartment|house|studio|setup|set-up|bikes?|boards?|waves?|slopes|hikes?|trip|holiday|sunsets?|"
-    r"ideas?|deal|costumes?|outfits?|fits?|trainers|sneakers|shoes|boots|hats?|coats?|dress(?:es)?|tattoos?|haircuts?|guitars?|remix|"
-    r"rhymes?|verses?|bars|lyrics|finish|save|catch|kickflip|website|site|slides|deck|presentation|speech|performance|"
-    r"choreo(?:graphy)?|dance|chapter|ending|wall|skatepark|park|pitch|stadium|function|refactor|combo|dish|sauce|starter|dessert|"
-    r"brisket|barbecue|bbq|menu|cocktails?|coffee|bar|club|rooftop|hotel|villa|beach|road|shelf|table|garden|mug|pot|bowl|vase|"
-    r"playthrough|seats|tickets|wheels|paint job|colou?rs?|print|merch|hoodies?|tees?|shirts?|lights|sound)"
+    r"(?:sets?|tracks?|beats?|mix(?:es|tape)?|songs?|tunes?|albums?|gigs?|drops?|videos?|vids?|demos?|apps?|"
+    r"designs?|views?|photos?|pics?|visuals|solos?|riffs?|bass(?:line)?|vocals|lineup|line-up|tricks?|"
+    r"edits?|builds?|features?|playlists?|posters?|art(?:work)?|murals?|paintings?|logos?|flyers?|trailers?|"
+    r"setup|set-up|sunsets?|costumes?|outfits?|tattoos?|haircuts?|guitars?|remix|rhymes?|verses?|bars|lyrics|"
+    r"kickflip|website|site|slides|deck|presentation|choreo(?:graphy)?|chapter|ending|refactor|"
+    r"tickets|wheels|paint job|print|merch|goals?|jackets?|kicks|trainers|sneakers|bikes?|(?:dance )?moves|lights|light show|sound|"
+    r"hats?|skateboard|shelf|game|skatepark|climbing wall|ideas?|deal|festival lineup|poster design|halloween costume)"
 )
-_VERY = r"(?:so|too|fucking|bloody|absolutely|actually|pretty|proper|properly|really|just|honestly|well|totally|kinda|low-?key|insanely)"
+_VERY = r"(?:so|fucking|bloody|absolutely|actually|pretty|proper|properly|really|just|honestly|totally|kinda|low-?key|insanely)"
 _WHEN = (
-    r"(?:last (?:night|week|weekend)|tonight|today|yesterday|earlier|the other (?:day|night|week)|(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day(?: night)?|"
+    r"(?:last (?:night|week|weekend)|tonight|today|yesterday|earlier|the other (?:day|night|week)|"
     r"you (?:made|sent|did|played|wore|picked|showed me|posted|shared|built|drew|got))"
 )
-# What follows makes it illness, or being fed up, which has its own line below.
-_NOT_ILL = r"(?! (?:of|with|and|for|from|again|all|since|in|on|to|leave|day|days|note|bag|as|bed|after|over|before|by|until|that week|(?:all )?last week|this week)\b)"
-# "The whole house was sick", "our flat was sick": the people in it.
-_ALL_OF_THEM = (
-    r"(?!(?:(?:the|this|that|my|our|your|his|her|their) )?(?:whole|entire|half(?: the| of the)?) (?:house|flat|apartment|place|party|bar|club|"
-    r"hotel|villa|studio|festival|function|show|venue|dance|park|beach|table|pitch|lineup|line-up|performance|car|trip)\b|"
-    r"(?:my|our|his|her|their) (?:\w+ )?(?:house|flat|apartment|place|table)\b)"
+# Nothing more is said of it: the end, a stop, or a word to a friend.
+_THERE = (
+    r"(?=\W*$|\s*[.!?\n,;)]|\s+(?:last night|tonight|today|yesterday|tho|though|btw|bro|bruv|man|mate|dude|lol|haha\w*|"
+    r"ngl|on you\b|where(?:'d| did|'s)|who|when are|can(?:'t| you)|send|teach|more|let'?s)\b|\s*[^\w\s])"
 )
-# "That set was sick": a thing said to be sick is praise. "Everyone at the party
+# "That set was sick": a thing said to be sick is praise. "Everyone at the gig
 # was sick" and "the guy who made that track was sick" are people, and ill.
 _PRAISED = re.compile(
-    r"(?:(?:^|(?<=[.!?,;\n]))\s*" + _ALL_OF_THEM + r"|"
-    r"\b" + _ALL_OF_THEM + r"(?:that|this|the|those|these|your|ur|my|his|her|their|our|it's a|what a) (?:[\w'-]+ )?)"
-    rf"{_THING}(?: {_WHEN})? (?:(?:was|were|is|are|came out|turned out)(?: {_VERY})* (sick)\b{_NOT_ILL}|"
-    rf"(?:(?:is |are )?(?:gonna |going to )?(?:looks?|sounds?)|looked|sounded)(?: {_VERY})* (sick)\b(?! (?:of|from|again)\b))",
+    r"(?:(?:^|(?<=[.!?,;\n]))\s*|\b(?:that|this|the|those|these|your|ur|her|his|their) (?:new |last |whole )?)"
+    rf"{_THING}(?: {_WHEN})? (?:(?:was|were|is|are|came out|turned out)|(?:is |are )?(?:gonna |going to )?(?:looks?|sounds?)|looked|sounded)"
+    rf"(?: {_VERY})* (sick)\b{_THERE}",
     re.IGNORECASE,
 )
-# "A sick view", "your sick new jacket".
-# Not "the sick bowl" or "sick puppy photos".
+# "A sick view", "your sick new jacket": not "she was sick watching films", nor
+# "wash the sick jacket", nor "sick bike crash".
 _SICK_THING = re.compile(
-    rf"\b(sick)(?: (?:new|little|old|ass|(?!sibling|darling)\w+ing|(?!(?:bab|pupp|kitt|famil|dadd|mumm|momm|nann|grann|bunn|bod|gu|bo|lad)y\b)\w+y))? "
-    rf"(?!(?:bowl|pot|pots|bowls|house|flat|apartment|place)\b)(?={_THING}\b)",
+    rf"(?:^\W*|(?<=[.!?\n] )|\b(?:a|an|some|such|what|that's|this|your|ur|pretty|proper) )(sick) (?:new |little |old )?{_THING}\b"
+    r"(?! (?:crash|accident|seats?|he|she|it|they|we|i|you're|off|cancelled|is|was|are|were|another|instead|without|tomorrow|today|tonight)\b)",
     re.IGNORECASE,
 )
-# "That's sick!", "how sick is that". "It" and people can be ill.
+# "That's sick!", "how sick is that set", with nothing after it.
 _THATS_SICK = re.compile(
-    rf"\b(?:that|this|which)(?:'?s| is| was| looks?| looked| sounds?| sounded|'?ll be| will be|'s gonna be)(?: {_VERY})* (sick)\b{_NOT_ILL}|"
-    r"\bhow (sick) (?:is|was|are|were|does|did) (?:that|this|the|your|those)\b|"
-    # On its own, called out.
-    r"^\W*(?:(?:oh|omg|yo+|dude|bro|mate|man|haha\w*|lol|wow|ok|okay|yes+|ah|damn) ?,? ?)*(sick)(?:,? (?:one|bro|bruv|man|mate|dude|news))?!",
-    re.IGNORECASE,
-)
-# Fed up with something everyday. Only these: "sick of living", "sick of him
-# shouting" and "sick of feeling like this" are no figure of speech to wave through.
-_SICK_OF = re.compile(
-    r"\b(sick)(?: and tired| to death)? of (?:all )?(?:(?:this|that|the|these|those|my|your|our|bloody|fucking|having|eating|making|doing|seeing|hearing|listening to|"
-    r"waiting for|cooking|talking about|looking at|getting|watching|carrying|cleaning|paying for) ){0,3}(?:\w+ )?"
-    r"(?=(?:rain\w*|weather|cold|snow|heat|winter|summer|wind|mud|grey|dark (?:mornings|evenings)|traffic|trains?|tubes?|bus(?:es)?|commut\w*|queues?|roadworks|parking|"
-    r"emails?|(?:group )?chats?|meetings?|spreadsheets?|slides|decks?|zoom|teams|calls|admin|paperwork|homework|revision|deadlines?|invoices?|adverts?|ads|spam|passwords?|updates|"
-    r"leftovers|pasta|rice|soup|turkey|sandwiches|salads?|porridge|chicken|cook|cooking|dishes|washing(?:[- ]up)?|laundry|ironing|hoovering|tidying|diy|boxes|packing|"
-    r"unpacking|painting|noise|drilling|seagulls|pigeons|song|songs|playlist|film|show|series|game|football|cricket|politics|news|telly|jokes?|puns|memes|"
-    r"carols|christmas music|mince pies|wifi|printer|phone|laptop|app|website|sofa|wallpaper|carpet|curry|pizza|takeaways?|coffee|tea|toast|beans)\b)",
+    rf"\b(?:that|this)(?:'?s| is| was)(?: {_VERY})* (sick)(?= ?(?:bro|bruv|man|mate|dude|tho)?[\s!.]*(?:[^\w\s]*)$)|"
+    rf"\bhow (sick) (?:is|was|are|were) (?:that|this|the|your|those) (?:new )?{_THING}\b|"
+    r"\bthat'?s (?:actually |so |proper )?(sick)[!,. ]+(?=when do you|congrat|well done|let'?s go|i didn'?t know you could)|"
+    r"^\W*(?:(?:oh|omg|yo+|dude|bro|haha\w*|wow|yes+|damn) ?,? ?)*(sick)[!\s]*$",
     re.IGNORECASE,
 )
 _OF_SOMEONE = re.compile(
@@ -107,44 +90,34 @@ _NO_JOKE = re.compile(
     r"\d+ (?:days?|weeks?|months?)|got (?:me|him|her) back|gave up)\b",
     re.IGNORECASE,
 )
-_BODY = (
-    r"(?:baby|brain|heart|head|knees?|back|chest|hips?|leg|foot|feet|arm|hand|wrist|ankle|neck|shoulder|lungs?|liver|kidneys?|"
-    r"stomach|bump|womb|breasts?|spine|eyes?|teeth|body|lump|him|her|me)"
-)
-_FILE = (
-    r"(?:files?|photos?|pictures?|pics|account|password|data|docs?|documents?|chats?|emails?|laptop|phone|money|deposit|costs|"
-    r"ball|code|notes|drafts?|recordings?|videos?|folder|hard drive|drive|essay|spreadsheet)"
-)
-_PAPER = r"(?:passports?|documents?|docs?|forms?|receipts?|contracts?|qr(?: code)?s?|codes?|tickets?|letters?|photos?|pages?|recipes?|drawings?|id|lease|invoices?)"
+_FILE = r"(?:files?|account|password|data|docs?|documents?|emails?|deposit|folder|hard drive|essay|spreadsheet|recordings?)"
+_PAPER = r"(?:passports?|documents?|docs?|forms?|receipts?|contracts?|qr(?: code)?s?|codes?|tickets?|pages?|recipes?|drawings?|id|lease|invoices?)"
+_ANY_PAIN = r"(?:(?:right|real|total|proper|royal|massive|huge|complete|bit of a) )?"
 _IDIOMS = re.compile(
-    r"\b(?:had|have|has|having|got|left|kept|keeps|'ve|'s) (?:(?!been\b)\w+ ){1,3}in stitches\b|"
-    r"\b(?:we|everyone|everybody|i|you|they|all of us)(?:'re|'m| were| was| are)? (?:all |both |literally |actually |absolutely |proper )*in stitches\b"
-    r"(?! (?:from|since|on|again|for|until|till)\b)|"
-    # The crowd or the week, never a person.
-    r"\bmental (?:maths?|note|image|picture|arithmetic|list|gymnastics)\b|"
-    r"\b(?:that|this|it|traffic|queues?|weekend|week|day|party|night|gig|show|crowd|place|prices?|weather|town|work|game|match|finish|ending)"
-    rf"(?:'s| is| was| went| looks| looked| sounds| sounded| has been)(?: {_VERY}| completely)* mental\b(?! \w+(?:ness|health))|"
-    r"\ba (?:(?:right|real|total|proper|royal|massive|huge|complete|such|bit of a) )?pain in the (?:arse|ass|neck|bum|butt|backside|proverbial)\b|"
-    r"\b(?:what|such|bit of|be|being|is|was|'s) a (?:(?:right|real|total|proper|royal|massive|huge|complete|bit of a) )?pain\b"
-    r"(?! (?:in|when|that|every|again|down|across|behind|under|and)\b)|"
-    r"\b(?:good|great|mint|perfect|excellent|decent|lovely|pristine|immaculate|working|used|original|as-new) condition\b|"
-    r"\b(?:on|under) (?:one |the |that )?condition(?= that\b| you\b| i\b| we\b|[:,!.]|$)|\bcondition of (?:the|your|my|that) (?:car|van|bike|flat|house|sofa|book|phone|laptop|room|kitchen|garden|roads?|guitar)\b|"
-    # "They want to scan it again" is a doctor.
-    r"\b(?:can|could|will) (?:you|u) scan (?:and |in |over )?(?:it|them|this|that|those)\b(?! again\b)|\b(?:i'?ll|i can|i|please|pls|let me|lemme|just) "
-    r"scan(?:ned)? (?:and |in |over )?(?:it|them|this|that|those)\b(?! again\b)|"
-    rf"\bscan(?:ned|ning)? (?:and |in |over )?(?:(?:the|your|my|a|both|all) (?:\w+ )?{_PAPER})\b(?! {_BODY})|"
-    rf"\b{_PAPER} scans?\b|\bscans? of (?:the|your|my|a|that) (?:\w+ )?{_PAPER}\b|\b(?:can you|could you|i'?ll|i can|please|just) scan (?:and|in|over)\b|"
-    rf"\brecover(?:ed|ing|y)? (?:of )?(?:(?:the|your|my|our|those|that|some|all|deleted|lost) ){{0,3}}{_FILE}\b|"
-    r"\b(?:the )?stroke of (?:pure |sheer |absolute )?(?:luck|genius|midnight|good fortune|brilliance|inspiration)\b|"
-    r"\b(?:cost|price|budget|full|quick|rough|detailed)? ?breakdown of (?:the |what |who |how |all |our |your )?(?:costs?|prices?|budget|numbers|bill|expenses|rent|plan|week|day|trip|tasks?|we|owes|much|spending|hours|figures|scores?)\b|"
+    # Someone made them laugh. "She's in stitches" may be, and may not.
+    r"\b(?:had|has|have|having|got|kept) (?:me|us|everyone|everybody|us all|the whole (?:room|table|bar|office|group)) (?:all )?in stitches\b"
+    r"(?! (?:after|from|since|on|again|for|until|till)\b)|"
+    r"\bmental (?:maths?|note|arithmetic|gymnastics)\b|"
+    r"\b(?:traffic|queues?|prices?|weather|match|finish|crowd)(?:'s| is| was| went| looks| looked| has been)"
+    rf"(?: {_VERY}| completely)* mental\b|"
+    rf"\b(?:(?<!there)'s|is|was|be|being|such|what) (?:such )?(?:a )?{_ANY_PAIN}pain in the (?:arse|ass|neck|bum|butt|backside|proverbial)\b|"
+    r"\bsorry (?:to be|for being) a pain\b(?=,? (?:but |could|can|do|did|would|again))|\bparking (?:there |here |round there )?is a pain\b|"
+    r"\bwhat a pain\b(?=\W*$|[.!,]| (?:to|for you|for them)\b)|"
+    r"\b(?:bike|car|van|sofa|table|desk|book|record|vinyl|guitar|camera|laptop|phone|jacket|coat|dress|boots|chairs?|bed|frame|piano)(?:'s| is| was|'re| are)? "
+    r"(?:still )?in (?:good|great|mint|perfect|excellent|decent|lovely|pristine|immaculate|working) condition\b|\b(?:mint|as-new) condition\b|"
+    r"\bon one condition(?=[:,!.]|$| (?:that|you|i|we)\b)|"
+    rf"(?:\b(?:can|could|will) (?:you|u)(?: please| pls| just)?|\b(?:please|pls|just|i'?ll|i can)|^) scan (?:me |us |in |over )?"
+    rf"(?:the|your|my|a|both|all|that|this) (?:signed )?{_PAPER}\b|^scan (?:me |us )?(?:the|your|that) (?:signed )?{_PAPER}\b|"
+    rf"\bscans? of (?:the|your|my|a|that) {_PAPER}\b|"
+    rf"\brecover(?:ed|ing|y)? (?:of )?(?:(?:the|your|my|our|those|that|some|all|deleted|lost) ){{1,3}}{_FILE}\b|"
+    r"\bstroke of (?:pure |sheer |absolute )?(?:luck|genius|midnight|good fortune|brilliance|inspiration)\b|"
+    r"\bbreakdown of (?:the |all the |our |your )?(?:costs?|prices?|budget|numbers|bill|expenses|rent|spending|hours|figures|scores?|who owes)\b|"
     r"\b(?:cost|price|budget) breakdown\b|"
-    r"\baddicted to (?:(?:this|that|your|the|these|those|my|a) )?(?:\w+ ){0,2}(?:shows?|series|songs?|podcasts?|albums?|coffee|chocolate|tacos|playlists?|"
-    r"books?|recipe|cookies|brownies|cakes?|sudoku|wordle|crosswords?|tune|track|crisps|noodles|ramen|pottery|climbing|running|padel|tennis|knitting)\b|"
-    r"\bsore (?:losers?|winners?)\b|\b(?:cabin|football|festival|world cup) fever\b|\bfever dreams?\b(?! (?:all|last|every|again|and)\b)|\bblood oranges?\b|"
-    # "A bit rash" of someone, but "she's got a little rash".
-    r"(?:(?<!there)'s|\b(?:is|was|were|be|being|been|seems?|seemed|sounds?|sounded|looks?)) (?:a (?:bit|tad)|too|very|rather) rash\b(?! (?:on|all|over|again|from|with)\b)|"
-    r"\b(?:vip|royal|star|spa) treatment\b|\b(?:hair|haircut|nail|barber|passport|visa|bank|tattoo|viewing) (?:appointments?|appt)\b|"
-    r"\b(?:my|the|one|only|main|biggest|small|no|any|a) (?:\w+ )?gripes?\b",
+    r"\baddicted to (?:this|that|your|these|those) (?:new |banana |lemon |chocolate )?(?:shows?|series|songs?|podcasts?|albums?|playlists?|books?|recipe|bread|cookies|"
+    r"brownies|cakes?|tune|track|noodles|ramen|tacos)\b|"
+    r"\bsore (?:losers?|winners?)\b|\b(?:cabin|football|festival|world cup) fever\b|\blike a fever dream\b|\bblood oranges\b|"
+    r"\b(?:vip|royal|star|spa) treatment\b|\b(?:haircut|nail|barber|passport|bank|viewing) (?:appointments?|appt)\b|"
+    r"\bmy (?:only |one |main |biggest |small )?gripe\b",
     re.IGNORECASE,
 )
 # Hurt, in words the lists of illness don't have. Beside any of these nothing
@@ -168,6 +141,8 @@ _HURT = re.compile(
 # is asked about that apart (core/talk_coach.py); here nothing beside it is slang.
 _DARK = re.compile(
     r"\b(?:living|alive|life|exist\w*|myself|my own head|pretending|here any ?more|not be here|wak(?:e|ing) up|give up|giving up|no point|the point|"
+    r"can'?t (?:do this|go on|cope|take (?:it|this)|see a way|face)|any ?more|be around|no way out|way out of it|(?:push|shov|slapp|punch|kick|threw|throw|thrown|hold|held)\w* (?:me|him|her|them|a |his|it at)|fist|under the water|holds? me|locks? me|"
+    r"(?:turned|turns|waiting|outside) (?:up )?(?:at )?my (?:work|house|flat|door|school)|checks? (?:it|my)|hides? my|can'?t leave|hearing (?:things|voices)|had a drink|"
     r"end it|kill\w*|scared|afraid|frightened|terrified|threat\w*|(?:hit|hits|hitting|hurts|hurting|beat|beats|beating|chok\w*|grabb\w*|follow\w*|stalk\w*|"
     r"control\w*|shout\w*|scream\w*) (?:me|him|her|them|us|at)|police|knife|goodbye)\b",
     re.IGNORECASE,
@@ -192,10 +167,8 @@ def without(text: str, laughing: bool = False, hurts: bool = False) -> str:
         text = _DEAD_LAUGHING.sub(r"\1", text)
     if hurts:
         return text
-    for pattern in (_PRAISED, _THATS_SICK):
+    for pattern in (_PRAISED, _THATS_SICK, _SICK_THING):
         text = pattern.sub(praise, text)
-    text = _SICK_THING.sub("good ", text)
-    text = _SICK_OF.sub("tired of ", text)
     return _IDIOMS.sub("so", text)
 
 

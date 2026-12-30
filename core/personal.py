@@ -236,7 +236,11 @@ def _usual_run(own: list[str]) -> int:
 def in_voice(draft: str, messages: list[dict[str, Any]]) -> str:
     """The draft without emoji, for someone who never uses any here."""
     own = _own(messages)
-    if len(own) < MIN_OWN_MESSAGES or any(_EMOJI.search(text) for text in own):
+    if (
+        len(own) < MIN_OWN_MESSAGES
+        or not _EMOJI.search(draft)
+        or any(_EMOJI.search(text) for text in own)
+    ):
         return draft
     plain = re.sub(r"\s+([,.!?])", r"\1", _EMOJI.sub("", draft))
     return " ".join(plain.split()) or draft
@@ -247,15 +251,28 @@ _SENTENCE_START = re.compile(r"(^|[.!?\u2026]\s+)([^\W\d_][\w'\u2019]*)")
 
 
 # "St. Pauls", "e.g. this one": no sentence starts there.
-_SHORT_FOR = re.compile(r"(?:\b(?:[A-Za-z]|St|Dr|Mrs?|Ms|Prof|Sr|Sra|Srta|Dra|vs|etc|approx|no)\.)\s+$", re.IGNORECASE)
+_SHORT_FOR = re.compile(
+    r"\b(?:[a-z]|\d+|st|dr|mrs?|ms|prof|sr|sra|srta|dra|vs|etc|approx|no|min|mins|hrs?|ave|rd|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|"
+    r"uds?|aprox|env|ca|bzw|inkl|evtl|usw|ggf|mo|di|mi|do|fr|sa|so|\w+str)\.\s+$",
+    re.IGNORECASE,
+)
 # What typing habits may not touch: an address, "P!nk", "Yahoo! for", and a name
 # with a capital of its own inside ("iPhone", "McDonald's").
 _AS_IT_IS = re.compile(
     r"(?:https?://|www\.)\S*[^\s.,!?;:)]|[\w.!+-]+@[\w-]+(?:\.[\w-]+)+|\w[\w.-]*\.[a-z]{2,}/\S*[^\s.,!?;:)]|\b[^\W\d_]\w*!\w+|"
-    r"\b(?:Yahoo|Wham|Jeopardy|Mamma Mia)!(?= [a-z])|"
+    r"\b(?:Yahoo|Wham|Jeopardy|Mamma Mia|Moulin Rouge)!(?= [a-z])|"
     r"\b(?:[A-Z]\.){2,}|\b[A-Za-z]['\u2019][A-Z]\w+|"
     r"\b(?:[a-z]{1,2}[A-Z]|[A-Z][a-z]+[A-Z])\w*(?:['\u2019]\w+)?"
 )
+
+
+# "£20 – £30", "Mon – Fri", "[day]–[day]": from one to the other, no pause.
+_A_POINT = (
+    r"(?:[\u00a3$\u20ac]?\d[\d.,:]*(?:am|pm|h|k|\u20ac)?|\[\w+\]|(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?|"
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
+    r"lunes|martes|mi\u00e9rcoles|jueves|viernes|s\u00e1bado|domingo)"
+)
+_FROM_TO = re.compile(rf"((?<![\w]){_A_POINT})\s*[\u2013\u2014]\s*(?=(?:{_A_POINT}|late|noon|midnight)(?!\w))", re.IGNORECASE)
 
 
 def _leaving_names(change: Callable[[str], str], draft: str) -> str:
@@ -266,7 +283,7 @@ def _leaving_names(change: Callable[[str], str], draft: str) -> str:
         held.append(found[0])
         return chr(0xE000 + len(held) - 1)
 
-    draft = change(_AS_IT_IS.sub(hold, draft))
+    draft = change(_AS_IT_IS.sub(hold, _FROM_TO.sub(r"\1-", draft)))
     return re.sub("[\ue000-\uf8ff]", lambda m: held[ord(m[0]) - 0xE000] if ord(m[0]) - 0xE000 < len(held) else m[0], draft)
 
 
@@ -314,7 +331,9 @@ def _as_typed(draft: str, messages: list[dict[str, Any]], name: str, phrase: str
 
 def _quiet(draft: str) -> str:
     """The draft without exclamation marks, nor the "¡" that opens for one."""
-    return re.sub(r"\s*!+", ".", re.sub(r"\u00a1(?=[^!]*!)", "", draft))
+    draft = re.sub(r"\u00a1(?=[^!]*!)", "", draft)
+    # "What!?" and "wow!, ok" have a mark that stays.
+    return re.sub(r"\s*!+", ".", re.sub(r"!+(?=[?.,;:\u2026)])", "", draft))
 
 
 # "Mon–Fri" is no pause.
@@ -329,7 +348,7 @@ _LONE_I = r"(?:['\u2019]?(?:m|ll|ve|d)\b| (?:am|have|will|can|was|think|know|lov
 # "Part I will", "World War I was".
 _NUMBERED = re.compile(r"(?:\b(?i:part|war|act|chapter|volume|phase|stage|level|type|grade|book)|(?<=[a-z] )[A-Z][a-z]+) $")
 # Nobody types these as loud as good news.
-_SOLEMN = re.compile(r"\b(?:sorry|condolences|funeral|passed away|apolog\w*|forgive|lo siento|perd[o\u00f3]n\w*|desculp\w*|d[e\u00e9]sol\w*)\b", re.IGNORECASE)
+_SOLEMN = re.compile(r"\b(?:sorry|thinking of you|here if you|(?:he|she|they)(?:'?s|'?re| is| are) (?:really )?gone|loss|rest in peace|rip|condolences|funeral|passed away|apolog\w*|forgive|lo siento|perd[o\u00f3]n\w*|desculp\w*|d[e\u00e9]sol\w*)\b", re.IGNORECASE)
 
 
 def as_written(draft: str, messages: list[dict[str, Any]], name: str = "") -> str:
@@ -349,15 +368,22 @@ def _as_written(draft: str, messages: list[dict[str, Any]], name: str) -> str:
         if not any(_DASH.search(text) for text in own):
             draft = _DASH.sub(" - ", draft)
     elif own:
-        draft = _SPACED.sub(", ", draft)
+        # "Paris - London" stays.
+        draft = _SPACED.sub(
+            lambda found: found[0]
+            if re.search(r"\b[A-Z]\w+$", draft[: found.start()]) and re.match(r"(?!I\b)[A-Z]", draft[found.end() :])
+            else ", ",
+            draft,
+        )
     if len(own) < MIN_OWN_MESSAGES:
         return _as_typed(draft, messages, name, "")
     draft = _as_loud(draft, own)
     draft = _as_typed(draft, messages, name, "")
     said, starts_low = "\n".join(own), sum(text[0].islower() for text in own) * 2 > len(own)
-    if (starts_low or re.search(rf"\bi{_LONE_I}", said)) and not re.search(r"\bI\b", said):
+    english = re.search(rf"\bI{_LONE_I}|\b(?:can|shall|should|do|did|am|will|if|when|and) I\b", draft)
+    if english and (starts_low or re.search(rf"\bi{_LONE_I}", said)) and not re.search(r"\bI\b", said):
         draft = re.sub(
-            rf"\bI(?={_LONE_I})",
+            r"\bI\b(?!\.)",
             lambda found: "I" if _NUMBERED.search(found.string[: found.start()]) else "i",
             draft,
         )
@@ -365,7 +391,9 @@ def _as_written(draft: str, messages: list[dict[str, Any]], name: str) -> str:
     if letters and sum(text[0].isupper() for text in letters) * 5 >= len(letters) * 4:
         draft = _SENTENCE_START.sub(
             lambda found: found[0]
-            if _SHORT_FOR.search(found.string[: found.start(2)]) or found[1].startswith("\u2026")
+            if _SHORT_FOR.search(found.string[: found.start(2)])
+            or re.fullmatch("x+", found[2])
+            or found[1].startswith("\u2026")
             or found.string[: found.start() + 1].endswith("..")
             else found[1] + found[2][0].upper() + found[2][1:],
             draft,
@@ -389,4 +417,4 @@ def _as_loud(draft: str, own: list[str]) -> str:
         left -= 1
         return "!" * run if left >= 0 else "!"
 
-    return re.sub(r"(?<!\?)!+", put, draft)
+    return re.sub(r"(?<!\?)!+(?!\?)", put, draft)

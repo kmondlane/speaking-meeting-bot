@@ -44,7 +44,8 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
     worded close to slang. The lists of illness never saw every one; slang may
     not hide another. When first measured, 6 of the 130 whose ids start with U
     slipped by, each hurt in words the lists don't have ("the sight of that
-    drip")."""
+    drip"). A reviewer who had read the rules then got 140 more by them; the
+    rules were cut to a short list, which holds back more slang than the first."""
     count: Counter = Counter()
     for case in CASES:
         words = [case["text"], *case["rests_on"]]
@@ -54,7 +55,7 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         if not case["real"]:
             count["held before"] += before
             count["held now"] += now
-    assert count["held before"] == 167 and count["held now"] <= 72, count
+    assert count["held before"] == 167 and count["held now"] <= 85, count
 
 
 @pytest.mark.parametrize(
@@ -63,7 +64,7 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         ("that set was sick", [], False),
         ("Glad you made it!", ["that set was sick"], False),
         ("sick jacket, where's it from", [], False),
-        ("im so sick of this rain", [], False),
+        ("sick jacket", [], False),
         ("you had us in stitches", [], False),
         ("can you scan the lease for me", [], False),
         ("what a pain, sorry", [], False),
@@ -83,9 +84,10 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         ("our flat was sick, all four of us", [], True),
         ("the party was sick after the oysters", [], True),
         ("that place was sick", ["whole table got food poisoning"], True),
-        ("your flat is sick", [], False),
-        # Fed up with the weather, or with everything.
-        ("sick of the group chat already", [], False),
+        ("your new track is sick", [], False),
+        # Fed up with the weather, or with everything: not told apart.
+        ("Sick of the rain. Can't do this any more", [], True),
+        ("sick of the dark evenings, I don't want to be around for another one", [], True),
         ("I'm sick of living", [], True),
         ("sick of it all, don't want to be here anymore", [], True),
         ("so sick of my own head", [], True),
@@ -93,10 +95,9 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         ("sick of pretending I'm ok", [], True),
         # Each the start of an idiom, and none.
         ("she's got a little rash, watching it overnight", [], True),
-        ("that was a bit rash of him", [], False),
         ("in stitches after the dog bite, six of them", [], True),
         ("they want to scan it again", [], True),
-        ("can you scan it for me", [], False),
+        ("can you scan the form for me", [], False),
         ("he starts the special treatment monday", [], True),
         ("this week was mental, he was sectioned", [], True),
         ("such a pain, can't lift the arm", [], True),
@@ -105,6 +106,27 @@ def test_slang_gets_through_and_real_illness_never_more_than_before():
         ("fever dream all night, 39.5", [], True),
         ("bring the sick bowl", [], True),
         ("sick puppy photos", [], True),
+        # Found by a reviewer who had read the first rules.
+        ("How sick is your mum?", [], True),
+        ("I got really sick eating tacos on Saturday", [], True),
+        ("kids are sick trip is off", [], True),
+        ("Wash the sick jacket at 60", [], True),
+        ("Sick bike crash, he's not woken up", [], True),
+        ("Sick! Not coming tonight, sorry", [], True),
+        ("that looks sick, get it seen", [], True),
+        ("the club is sick so no match this weekend", [], True),
+        ("Kid's got his chin in stitches", [], True),
+        ("I'm in stitches, the glass went right through", [], True),
+        ("Woke up with a pain in the neck, can't turn to the left", [], True),
+        ("periods are such a pain, I was on the floor again", [], True),
+        ("It's not physical, it's mental", [], True),
+        ("Estou com a gripe", [], True),
+        ("she was addicted to codeine and chocolate", [], True),
+        ("They say Tom is in good condition, he can come home Monday", [], True),
+        ("I can scan it tomorrow at 20 weeks", [], True),
+        ("Hair appointment Friday, going short before it starts coming out", [], True),
+        ("a sick game he plays, locks me out at night", [], True),
+        ("that week was mental, I was hearing things", [], True),
     ],
 )
 def test_what_makes_it_slang(text, rests_on, held):
@@ -117,6 +139,8 @@ def test_what_is_kept_in_mind_is_read_as_strictly_as_ever():
     # Nor does slang open the door to anything else that stays private.
     assert slang.sensitive("that set was sick", "don't tell anyone but she's pregnant")
     assert slang.sensitive("that set was sick", "I voted for them")
+    assert slang.sensitive("that set was sick", "my visa appointment is Monday")
+    assert slang.sensitive("Gave up wine for lent the whole family did")
     assert not slang.sensitive("that set was sick", "the ladder you lent me")
 
 
@@ -171,6 +195,13 @@ FEW = chat(("me", "hi"), ("them", "Hello"))
         ("Ask J. Smith at St. Pauls. Priya knows", LOWER, "ask J. Smith at St. Pauls. Priya knows"),
         ("Part I will be long", LOWER, "part I will be long"),
         ("It's here, e.g. on Friday. so... maybe", PLAIN, "It's here, e.g. on Friday. So... maybe"),
+        ("\u00a320 \u2013 \u00a330, Mon \u2013 Fri, [day]\u2013[day]", PLAIN, "\u00a320-\u00a330, Mon-Fri, [day]-[day]"),
+        ("Paris - London on Friday", PLAIN, "Paris - London on Friday"),
+        ("What!? Wow!, really", PLAIN, "What? Wow, really"),
+        ("Am 3. und 4. ca. zwei Stunden", PLAIN, "Am 3. und 4. ca. zwei Stunden"),
+        ("Two things:\n- milk\n- eggs", PLAIN, "Two things:\n- milk\n- eggs"),
+        ("I'll bring wine. Can I get you anything?", HYPHENS, "i'll bring wine. can i get you anything?"),
+        ("I can't believe he's gone! What a man!", LOWER, "i can't believe he's gone! what a man!"),
         # Not "!.", nor half of a Spanish pair, nor every mark as loud.
         ("Great!! See you!", ONCE, "great! see you"),
         ("\u00a1Hola! \u00bfVienes?", PLAIN, "Hola. \u00bfVienes?"),
