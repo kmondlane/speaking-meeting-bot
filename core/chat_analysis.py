@@ -890,6 +890,7 @@ async def finish(
         _goal_rules(result, window, name)
         _draft_rules(result, window, name, context)
     result.pop("suggested", None)
+    result["dates"] = _with_ids(keep_rules.coming_years(result["dates"], window))
     keep_rules.apply(result, window, name)
     keep_rules.standing(result, window)
     return result

@@ -16,7 +16,10 @@ Checked here on the read's answer (core/chat_analysis.py):
   give it, and they must be in a message it cites. A date less than two days
   after that message is left out: message times are kept in UTC, so "today"
   and "tomorrow" can be a day off for the reader, and they are over too soon
-  to be worth keeping. So is a weekday that doesn't match the date.
+  to be worth keeping. So is a weekday that doesn't match the date. A plan
+  for "4 January", said in December and dated the January before, is given
+  the year to come, unless the message speaks of something gone by
+  (coming_years).
 - Nothing else the law treats as sensitive (sexuality, religion, politics,
   crime) nor immigration or money trouble, and nothing told in confidence.
 - What was said, not what someone is or feels: no labels, and a feeling only
@@ -47,6 +50,8 @@ from core import personal
 SOONEST_DAYS = 2
 # Further off than this is more likely misread than planned.
 FURTHEST_DAYS = 730
+# Nearer ahead than behind: "4 January", said in December.
+HALF_A_YEAR = 183
 
 _HEALTH = re.compile(
     r"\b("
@@ -284,6 +289,55 @@ def _plain_date(point: dict[str, Any], cited: list[dict[str, Any]]) -> bool:
         return False
     named = {n for n, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", said)}
     return not named or day.weekday() in named
+
+
+# A year someone wrote: "2026", "'26", "9/1/26".
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b|['\u2019]\d\d\b|\b\d{1,2}([/.-])\d{1,2}\1\d{2}\b")
+# Something gone by, matched without accents.
+_GONE_BY = re.compile(
+    r"\b(?:was|were|wasn'?t|weren'?t|had|went|did|didn'?t|got|saw|came|met|been|ago|last|yesterday|since|back in|remember\w*|"
+    r"fue|fuimos|era|estuv\w*|tuv\w*|pasad[oa]|hace|ayer|desde|foi|fomos|passad[oa]|ontem|etait|etais|dernier\w*|hier|depuis|"
+    r"war|waren|hatte\w*|letzte\w*|gestern|seit|stat[oaie]|scors[oa]|ieri|vorige|gisteren|sinds)\b|"
+    # "Moved in on 4 January", not "booked for".
+    r"\b(?!(?:booked|planned|scheduled|supposed|invited|moved to|pushed|need|based|excited|confirmed)\b)[a-z]{3,}ed\b",
+    re.IGNORECASE,
+)
+
+
+def coming_years(
+    points: list[dict[str, Any]], window: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The dates a read found, with the year put right where the model gave a
+    plan early in the coming year the year just gone: around New Year it does
+    (core/moments.py). It was asked only for dates still ahead, and a day
+    before the message that gives it can't be one."""
+    by_id = {m["message_id"]: m for m in window}
+    out: list[dict[str, Any]] = []
+    for point in points:
+        point = _coming_year(point, [by_id[c] for c in point["cites"] if c in by_id])
+        # The same day given in both years is now there twice.
+        if all({**point, "id": 0} != {**other, "id": 0} for other in out):
+            out.append(point)
+    return out
+
+
+def _coming_year(point: dict[str, Any], cited: list[dict[str, Any]]) -> dict[str, Any]:
+    day, said = _day(point["date"]), _plain(point["said"])
+    sources = [m for m in cited if said and said in _plain(m["text"])]
+    # A yearly one comes round whatever its year.
+    if point["yearly"] or day is None or not sources:
+        return point
+    sent = max(_sent(m) for m in sources)
+    if day >= sent or any(
+        _YEAR.search(m["text"]) or _GONE_BY.search(_bare(_apostrophes(m["text"]))) for m in sources
+    ):
+        return point
+    try:
+        coming = day.replace(year=day.year + 1)
+    except ValueError:  # 29 February
+        return point
+    # Not a day of the days just gone, and with its weekday it is checked again.
+    return {**point, "date": coming.isoformat()} if 0 <= (coming - sent).days <= HALF_A_YEAR else point
 
 
 def _apostrophes(text: str) -> str:
