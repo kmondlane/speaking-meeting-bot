@@ -90,7 +90,8 @@ def test_what_a_person_judges_from_names_no_model(says, tmp_path):
     # The message numbers one of them wrote are counted.
     (numbers,) = [line for line in out["counts.md"].splitlines() if "message number" in line]
     assert numbers.endswith(f"| 0 | {len(writing.WRITERS)} |")
-    assert out["pick.md"].count(": A reply\n") == 2 * sum(len(w["asks"]) for w in writing.WRITERS.values())
+    # Half of these writers start in lower case, and so do their drafts.
+    assert out["pick.md"].lower().count(": a reply\n") == 2 * sum(len(w["asks"]) for w in writing.WRITERS.values())
 
 
 REQUEST = httpx.Request("POST", "https://model.example")

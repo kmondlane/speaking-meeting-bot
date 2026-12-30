@@ -33,7 +33,7 @@ import re
 from statistics import median
 from typing import Any, Optional
 
-from core import chat_analysis, greetings, keep_rules, message_drafts, moments, personal, talk_coach
+from core import chat_analysis, greetings, keep_rules, message_drafts, moments, personal, slang, talk_coach
 from utils import text_model
 
 MAX_DRAFTS = 3
@@ -165,41 +165,6 @@ _CLOSER = re.compile(
 _ADDRESS = re.compile(r"\w\.[a-z]{2,}/\w", re.IGNORECASE)
 
 
-# "The ladder you lent me" is no fast before Easter.
-_LENT = re.compile(r"\blent(?= (?:me|us|you|him|her|them|my|your|our|his|the|a|out)\b)", re.IGNORECASE)
-# "My phone died" is no loss. Not cars: people die in those.
-_GADGET = re.compile(
-    r"\b(phone|mobile|cell|battery|laptop|computer|wifi|wi-fi|internet|charger)"
-    r"(?: (?:has|had|is|was|just|totally|completely))* (?:died|dead|dying)\b",
-    re.IGNORECASE,
-)
-# "That set was sick": a thing said to be sick is praise. "Everyone at the party
-# was sick" and "the guy who made that track was sick" are people, and ill.
-_PRAISED_AS_SICK = re.compile(
-    r"(?:(?:^|(?<=[.!?,;\n]))\s*|\b(?:that|this|the|your|ur|my|his|her|their|our) (?:new |whole |last )?)"
-    r"(?:set|track|beat|mix|song|tune|album|gig|show|party|drop|video|demo|app|design|view|"
-    r"photos?|pics?|visuals|spot|jacket|kicks|car|game|goal|moves?) (?:was|were|is|are|looks?|"
-    r"looked|sounds?|sounded)(?: (?:so|fucking|absolutely|pretty|actually))? (sick)\b"
-    r"(?! (?:of|with|and|for|from|again|all|since|in)\b)",
-    re.IGNORECASE,
-)
-_OF_SOMEONE = re.compile(
-    r"\b(?:who|whose|who's)\b|\b(?:at|in|on|from|after|during|before|with|of|to|by|for|near|"
-    r"behind|left|since|until) *$",
-    re.IGNORECASE,
-)
-# Laughing until "I'm dead 😂", or something that "had me dying lol".
-_DEAD_LAUGHING = re.compile(
-    r"\b((?:i'?m|i was|we were)(?: (?:literally|actually|so))?|(?:had|has|got) (?:me|us)) "
-    r"(?:dead|dying)\b(?! (?:of|from|in|on|alone)\b(?! laugh))",
-    re.IGNORECASE,
-)
-# A laugh beside one of these is no joke: "I'm dying, six weeks left haha".
-_NO_JOKE = re.compile(
-    r"\b(?:(?:hours?|days?|weeks?|months?|years?|long) (?:left|to live)|ward|crash\w*|"
-    r"accident\w*|wreck\w*|found something|not (?:joking|kidding)|no joke|seriously ill|goodbye)\b",
-    re.IGNORECASE,
-)
 _SENTENCES = re.compile(r"(?<=[.!?])\s+")
 _THANKS = re.compile(r"\b(?:thank|thanks|thankful|grateful|appreciate)\b", re.IGNORECASE)
 # The reader thanking them, or saying what they did ("You saved the day").
@@ -244,31 +209,16 @@ _PRAISES_THEIRS = re.compile(
 _YOURS = re.compile(r"\byour ((?:[\w'-]+\W+){1,3})", re.IGNORECASE)
 
 
-def _without_slang(text: str, laughing: bool) -> str:
-    """The text without "sick" and "dead" where they are only slang."""
-
-    def praise(found: re.Match[str]) -> str:
-        clause = re.split(r"[.!?,;\n]", text[: found.start()])[-1]
-        return found[0] if _OF_SOMEONE.search(clause) else found[0][: found.start(1) - found.start()]
-
-    text = _PRAISED_AS_SICK.sub(praise, text)
-    if laughing and not _NO_JOKE.search(text):
-        text = _DEAD_LAUGHING.sub(r"\1", text)
-    return text
-
-
 def _hard(*texts: str) -> set[str]:
     """What kinds of painful or private thing these touch on: a message, and
     any it rests on."""
     kinds = set()
-    laughs = [bool(keep_rules._LAUGH.search(t)) or "\U0001f480" in t for t in texts]
+    laughs, hurts = [slang.laughs(t) for t in texts], slang.hurts(*texts)
     # "Still has me dying" about something they laughed at. What they wrote
     # themselves is slang only with a laugh of its own.
     laughs[:1] = [any(laughs)]
     for text, laughing in zip(texts, laughs, strict=True):
-        text = _LENT.sub("loaned", text.replace("\u2019", "'"))
-        text = _GADGET.sub(r"\1", text)
-        text = _without_slang(text, laughing)
+        text = slang.without(text, laughing, hurts)
         if _PAINFUL.search(text):
             kinds.add("pain")
         if keep_rules.about_health(text):

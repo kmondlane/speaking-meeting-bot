@@ -70,6 +70,7 @@ from core import (
     moments,
     personal,
     safety_question,
+    slang,
 )
 from utils import text_model
 
@@ -825,10 +826,10 @@ def _draft_rules(
             personal.sources_for(draft, suggestion["cites"], window, name) is None
         ):
             continue
-        if keep_rules.about_health(*said):
+        if slang.about_health(*said):
             if kind != "reply":
                 continue
-        elif keep_rules.about_health(draft):
+        elif slang.about_health(draft, *said):
             continue
         if not _fits_now(suggestion, cited):
             continue
@@ -838,7 +839,7 @@ def _draft_rules(
             wrong.append(unsure)
             continue
         shown = {k: v for k, v in suggestion.items() if k not in (*_CHECKED, mending.KEPT)}
-        kept.append({**shown, "draft": personal.in_voice(text, window)})
+        kept.append({**shown, "draft": personal.as_written(text, window, name)})
     result["suggestions"] = kept
     return wrong
 

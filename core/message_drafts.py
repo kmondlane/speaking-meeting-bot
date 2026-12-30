@@ -47,6 +47,7 @@ from core import (
     mending,
     moments,
     personal,
+    slang,
     talk_coach,
 )
 from utils import text_model
@@ -259,8 +260,8 @@ async def draft(
         real = ids[named[0]] if named else None
         made["reply_to"] = reply_to if answering else real if real in theirs else None
         # Health comes up only when the reader or the message answered did.
-        if not keep_rules.about_health(about, theirs.get(made["reply_to"] or "", "")):
-            if keep_rules.about_health(made["text"], *words):
+        if not slang.about_health(about, theirs.get(made["reply_to"] or "", "")):
+            if slang.about_health(made["text"], *words):
                 return None
         # Answering a moment gone by as if it were still ahead.
         answered = [by_id[c] for c in (made["reply_to"], *cites) if c and c in by_id]
@@ -274,7 +275,7 @@ async def draft(
         if text is None:
             return unsure
         made["cites"] = cites
-        made["text"] = personal.in_voice(text, recent)
+        made["text"] = personal.as_written(text, recent, other)
         made["around"] = chat_analysis.around(rests_on, messages)
         return made
 
@@ -523,8 +524,7 @@ async def ideas(
         if found is None:
             return None
         cites = found
-        point = {"text": said + " " + made["why"], "cites": cites}
-        if keep_rules.sensitive(point, by_id):
+        if slang.sensitive(said + " " + made["why"], *(by_id[c]["text"] for c in cites)):
             return None
         if not chat_analysis._fits_now(
             {"draft": made["opener"], "until": item.get("until"), "kind": kind},
@@ -537,7 +537,7 @@ async def ideas(
             return unsure
         made["kind"] = kind
         made["cites"] = cites
-        made["opener"] = personal.in_voice(opener, recent)
+        made["opener"] = personal.as_written(opener, recent, other)
         made["reply_to"] = chat_analysis._answers({"kind": kind, "cites": cites}, by_id)
         made["id"] = _ideas_key("", [kind, *cites])[-12:]
         made["around"] = chat_analysis.around(cites, recent)
