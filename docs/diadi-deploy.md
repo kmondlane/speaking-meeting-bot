@@ -72,6 +72,7 @@ Secrets in Secret Manager:
 | `DIADI_DEPLOYMENT` | no | Cloud Run's service name (`K_SERVICE`) says which deployment made a call's recording, and only that one deletes it by itself ([diadi-recording.md](diadi-recording.md)). Set it only if a service is renamed. |
 | `DIADI_TEXT_MODEL_KEY` | only with `DIADI_TEXT_MODEL_URL`, when that server wants a key | That server is asked without one. OpenAI's key is never sent to it. |
 | `DIADI_AWS_ROLE` | with `DIADI_BEDROCK_PROJECT` | The deploy fails, and the version before it keeps running. The AWS role Diadi signs in as; see [diadi-gemma.md](diadi-gemma.md). |
+| `DIADI_GEMMA_PEOPLE` | no | Nobody's chats go to Amazon, whatever else is set. The ids of the people whose may, or `everyone`; see [diadi-gemma.md](diadi-gemma.md#for-a-few-people-first). |
 | `WAHA_WEBHOOK_HMAC_KEY` | for WhatsApp | Every WhatsApp event is refused, so messages written in WhatsApp never reach Diadi. |
 
 Repository variables (GitHub, Settings, Secrets and variables, Actions,

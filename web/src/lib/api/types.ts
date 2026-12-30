@@ -978,6 +978,8 @@ export interface ChatAnalysis {
   updating: boolean;
   current: boolean;
   analysed_at?: string | null;
+  /** The model that read it, for someone chosen to try another one with. */
+  read_by?: string | null;
   messages_read?: number | null;
   /** Too few messages to say anything about the two of you yet. */
   early?: boolean;
@@ -1276,9 +1278,22 @@ export interface WriteContext {
    * or a tense exchange wasn't settled. Only with their number; never where
    * someone may be at risk or suggestions are muted. */
   ring?: "quiet" | "tense" | null;
+  /** Chosen to try another model with: what you change in its messages is kept. */
+  trying?: boolean;
   messages: LatestMessage[];
   coming_up: ComingUpItem[];
   goals: GoalItem[];
+}
+
+/** A message as Diadi put it in the box, and as it left the box. */
+export interface DraftChange {
+  wrote: string;
+  used: string;
+  how: "copied" | "opened";
+}
+
+export interface DraftChanges {
+  changes: (DraftChange & { id: string; at: string; model: string })[];
 }
 
 /** Something you could say, from your chat: what to bring up, a first line

@@ -11,11 +11,15 @@ Which model, and where it runs, is a setting (docs/diadi-text-model.md):
   sent to OpenAI.
 - DIADI_TEXT_MODEL_EFFORT: how hard a model that thinks first should think.
 - DIADI_SAFETY_MODEL: a second model at that address, asked one thing beside each
-  read of a chat (core/chat_analysis.py) and each request for messages to send
-  (core/talk_coach.py): whether someone may be at risk.
+  read of a chat (core/chat_analysis.py), each request for messages to send
+  (core/talk_coach.py) and each call summary (app/services/summary_service.py):
+  whether someone may be at risk.
 
 At Amazon Bedrock (utils/bedrock.py) nothing is sent until Diadi has signed in
-and Amazon has said that it keeps nothing.
+and Amazon has said that it keeps nothing. And only what is about someone in
+DIADI_GEMMA_PEOPLE goes there: whoever asks says whose chat it is with about(),
+and everything else, or anything that doesn't say, stays with DEFAULT_MODEL at
+OpenAI as if none of these were set.
 
 There is no second choice. When the model can't answer, the call fails and
 whoever asked says so: nothing is ever sent to another model or company
@@ -28,7 +32,9 @@ import ipaddress
 import json
 import os
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any, Optional
 from urllib.parse import urlsplit
@@ -77,8 +83,7 @@ class Settings:
     @property
     def openai(self) -> bool:
         """Whether this is OpenAI itself, a regional address included."""
-        host = _host(self.url)
-        return host == "api.openai.com" or host.endswith(".api.openai.com")
+        return _openais(self.url)
 
     @property
     def amazon(self) -> bool:
@@ -101,12 +106,92 @@ def _host(url: str) -> str:
         return ""
 
 
+def _openais(url: str) -> bool:
+    host = _host(url)
+    return host == "api.openai.com" or host.endswith(".api.openai.com")
+
+
 def _named_model() -> str:
     return _env("DIADI_TEXT_MODEL") or _env("DIADI_ANALYSIS_MODEL")
 
 
+# ---------------------------------------------------------------------------
+# Whose chats may go to Amazon
+# ---------------------------------------------------------------------------
+
+EVERYONE = "everyone"
+# A secret can't be empty: this says that nobody is chosen.
+NOBODY = "nobody"
+# A partner's id as Diadi makes it (app/diadi_routes.py). Anything else in the
+# list, such as a name, is nobody.
+_PERSON = re.compile(r"p_[0-9a-f]{16}")
+
+# Whose chat the request being made is about. A task started meanwhile begins
+# with it too, so whatever reads a chat says whose for itself.
+_about: ContextVar[Optional[str]] = ContextVar("diadi_text_model_about", default=None)
+
+
+@contextmanager
+def about(partner_id: Optional[str]) -> Iterator[None]:
+    """Whatever is asked in here is about this one person, and holds nothing
+    from anyone else's chat. None: about nobody in particular."""
+    before = _about.set(partner_id)
+    try:
+        yield
+    finally:
+        _about.reset(before)
+
+
+def _listed() -> list[str]:
+    return [part for part in re.split(r"[\s,;]+", _env("DIADI_GEMMA_PEOPLE")) if part]
+
+
+def chosen() -> frozenset[str]:
+    """The people whose chats may go to Amazon, by partner id. Empty when none
+    are named, and when it is everyone."""
+    return frozenset(part for part in _listed() if _PERSON.fullmatch(part))
+
+
+def everyone() -> bool:
+    """Whether Amazon's model is for all chats and calls. The word has to stand
+    alone: beside a list of people it isn't believed."""
+    return [part.lower() for part in _listed()] == [EVERYONE]
+
+
+def amazon_set() -> bool:
+    """Whether the text model's address is Amazon's, whoever it is for. An
+    address nobody knows counts as well while there is a Bedrock project or a
+    list of people: then it is Amazon's written wrong, and not one more place
+    for everyone's chats to go. _problem() keeps the chosen ones from it."""
+    url = _env("DIADI_TEXT_MODEL_URL")
+    if not url or bedrock.is_amazon(url):
+        return bool(url)
+    return bool(bedrock.project() or _listed()) and not _openais(url)
+
+
+def trying(partner_id: Optional[str]) -> bool:
+    """Whether this one person was chosen by name to have Amazon's model."""
+    return amazon_set() and partner_id is not None and partner_id in chosen()
+
+
+def at_amazon(partner_id: Optional[str]) -> bool:
+    """Whether what is asked about this person goes to Amazon."""
+    return amazon_set() and (everyone() or trying(partner_id))
+
+
+def _kept_from_amazon() -> bool:
+    """Whether the request being made has to stay with the usual model."""
+    return amazon_set() and not at_amazon(_about.get())
+
+
 def settings() -> Settings:
-    """As the environment has it now."""
+    """As the environment has it now, for whom the request is about."""
+    if _kept_from_amazon():
+        return Settings(DEFAULT_MODEL, OPENAI_URL, _env("OPENAI_API_KEY"), "")
+    return _as_set()
+
+
+def _as_set() -> Settings:
     own = _env("DIADI_TEXT_MODEL_URL")
     found = Settings(
         model=_named_model() or DEFAULT_MODEL,
@@ -125,7 +210,7 @@ def safety_settings() -> Optional[Settings]:
     read's own answer is all there is. It runs where the text model does, so
     without DIADI_TEXT_MODEL_URL its name isn't used."""
     named = _env("DIADI_SAFETY_MODEL")
-    if not named or not _env("DIADI_TEXT_MODEL_URL"):
+    if not named or not _env("DIADI_TEXT_MODEL_URL") or _kept_from_amazon():
         return None
     return replace(settings(), model=named)
 
@@ -140,7 +225,16 @@ def _private(host: str) -> bool:
 
 def problem() -> Optional[str]:
     """Why the model can't be asked at all, or None."""
-    now = settings()
+    return _problem(settings())
+
+
+def amazon_problem() -> Optional[str]:
+    """Why Amazon can't be asked as things are set, or None, also when it isn't
+    in use. For the start, where nobody's chat is being asked about."""
+    return _problem(_as_set()) if amazon_set() else None
+
+
+def _problem(now: Settings) -> Optional[str]:
     try:
         parts = urlsplit(now.url)
         host, scheme, login = parts.hostname, parts.scheme, parts.username
@@ -154,10 +248,15 @@ def problem() -> Optional[str]:
         return None if now.key else "OPENAI_API_KEY is not set"
     if not _named_model():
         return "DIADI_TEXT_MODEL_URL is set, but DIADI_TEXT_MODEL doesn't name its model"
+    if not now.amazon and amazon_set():
+        return (
+            "DIADI_TEXT_MODEL_URL isn't an address of Amazon's, and "
+            "DIADI_BEDROCK_PROJECT or DIADI_GEMMA_PEOPLE is set"
+        )
     if now.amazon:
         # The model tested there misses most danger that is only hinted at
         # when it is asked along with everything else.
-        if safety_settings() is None:
+        if not _env("DIADI_SAFETY_MODEL"):
             return "DIADI_SAFETY_MODEL has to be named with a text model at Amazon"
         return bedrock.problem(now.url, now.key)
     return None
@@ -181,12 +280,20 @@ def company() -> Optional[str]:
 async def check_at_start() -> None:
     """At Amazon, whether Diadi can sign in and the project keeps nothing, for
     the log. No model is asked and nothing of anyone's is sent."""
-    now = settings()
-    if not now.amazon or problem():
+    now = _as_set()
+    if not now.amazon or amazon_problem():
         return
+    # Checked with nobody chosen too: the way in can be tried before anyone's
+    # chat may take it.
+    whose = "everyone" if everyone() else f"{len(chosen())} chosen"
+    if not everyone() and len(chosen()) < len(set(_listed()) - {NOBODY}):
+        # How many only: what was written there may be a name.
+        logger.warning("[TEXT MODEL] DIADI_GEMMA_PEOPLE holds something that is no one's id")
     try:
         await bedrock.ready(now.url, now.key)
-        logger.info("[TEXT MODEL] Amazon: signed in, and the project keeps nothing")
+        logger.info(
+            f"[TEXT MODEL] Amazon: signed in, and the project keeps nothing. For: {whose}"
+        )
     except bedrock.BedrockError as exc:
         logger.error(f"[TEXT MODEL] Amazon: nothing will be sent: {exc}")
 

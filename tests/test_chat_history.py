@@ -96,6 +96,48 @@ def test_not_an_export():
         whatsapp_export.parse(b"Dear Dana,\nhow are you?\n")
 
 
+GROUP = (
+    "13/03/2025, 09:40 - Kris created group \"Lunch\"\n"
+    "13/03/2025, 09:41 - Dana Reyes: Are we still on for Sunday?\n"
+    "13/03/2025, 09:43 - Kris: Yes!\n"
+    "13/03/2025, 09:44 - +44 7700 900001: I'll be late\n"
+)
+
+
+def test_a_group_isnt_one_persons_chat():
+    """Everyone in it but you would be put down as the one person."""
+    with pytest.raises(whatsapp_export.ExportError, match="group"):
+        whatsapp_export.parse(GROUP.encode())
+    # Also when only two of them wrote, one of whom isn't you.
+    for made in (
+        '13/03/2025, 09:40 - Kris created group "Lunch"\n13/03/2025, 09:41 - Dana: Hi\n'
+        "13/03/2025, 09:43 - Eli: Hello\n",
+        "[13/03/2025, 09:40:00] Lunch: \u200eKris created this group\n"
+        "[13/03/2025, 09:41:00] Dana: Hi\n[13/03/2025, 09:43:00] Eli: Hello\n",
+    ):
+        with pytest.raises(whatsapp_export.ExportError, match="group"):
+            whatsapp_export.parse(made.encode())
+    # Saying so in a message is no notice, and lines pasted from another chat
+    # are the words of whoever pasted them.
+    pasted = "13/03/2025, 09:44 - Kris: I created group chats\n[12/03/2025, 08:00:01] Mum: hi\n"
+    parsed = whatsapp_export.parse(f"{ANDROID}{pasted}".encode())
+    assert parsed.senders == ["Dana Reyes", "Kris"]
+    assert parsed.lines[-1][2] == "I created group chats\n[12/03/2025, 08:00:01] Mum: hi"
+    # A notice of WhatsApp's that reads like a sender is no third person.
+    notice = "13/03/2025, 09:42 - " + "Messages you send to this chat are kept for a day, and then " * 2
+    assert len(whatsapp_export.parse(f"{ANDROID}{notice}: tap to change\n".encode()).lines) == 4
+
+
+@pytest.mark.parametrize(
+    "stamp", ["13/03/2025, 9:41\u202fam", "3/13/25, 9:41\u202fAM", "13.03.25, 09:41", "2025-03-13, 9:41 a.m."]
+)
+def test_how_androids_write_the_time(stamp):
+    export = f"{stamp} - Dana Reyes: On for Sunday?\n{stamp} - Kris: Yes!\n"
+    parsed = whatsapp_export.parse(export.encode())
+    assert parsed.senders == ["Dana Reyes", "Kris"]
+    assert {when.isoformat()[:16] for _, when, _ in parsed.lines} == {"2025-03-13T09:41"}
+
+
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode()).decode()
 

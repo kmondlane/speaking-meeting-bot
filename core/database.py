@@ -228,6 +228,16 @@ async def init_db() -> None:
                 PRIMARY KEY (partner_id, suggestion_id)
             );
 
+            -- What Diadi wrote and what the person changed it to, for someone
+            -- chosen to try another model with (core/draft_changes.py), as
+            -- JSON encrypted with the chat key.
+            CREATE TABLE IF NOT EXISTS draft_changes (
+                id TEXT PRIMARY KEY,
+                partner_id TEXT NOT NULL,
+                body BLOB NOT NULL,
+                at TEXT NOT NULL
+            );
+
             -- Who you marked for a holiday (core/occasions.py): wished well
             -- some other way, not after all, or left out. occasion_id is the
             -- holiday and its year ("christmas-2026").
@@ -1231,6 +1241,7 @@ PARTNER_TABLES = (
     "chat_imports",
     "chat_analyses",
     "chat_suggestion_marks",
+    "draft_changes",
     "occasion_marks",
     "partner_notes",
     "whatsapp_calls",

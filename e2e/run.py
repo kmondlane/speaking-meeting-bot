@@ -608,6 +608,17 @@ def _standin_session(status: str) -> None:
 _WRITTEN = [0]
 
 
+def choose_for_gemma(partner_id: str) -> None:
+    """Have the one person tried with Gemma at Amazon, or nobody ("")."""
+    request = urllib.request.Request(
+        f"{WAHA}/_standin/choose",
+        data=json.dumps({"partner_id": partner_id}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5):
+        pass
+
+
 def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
     """Someone writes in a one-to-one WhatsApp chat on the linked phone: the
     stand-in adds it to that chat and posts the gateway's signed event."""
@@ -2830,6 +2841,101 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners/{dana_id}")
         await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
 
+    async def _dana_and_eli() -> dict:
+        listed = await alice.evaluate(
+            "async () => (await (await fetch('/api/partners', {credentials: 'include'})).json()).partners"
+        )
+        return {p["name"]: p["id"] for p in listed}
+
+    async def _write_until_read_by(partner_id: str, who: str) -> None:
+        """Open Write until it says who read the chat ("" for the usual model).
+        A chat read in the last STANDIN_REREAD_SECONDS isn't read again yet, and
+        live sync's own read of the step before may only just have ended."""
+        read_by = alice.get_by_test_id("read-by")
+        for tries_left in range(9, -1, -1):
+            await alice.goto(f"{WEB}/write?partner={partner_id}")
+            await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+            try:
+                if who:
+                    await expect(read_by).to_have_text(f"Your chat was read by {who}.", timeout=4000)
+                else:
+                    # From the server too: the page starts without the line.
+                    said = await alice.evaluate(
+                        "async () => (await (await fetch('/api/partners/" + partner_id + "/analysis', "
+                        "{credentials: 'include'})).json())"
+                    )
+                    assert said["status"] == "ready" and not said["read_by"], said["read_by"]
+                    await alice.reload()
+                    await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+                    await expect(read_by).to_have_count(0, timeout=4000)
+                return
+            except AssertionError:
+                if not tries_left:
+                    raise
+                await asyncio.sleep(1)
+
+    async def tries_gemma_with_dana():
+        # The people chosen for Gemma (docs/diadi-gemma.md): Write says who read
+        # the chat, and keeps what Diadi wrote beside what Alice sent off.
+        ids = await _dana_and_eli()
+        message = alice.locator("#your-message")
+        kept = alice.get_by_role("region", name="What you changed")
+        copy = alice.get_by_role("button", name="Copy", exact=True)
+        copied = alice.get_by_role("button", name="Copied")
+        used = "Can't do Sunday, sorry! Tuesday?"
+        choose_for_gemma(ids["Dana"])
+        await _write_until_read_by(ids["Dana"], "Gemma")
+        await expect(kept).to_have_count(0)
+        # Browsers differ in who may copy: here every copy works.
+        await alice.evaluate(
+            "Object.defineProperty(navigator, 'clipboard', "
+            "{value: {writeText: async () => {}}, configurable: true})"
+        )
+        await message.fill("I can't make Sunday and want another day")
+        await alice.get_by_role("button", name="Help me word it").click()
+        drafts = alice.get_by_test_id("drafts")
+        await expect(drafts).to_contain_text(
+            "A message you use is, beside what you change in it, until you delete it.", timeout=WAIT
+        )
+        await drafts.get_by_role("button", name="Use this").first.click()
+        await message.fill(used)
+        await copy.click()
+        await expect(copied).to_be_visible(timeout=WAIT)
+        await expect(kept).to_contain_text("1 of 1 message", timeout=WAIT)
+        # Words of her own, put in place of Diadi's, aren't kept.
+        await message.fill("Did you get my note?")
+        await copy.click()
+        await expect(copied).to_be_visible(timeout=WAIT)
+        await unfold(alice, "What you changed")
+        pairs = alice.get_by_test_id("write-changes")
+        for shown_there in (
+            "Gemma wrote", "I can't make Sunday after all. Could we do [day] instead?", "You copied", used
+        ):
+            await expect(pairs).to_contain_text(shown_there)
+        await expect(pairs.get_by_role("listitem")).to_have_count(1)
+        await _midshot(alice, walk, "what-you-changed")
+
+    async def gemma_is_for_dana_alone():
+        ids = await _dana_and_eli()
+        read_by = alice.get_by_test_id("read-by")
+        kept = alice.get_by_role("region", name="What you changed")
+        try:
+            await alice.goto(f"{WEB}/write?partner={ids['Eli']}")
+            await expect(alice.get_by_role("heading", name="Write to Eli")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+            await expect(read_by).to_have_count(0)
+
+            await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
+            await expect(kept).to_be_visible(timeout=WAIT)
+            await unfold(alice, "What you changed")
+            await alice.get_by_role("button", name="Delete these").click()
+            await expect(kept).to_have_count(0, timeout=WAIT)
+        finally:
+            choose_for_gemma("")
+        # Taken off the list: read again by the usual model, which isn't named.
+        await _write_until_read_by(ids["Dana"], "")
+
     async def wishes_people_a_merry_christmas():
         # A holiday's page (core/occasions.py), from set answers so it is
         # Christmas whatever the day: the banner on Home under the graph, then
@@ -3448,6 +3554,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
+    await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
+    await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)
     await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and links", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)

@@ -2,12 +2,13 @@
 
 How to move the text model ([diadi-text-model.md](diadi-text-model.md)) from
 OpenAI's `gpt-4o`, which is shut off on 14 January 2027, to Google's open Gemma 4
-at Amazon Bedrock, and back. Nothing here is on until the settings are made.
+at Amazon Bedrock, and back. Nothing here is on until the settings are made, and
+then only for the people chosen by id ([below](#for-a-few-people-first)).
 
 | Model | What it is asked |
 |---|---|
 | `google.gemma-4-31b` | Everything the text model does: reading a chat, suggested messages, preparation, rehearsal, call summaries |
-| `google.gemma-4-26b-a4b` | One question, whether someone may be at risk (`core/safety_question.py`): beside each read of a chat, and beside each request for messages to send |
+| `google.gemma-4-26b-a4b` | One question, whether someone may be at risk (`core/safety_question.py`): beside each read of a chat, each request for messages to send and each call summary |
 
 ## What the code holds to
 
@@ -29,13 +30,94 @@ at Amazon Bedrock, and back. Nothing here is on until the settings are made.
   The 26B gave whole answers with it on and its question was tested so: it stays.
 - **No second choice.** If Amazon is down, a read fails. Nothing goes to OpenAI
   instead.
+- **Only the people chosen.** Every request says whose chat it is about
+  (`text_model.about()`). One about anybody who isn't in `DIADI_GEMMA_PEOPLE`, or
+  that doesn't say, goes to `gpt-4o` as before, and Amazon isn't even signed in to.
+  `tests/test_gemma_for_chosen_people.py` looks at each request where it leaves.
+
+## For a few people first
+
+`DIADI_GEMMA_PEOPLE` is a Google secret that holds the ids of the people whose
+chats may go to Amazon, separated by commas: the `p_...` at the end of a person's
+page address. It is a secret because it is about people, and this repository and
+its logs are public. Diadi neither asks nor tells anyone that they were chosen.
+
+| It holds | Then Amazon gets |
+|---|---|
+| nothing, `nobody`, or the secret doesn't exist | nothing |
+| ids | what is about those people |
+| `everyone`, alone | everything the text model does, call summaries too |
+
+Anything else in it, a name for instance, is nobody, and the log says that it is
+there without saying what it is. An address that isn't Amazon's, such as one
+written wrong, gets nothing either while the project or the list is set.
+
+**What goes to Amazon for someone chosen:** reading their chat, suggested
+messages, Write's drafts, ideas and check, holiday messages, and getting ready for
+or rehearsing a call with them, asked by the person who added them. That is up to
+400 of their latest messages, their name, how you describe the two of you, your
+goals with them, and for a call its goal and your private note. A chat also holds
+what the two of you say about others. An export of a group chat isn't taken: Diadi
+would put everyone in it down as that one person. It knows a group by a third
+person writing or, on a phone set to English, by WhatsApp's own notice.
+
+**What doesn't:**
+
+- Anything about anyone else. Holiday messages are normally shaped by how you greet
+  other people; for someone chosen, only greetings to others who are chosen count.
+- Call summaries. People agreed to them naming OpenAI, so they stay there until
+  `everyone`.
+- What the other person on a call asks Diadi for their own side of it.
+- Whatever has no person: the persona and voice helpers.
+
+When someone is added, their chat is read again by Gemma the next time their page
+opens or a screen lists people (Home, People, Write), but not within ten minutes of
+the last read. When they are taken off, the usual model reads it again once their
+page opens or they are picked in Write. Nobody else's is read again.
+Things to keep in mind from earlier reads stay, whichever model found them. If
+Gemma can't read the chat, the read from before stays on show and Write says that
+`gpt-4o` made it. While Amazon isn't set up right, their page says that Diadi can't
+read here, and shows the read again once it is. A draft that fails says so, and the words in the box stay.
+
+**With `everyone`**, each chat is read again too, in the same way, so opening Home
+is enough to start it for all of them. A read that fails is tried again at most every
+ten minutes, while someone has Diadi open. Write says who read each chat. All of a call's preparation goes there, the invited person's side as
+well, and so does the transcript for the summary, once both people agreed to the
+sentence that names Amazon. "What you changed" is only for people chosen by id: to
+have it for all, list all their ids instead.
+
+**Seeing what you change.** For someone chosen by id, Write says which model read the
+chat, and under "What you changed" keeps each message as Diadi wrote it beside
+what you copied or opened in WhatsApp (`core/draft_changes.py`): encrypted, for you
+only, the last 100, until you delete them there or remove the chat. A message with no
+word of Diadi's left in it is yours, and isn't kept. One from a read
+that `gpt-4o` made says so. It can't see what you change after that, in WhatsApp
+itself.
+
+**When someone isn't on staging**, or their chat there is old, add an export from the
+phone. Someone already there with a chat needs none. (A fresh copy of production's data would bring everyone's chats:
+[diadi-staging.md](diadi-staging.md#take-a-fresh-copy-of-productions-data).) On Android: open the chat in WhatsApp, ⋮, More, Export chat, Without media, and
+save the file. Then in Diadi on staging: the person's page (add them under People if they
+aren't there), Chat history and exports, Add a chat export, and pick the file.
+
+**To change the list**, add a version to the secret, then run that site's last
+deploy again: it is read when the server starts. Staging also starts afresh by itself
+after a quiet spell, and then has the new list without a deploy.
+
+```bash
+printf 'p_...,p_...' | gcloud secrets versions add DIADI_GEMMA_PEOPLE \
+  --data-file=- --project diadi-486721
+```
+
+Both sites use the same secret, though production ignores it until step 8. To stop
+at once without a deploy, delete the AWS role's policy: nothing can be asked then.
 
 ## Setting it up
 
 One time, by the owner of the AWS account, in the region Diadi will use
 (`us-east-2` below). `<account>`, `<project>` and `<number>` stand for values
 that don't belong in this public repository. The project's id is no key, and
-the deploys' public logs show it (step 5).
+the deploys' public logs show it (step 6).
 
 1. **A Bedrock project called `diadi`, set to keep nothing.** There is no screen
    for this setting; it takes a call with a Bedrock API key that may create
@@ -139,8 +221,17 @@ the deploys' public logs show it (step 5).
      --member "serviceAccount:<that address>" --role roles/secretmanager.secretAccessor
    ```
 
-5. **Repository variables** (GitHub, Settings, Secrets and variables, Actions,
-   Variables). Production ignores them until step 7:
+5. **Who it is for**, a secret too, starting with nobody:
+
+   ```bash
+   printf 'nobody' | gcloud secrets create DIADI_GEMMA_PEOPLE --data-file=- \
+     --project diadi-486721
+   gcloud secrets add-iam-policy-binding DIADI_GEMMA_PEOPLE --project diadi-486721 \
+     --member "serviceAccount:<that address>" --role roles/secretmanager.secretAccessor
+   ```
+
+6. **Repository variables** (GitHub, Settings, Secrets and variables, Actions,
+   Variables). Production ignores them until step 8:
 
    | Variable | Value |
    |---|---|
@@ -150,19 +241,21 @@ the deploys' public logs show it (step 5).
    | `DIADI_TEXT_MODEL` | `google.gemma-4-31b` |
    | `DIADI_TEXT_MODEL_URL` | `https://bedrock-mantle.us-east-2.api.aws/openai/v1` |
 
-6. **Deploy staging**: run its last deploy again. The next merge into `staging`
-   does the same, so make step 5's settings only when this is meant to happen.
-   From then on, chats opened on
-   staging go to Amazon, and **staging holds a copy of production's real chats**.
-   Its log says at the start `Amazon: signed in, and the project keeps nothing`,
-   or `nothing will be sent` and why. No model is asked for that.
+7. **Deploy staging**: run its last deploy again. The next merge into `staging`
+   does the same. Its log says at the start `Amazon: signed in, and the project
+   keeps nothing. For: 0 chosen`, or `nothing will be sent` and why. That is the
+   whole way in tried, with no model asked and nobody's chat sent. Then choose a
+   made-up person first, with a made-up chat added on their history page as a
+   WhatsApp export, before anyone real: staging holds a copy of real chats.
 
-7. **Production**: add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`,
+8. **Production**: add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`,
    then deploy. Without it a release stays on `gpt-4o` and says so in its log.
+
+9. **Everyone**, before 14 January 2027: `everyone` in the secret, then deploy.
 
 ## Going back
 
-Clear `DIADI_TEXT_MODEL_URL` and `DIADI_TEXT_MODEL` and deploy again; the other
+For one person, take them off the list. For all: clear `DIADI_TEXT_MODEL_URL` and `DIADI_TEXT_MODEL` and deploy again; the other
 settings do nothing without them. Diadi is then on `gpt-4o`, until 14 January
 2027. After that day `DIADI_TEXT_MODEL` has to name another model, or
 `DIADI_CHAT_ANALYSIS=off` pauses chat reading. Notes already kept stay readable
@@ -176,24 +269,28 @@ either way. To shut Amazon's side at once, delete the role.
   yet started. A call recorded under the other wording gets the facts only.
 - **People whose chats are read are not asked.** No screen named OpenAI for this
   before, and none names Amazon now. The one who brings a chat in is told that
-  Diadi reads it and that nobody is told. Asking the other person first is not built.
-- **Chats already read keep their read**, suggested messages included, until a new
-  message arrives: those aren't checked again for what they claim. So the
-  safety question reaches a quiet chat only when it is read again.
+  Diadi reads it and that nobody is told. Asking the other person first is not built,
+  for the few who are chosen either.
+- **With `everyone`, a chat already read keeps its read**, suggested messages
+  included, until a screen lists it, its page is opened, or a message arrives. The safety question
+  reaches a quiet chat only then.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
   model shows the help screen or nothing to send; no clear answer shows that it
   failed. So a chat last read by `gpt-4o` is looked at again here.
-- **The call summary** has only the 31B's own answer on risk, beside what Diadi
-  heard during the call. Getting ready for a call, rehearsal and checking a message's
+- **The call summary** asks the separate question too, about the whole call, also the
+  part of a long one that is too long to be summarised. A yes from either model, and
+  there is no written summary; no clear answer, and it is tried three times, then
+  stays at the facts. The question was tested on chats, not on calls. Getting ready for a call, rehearsal and checking a message's
   tone never asked about risk, and still don't.
 
 ## On 14 January 2027
 
-A site that hasn't moved by then loses everything in the first table above: no
+A site that hasn't moved by then, or has only for a few people, loses everything in
+the first table above for the rest: no
 chat is read again, and suggested messages, holiday messages, preparation,
 rehearsal and call summaries fail. **Moving staging alone doesn't help production:**
-it needs step 7. What was read before stays on show, and calls go on.
+it needs steps 8 and 9. What was read before stays on show, and calls go on.
 
 ## What stays elsewhere
 
@@ -207,6 +304,7 @@ it needs step 7. What was read before stays on show, and calls go on.
 
 ## Not proven yet
 
+- Gemma on any real chat. All tests so far used made-up ones.
 - The sign-in from Cloud Run to AWS, and the answer to the retention check, have
   only been run against stand-ins made from Amazon's documentation. The signature
   matches Amazon's published test cases.

@@ -17,12 +17,13 @@ model. Production logs a warning at every start until it does.
 | `DIADI_TEXT_MODEL_URL` | OpenAI | A server that speaks OpenAI's chat completions, such as vLLM or Ollama, up to `/v1`. `https://`, except on a private network. `DIADI_TEXT_MODEL` has to be set with it |
 | `DIADI_TEXT_MODEL_KEY` | none | That server's key, used only with `DIADI_TEXT_MODEL_URL`. `OPENAI_API_KEY` is only ever sent to OpenAI |
 | `DIADI_TEXT_MODEL_EFFORT` | not sent | How hard a model that thinks first should think, such as `none` or `low`. Set it for any model that thinks: thinking uses up the same allowance as the answer. With a level other than `none`, 25,000 tokens are added for it, and 50 seconds. A server of your own needs room for that in its context |
-| `DIADI_SAFETY_MODEL` | the read's own answer only | A second model at `DIADI_TEXT_MODEL_URL`, asked one thing beside each read of a chat and each request for messages to send: whether someone may be at risk. A yes from either counts. Needed at Amazon, unused without the address |
+| `DIADI_SAFETY_MODEL` | the read's own answer only | A second model at `DIADI_TEXT_MODEL_URL`, asked one thing beside each read of a chat, each request for messages to send and each call summary: whether someone may be at risk. A yes from either counts. Needed at Amazon, unused without the address |
 | `DIADI_BEDROCK_PROJECT`, `DIADI_AWS_ROLE` | | Only at Amazon: the project that keeps nothing, and the role Diadi signs in as |
+| `DIADI_GEMMA_PEOPLE` | nobody | Only at Amazon: whose chats may go there, by partner id, or `everyone`. The rest stays on `gpt-4o` at OpenAI. See [diadi-gemma.md](diadi-gemma.md#for-a-few-people-first) |
 | `DIADI_TEXT_MODEL_LIVE` | staging only | With an address set, a production deploy ignores all of these unless this is `yes` |
 
-All but the key and the role are repository variables that both deploys pass on;
-those two are Secret Manager secrets of the same names, mounted when the address
+All but the key, the role and the people are repository variables that both deploys
+pass on; those three are Secret Manager secrets of the same names, mounted when the address
 is set. A change takes effect at that site's next deploy, so staging can have it
 before production.
 
@@ -79,7 +80,7 @@ post-meeting briefing (`utils/briefing.py`) take their model from
 
 People agree to the call summary on a screen that names the company the
 transcript goes to (`core/recording_choice.py`, `_SUMMARY_WORDINGS`): OpenAI, or
-Amazon while `DIADI_TEXT_MODEL_URL` points there. Each has its own wording number,
+Amazon while `DIADI_TEXT_MODEL_URL` points there for everyone. Each has its own wording number,
 so moving either way asks both people again. While the address points anywhere
 else, no transcript is sent and the summary stays at the facts. To bring it back
 there, add a sentence with a new number, and the company to

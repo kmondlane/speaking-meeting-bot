@@ -34,6 +34,8 @@ SETTINGS = {
     "DIADI_SAFETY_MODEL": CHECKER,
     "DIADI_BEDROCK_PROJECT": PROJECT,
     "DIADI_AWS_ROLE": "arn:aws:iam::000000000000:role/diadi-made-up",
+    # For a few people only: tests/test_gemma_for_chosen_people.py.
+    "DIADI_GEMMA_PEOPLE": "everyone",
 }
 ASK = [{"role": "user", "content": "A made-up chat"}]
 IDS = {"m1": "real-1", "m2": "real-2"}

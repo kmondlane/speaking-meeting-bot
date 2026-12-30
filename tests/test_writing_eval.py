@@ -54,7 +54,9 @@ class Says:
 def says(monkeypatch, tmp_path):
     fake = Says()
     for side in writing.SIDES.values():
-        for name in (*side, "DIADI_TEXT_MODEL_URL", "DIADI_TEXT_MODEL_KEY"):
+        for name in (
+            *side, "DIADI_TEXT_MODEL_URL", "DIADI_TEXT_MODEL_KEY", "DIADI_GEMMA_PEOPLE"
+        ):
             # Set and unset, so that what the script leaves behind is undone.
             monkeypatch.setenv(name, "x")
             monkeypatch.delenv(name)

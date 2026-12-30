@@ -153,7 +153,7 @@ def test_only_openais_own_addresses_are_openai(monkeypatch, url, theirs):
 def test_an_address_without_a_model_is_not_guessed_at(monkeypatch):
     monkeypatch.setenv("DIADI_TEXT_MODEL_URL", "https://model.example/v1")
     assert "DIADI_TEXT_MODEL" in text_model.problem()
-    assert not chat_analysis.model_available() and not talk_coach.model_available()
+    assert not chat_analysis.model_available("p") and not talk_coach.model_available()
 
 
 def test_a_server_about_to_lose_its_model_says_so_at_start(monkeypatch):

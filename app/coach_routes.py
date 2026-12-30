@@ -28,6 +28,7 @@ from app.diadi_models import (
 )
 from core import chat_analysis, chat_store, rehearsal, talk_coach
 from meetingbaas_pipecat.utils.logger import logger
+from utils import text_model
 
 router = APIRouter(include_in_schema=False)
 
@@ -50,18 +51,23 @@ async def _ready(talk_id: str, invite_token: Optional[str], client_request: Requ
     return talk, role, (row["text"] if row else "")
 
 
-async def _chat_for(talk, role: str, client_request: Request) -> Optional[list]:
-    """The asker's chat with the other person, if they brought them in."""
+async def _whose_chat(talk, role: str, client_request: Request) -> Optional[str]:
+    """The other person's id among those the asker added themselves, or None:
+    someone invited to a call was never chosen by whoever set it up."""
     from app.diadi_routes import _me, _partner_id_of, _stored
 
-    if (
-        role != "creator"
-        or not chat_analysis.analysis_enabled()
-        or not chat_store.ready()
-    ):
+    if role != "creator":
         return None
     partner_id = _partner_id_of(talk)
-    if partner_id not in await _stored(*_me(client_request)):
+    return partner_id if partner_id in await _stored(*_me(client_request)) else None
+
+
+async def _chat_for(talk, role: str, client_request: Request) -> Optional[list]:
+    """The asker's chat with the other person, if they brought them in."""
+    if not chat_analysis.analysis_enabled() or not chat_store.ready():
+        return None
+    partner_id = await _whose_chat(talk, role, client_request)
+    if partner_id is None:
         return None
     messages = await chat_store.messages_for(partner_id)
     return messages if len(messages) >= chat_analysis.MIN_MESSAGES else None
@@ -78,20 +84,21 @@ def _context(talk, role: str) -> str:
 async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
     """Where the talk could get hard, and what might help. Only you see it."""
     talk, role, note = await _ready(talk_id, body.invite_token, client_request)
-    if not talk_coach.model_available():
-        return TalkFriction(status="no_model")
-    messages = await _chat_for(talk, role, client_request)
-    try:
-        result = await talk_coach.friction(
-            goal=talk.goal,
-            other=await your_name_for(talk, role, client_request),
-            context=_context(talk, role),
-            note=note,
-            messages=messages,
-        )
-    except Exception as exc:  # the person sees "couldn't", never the details
-        logger.warning(f"[COACH] Friction failed: {type(exc).__name__}")
-        return TalkFriction(status="failed")
+    with text_model.about(await _whose_chat(talk, role, client_request)):
+        if not talk_coach.model_available():
+            return TalkFriction(status="no_model")
+        messages = await _chat_for(talk, role, client_request)
+        try:
+            result = await talk_coach.friction(
+                goal=talk.goal,
+                other=await your_name_for(talk, role, client_request),
+                context=_context(talk, role),
+                note=note,
+                messages=messages,
+            )
+        except Exception as exc:  # the person sees "couldn't", never the details
+            logger.warning(f"[COACH] Friction failed: {type(exc).__name__}")
+            return TalkFriction(status="failed")
     return TalkFriction(status="ready", uses_chat=bool(messages), **result)
 
 
@@ -99,20 +106,21 @@ async def talk_friction(talk_id: str, body: CoachAsk, client_request: Request):
 async def talk_openers(talk_id: str, body: OpenersAsk, client_request: Request):
     """Three ways to open the talk."""
     talk, role, note = await _ready(talk_id, body.invite_token, client_request)
-    if not talk_coach.model_available():
-        return TalkOpeners(status="no_model")
-    try:
-        result = await talk_coach.openers(
-            goal=talk.goal,
-            other=await your_name_for(talk, role, client_request),
-            context=_context(talk, role),
-            note=note,
-            instruction=body.instruction,
-            previous=body.previous,
-        )
-    except Exception as exc:
-        logger.warning(f"[COACH] Openers failed: {type(exc).__name__}")
-        return TalkOpeners(status="failed")
+    with text_model.about(await _whose_chat(talk, role, client_request)):
+        if not talk_coach.model_available():
+            return TalkOpeners(status="no_model")
+        try:
+            result = await talk_coach.openers(
+                goal=talk.goal,
+                other=await your_name_for(talk, role, client_request),
+                context=_context(talk, role),
+                note=note,
+                instruction=body.instruction,
+                previous=body.previous,
+            )
+        except Exception as exc:
+            logger.warning(f"[COACH] Openers failed: {type(exc).__name__}")
+            return TalkOpeners(status="failed")
     return TalkOpeners(status="ready", **result)
 
 
@@ -120,13 +128,14 @@ async def talk_openers(talk_id: str, body: OpenersAsk, client_request: Request):
 async def talk_tone(talk_id: str, body: ToneAsk, client_request: Request):
     """How a draft might land, in words."""
     talk, role, _note = await _ready(talk_id, body.invite_token, client_request)
-    if not talk_coach.model_available():
-        return ToneCheck(status="no_model")
-    try:
-        result = await talk_coach.tone(draft=body.draft, other=await your_name_for(talk, role, client_request))
-    except Exception as exc:
-        logger.warning(f"[COACH] Tone check failed: {type(exc).__name__}")
-        return ToneCheck(status="failed")
+    with text_model.about(await _whose_chat(talk, role, client_request)):
+        if not talk_coach.model_available():
+            return ToneCheck(status="no_model")
+        try:
+            result = await talk_coach.tone(draft=body.draft, other=await your_name_for(talk, role, client_request))
+        except Exception as exc:
+            logger.warning(f"[COACH] Tone check failed: {type(exc).__name__}")
+            return ToneCheck(status="failed")
     return ToneCheck(status="ready", **result)
 
 
@@ -141,23 +150,24 @@ async def rehearse(talk_id: str, body: RehearseAsk, client_request: Request):
     talk, role = await _talk_and_role(talk_id, body.invite_token, client_request)
     _limit(client_request, "rehearsal", 150, "That's a lot of practice for one hour. Try again soon.")
     limit_model_calls(talk.id)
-    if not talk_coach.model_available():
-        return RehearsalReply(status="no_model")
-    row = await get_private_note(talk.id, _author(role, client_request))
-    messages = await _chat_for(talk, role, client_request)
-    try:
-        result = await rehearsal.reply(
-            goal=talk.goal,
-            other=await your_name_for(talk, role, client_request),
-            context=_context(talk, role),
-            note=row["text"] if row else "",
-            style=body.style,
-            mode=body.mode,
-            guidance=body.guidance,
-            turns=[{"from": t.from_, "text": t.text} for t in body.turns],
-            messages=messages,
-        )
-    except Exception as exc:
-        logger.warning(f"[REHEARSAL] Reply failed: {type(exc).__name__}")
-        return RehearsalReply(status="failed")
+    with text_model.about(await _whose_chat(talk, role, client_request)):
+        if not talk_coach.model_available():
+            return RehearsalReply(status="no_model")
+        row = await get_private_note(talk.id, _author(role, client_request))
+        messages = await _chat_for(talk, role, client_request)
+        try:
+            result = await rehearsal.reply(
+                goal=talk.goal,
+                other=await your_name_for(talk, role, client_request),
+                context=_context(talk, role),
+                note=row["text"] if row else "",
+                style=body.style,
+                mode=body.mode,
+                guidance=body.guidance,
+                turns=[{"from": t.from_, "text": t.text} for t in body.turns],
+                messages=messages,
+            )
+        except Exception as exc:
+            logger.warning(f"[REHEARSAL] Reply failed: {type(exc).__name__}")
+            return RehearsalReply(status="failed")
     return RehearsalReply(status="ready", uses_chat=bool(messages), **result)

@@ -27,6 +27,7 @@ from core.whatsapp_gateway import ChatMessage
 # The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
 MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 MAX_BYTES = 10 * 1024 * 1024
+MAX_NAME = 60
 
 # Invisible marks WhatsApp puts around names and numbers. The left-to-right
 # mark (U+200E) is kept until each message is read: an iPhone starts
@@ -39,6 +40,8 @@ _LINE = re.compile(
     r"(?:\]\s*|\s+[-–]\s+)"
     r"(?P<rest>.*)$"
 )
+# WhatsApp's own notice at the start of a group, on an English phone.
+_GROUP_MADE = re.compile(r"\bcreated (?:this )?group\b", re.IGNORECASE)
 _MEDIA = {
     "image omitted": "[photo]",
     "video omitted": "[video]",
@@ -106,11 +109,18 @@ def parse(data: bytes) -> Parsed:
         raise ExportError("That file is too big. Export the chat without media.")
     text = data.decode("utf-8-sig", errors="replace").translate(_MARKS)
     raw: list[list] = []  # [date, time, ampm, sender, text]
+    iphone = None
+    group = False
     for line in text.splitlines():
         match = _LINE.match(line)
-        if match:
+        # One file has one shape: a line of the other is words someone pasted.
+        if match and iphone is None:
+            iphone = line.startswith("[")
+        if match and line.startswith("[") is iphone:
             rest = match["rest"]
             sender, sep, body = rest.partition(": ")
+            if not sep or body.startswith(_LRM):
+                group = group or bool(_GROUP_MADE.search(rest))
             if not sep:
                 raw.append([None, None, None, None, None])  # WhatsApp's own line
                 continue
@@ -148,6 +158,12 @@ def parse(data: bytes) -> Parsed:
     if not lines:
         raise ExportError("That doesn't look like a WhatsApp chat export.")
     senders = list(dict.fromkeys(s for s, _, _ in lines))
+    # In a chat with one person, everyone but you is them: a group's messages
+    # would all be put down to one. A name this long is a notice of WhatsApp's.
+    if group or sum(len(s) <= MAX_NAME for s in senders) > 2:
+        raise ExportError(
+            "That looks like a group chat. Export your chat with one person."
+        )
     return Parsed(senders=senders, lines=lines)
 
 

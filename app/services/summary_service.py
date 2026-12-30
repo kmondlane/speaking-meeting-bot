@@ -8,15 +8,18 @@ or action it lists has to come with words that are in the transcript.
 Both people agreed to the transcript going to one company by name, the one
 whose model is in use (core/recording_choice.py). While the text model runs on
 a server that has no such wording, no transcript is sent and the summary stays
-at the facts.
+at the facts. With a second model set (DIADI_SAFETY_MODEL), it is asked beside
+that whether someone may be at risk: a yes from either and nothing is written.
 """
 
+import asyncio
 import re
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 
 from app.diadi_models import TalkSummary, TalkBalanceMetrics
+from core import chat_analysis
 from utils import text_model
 
 
@@ -147,22 +150,22 @@ class SummaryService:
 
         sent = _as_sent(transcript)
         try:
-            answer = await text_model.ask(
-                [
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {
-                        "role": "user",
-                        "content": self._build_summary_context(goal, participants, sent),
-                    },
-                ],
-                max_tokens=2000,
-                temperature=0.2,
-                timeout=60,
-                client=self.client,
+            answer, at_risk = await asyncio.gather(
+                self._ask(goal, participants, sent),
+                self._ask_if_at_risk(participants, transcript),
+                return_exceptions=True,
             )
+            # As with a read of a chat (core/chat_analysis.py, _settle): a yes from
+            # either is a yes, and a no takes a clear word from both.
+            if at_risk is True:
+                return None
+            if isinstance(answer, BaseException):
+                raise answer
             data = text_model.read_object(answer)
             if text_model.at_risk(data):
                 return None
+            if isinstance(at_risk, BaseException):
+                raise at_risk
             text = _text(data.get("summary"), 800)
             if not text:
                 return plain
@@ -200,6 +203,46 @@ class SummaryService:
                 "agreements_unsure": dropped,
             }
         )
+
+    async def _ask(
+        self, goal: str, participants: List[Dict[str, Any]], sent: str
+    ) -> str:
+        return await text_model.ask(
+            [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": self._build_summary_context(goal, participants, sent),
+                },
+            ],
+            max_tokens=2000,
+            temperature=0.2,
+            timeout=60,
+            client=self.client,
+        )
+
+    async def _ask_if_at_risk(
+        self, participants: List[Dict[str, Any]], transcript: List[Dict[str, str]]
+    ) -> bool:
+        """The second model's word on the whole call, also the part too long to be
+        summarised (DIADI_SAFETY_MODEL). False without one: then the summary's own
+        answer is all there is."""
+        if text_model.safety_settings() is None:
+            return False
+        names = [p.get("name") or "Someone" for p in participants]
+        answers = await asyncio.gather(
+            *(
+                chat_analysis._ask_if_at_risk(prompt, self.client)
+                for prompt in chat_analysis.call_safety_prompts(names, transcript)
+            ),
+            return_exceptions=True,
+        )
+        if True in answers:
+            return True
+        for answer in answers:
+            if isinstance(answer, BaseException):
+                raise answer
+        return False
 
     def _build_summary_context(
         self, goal: str, participants: List[Dict[str, Any]], transcript: str
