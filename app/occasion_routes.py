@@ -147,6 +147,9 @@ async def draft_for_person(
             heated=bool((read or {}).get("heated")),
             # Held back for no mute, it was for what the chat shows.
             careful=marked or (body.anyway and not muted),
+            wishes=await occasions.wishes_sent(
+                found, list(await stored_partners(*me(client_request))), row["id"]
+            ),
         )
     except Exception as exc:
         logger.warning(f"[OCCASION] Drafting failed: {type(exc).__name__}")

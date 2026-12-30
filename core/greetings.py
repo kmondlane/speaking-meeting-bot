@@ -69,7 +69,7 @@ def _greeting(said: str, day: str, elsewhere: str) -> Greeting:
         hope=re.compile(
             rf"\b(?:hope (?!i |we |my )\w+(?: \w+){{0,5}} (?:had|having|have|has) {_NICE}{day}|"
             rf"hope (?!i |we |my )\w+(?: \w+){{0,3}} (?:enjoy|enjoyed|enjoying) (?:your |the )?{day}|"
-            rf"hope your {day}|"
+            rf"hope your {day}|hope {day} (?:was|went|is|treated|treats)|"
             rf"(?:wish(?:ing)? (?:you|u|yall)|wishing your)(?: \w+){{0,6}} {_NICE}{day})\b"
         ),
         elsewhere=re.compile(elsewhere),
@@ -189,4 +189,27 @@ def returns(text: str) -> bool:
         not asks and (_RETURNED.search(words) or _AND_YOU.match(words))
         for form in _forms(text)
         for words, asks in form
+    )
+
+
+def elsewhere(text: str, greeting: Greeting) -> str:
+    """The greeting as given in another language, in plain letters ("feliz
+    navidad"), or nothing."""
+    for form in _forms(text):
+        for words, _ in form:
+            found = greeting.elsewhere.search(words)
+            if found:
+                return found.group()
+    return ""
+
+
+def without_elsewhere(text: str, greeting: Greeting) -> str:
+    """The text without the words of such a greeting."""
+    said = set(elsewhere(text, greeting).split())
+    if not said:
+        return text
+    return re.sub(
+        r"[^\W\d_]+",
+        lambda word: " " if {w for w, _ in _plain(word.group(), r"\1")} & said else word.group(),
+        text,
     )
