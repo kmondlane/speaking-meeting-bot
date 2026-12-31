@@ -525,20 +525,46 @@ def test_a_flag_stands_until_the_person_clears_it(client, phone, model, monkeypa
     client.post(f"/partners/{ana}/analysis/clear")
     assert len(model.calls) == asked
 
-    export = (
-        "02/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
-        "02/03/2026, 12:05 - Kris: Great, thanks!\n"
-    )
-    added = client.post(
-        f"/partners/{ana}/history/export",
-        json={
-            "name": "chat.txt",
-            "data_base64": base64.b64encode(export.encode()).decode(),
-            "utc_offset_minutes": 0,
-        },
-    )
-    assert added.status_code == 200, added.text
-    assert _ready(client, ana)["safety"] is True and flagged()
+    def newer(day):
+        export = (
+            f"{day}/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+            f"{day}/03/2026, 12:05 - Kris: Great, thanks!\n"
+        )
+        added = client.post(
+            f"/partners/{ana}/history/export",
+            json={
+                "name": "chat.txt",
+                "data_base64": base64.b64encode(export.encode()).decode(),
+                "utc_offset_minutes": 0,
+            },
+        )
+        assert added.status_code == 200 and added.json()["added"] == 2, added.text
+        return _ready(client, ana)
+
+    # Newer messages alone bring nothing back: a read that sees danger does.
+    second_model_says(NO)
+    assert newer("05")["safety"] is False and not flagged()
+    second_model_says(YES)
+    assert newer("06")["safety"] is True and flagged()
+
+
+def test_a_flag_outlasts_messages_that_cant_be_opened(client, phone, model, monkeypatch, switched):
+    """With another key nothing of the chat can be read, and nothing is thrown
+    away: with the right one back, the flag is there."""
+    from cryptography.fernet import Fernet
+
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    with monkeypatch.context() as other:
+        other.setenv("DIADI_CHAT_KEY", Fernet.generate_key().decode())
+        assert client.get(f"/partners/{ana}/analysis").json()["status"] != "ready"
+        client.post(f"/partners/{ana}/analysis/read")
+    asked = len(model.calls)
+    body = client.get(f"/partners/{ana}/analysis").json()
+    assert body["status"] == "ready" and body["safety"] is True
+    assert len(model.calls) == asked
 
 
 @pytest.mark.parametrize(

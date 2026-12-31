@@ -619,6 +619,17 @@ def choose_for_gemma(partner_id: str) -> None:
         pass
 
 
+def reads_say_at_risk(said: bool) -> None:
+    """Have the stand-in for the model say that someone may be at risk, or not."""
+    request = urllib.request.Request(
+        f"{WAHA}/_standin/risk",
+        data=json.dumps({"said": said}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5):
+        pass
+
+
 def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
     """Someone writes in a one-to-one WhatsApp chat on the linked phone: the
     stand-in adds it to that chat and posts the gateway's signed event."""
@@ -3517,6 +3528,130 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 )
                 assert gone in (200, 204), gone
 
+    async def clears_a_wrong_at_risk():
+        # "Someone may not be safe" stays, whatever later reads say, until Alice
+        # clears it on Dana's page. Only a read with a newer message brings it back.
+        dana = (await _dana_and_eli())["Dana"]
+        opener = alice.get_by_test_id("clear-at-risk")
+        sure = alice.get_by_test_id("clear-at-risk-sure")
+        yes = sure.get_by_role("button", name="Yes, nobody is at risk", exact=True)
+        keep = sure.get_by_role("button", name="Keep it", exact=True)
+        # The card "How you two are doing".
+        card = alice.get_by_role("heading", name="How you two are doing", exact=True).locator("xpath=../../..")
+        before = alice.viewport_size
+
+        async def analysis() -> dict:
+            return await alice.evaluate(
+                "async (id) => (await (await fetch(`/api/partners/${id}/analysis`, {credentials: 'include'})).json())",
+                dana,
+            )
+
+        async def read_once_more(at_risk: bool, message: str = "") -> bool:
+            """The answer of a new read: after a message, or of the same ones."""
+            reads_say_at_risk(at_risk)
+            last = (await analysis())["analysed_at"]
+            if message:
+                assert whatsapp_message("15550100021@c.us", message).get("outcome") == "chat will be read"
+            for _ in range(60):
+                await asyncio.sleep(1)
+                if not message:
+                    await alice.evaluate(
+                        "async (id) => (await fetch(`/api/partners/${id}/analysis/read`, "
+                        "{method: 'POST', credentials: 'include'})).status",
+                        dana,
+                    )
+                now = await analysis()
+                if now["analysed_at"] != last and not now["updating"] and now["status"] == "ready":
+                    return now["safety"]
+            raise AssertionError(f"Dana's chat wasn't read again: {now['status']}")
+
+        async def shot(label: str) -> None:
+            await _midshot(alice, walk, label)
+            if os.environ.get("E2E_LOG_SHOTS"):
+                jpg = await card.screenshot(type="jpeg", quality=70)
+                print(f"=====SHOT {walk.name}-{walk.n:02d}-{label}.jpg", flush=True)
+                print(base64.b64encode(jpg).decode(), flush=True)
+                print("=====END", flush=True)
+
+        try:
+            assert await read_once_more(True, "Are you home later?") is True
+            assert await read_once_more(False, "Never mind, all good") is True
+            await alice.goto(f"{WEB}/partners/{dana}")
+            await expect(opener).to_be_visible(timeout=WAIT)
+            await expect(card).to_contain_text("suggests nothing here")
+
+            sizes = [(320, 640), (390, 844)] + ([(1280, 800)] if walk.name == "desktop" else [])
+            for width, height in sizes:
+                await alice.set_viewport_size({"width": width, "height": height})
+                await shot(f"at-risk-{width}")
+                await opener.click()
+                await expect(sure).to_contain_text("may say this again")
+                for button in (yes, keep):
+                    box = await button.bounding_box()
+                    assert box and box["height"] >= 44 and box["x"] >= 0 and box["x"] + box["width"] <= width, box
+                await shot(f"at-risk-sure-{width}")
+                await keep.click()
+                await expect(sure).to_have_count(0)
+
+            # By keyboard: the focus goes along, first to the answer that changes nothing.
+            await opener.focus()
+            await alice.keyboard.press("Enter")
+            await expect(keep).to_be_focused()
+            await alice.keyboard.press("Enter")
+            await expect(opener).to_be_focused()
+            await alice.keyboard.press("Enter")
+            await expect(keep).to_be_focused()
+
+            # It fails: that is said, nothing changed, and it can be pressed again.
+            clearing = "**/api/partners/*/analysis/clear"
+            pressed = []
+
+            async def fails(route):
+                pressed.append("failed")
+                await route.fulfill(status=503, json={"detail": "Diadi couldn't do that just now"})
+
+            async def slowly(route):
+                pressed.append("sent")
+                await asyncio.sleep(1)
+                await route.continue_()
+
+            await alice.route(clearing, fails)
+            await yes.click()
+            await expect(sure.get_by_role("alert")).to_have_text("Diadi couldn't do that just now", timeout=WAIT)
+            await expect(yes).to_be_enabled()
+            await shot("at-risk-failed")
+            await alice.unroute(clearing, fails)
+            assert (await analysis())["safety"] is True
+
+            # Pressed twice, it is asked once, and the status comes back.
+            await alice.route(clearing, slowly)
+            if walk.name == "desktop":
+                await yes.focus()
+                await alice.keyboard.press("Enter")
+                await alice.keyboard.press("Enter")
+            else:
+                await yes.dblclick()
+            await expect(yes).to_be_disabled()
+            await expect(sure).to_have_count(0, timeout=WAIT)
+            await expect(opener).to_have_count(0)
+            await alice.unroute(clearing, slowly)
+            assert pressed == ["failed", "sent"], pressed
+            await expect(card).not_to_contain_text("may not be safe")
+            await alice.wait_for_timeout(1500)
+            await shot("at-risk-cleared")
+
+            # The same messages can't bring it back, nor can a newer one by itself.
+            assert await read_once_more(True) is False
+            assert await read_once_more(False, "See you Sunday") is False
+            # A read that sees danger with a newer message there can.
+            assert await read_once_more(True, "Call me?") is True
+            await alice.reload()
+            await expect(opener).to_be_visible(timeout=WAIT)
+        finally:
+            reads_say_at_risk(False)
+            if before:
+                await alice.set_viewport_size(before)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli", "Fran"):
@@ -3562,6 +3697,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
     await walk.step("Alice ticks everyone else on her WhatsApp, less two, and adds them at once", adds_several_at_once)
+    await walk.step("Someone may not be safe: that stays until Alice says nobody is at risk", clears_a_wrong_at_risk)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

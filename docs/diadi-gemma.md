@@ -315,7 +315,10 @@ What stops the spending at once is deleting the role's policy.
 - **"Someone may be at risk" stays.** No read takes it away, by whichever model:
   only the one who brought the chat in can, on that person's page ("Nobody is at
   risk here"). So a switch of models can add one and never drops one. It also shows
-  while a setting is missing and no model can be asked.
+  while a setting is missing and no model can be asked. While chat reading is switched
+  off (`DIADI_CHAT_ANALYSIS=off`) nothing from a chat shows, this included; it is kept,
+  and is there again afterwards. Code from before this rule drops it after two reads
+  that don't say so.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
   model shows the help screen or nothing to send; no clear answer shows that it

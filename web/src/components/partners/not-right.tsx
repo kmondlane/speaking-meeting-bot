@@ -89,11 +89,21 @@ export function UncountReason({
 
 /**
  * For "someone may not be safe": the only way it goes away, so it is asked
- * twice. A newer message can bring it back.
+ * twice. A read with a newer message in it can bring it back.
  */
 export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: string }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = React.useState(false);
+  const question = React.useId();
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const keep = React.useRef<HTMLButtonElement>(null);
+  const asked = React.useRef(false);
+  // The button pressed is gone each time, so the keyboard moves on with it.
+  React.useEffect(() => {
+    if (asking) keep.current?.focus();
+    else if (asked.current) opener.current?.focus();
+    asked.current = asking;
+  }, [asking]);
   const clear = useMutation({
     mutationFn: () => clearAtRisk(partnerId),
     onSuccess: () => refreshStatuses(queryClient),
@@ -101,6 +111,7 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
   if (!asking) {
     return (
       <button
+        ref={opener}
         type="button"
         data-testid="clear-at-risk"
         onClick={() => setAsking(true)}
@@ -112,9 +123,9 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
   }
   return (
     <div className="space-y-1 text-sm" data-testid="clear-at-risk-sure">
-      <p>
-        Diadi will read your chat with {name} again, give a status and suggest messages. A newer
-        message can bring this back.
+      <p id={question}>
+        Diadi will read your chat with {name} again, give a status and suggest messages. When a
+        newer message comes in, it looks at the whole chat again and may say this again.
       </p>
       <div className="flex flex-wrap gap-x-4">
         <button
@@ -126,7 +137,9 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
           Yes, nobody is at risk
         </button>
         <button
+          ref={keep}
           type="button"
+          aria-describedby={question}
           disabled={clear.isPending}
           onClick={() => setAsking(false)}
           className={NOT_RIGHT_BUTTON}

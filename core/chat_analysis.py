@@ -1156,6 +1156,22 @@ async def forget(partner_id: str) -> None:
     await db.commit()
 
 
+async def _too_few(partner_id: str, messages: list[dict[str, Any]]) -> bool:
+    """Whether there is too little left of a chat to read; what was read of it
+    then goes. Not when its messages are there and none can be opened, as with
+    another key: that would drop "someone may be at risk" with nobody saying so."""
+    if len(messages) >= MIN_MESSAGES:
+        return False
+    if not messages:
+        cursor = await database.get_db().execute(
+            "SELECT 1 FROM chat_messages WHERE partner_id = ? LIMIT 1", (partner_id,)
+        )
+        if await cursor.fetchone():
+            return True
+    await forget(partner_id)
+    return True
+
+
 async def _run(partner_id: str, name: str, context: str) -> None:
     # Said here, whoever started the read: it decides where the chat is sent.
     with text_model.about(partner_id):
@@ -1192,7 +1208,13 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
         else:
             result = _settle(answer, at_risk, ids, cleared)
         result = await finish(result, window, name, context)
-        # Looked up again: it may have been cleared meanwhile.
+        # Removed or forgotten while the model read: keep nothing.
+        if not await chat_store._partner_exists(partner_id):
+            await forget(partner_id)
+            return
+        if await _too_few(partner_id, await chat_store.messages_for(partner_id)):
+            return
+        # Looked up again, and last: it may have been cleared meanwhile.
         before = (await _stored(partner_id) or {}).get("result")
         _stay_careful(result, before, window)
         _carry_over(result, before, window, messages)
@@ -1203,12 +1225,6 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
         fernet = chat_store._fernet()
         if fernet is None:
             raise RuntimeError("no key")
-        # Removed or forgotten while the model read: keep nothing.
-        if not await chat_store._partner_exists(partner_id) or (
-            len(await chat_store.messages_for(partner_id)) < MIN_MESSAGES
-        ):
-            await forget(partner_id)
-            return
         await _save(
             partner_id,
             fingerprint=mark,
@@ -1547,8 +1563,7 @@ async def read(
     if not able and not ((await _stored(partner_id) or {}).get("result") or {}).get("safety"):
         return {"status": "no_model"}
     messages = await chat_store.messages_for(partner_id)
-    if len(messages) < MIN_MESSAGES:
-        await forget(partner_id)
+    if await _too_few(partner_id, messages):
         # "early" only where there is a chat to speak of.
         return {"status": "too_few", "messages": len(messages), "early": bool(messages)}
     current = fingerprint(_window(messages), name, context, partner_id)
