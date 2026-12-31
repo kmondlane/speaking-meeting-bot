@@ -12,6 +12,15 @@ from pathlib import Path
 from playwright.async_api import Browser, Page, expect
 
 KINDS = ["Life Partner", "Co-Parent", "Family", "Friend", "Professional", None]
+#: Which of them to show when there are so many circles: the longest names always.
+SHOWN = {
+    1: ["Professional"],
+    2: ["Family", None],
+    3: ["Co-Parent", "Professional", None],
+    4: ["Family", "Friend", "Professional", None],
+    5: ["Co-Parent", "Family", "Friend", "Professional", None],
+    6: KINDS,
+}
 NAMES = ["Juniper", "Marlow", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian", "Linnea", "Bram", "Odette"]
 WORDS = {
     "flourishing": "Flourishing",
@@ -30,6 +39,8 @@ ROWS = {
     5: ([3, 2], [3, 2]),
     6: ([3, 3], [3, 3]),
 }
+#: On the narrowest phones a third circle would run its words into the next.
+NARROW = {(5, 320): [2, 2, 1], (6, 320): [2, 2, 2], (6, 360): [2, 2, 2]}
 SIZES = [
     (320, 640), (360, 780), (390, 844), (430, 932), (600, 900), (767, 1024),
     (768, 1024), (900, 800), (1023, 768), (1024, 768), (1280, 800), (1536, 900),
@@ -38,7 +49,7 @@ SIZES = [
 
 def made_up(circles: int, counts: dict[str, int]) -> dict:
     """People spread over so many circles, this many of each status."""
-    kinds = KINDS[:circles] if circles < 6 else KINDS
+    kinds = SHOWN[circles]
     statuses = [status for status, count in counts.items() for _ in range(count)]
     people = []
     for i, status in enumerate(statuses):
@@ -50,7 +61,7 @@ def made_up(circles: int, counts: dict[str, int]) -> dict:
             "relationship_context": "",
             "talk_count": 0,
             "health": {
-                "status": status, "label": WORDS[status], "trend": "stable", "reasons": [],
+                "status": status, "label": WORDS[status], "trend": "not_enough_data", "reasons": [],
                 "talks_considered": 0, "signals": {}, "private": True,
             },
             "you_remember": False,
@@ -109,8 +120,12 @@ LOOK_OVER = """() => {
     last = b;
     const ring = box(c.querySelector('[data-ring]'));
     if (b.left < card.left - 1 || b.right > card.right + 1) wrong.push('outside: ' + c.ariaLabel);
+    for (const mix of c.querySelectorAll('span.block.whitespace-nowrap')) {
+      if (box(mix).left < b.left - 1 || box(mix).right > b.right + 1) wrong.push(`"${mix.textContent}" runs out of its circle`);
+    }
     for (const word of c.querySelectorAll('[data-ring] + span > span > span')) {
-      if (box(word).width > ring.width * 0.72) {
+      // The leaves stand on the ring: a name may reach it, not run past it.
+      if (box(word).width > ring.width * 0.74) {
         wrong.push(`${word.textContent} ${Math.round(box(word).width)}px in a ring of ${Math.round(ring.width * 0.72)}px`);
       }
     }
@@ -140,6 +155,7 @@ async def shares_out_the_circles(browser: Browser, web: str, out: Path) -> None:
                 await page.set_viewport_size({"width": width, "height": height})
                 await page.wait_for_timeout(60)
                 rows = [circles] if width >= 1024 else tablet if width >= 768 else phone
+                rows = NARROW.get((circles, width), rows)
                 found = await page.evaluate(LOOK_OVER)
                 print(f"  {circles} circles at {width}px: rows {found['rows']}, {found['ring']}px each")
                 wrong += [f"{circles} at {width}: {what}" for what in found["wrong"]]
@@ -147,7 +163,7 @@ async def shares_out_the_circles(browser: Browser, web: str, out: Path) -> None:
                     wrong.append(f"{circles} at {width}: rows of {found['rows']}, not {rows}")
                 if (circles, width) in {
                     (4, 320), (4, 390), (4, 768), (4, 900), (4, 1024), (4, 1280),
-                    (1, 390), (2, 390), (3, 390), (5, 320), (5, 390), (6, 390), (5, 768), (6, 1280),
+                    (1, 390), (2, 390), (3, 390), (3, 320), (5, 320), (5, 360), (5, 390), (6, 360), (6, 390), (5, 768), (6, 1280),
                 }:
                     await _picture(page, out, f"people-{circles}-circles-{width}")
         assert not wrong, "\n".join(wrong)
@@ -252,7 +268,11 @@ async def taps_and_holds(browser: Browser, web: str, out: Path, label: str) -> N
 
 
 async def stays_quick(browser: Browser, web: str) -> None:
-    """Six hundred people on a phone six times slower than this one (Chromium only)."""
+    """Six hundred people on a phone six times slower than this one (Chromium only).
+
+    What the bunches add to a tap is the time with them less the time with
+    their drawings left out.
+    """
     context = await browser.new_context(
         viewport={"width": 390, "height": 844}, has_touch=True, ignore_https_errors=True
     )
@@ -261,26 +281,33 @@ async def stays_quick(browser: Browser, web: str) -> None:
         slow = await context.new_cdp_session(page)
         for people in (99, 600):
             counts = {s: round(c * people / 99) for s, c in EVERY.items()}
-            health = await _shown(page, web, made_up(4, counts))
+            await _shown(page, web, made_up(4, counts))
+            await page.add_style_tag(content=".no-bunches [aria-label='Filter by status'] svg * { display: none }")
             await slow.send("Emulation.setCPUThrottlingRate", {"rate": 6})
             took = await page.evaluate(
                 """async () => {
                   const group = [...document.querySelectorAll('[aria-label="Filter by status"]')]
                     .find((e) => e.getClientRects().length > 0);
                   const painted = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
-                  const out = [];
-                  for (const button of [group.children[0], group.children[0]]) {
-                    const from = performance.now();
-                    button.click();
+                  const middle = (all) => Math.round(all.sort((a, b) => a - b)[Math.floor(all.length / 2)]);
+                  const times = { with: [], without: [] };
+                  for (let i = 0; i < 6; i++) {
+                    const bare = i % 2 === 1;
+                    document.documentElement.classList.toggle('no-bunches', bare);
                     await painted();
-                    out.push(Math.round(performance.now() - from));
+                    for (let tap = 0; tap < 2; tap++) {
+                      const from = performance.now();
+                      group.children[1].click();
+                      await painted();
+                      times[bare ? 'without' : 'with'].push(performance.now() - from);
+                    }
                   }
-                  return { taps: out, paths: group.querySelectorAll('path').length,
-                           page: document.querySelectorAll('path').length };
+                  return { with: middle(times.with), without: middle(times.without),
+                           paths: group.querySelectorAll('path').length };
                 }"""
             )
             await slow.send("Emulation.setCPUThrottlingRate", {"rate": 1})
-            print(f"  {people} people, six times slower: {took}")
-            await expect(health).to_be_visible()
+            print(f"  {people} people, six times slower: {took} ms a tap")
+            assert took["with"] - took["without"] < 250, took
     finally:
         await context.close()

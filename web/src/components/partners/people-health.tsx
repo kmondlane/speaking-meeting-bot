@@ -29,20 +29,48 @@ function statusOf({ health }: PartnerSummary): HealthStatus {
  * How many circles sit side by side on a phone and a tablet, by how many
  * there are, so none is left alone in a row: four are two and two, five are
  * three and two. From a laptop up they're all in one row. Two to a row have
- * room to be bigger.
+ * room to be bigger, so on the narrowest phones five and six sit that way
+ * too, where a third would run its words into the next.
  */
-function rowsOf(circles: number): { width: string; size: string; words: string } {
+function rowsOf(circles: number): { width: string; size: string; name: string; mix: string } {
+  const big = "max-w-[176px] md:max-w-[190px]";
   const two = {
-    size: "max-w-[176px] md:max-w-[190px]",
-    words: "text-[13px] leading-4 min-[380px]:text-sm min-[380px]:leading-[18px]",
+    size: big,
+    name: "text-[13px] leading-4 min-[380px]:text-sm min-[380px]:leading-[18px]",
+    mix: "text-xs",
   };
+  const three = {
+    size: "max-w-[176px] min-[380px]:max-w-[150px] md:max-w-[190px]",
+    name: "min-[380px]:text-[11.5px] min-[380px]:leading-[15px] md:text-[13px] md:leading-4",
+    mix: "min-[380px]:text-xs",
+  };
+  const small = "min-[360px]:text-[10px] min-[360px]:leading-[13px]";
   if (circles === 1) return { width: "w-full", ...two };
   if (circles === 2) return { width: "w-1/2", ...two };
-  if (circles === 4) return { width: "w-1/2 md:w-1/4", ...two, words: `${two.words} md:text-xs` };
+  if (circles === 3) {
+    return {
+      width: "w-1/3",
+      size: three.size,
+      name: `text-[10px] leading-[13px] ${three.name}`,
+      mix: `text-[10px] min-[360px]:text-[11px] ${three.mix}`,
+    };
+  }
+  if (circles === 4) {
+    return { width: "w-1/2 md:w-1/4", ...two, name: `${two.name} md:text-xs md:leading-4` };
+  }
+  if (circles === 5) {
+    return {
+      width: "w-1/2 min-[360px]:w-1/3",
+      size: three.size,
+      name: `text-[13px] leading-4 ${small} ${three.name}`,
+      mix: `text-xs min-[360px]:text-[11px] ${three.mix}`,
+    };
+  }
   return {
-    width: "w-1/3",
-    size: "max-w-[150px] md:max-w-[190px]",
-    words: "text-[11px] leading-[14px] min-[380px]:text-[11.5px] min-[380px]:leading-[15px] md:text-[13px] md:leading-4",
+    width: "w-1/2 min-[380px]:w-1/3",
+    size: three.size,
+    name: `text-[13px] leading-4 ${three.name}`,
+    mix: "text-xs",
   };
 }
 
@@ -437,12 +465,11 @@ export function PeopleHealth({
                   <span
                     className={cn(
                       "flex flex-col items-center whitespace-nowrap font-bold tracking-[-0.02em] xl:font-serif xl:font-semibold xl:tracking-normal",
-                      rows.words,
-                      "lg:text-[11.5px] lg:leading-[15px]",
+                      rows.name,
                       // Six names have less room each than five.
                       circles.length > 5
-                        ? "xl:text-[15px] xl:leading-5"
-                        : "lg:text-[13px] xl:text-lg xl:leading-tight",
+                        ? "lg:text-[11.5px] lg:leading-[15px] xl:text-[15px] xl:leading-5"
+                        : "lg:text-[13px] lg:leading-[15px] xl:text-lg xl:leading-tight",
                       faded && "text-[#566052]",
                       "underline decoration-[#2C5640]/50 decoration-1 underline-offset-4",
                     )}
@@ -451,7 +478,12 @@ export function PeopleHealth({
                   </span>
                 </Wreath>
               </span>
-              <span className="mt-3 block w-full text-balance px-1 text-center text-xs leading-4 text-[#4A5148] lg:text-sm lg:leading-5">
+              <span
+                className={cn(
+                  "mt-3 block w-full text-balance text-center leading-4 text-[#4A5148] min-[380px]:px-1 lg:text-sm lg:leading-5",
+                  rows.mix,
+                )}
+              >
                 <Mix people={people} />
               </span>
             </>
@@ -574,7 +606,7 @@ function Statuses({
             }}
             className={cn(
               "relative min-h-11 min-w-0 max-w-[104px] flex-1 touch-manipulation select-none rounded-[18px] border-[1.5px] px-0.5 py-1.5 transition-colors duration-200 [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none lg:w-[104px] lg:flex-none lg:px-1.5",
-              on ? "border-[#2C5640] bg-card" : "border-transparent hover:bg-white/40",
+              on ? "border-[#2C5640] bg-card" : "border-transparent [@media(hover:hover)]:hover:bg-white/40",
             )}
             style={on ? ({ "--wreath-paper": "hsl(var(--card))" } as React.CSSProperties) : undefined}
           >
