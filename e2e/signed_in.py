@@ -259,7 +259,7 @@ async def walk(pw, report: run.Report, db: Database) -> None:
         db.age(await cookie_of(laptop), "created_at", hours=3)
         await laptop.goto(f"{HOME}/account")
         await laptop.get_by_role("button", name="Change your email").click()
-        await expect(laptop.get_by_text(f"First, open a new link from {ANA}.")).to_be_visible(timeout=WAIT)
+        await expect(laptop.get_by_text(f"First, open a link we email to {ANA}.")).to_be_visible(timeout=WAIT)
         await laptop.get_by_role("button", name="Delete my account").click()
         await expect(laptop.get_by_role("button", name="Delete everything")).to_have_count(0)
         await picture(laptop, "new-link-first")

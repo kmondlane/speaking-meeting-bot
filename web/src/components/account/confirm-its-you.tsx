@@ -33,7 +33,7 @@ export function ConfirmItsYou({ email }: { email: string }) {
   }
   return (
     <div className="space-y-2 text-sm">
-      <p className="break-words">First, open a new link from {email}.</p>
+      <p className="break-words">First, open a link we email to {email}.</p>
       <Button variant="outline" size="sm" disabled={send.isPending} onClick={() => send.mutate()}>
         Email me a link
       </Button>
