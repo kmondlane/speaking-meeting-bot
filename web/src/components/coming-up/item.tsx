@@ -24,6 +24,9 @@ import { daysBetween, startOfDay, type Placed } from "./order";
 const BUTTON =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 const MAIN = "bg-primary/10 text-secondary hover:bg-primary/20";
+/** One part of a card's first line, with a dot before it. */
+const PART =
+  "relative pl-4 [overflow-wrap:anywhere] before:absolute before:left-1.5 before:top-[9px] before:h-[3px] before:w-[3px] before:rounded-full before:bg-muted-foreground";
 const QUIET = "px-3 font-semibold text-muted-foreground hover:text-foreground hover:underline";
 
 function clock(d: Date): string {
@@ -251,22 +254,26 @@ export function ComingUpCard({
           />
         </Link>
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-            <Icon className={cn("h-4 w-4 shrink-0", soon && "text-primary")} aria-hidden="true" />
-            {area && !said && (
-              <>
-                <span className="font-semibold text-foreground" data-testid="coming-up-area">
-                  {area}
+          <div className="flex items-start gap-0.5 text-sm text-muted-foreground">
+            <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", soon && "text-primary")} aria-hidden="true" />
+            {/* Cuts off the dot of whichever part starts a line. */}
+            <div className="min-w-0 overflow-hidden">
+              <p className="-ml-3 flex flex-wrap">
+                {area && !said && (
+                  <span className={cn(PART, "font-semibold text-foreground")} data-testid="coming-up-area">
+                    {area}
+                  </span>
+                )}
+                <span
+                  className={cn(PART, "font-semibold", soon && "text-primary")}
+                  data-testid="coming-up-when"
+                >
+                  {words.when}
                 </span>
-                <span aria-hidden="true">·</span>
-              </>
-            )}
-            <span className={cn("font-semibold", soon && "text-primary")} data-testid="coming-up-when">
-              {words.when}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{item.partner_name}</span>
-          </p>
+                <span className={PART}>{item.partner_name}</span>
+              </p>
+            </div>
+          </div>
           <h3 className="mt-1 font-serif text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
             {words.title}
           </h3>

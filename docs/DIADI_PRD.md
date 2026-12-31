@@ -428,7 +428,7 @@ one: the status of the pair, and anything both people see.
   opens the full graph in its place and another closes it. With no days yet,
   the list comes first and the graph, saying how days get there, after it
 - Open on a feed of what is coming up, most pressing first (5.2). The order is
-  in core/feed.py: what is for now, who is waiting for you, the next 7 days,
+  in core/feed.py: what is for today, who is waiting for you, the next 7 days,
   who it has been quiet with, what is new from your chats, what is further off.
   It uses what Diadi already has and shows no score; each card says its area
 - Offer each area that has something in it, with how much, in a row that stays

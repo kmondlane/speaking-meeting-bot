@@ -2653,6 +2653,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
             # Something comes while she reads: nothing moves until she asks.
             await areas.get_by_role("link", name="Feed", exact=True).click()
+            await expect(cards).to_have_count(len(items))
             was = await people()
             items.append(
                 {**items[1], "id": "message:posy", "partner_id": "p_posy", "partner_name": "Posy",
@@ -2666,6 +2667,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await shot("feed-new")
             await new.click()
             await expect(new).to_have_count(0)
+            await expect(cards).to_have_count(len(items))
             assert await people() == [i["partner_name"] for i in listed]
             assert (await people())[1] == "Posy"
 

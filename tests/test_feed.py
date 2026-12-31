@@ -73,10 +73,18 @@ def test_a_call_about_to_start_comes_before_a_message_about_today():
     assert _order(
         _today("Marlow", minutes=5),
         _call("Juniper", minutes=40),
-        # Later today it is only the first of the days ahead.
         _call("Orrin", hours=4),
-        _wrote("Tamsin", hours=5),
-    ) == ["Juniper", "Marlow", "Tamsin", "Orrin"]
+    ) == ["Juniper", "Marlow", "Orrin"]
+
+
+def test_what_is_only_today_is_not_left_under_everyone_who_is_waiting():
+    assert _order(
+        _wrote("Tamsin", usual_days=1, asks=True, hours=5),
+        _date("Birthday", "1990-06-11", yearly=True),
+        _call("Tonight", hours=4),
+        _call("Missed", hours=-4),
+        _date("Tomorrow", "2026-06-12"),
+    ) == ["Birthday", "Tonight", "Tamsin", "Missed", "Tomorrow"]
 
 
 def test_a_question_comes_before_the_rest_of_who_is_waiting():

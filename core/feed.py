@@ -5,13 +5,13 @@ to it, so whoever that list leaves out (someone who may be at risk, a person
 you muted) isn't here either. No model is asked, and no number is shown: the
 order is all there is to see.
 
-1. Now: a call that is live or about to start, then a message about today you
-   haven't answered.
+1. Today: a call that is live or about to start, then a message about today you
+   haven't answered, then today's birthdays, plans and calls still ahead.
 2. Someone waiting for your answer: a call they asked for, then a message with
    a question or a day still ahead in it, then the rest. Within each, the
    people you're in touch with most often first, and then whoever has waited
    longest.
-3. Dates and calls today and in the next 7 days, soonest first.
+3. Dates and calls in the next 7 days, soonest first.
 4. People it's been quiet with for longer than is usual for you two, one with
    an argument still open first, then those you're in touch with most often.
    Goals you set and haven't acted on come after them.
@@ -98,8 +98,11 @@ def _place(item: Any, at: datetime) -> tuple:
         when = _day(item, at)
         if when is None:
             return 7, 0
-        near = (when.date() - moments.local(at).date()).days <= DAYS_AHEAD
-        return 3 if near else 6, when.timestamp()
+        ahead = (when.date() - moments.local(at).date()).days
+        # Tomorrow is too late for it, unless its time has already gone by.
+        if ahead == 0 and (item.type == "date" or when >= at):
+            return 1, 3, when.timestamp()
+        return 3 if ahead <= DAYS_AHEAD else 6, when.timestamp()
     if item.type == "drifting":
         return 4, 0 if item.way == "call" else 1, _often(item.usual_days), -_at(item.at)
     if item.type == "insight":
