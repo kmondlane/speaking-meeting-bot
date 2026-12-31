@@ -17,7 +17,7 @@ chat.
 
 from typing import Any, Optional
 
-from core import chat_analysis, talk_coach
+from core import chat_analysis, talk_coach, to_you
 
 MAX_TURNS = 40
 MAX_TURN_CHARS = 1000
@@ -125,4 +125,4 @@ async def reply(
     line = chat_analysis._text(data.get("reply"), 600)
     if not line:
         raise ValueError("no reply")
-    return {"reply": line, "note": talk_coach._clean(data.get("note"), 300) if coached else None}
+    return {"reply": to_you.said(line), "note": talk_coach._clean(data.get("note"), 300) if coached else None}

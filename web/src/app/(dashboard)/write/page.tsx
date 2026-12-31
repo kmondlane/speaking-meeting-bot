@@ -38,7 +38,7 @@ import { Changes, isGemma, modelName, useKeepChange, type Wrote } from "@/compon
 import { ChangeButton, ChangeLine } from "@/components/write/change";
 import { Drafts, withChanged, withMore } from "@/components/write/drafts";
 import { FAILED, NO_MODEL } from "@/components/write/notices";
-import { Topics, quoteFor, toggled, topicsFrom, type Topic, type TopicOn } from "@/components/write/topics";
+import { Topics, asFoundNow, quoteFor, toggled, topicsFrom, type Topic, type TopicOn } from "@/components/write/topics";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
@@ -301,12 +301,14 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [text, setText] = React.useState("");
   // What the message is about, of what Diadi found in the chat. It stays on
   // while you change your words, until you switch it off.
-  const [on, setOn] = React.useState<TopicOn[]>([]);
+  const [switchedOn, setOn] = React.useState<TopicOn[]>([]);
   // The same idea as a suggestion you put away.
   const [putAway, setPutAway] = React.useState<string[]>([]);
   const topics = topicsFrom(partner.name, analysis?.status === "ready" ? analysis : undefined, ideasQuery.data).filter(
     (topic) => !putAway.includes(topic.id),
   );
+  // The chat may be read again meanwhile, and the same thing found anew.
+  const on = asFoundNow(switchedOn, topics);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   // Your own words when a suggestion takes their place, and the message before
   // each change you asked for: the last first to come back.
@@ -364,7 +366,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (next.trim()) return;
     // Emptied: what comes next is yours from the first word.
     setWrote(null);
-    setOn((were) => were.map((one) => ({ ...one, inBox: false })));
+    setOn(on.map((one) => ({ ...one, inBox: false })));
   };
   const keep = () => setBefore((all) => [...all, { text, typed, replyTo, gaps, wrote }].slice(-MAX_BEFORE));
   /** Diadi's words, in the box. */
@@ -381,7 +383,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const use = (words: string, to: ReplyTarget | null, topic?: Topic) => {
     if ((typed || text === asAsked.current) && text.trim() && text !== words) keep();
     fill(words, topic?.suggestion && analysis?.read_by);
-    if (topic) setOn((were) => were.map((one) => (one.topic.id === topic.id ? { ...one, inBox: true } : one)));
+    if (topic) setOn(on.map((one) => (one.topic.id === topic.id ? { ...one, inBox: true } : one)));
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;

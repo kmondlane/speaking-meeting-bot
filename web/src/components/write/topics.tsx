@@ -96,6 +96,24 @@ export function topicsFrom(
   ];
 }
 
+/** Those on, each as the last read of the chat has it. One it no longer finds
+ * stays as it was: the message is still about it. */
+export function asFoundNow(on: TopicOn[], topics: Topic[]): TopicOn[] {
+  const taken = new Set(on.map((one) => one.topic.id));
+  return on.map((one) => {
+    if (topics.some((topic) => topic.id === one.topic.id)) return one;
+    const anew = topics.find(
+      (topic) =>
+        !taken.has(topic.id) &&
+        topic.kind === one.topic.kind &&
+        topic.cites.some((id) => one.topic.cites.includes(id)),
+    );
+    if (!anew) return one;
+    taken.add(anew.id);
+    return { ...one, topic: anew };
+  });
+}
+
 /** Those on after a press on `topic`. A hard subject and the rest take turns. */
 export function toggled(on: TopicOn[], topic: Topic): TopicOn[] {
   if (on.some((one) => one.topic.id === topic.id)) return on.filter((one) => one.topic.id !== topic.id);

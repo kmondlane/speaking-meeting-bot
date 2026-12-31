@@ -46,6 +46,7 @@ from core import (
     personal,
     slang,
     talk_coach,
+    to_you,
 )
 from utils import text_model
 
@@ -700,9 +701,11 @@ async def draft(
         """The message, or as much of it from the start as holds up: a last
         sentence that says too much doesn't lose the ones before it."""
         most = message_drafts.option_chars(written) if own else 700
-        made = talk_coach._plain(item, {"text": most, "why": 80})
+        made = talk_coach._plain(item, {"text": most, "why": 80}, to_send=("text",))
         if not made or (own and len(made["text"]) == most):
             return drop("shape")
+        if to_you.names_reader(made["text"]) and not to_you.names_reader(about):
+            return drop("the reader")
         made["text"] = _without_card(made["text"], opening, recent, about, wishes)
         why_not, shown = checked(item, made)
         if shown:

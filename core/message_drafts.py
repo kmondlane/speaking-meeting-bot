@@ -39,10 +39,13 @@ from __future__ import annotations
 
 import re
 import time
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
+
+from loguru import logger
 
 from core import (
     chat_analysis,
@@ -56,6 +59,7 @@ from core import (
     personal,
     slang,
     talk_coach,
+    to_you,
 )
 from utils import text_model
 
@@ -160,6 +164,17 @@ TOPICS = (
     "other person, and don't list them. It still keeps all that the reader has written. A "
     "topic their words are about already is taken up: add nothing to it."
 )
+MORE = (
+    "Each new one differs from all of those, and from the other new ones, in a way the reader "
+    "notices at once: it opens differently, takes the points in another order, or is warmer, "
+    "lighter or more direct. A word or two swapped is no other way. Every fact, feeling, name, "
+    "day and number of theirs stays, and so does whatever they say no to."
+)
+# As many are asked for as leave two when some don't hold up. One call either way.
+AT_MOST = '"drafts": up to 2 of'
+FOR_THEIRS, FOR_MORE = 3, 4
+# Asked again, a model that varies little says the same again.
+MORE_TEMPERATURE = 0.9
 # How much of what the reader has seen already goes along, so others are others.
 SEEN_CHARS = 3000
 
@@ -318,6 +333,7 @@ async def draft(
             if room < 0:
                 break
             lines.append(f"- {' '.join(text.split())}")
+        lines.append(MORE)
     by_id = {m["message_id"]: m for m in messages}
     theirs = {m["message_id"]: m["text"] for m in messages if not m["from_me"]}
     answering = theirs.get(reply_to or "")
@@ -383,14 +399,19 @@ async def draft(
                 who = "Reader" if old["from_me"] else other
                 text = " ".join(old["text"].split())[:300]
                 lines.append(f"{numbers[old['message_id']]} [{_stamp(old)}] {who}: {text}")
+    shape = WORDING_SHAPE if wording else DRAFT_SHAPE
+    if seen or wording:
+        count = FOR_MORE if seen else FOR_THEIRS
+        shape = shape.replace(AT_MOST, f'"drafts": {count} of', 1)
     data = await talk_coach.ask_for_messages(
         WORDING_SYSTEM if wording else DRAFT_SYSTEM,
-        (WORDING_SHAPE if wording else DRAFT_SHAPE) + "\nAsked:\n" + "\n".join(lines),
+        shape + "\nAsked:\n" + "\n".join(lines),
         messages=older + recent,
         other=other,
         about=about,
-        # Room for theirs, and for two others as long, in letters that take more too.
-        max_tokens=1200 + (len(written.encode()) if wording else 0),
+        # Room for theirs, and for others as long, in letters that take more too.
+        max_tokens=(1800 if seen else 1500 if wording else 1200) + (2 * len(written.encode()) if wording else 0),
+        temperature=MORE_TEMPERATURE if seen else 0.5,
     )
     at_risk = {
         "drafts": [], "live": None, "safety": True, "missing": None, "as_it_is": False, "quotes": {}
@@ -426,6 +447,10 @@ async def draft(
     also = [context, *(f["text"] for f in facts)]
     numbered = {n: by_id[c] for n, c in ids.items()}
     too_late = False
+    # Why some weren't shown, counted for the log: no words of anyone's.
+    dropped: Counter[str] = Counter()
+    chosen: list[str] = []
+    much = own_words.ALIKE if seen else own_words.SAME
 
     def basis(cites: list[str]) -> claims.Basis:
         cites = [*cites, *(m["message_id"] for m in rests)]
@@ -433,13 +458,18 @@ async def draft(
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": option_chars(written)})
+        made = talk_coach._plain(item, {"text": option_chars(written)}, to_send=("text",))
         # One that runs on is cut in the middle of what it says.
         if not made or (wording and len(made["text"]) == option_chars(written)):
+            dropped["no text or too long"] += 1
+            return None
+        if to_you.names_reader(made["text"]) and not to_you.names_reader(about):
+            dropped["speaks of the reader"] += 1
             return None
         # A message isn't lost for want of a label.
         made["why"] = talk_coach._clean(item.get("why"), 80) or ""
-        if any(own_words.same(made["text"], text) for text in [*seen, *([right] if own else [])]):
+        if any(own_words.same(made["text"], text, much) for text in [*seen, *([right] if own else []), *chosen]):
+            dropped["much the same"] += 1
             return None
         if own:
             # One that asks for a talk instead of arguing it says less, and should.
@@ -447,9 +477,11 @@ async def draft(
             lost = [] if free else own_words.left_out(made["text"], right, other)
             # Nor is a day, a name, a number or a link of theirs, or a "not".
             turned = [] if free else [a for a in own_words.altered(made["text"], right, name=other) if a.sure]
-            if (lost or turned) and (seen or (right != written and not to_cover)):
-                return None
             if lost or turned:
+                dropped["leaves a point out" if lost else "alters what is so"] += 1
+                if right != written and not to_cover and not seen:
+                    # Theirs, put right, is there to show.
+                    return None
                 # With theirs as it was, this may be all there is to show.
                 said_not = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost] + _faults(turned)
                 return mending.Unsure(item, {"text": made["text"]}, said_not)
@@ -459,8 +491,7 @@ async def draft(
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
         without = [t for t in to_cover if not t.touched_by(made["text"], other)]
         if without and not live:
-            if seen:
-                return None
+            dropped["leaves a topic out"] += 1
             faults = [claims.Fault(claims.LEFT_OUT, t.reason or t.texts[-1][:200], 0, 0) for t in without]
             return mending.Unsure(item, {"text": made["text"]}, faults)
         if needs_source:
@@ -468,6 +499,7 @@ async def draft(
             named_in = list(dict.fromkeys([*cites, *(m["message_id"] for m in rests)]))
             found = personal.sources_for(made["text"], named_in, said, other, words)
             if found is None:
+                dropped["fits anyone"] += 1
                 return None
             cites = found
             words += [by_id[c]["text"] for c in cites]
@@ -489,7 +521,9 @@ async def draft(
         rests_on = [c for c in (made["reply_to"], *cites) if c]
         text, unsure = mending.hold(item, "text", basis(rests_on), {"text": made["text"]})
         if text is None:
+            dropped["says what nothing shows"] += 1
             return unsure
+        chosen.append(text)
         made["cites"] = cites
         made["text"] = personal.as_written(text, style, other)
         made["around"] = chat_analysis.around(rests_on, messages)
@@ -509,6 +543,12 @@ async def draft(
         return at_risk
     drafts, lost = held
     others = list(drafts)
+    if dropped:
+        given = data.get("drafts")
+        logger.info(
+            f"[WRITE] {'More options' if seen else 'Options'}: the model gave "
+            f"{len(given) if isinstance(given, list) else 0}, {len(others)} shown, held back: {dict(dropped)}"
+        )
     if own and right != written and right not in seen:
         # Theirs, so nothing here is held to the chat.
         yours = {"text": right, "why": own_words.LABEL, "cites": [], "around": []}
@@ -589,7 +629,8 @@ IDEAS_SYSTEM = (
     "WhatsApp. From their real chat, give a few things they could bring up, each "
     "with a first line they could send.\n"
     "Rules:\n"
-    "- Only the reader sees what you write. They send anything themselves.\n"
+    "- Only the reader sees what you write. They send anything themselves. In the title and the "
+    'why, speak to them as "you" ("You promised to..."): never write "the reader".\n'
     "- Every idea comes from something in their messages: a question of theirs still "
     "waiting, a plan that was never booked, something one of them is looking forward "
     "to, something the reader said they would do, a thing to thank them for. Cite "
@@ -737,9 +778,9 @@ async def ideas(
         return claims.Basis("", recent, [context, *(f["text"] for f in facts)], other, cites, numbered)
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
-        made = talk_coach._plain(item, {"title": 100, "opener": 300, "why": 240})
+        made = talk_coach._plain(item, {"title": 100, "opener": 300, "why": 240}, to_send=("opener",))
         kind = item.get("kind") if isinstance(item, dict) else None
-        if not made or kind not in chat_analysis.SUGGESTION_KINDS:
+        if not made or kind not in chat_analysis.SUGGESTION_KINDS or to_you.names_reader(made["opener"]):
             return None
         if heated and kind not in chat_analysis.CALM_KINDS:
             return None
@@ -927,6 +968,8 @@ async def change(
         nonlocal tried
         text = item.get("text")
         if not isinstance(text, str) or not text.strip() or chat_analysis._SCORE_RE.search(text):
+            return None
+        if to_you.names_reader(text) and not to_you.names_reader(asked):
             return None
         text = text.strip()
         if len(text) > max(MAX_OPTION_CHARS, len(message)) or (slang.about_health(text) and not slang.about_health(asked)):

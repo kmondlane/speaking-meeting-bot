@@ -692,3 +692,69 @@ def test_a_short_message_gets_a_wording_and_no_question(monkeypatch, words):
 @pytest.mark.parametrize("words", ["lemon cake", "birthday", "tell him", "thank her", "Sunday plans"])
 def test_a_few_words_that_name_a_subject_are_still_a_note(words):
     assert own_words.reads_as(words) == own_words.NOTE
+
+
+# --- more options, that differ ------------------------------------------------
+
+LATE = "Hey! I'm running about ten minutes late, the bus never came. Can you order me a flat white?"
+DENTIST = "Could you pick up Milo from football on Thursday? I have a dentist appointment and I can't move it."
+COAT = "Do you still have my blue raincoat? I think I left it in your car after the concert."
+FORMS = "I've sent the forms back to the school, so we're all set for the trip in March."
+SHELVES = "I finished the shelves in the hallway. They look a bit wonky but I'm proud of them."
+
+
+@pytest.mark.parametrize("written, reworded", [
+    (LATE, "The bus never turned up, so give me ten more minutes! Could you grab me a flat white in the meantime?"),
+    (LATE, "So sorry, ten minutes behind, bus was a no-show. Mind ordering a flat white for me?"),
+    # "Shift" for "move", "crooked" for "wonky": another word for the same.
+    (DENTIST, "Would you be able to get Milo from football on Thursday? My dentist appointment is then and I can't shift it."),
+    (DENTIST, "I'm stuck at the dentist on Thursday and can't move it. Could you pick Milo up from football?"),
+    (SHELVES, "Guess what, I got the hallway shelves done. A tiny bit crooked, still pretty proud though."),
+    (COAT, "I think my blue raincoat is still in your car from the concert. Have you seen it?"),
+    (FORMS, "The school has the forms now, so we're good to go for the March trip."),
+])
+def test_another_way_of_saying_all_of_it_is_offered(monkeypatch, written, reworded):
+    model = Model(monkeypatch, wrote="message", corrected=written, drafts=[option(reworded)])
+    assert len(ask(written, messages=[], not_these=[written])["drafts"]) == 1 and len(model.asked) == 1
+
+
+@pytest.mark.parametrize("written, less", [
+    (LATE, "Running late, sorry!"),
+    (LATE, "I'm running ten minutes late, bus never came."),
+    (DENTIST, "Could you pick up Milo?"),
+    (DENTIST, "Could you pick up Milo from football on Tuesday? I have the dentist and can't move it."),
+    (DENTIST, "Could you pick up Milo from football on Thursday? I have the dentist but I can move it."),
+    (SHELVES, "The hallway shelves are done and look great."),
+    (FORMS, "I've sent the forms back so we're set for the trip in May."),
+    # A word or two apart: nobody would see the difference.
+    (COAT, "Do you still have my blue raincoat? I think I left it in your car after that concert."),
+])
+def test_less_than_all_of_it_or_nearly_the_same_is_not(monkeypatch, written, less):
+    Model(monkeypatch, wrote="message", corrected=written, drafts=[option(less)])
+    assert ask(written, messages=[], not_these=[written])["drafts"] == []
+
+
+def test_more_options_asks_for_enough_that_two_are_left(monkeypatch):
+    first, second = (
+        "The bus never turned up, so give me ten more minutes! Could you grab me a flat white in the meantime?",
+        "So sorry, ten minutes behind, bus was a no-show. Mind ordering a flat white for me?",
+    )
+    model = Model(monkeypatch, wrote="message", corrected=LATE, drafts=[
+        option(LATE), option("Running late, sorry!"), option(first), option(second),
+    ])
+    made = ask(LATE, messages=[], not_these=[LATE])
+    assert [d["text"] for d in made["drafts"]] == [first, second]
+    # In one call, and with more room to vary.
+    assert len(model.asked) == 1 and model.asked[0]["temperature"] == message_drafts.MORE_TEMPERATURE
+    asked = model.asked[0]["messages"][1]["content"]
+    assert '"drafts": 4 of' in asked and message_drafts.MORE in asked
+    # And the first time as before.
+    ask(LATE, messages=[])
+    assert model.asked[-1]["temperature"] == 0.5 and message_drafts.MORE not in model.asked[-1]["messages"][1]["content"]
+
+
+def test_a_message_that_speaks_of_the_reader_is_never_offered(monkeypatch):
+    Model(monkeypatch, wrote="message", corrected=LATE, drafts=[option("The reader is ten minutes late, bus never came. Flat white?")])
+    assert ask(LATE, messages=[], not_these=[LATE])["drafts"] == []
+    Model(monkeypatch, drafts=[{"text": "The reader will see you Friday"}])
+    assert changed("See you Friday", "warmer")["text"] is None

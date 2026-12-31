@@ -549,6 +549,10 @@ _FEELINGS = [
 _POINTS = re.compile(r"[.!?,;:\n\u2026()]+|\s[-\u2013\u2014]\s|\s(?:and|but|because|so|y|e|et|und|en|pero|mas|mais|aber|ma|maar)\s", re.IGNORECASE)
 
 
+# As long as the reader's own, or nearly: nothing much was left out.
+REWORDED = 0.75
+
+
 def _telling(text: str, name: str) -> set[str]:
     words = personal.telling_words(text, name) - _COMMON
     return {re.sub(r"ies$", "y", word) for word in words}
@@ -573,6 +577,10 @@ def left_out(text: str, written: str, name: str = "") -> list[str]:
     ]
     if len(points) - len(lost) >= (len(points) if len(points) <= 2 else 0.7 * len(points)):
         lost = []
+    elif len(text.split()) >= REWORDED * len(written.split()) and 2 * len(lost) <= len(points):
+        # About as long, with most of it there: a point with one word to know it by
+        # is said in another ("wonky", "crooked"). One with more is likely gone.
+        lost = [part for part in lost if len(_telling(part, name)) > 1]
     felt = [part for part in parts if _feelings(part) & unfelt]
     if unfelt and not felt:
         felt = [written]
@@ -620,6 +628,8 @@ class Altered(NamedTuple):
 # With a "not" in it, and saying no to nothing.
 _NO_ONLY_IN_WORDS = re.compile(
     r"\b(?:can'?t|cannot|can not|could ?n'?t) (?:wait|thank|agree more)\b|\bno (?:worries|problem|doubt|rush|need to thank)\b|"
+    # "I shouldn't have snapped": they did, and are sorry.
+    r"\bshould(?:n'?t| not) (?:have|ve)\b|"
     r"\bnot only\b|\bwhy not\b|\bnever ?mind\b|\bdon'?t worry\b|\bnot to worry\b",
     re.IGNORECASE,
 )
@@ -717,9 +727,12 @@ def altered(text: str, written: str, how: str = "", name: str = "") -> list[Alte
         spelled = {figures._NUMBER_WORDS.get(key) for key in map(_key, _WORD.findall(text))}
         text_words = {re.sub(r"['\u2019]s$", "", w) for w in _WORD.findall(text)}
         kept_names = {_key(w): w for w in text_words}
+        # "The March trip", "Friday's": named, though no day by itself.
+        facts = [fact for word in kept_names if isinstance(fact := _fact(word), tuple)]
+        named_days = {(figures.WEEKDAY if kind == "day" else figures.MONTH, (n,)): "" for kind, n in facts}
         for had, has, asked, freed in (
             (_links_in(written), _links_in(text), _links_in(how), bool(re.search(r"\blink\b", how, re.IGNORECASE))),
-            (_days_in(written), _days_in(text), _days_in(how), moves),
+            (_days_in(written), {**_days_in(text), **named_days}, _days_in(how), moves),
             (
                 _numbers_in(written),
                 {**_numbers_in(text), **{(n, 0): "" for n in spelled if n}},
@@ -777,12 +790,17 @@ def is_order(how: str) -> bool:
     return bool(_ORDERS.match(how))
 
 
-def same(a: str, b: str) -> bool:
-    """Whether two messages are one, but for a word or two."""
+# So many of all their words in both: a word or two apart.
+SAME, ALIKE = 0.9, 0.75
+
+
+def same(a: str, b: str, much: float = SAME) -> bool:
+    """Whether two messages are one, but for a word or two. With ALIKE, whether
+    someone choosing between them would hardly see a difference."""
     if _flat(a) == _flat(b):
         return True
     one, other = set(_flat(a).split()), set(_flat(b).split())
-    return bool(one and other) and len(one & other) >= 0.9 * len(one | other)
+    return bool(one and other) and len(one & other) >= much * len(one | other)
 
 
 # ---------------------------------------------------------------------------

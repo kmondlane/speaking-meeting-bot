@@ -2774,6 +2774,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(topics.get_by_test_id("topic")).to_have_text(["Sunday at 11", "The lemon cake"], timeout=WAIT)
         await expect(topics.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
         await message.fill("Yes, still on for Sunday! See you at 11.")
+        # All of the words are hers now, and it is still about the same.
+        await expect(topics.get_by_test_id("topic-on")).to_have_count(1)
         # Diadi never sends: the button opens Alice's own WhatsApp at her chat
         # with Dana, with the text in the message box.
         send = alice.get_by_role("link", name="Open in WhatsApp")
@@ -3018,6 +3020,43 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # With nothing in the box there is nothing to change.
         await message.fill("")
         await expect(change).to_be_disabled()
+
+    async def what_a_message_is_about_stays():
+        # A read of the chat can end while Alice writes, and no longer find what
+        # the page opened with. Her message is still about it.
+        ids = await _dana_and_eli()
+        read = {"again": False}
+
+        async def analysis(route):
+            answer = await route.fetch()
+            found = await answer.json()
+            found["suggestions"] = [] if read["again"] else [{
+                "id": "set1", "kind": "thanks", "reason": "Dana brought the cake tin back.",
+                "draft": "Thanks for bringing the cake tin back!", "goal": None, "cites": ["set-message"],
+                "reply_to": None, "around": [],
+            }]
+            # Asked for again until the read is over.
+            await route.fulfill(response=answer, json={**found, "updating": not read["again"]})
+
+        await alice.route("**/partners/*/analysis", analysis)
+        try:
+            await alice.goto(f"{WEB}/write?partner={ids['Dana']}&s=set1")
+            message = alice.locator("#your-message")
+            await expect(message).to_have_value("Thanks for bringing the cake tin back!", timeout=WAIT)
+            on = alice.get_by_test_id("topic-on")
+            await expect(on).to_contain_text("Dana brought the cake tin back.")
+            await message.fill("Got it, youre a star")
+            async with alice.expect_response(lambda r: r.url.endswith("/analysis")):
+                read["again"] = True
+            await expect(alice.get_by_role("button", name="The lemon cake", exact=True)).to_be_visible(timeout=WAIT)
+            await alice.wait_for_timeout(3000)
+            await expect(on).to_contain_text("Dana brought the cake tin back.")
+            async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
+                await alice.get_by_role("button", name="Help me word it").click()
+            (about,) = (await sent.value).post_data_json["started_from"]
+            assert about == {"id": "set1", "cites": ["set-message"], "in_box": True}, about
+        finally:
+            await alice.unroute("**/partners/*/analysis")
 
     async def _dana_and_eli() -> dict:
         listed = await alice.evaluate(
@@ -3862,6 +3901,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Alice's own words come back put right, and more are a press away", alice_has_her_own_words_put_right)
     await walk.step("Alice switches topics on, and says what to change", alice_picks_topics_and_says_what_to_change)
+    await walk.step("What a message is about stays when the chat is read again", what_a_message_is_about_stays)
     await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
     await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)

@@ -32,7 +32,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
-from core import chat_analysis, chat_media, chat_store, database
+from core import chat_analysis, chat_media, chat_store, database, to_you
 
 MAX_GOAL_CHARS = 200
 QUOTE_CHARS = 240
@@ -171,7 +171,12 @@ async def marks_for(
         f"FROM partner_goals WHERE {_MINE} ORDER BY created_at",
         _owner(session_id, account_id),
     )
-    return [dict(row) for row in await cursor.fetchall()]
+    rows = [dict(row) for row in await cursor.fetchall()]
+    # Their own words are theirs. One Diadi proposed is said to them (core/to_you.py).
+    return [
+        row if str(row["proposal_id"]).startswith(OWN) or not row["goal"] else {**row, "goal": to_you.said(row["goal"])}
+        for row in rows
+    ]
 
 
 async def dismissed(
