@@ -525,6 +525,11 @@ export interface AccountResponse {
   next?: string | null;
   /** This link confirmed a new email address for the account. */
   email_changed?: boolean;
+  /** An emailed link was opened here just now, as deleting the account or
+   * changing its email needs. */
+  recent?: boolean;
+  /** Not signed in, but this browser has calls, people or notes of its own. */
+  keeps_here?: boolean;
 }
 
 /** What deleting the account would leave at MeetingBaas. */

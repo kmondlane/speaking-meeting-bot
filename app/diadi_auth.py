@@ -34,6 +34,7 @@ from app.diadi_models import (
 )
 from app.diadi_routes import _app_url, _me, _role_of
 from app.services.talk_service import ALREADY_STARTING, deleting, has_live_bot, is_starting
+from core import sessions
 from core.diadi_env import client_ip, is_development
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
@@ -87,52 +88,50 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _new_session_cookie(response: Response, session_id: str) -> None:
-    from app.middleware import (
-        COOKIE_HTTPONLY,
-        COOKIE_MAX_AGE,
-        COOKIE_NAME,
-        COOKIE_PATH,
-        COOKIE_SAMESITE,
-        COOKIE_SECURE,
+async def _fresh_session(
+    client_request: Request, response: Response, account_id: Optional[str], why: str
+) -> None:
+    """End this browser's session and give it a new one. Done at sign-in and
+    sign-out, so a session seen before signing in never carries the account,
+    and a copy of the old cookie opens nothing."""
+    from app.middleware import set_session_cookie
+
+    old_session, _old_account = _me(client_request)
+    session_id, token = await sessions.start(
+        account_id, client_request.headers.get("user-agent")
     )
-
-    response.set_cookie(
-        key=COOKIE_NAME,
-        value=session_id,
-        max_age=COOKIE_MAX_AGE,
-        path=COOKIE_PATH,
-        httponly=COOKIE_HTTPONLY,
-        samesite=COOKIE_SAMESITE,
-        secure=COOKIE_SECURE,
-    )
+    lasts = sessions.SIGN_IN_LIMIT if account_id else sessions.ANONYMOUS_COOKIE
+    set_session_cookie(response, token, lasts)
+    await sessions.end([old_session], why)
+    client_request.state.user_session_id = session_id
+    client_request.state.account_id = account_id
 
 
-async def _fresh_session(response: Response, account_id: Optional[str]) -> str:
-    """Give this browser a new session id. Done at sign-in and sign-out, so a
-    session id seen before signing in never carries the account, and a
-    signed-out browser no longer opens the talks it made."""
-    from core.database import create_user_session, set_session_account
-
-    session_id = str(uuid.uuid4())
-    await create_user_session(session_id)
-    if account_id:
-        await set_session_account(session_id, account_id)
-    _new_session_cookie(response, session_id)
-    return session_id
+async def _require_recent(client_request: Request) -> None:
+    """For what can't be undone, or would hand the account to someone else: a
+    sign-in that is still open isn't enough, only a link opened just now."""
+    session_id, _account_id = _me(client_request)
+    if not await sessions.is_recent(session_id):
+        raise HTTPException(
+            status_code=403, detail="Open a new link from your email first, then try again."
+        )
 
 
 async def _account_view(
-    account_id: Optional[str], next_path: Optional[str] = None, email_changed: bool = False
+    client_request: Request, next_path: Optional[str] = None, email_changed: bool = False
 ):
     from core.database import get_account
     from core.notify import email_configured
 
+    session_id, account_id = _me(client_request)
     available = email_configured() or _is_dev()
     account = await get_account(account_id) if account_id else None
     if not account:
         return AccountResponse(
-            signed_in=False, sign_in_available=available, email_changed=email_changed
+            signed_in=False,
+            sign_in_available=available,
+            email_changed=email_changed,
+            keeps_here=await sessions.has_its_own(session_id),
         )
     return AccountResponse(
         signed_in=True,
@@ -141,6 +140,7 @@ async def _account_view(
         sign_in_available=available,
         next=next_path,
         email_changed=email_changed,
+        recent=await sessions.is_recent(session_id),
     )
 
 
@@ -271,13 +271,14 @@ async def verify_sign_in(body: VerifyRequest, client_request: Request, response:
         from core.database import adopt_partners
 
         await adopt_partners(old_session, account_id)
-    await _fresh_session(response, account_id)
-    return await _account_view(account_id, used["next"])
+    await _fresh_session(client_request, response, account_id, sessions.REPLACED)
+    return await _account_view(client_request, used["next"])
 
 
 async def _confirm_new_email(used: dict, client_request: Request) -> AccountResponse:
     """Opening the link proves the new address is theirs. This browser stays
-    as it was: signed in if it already was, not signed in otherwise."""
+    as it was: signed in if it already was, not signed in otherwise. Every
+    other device is signed out, but the one that asked for the change."""
     from core.database import change_account_email, get_account, get_account_by_email
     from core.notify import email_changed_message, send_message
 
@@ -296,8 +297,9 @@ async def _confirm_new_email(used: dict, client_request: Request) -> AccountResp
     if old_email and old_email != used["email"]:
         # Tell the old address, so a change nobody meant to make doesn't go unnoticed.
         await send_message(old_email, email_changed_message(used["email"]))
-    _session_id, current = _me(client_request)
-    return await _account_view(current, email_changed=True)
+    session_id, _current = _me(client_request)
+    await sessions.end_others(account_id, keep=[used["requested_by_session"], session_id])
+    return await _account_view(client_request, email_changed=True)
 
 
 @router.post("/email", response_model=SignInResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -314,6 +316,7 @@ async def change_email(body: ChangeEmailRequest, client_request: Request):
     email = body.email.strip().lower()
     if account and account["email"] == email:
         raise HTTPException(status_code=400, detail="That's already your email")
+    await _require_recent(client_request)
 
     async def send(to: str, link: str) -> bool:
         return await send_message(to, email_change_message(link))
@@ -323,8 +326,7 @@ async def change_email(body: ChangeEmailRequest, client_request: Request):
 
 @router.get("/me", response_model=AccountResponse)
 async def who_am_i(client_request: Request):
-    _session_id, account_id = _me(client_request)
-    return await _account_view(account_id)
+    return await _account_view(client_request)
 
 
 @router.patch("/me", response_model=AccountResponse)
@@ -335,14 +337,31 @@ async def rename(body: RenameRequest, client_request: Request):
     if not account_id:
         raise HTTPException(status_code=401, detail="Sign in first")
     await rename_account(account_id, body.name.strip())
-    return await _account_view(account_id)
+    return await _account_view(client_request)
 
 
 @router.post("/sign-out", response_model=AccountResponse)
-async def sign_out(response: Response):
-    """Sign this browser out. Talks stay on the account for next time."""
-    await _fresh_session(response, None)
-    return await _account_view(None)
+async def sign_out(client_request: Request, response: Response):
+    """Sign this browser out, on the server too. Talks stay on the account for
+    next time."""
+    await _fresh_session(client_request, response, None, sessions.SIGNED_OUT)
+    return await _account_view(client_request)
+
+
+@router.post("/confirm", response_model=SignInResponse, status_code=status.HTTP_202_ACCEPTED)
+async def confirm_its_you(client_request: Request):
+    """Email the account's own address a new sign-in link, for the steps that
+    need one opened just now. It leads back to Settings."""
+    from core.database import get_account
+    from core.notify import send_sign_in_link
+
+    _session_id, account_id = _me(client_request)
+    account = await get_account(account_id) if account_id else None
+    if not account:
+        raise HTTPException(status_code=401, detail="Sign in first")
+    return await _send_link(
+        client_request, account["email"], send=send_sign_in_link, next_path="/account"
+    )
 
 
 async def _calls_of(account_id: str, session_id: str) -> tuple[list, list, set]:
@@ -351,17 +370,17 @@ async def _calls_of(account_id: str, session_id: str) -> tuple[list, list, set]:
     from core.database import sessions_for_account
     from core.talk_store import talks_for_person
 
-    sessions = set(await sessions_for_account(account_id)) | {session_id}
+    its_sessions = set(await sessions_for_account(account_id)) | {session_id}
     talks = await talks_for_person(None, account_id)
-    for s in sessions:
+    for s in its_sessions:
         talks += await talks_for_person(s, None)
     talks = list({t.id: t for t in talks}.values())
     started = [
         t
         for t in talks
-        if t.owner_account_id == account_id or t.owner_session_id in sessions
+        if t.owner_account_id == account_id or t.owner_session_id in its_sessions
     ]
-    return talks, started, sessions
+    return talks, started, its_sessions
 
 
 @router.get("/me/recordings", response_model=AccountRecordingsResponse)
@@ -423,8 +442,9 @@ async def delete_my_account(client_request: Request, response: Response):
     session_id, account_id = _me(client_request)
     if not account_id:
         raise HTTPException(status_code=401, detail="Sign in first")
+    await _require_recent(client_request)
 
-    talks, started, sessions = await _calls_of(account_id, session_id)
+    talks, started, its_sessions = await _calls_of(account_id, session_id)
     if any(
         t.status in (TalkStatus.IN_PROGRESS, TalkStatus.PAUSED) or has_live_bot(t)
         for t in started
@@ -439,7 +459,8 @@ async def delete_my_account(client_request: Request, response: Response):
     await delete_private_prep(f"account:{account_id}")
     from core.database import delete_partners_of
 
-    await delete_partners_of(account_id, [s for s in sessions if s])
+    await delete_partners_of(account_id, [s for s in its_sessions if s])
+    await _fresh_session(client_request, response, None, sessions.SIGNED_OUT)
+    await sessions.end(its_sessions, sessions.DELETED)
     await delete_account(account_id)
-    await _fresh_session(response, None)
     response.status_code = status.HTTP_204_NO_CONTENT

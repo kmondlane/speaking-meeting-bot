@@ -163,6 +163,12 @@ jobs:
           E2E_OUT: e2e-out
         run: E2E_LOG_SHOTS=1 poetry run python e2e/run.py
 
+      - name: Stay signed in, on two addresses and two devices
+        if: success() || failure()
+        env:
+          E2E_OUT: e2e-out/signed-in
+        run: E2E_LOG_SHOTS=1 poetry run python e2e/signed_in.py
+
       - name: Keep the screenshots, report and logs
         if: always()
         uses: actions/upload-artifact@v4

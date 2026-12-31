@@ -1,5 +1,6 @@
 'use client';
 
+import { SignInGate } from "@/components/account";
 import { AppLayout } from "@/components/navigation";
 import { ErrorBoundary, PageErrorFallback } from "@/components/error";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,9 @@ export default function DashboardLayout({
       )}
     >
       <KeepStatusesCurrent />
-      <AppLayout>{children}</AppLayout>
+      <SignInGate>
+        <AppLayout>{children}</AppLayout>
+      </SignInGate>
     </ErrorBoundary>
   );
 }

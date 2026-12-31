@@ -82,7 +82,7 @@ Variables):
 |---|---|---|
 | `DIADI_BACKUP_BUCKET` | yes, for real use | Talks, partners and accounts are lost on every deploy. |
 | `DIADI_EMAIL_FROM` | for sign-in | Same as `RESEND_API_KEY`. An address on a domain verified in Resend, like `Diadi <hello@yourdomain.com>`. |
-| `DIADI_APP_URL` | only with a custom domain | Links point at the `run.app` address. |
+| `DIADI_APP_URL` | only with a custom domain | The `run.app` address is the one address: links point at it, and pages opened on another name go there ([diadi-sign-in.md](diadi-sign-in.md)). |
 | `DIADI_MAX_ACTIVE_TALKS` | no | Cap of 10 talks at once. |
 | `WAHA_URL` | no | WhatsApp sync is off (the card is hidden). WAHA has to run somewhere always on; see [diadi-whatsapp.md](diadi-whatsapp.md). |
 | `DIADI_WHATSAPP_OWNERS` | with `WAHA_URL` | Nobody can link the phone from the account page. Comma-separated emails of the owner's own accounts. |
@@ -169,6 +169,9 @@ On every start the backend logs one warning per missing setting
 - A sign-in link opened in a different browser from the one that asked for it
   shows whose account it is and asks first, and never moves that browser's
   talks.
+- A sign-in ends on the server after 30 days unused or 180 days in all, and
+  people can sign out any device from Settings
+  ([diadi-sign-in.md](diadi-sign-in.md)).
 - Either person can pause or end the facilitator.
 - WhatsApp numbers are kept only for people who opted in to a pair's
   WhatsApp chat, never logged or shown to the other person, and deleted on

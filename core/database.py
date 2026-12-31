@@ -362,6 +362,9 @@ async def init_db() -> None:
         columns = {row[1] for row in await cursor.fetchall()}
         if "account_id" not in columns:
             await _db.execute("ALTER TABLE user_sessions ADD COLUMN account_id TEXT")
+        from core import sessions
+
+        await sessions.prepare(_db)
         # Where the summary from the transcript stands (core/call_summary.py).
         cursor = await _db.execute("PRAGMA table_info(call_recordings)")
         columns = {row[1] for row in await cursor.fetchall()}
@@ -510,62 +513,8 @@ def get_db() -> aiosqlite.Connection:
 
 
 # =========================================================================
-# User Session Operations
+# Accounts (email sign-in links). Browser sessions are in core/sessions.py.
 # =========================================================================
-
-
-async def create_user_session(session_id: str) -> None:
-    """Create a new anonymous user session."""
-    db = get_db()
-    now = datetime.now(timezone.utc).isoformat()
-    await db.execute(
-        "INSERT INTO user_sessions (id, created_at, last_seen_at) VALUES (?, ?, ?)",
-        (session_id, now, now),
-    )
-    await db.commit()
-
-
-async def get_user_session(session_id: str) -> Optional[dict]:
-    """Look up a user session by ID. Returns None if not found."""
-    db = get_db()
-    cursor = await db.execute(
-        "SELECT id, created_at, last_seen_at, account_id FROM user_sessions WHERE id = ?",
-        (session_id,),
-    )
-    row = await cursor.fetchone()
-    if row is None:
-        return None
-    return {
-        "id": row[0],
-        "created_at": row[1],
-        "last_seen_at": row[2],
-        "account_id": row[3],
-    }
-
-
-async def touch_user_session(session_id: str) -> None:
-    """Update the last_seen_at timestamp for a user session."""
-    db = get_db()
-    now = datetime.now(timezone.utc).isoformat()
-    await db.execute(
-        "UPDATE user_sessions SET last_seen_at = ? WHERE id = ?",
-        (now, session_id),
-    )
-    await db.commit()
-
-
-# =========================================================================
-# Accounts (email sign-in links)
-# =========================================================================
-
-
-async def set_session_account(session_id: str, account_id: Optional[str]) -> None:
-    """Sign a browser session in to an account (or out, with None)."""
-    db = get_db()
-    await db.execute(
-        "UPDATE user_sessions SET account_id = ? WHERE id = ?", (account_id, session_id)
-    )
-    await db.commit()
 
 
 async def save_sign_in_token(
@@ -698,13 +647,15 @@ async def change_account_email(account_id: str, email: str) -> Optional[str]:
 
 
 async def delete_account(account_id: str) -> None:
-    """Remove the account, its sign-in tokens, and sign out its sessions."""
+    """Remove the account, its sign-in tokens, and what ties sessions to it."""
     db = get_db()
     account = await get_account(account_id)
     if account:
         await db.execute("DELETE FROM sign_in_tokens WHERE email = ?", (account["email"],))
     await db.execute(
-        "UPDATE user_sessions SET account_id = NULL WHERE account_id = ?", (account_id,)
+        "UPDATE user_sessions SET account_id = NULL, ended_account_id = NULL "
+        "WHERE account_id = ? OR ended_account_id = ?",
+        (account_id, account_id),
     )
     # Recordings they already asked to delete are still deleted, for nobody.
     await db.execute(
@@ -721,9 +672,12 @@ async def delete_account(account_id: str) -> None:
 
 
 async def sessions_for_account(account_id: str) -> list[str]:
+    """Every session the account was ever signed in on, ended ones too: what
+    was made there is still the account's."""
     db = get_db()
     cursor = await db.execute(
-        "SELECT id FROM user_sessions WHERE account_id = ?", (account_id,)
+        "SELECT id FROM user_sessions WHERE account_id = ? OR ended_account_id = ?",
+        (account_id, account_id),
     )
     return [row[0] for row in await cursor.fetchall()]
 
