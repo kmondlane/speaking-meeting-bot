@@ -53,9 +53,10 @@ If something in front rewrites `Host`, it must pass the domain on in
 
 From OWASP's
 [session management guidance](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html):
-a random 256-bit secret in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie; only
-its SHA-256 in the database; a new session at sign-in and sign-out, with the old
-one ended on the server; idle and absolute limits enforced there; a list of
+for everyone signed in, a random 256-bit secret in an `HttpOnly`, `Secure`,
+`SameSite=Lax` cookie, and only its SHA-256 in the database; changes accepted
+from Diadi's own pages only (`Sec-Fetch-Site`, beside `SameSite`); a new
+session at sign-in and sign-out, with the old one ended on the server; idle and absolute limits enforced there; a list of
 devices, with sign-out for one or all others; a fresh link before critical
 changes; no session id in the logs. Changing the account's email signs out
 every device but the one that asked, and the one the link was opened on if it
@@ -66,8 +67,9 @@ What was not, and why:
 - **A new cookie now and then in mid-session.** Requests that cross with the
   change get signed out, and the two limits already bound a stolen cookie.
 - **The `__Host-` cookie name.** It stops a neighbouring subdomain from setting
-  the cookie. `run.app` names can't do that to each other. Take it up with the
-  move to your own domain, when everyone signs in again anyway.
+  the cookie. `run.app` names can't do that to each other: browsers treat each
+  as a site of its own (`*.run.app` in the Public Suffix List). Take it up with
+  the move to your own domain, when everyone signs in again anyway.
 - **`SameSite=Strict`.** A link in an email would open Diadi signed out.
 - **Tying a session to an address or browser version.** Phones change networks
   all day. Neither is kept: a device is a browser's and a system's name.
@@ -76,16 +78,27 @@ What was not, and why:
 
 ## Sessions from before
 
-Cookies used to hold the session's row id, kept as it is. Such a browser stays
-signed in: its first visit gives it a new cookie, and ten minutes later the old
-one opens nothing. One that never comes back stops at 30 days like any other
-if it was signed in.
+Nobody is signed out by the change. A browser signed in before it gets a new
+cookie on its first visit, and ten minutes later the old one opens nothing. One
+that never comes back stops at 30 days like any other.
 
-The database only gets new columns, so the version before this one runs on the
-same file and deletes nothing. It doesn't know the new cookies, though. If it
-has to come back for a while, people with an account sign in once more, and a
-browser without one that visits in that time loses its way to its own calls
-(they stay in the database). A session signed out here stays signed out there.
+A deploy starts the server a few times in a row, each time from a copy of the
+database that can be a minute old, so that first visit may be forgotten again.
+The new cookie therefore starts with the session's id: a server that finds the
+session without a hash takes the cookie and writes its hash once more. With a
+hash there, the id alone opens nothing.
+
+**A browser without an account** keeps the kind of cookie it always had, the
+session's id. That cookie is its only way to its calls, so nothing that can be
+undone or forgotten may change it. Signing in always starts a new session with
+a cookie of the kind above, so an id never opens an account.
+
+**Going back to the version before.** The database only gets new columns, so
+that version runs on the same file and deletes nothing. People with an account
+sign in once more there; a browser without one goes on as it was, whenever it
+started. A sign-in ended here stays ended there. The redirect alone can be
+switched off without going back: remove `DIADI_APP_URL` from the web service
+(the next deploy sets it again).
 
 ## The link
 

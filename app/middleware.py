@@ -10,6 +10,7 @@ from typing import Optional
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import JSONResponse
 
 from core import sessions
 from core.diadi_env import cookie_samesite, is_development
@@ -142,6 +143,18 @@ def needs_touch(last_seen_at: Optional[str], now: datetime) -> bool:
     return now - seen >= TOUCH_INTERVAL
 
 
+def sent_by_another_site(request: Request) -> bool:
+    """A page of some other site sending a form or a call here. Browsers say so
+    themselves (Sec-Fetch-Site), and only Diadi's own pages change anything.
+    Links from elsewhere (GET) are fine. With SameSite=None the web app itself
+    is on another site, and the CORS list decides."""
+    return (
+        COOKIE_SAMESITE != "none"
+        and request.method not in ("GET", "HEAD")
+        and request.headers.get("sec-fetch-site") == "cross-site"
+    )
+
+
 class AnonymousSessionMiddleware(BaseHTTPMiddleware):
     """Middleware that finds, or starts, the session of every visitor's browser."""
 
@@ -161,6 +174,10 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
         # the initial handshake headers, not via middleware)
         if request.headers.get("upgrade", "").lower() == "websocket":
             return await call_next(request)
+
+        # Before any session is looked up or started.
+        if sent_by_another_site(request):
+            return JSONResponse({"detail": "Open Diadi to do this"}, status_code=403)
 
         cookie = request.cookies.get(COOKIE_NAME)
         user_agent = request.headers.get("user-agent")

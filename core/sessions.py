@@ -1,9 +1,11 @@
 """Browser sessions: who is asking, for how long, and on which devices.
 
-The cookie holds a random secret and the database only its SHA-256, so a copy
-of the database (a backup, staging) can't open anyone's account. The row's own
-id is another random value and no secret: calls, people and notes made before
-signing in are kept under it.
+Signed in, the cookie holds a random secret and the database only its SHA-256,
+so a copy of the database (a backup, staging) can't open anyone's account.
+Calls, people and notes made before signing in are kept under the row's own id,
+and for a browser that never signed in the cookie is that id. The id of a
+session without a hash is therefore as secret as a cookie: never log or answer
+with it.
 
 A signed-in session ends on the server, whatever the browser still holds:
 
@@ -54,7 +56,7 @@ _COLUMNS = (
     "id, created_at, last_seen_at, account_id, token_hash, ended_at, ended_why, browser, system"
 )
 
-# Sessions from before cookies were hashed that were just given a new cookie:
+# Sign-ins from before cookies were hashed that were just given a new cookie:
 # id -> (the new cookie, until when the old one still works).
 _moving: dict[str, tuple[str, datetime]] = {}
 
@@ -146,10 +148,15 @@ async def by_id(session_id: Optional[str]) -> Optional[dict]:
 async def start(
     account_id: Optional[str] = None, user_agent: Optional[str] = None
 ) -> tuple[str, str]:
-    """A new session: its id, and the secret for its cookie."""
+    """A new session: its id, and its cookie. Without an account that is the id
+    itself: such a browser has no other way back to its calls, so its cookie
+    must also open them in the version before this one (docs/diadi-sign-in.md,
+    "Sessions from before")."""
     from core.database import get_db
 
-    session_id, token = str(uuid.uuid4()), secrets.token_urlsafe(32)
+    session_id = str(uuid.uuid4())
+    token = secrets.token_urlsafe(32) if account_id else session_id
+    kept = _hash(token) if account_id else None
     browser, system = device_of(user_agent) if account_id else (None, None)
     now = _now().isoformat()
     db = get_db()
@@ -157,7 +164,7 @@ async def start(
         "INSERT INTO user_sessions "
         "(id, created_at, last_seen_at, account_id, token_hash, browser, system) "
         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (session_id, now, now, account_id, _hash(token), browser, system),
+        (session_id, now, now, account_id, kept, browser, system),
     )
     await db.commit()
     return session_id, token
@@ -170,10 +177,12 @@ async def find(cookie: Optional[str], now: Optional[datetime] = None) -> Found:
     now = now or _now()
     session = await _one("token_hash", _hash(cookie))
     if not session:
-        # From before cookies were hashed: there the cookie was the id. An id
-        # with a hash beside it opens nothing, but for the browser that is
-        # being given its new cookie right now.
-        session = await _one("id", cookie)
+        # Never signed in, or signed in before cookies were hashed: there the
+        # cookie is the id. An id with a hash beside it opens nothing, but for
+        # the browser that is being given its new cookie right now. That new
+        # cookie starts with the id, so that it still opens its session when
+        # the server has to go back to a copy from before the change (move).
+        session = await _one("id", cookie.partition(".")[0])
         if session and session["token_hash"]:
             _token, until = _moving.get(cookie, ("", now))
             if until <= now:
@@ -191,36 +200,48 @@ async def find(cookie: Optional[str], now: Optional[datetime] = None) -> Found:
 
 
 async def move(session: dict, cookie: str, user_agent: Optional[str] = None) -> Optional[str]:
-    """The new cookie for a browser that still shows one from before they were
-    hashed, or None when it doesn't. Nobody is signed out: the session stays,
-    and every request that left with the old cookie gets the same new one."""
-    if cookie != session["id"]:
-        return None
-    from core.database import get_db
+    """The new cookie for a sign-in from before they were hashed, or None when
+    it needs none. Nobody is signed out: the session stays, and every request
+    that left with the old cookie gets the same new one.
 
-    now = _now()
-    for old in [i for i, (_token, until) in _moving.items() if until <= now]:
-        del _moving[old]
-    if cookie in _moving:
-        return _moving[cookie][0]
+    A deploy starts the server a few times in a row, each time from a copy that
+    can be a minute old, so the hash written here may be gone again when the
+    new cookie comes back. It is then written once more. Until it is there the
+    id alone opens the session anyway, so this lets nobody else in."""
+    if not session["account_id"]:
+        return None
+    old, now = session["id"], _now()
+    if cookie != old:
+        if not session["token_hash"]:
+            await _keep_hash(old, cookie, user_agent)
+        return None
+    for gone in [i for i, (_token, until) in _moving.items() if until <= now]:
+        del _moving[gone]
+    if old in _moving:
+        return _moving[old][0]
     if session["token_hash"]:
         return None
-    token = secrets.token_urlsafe(32)
+    token = f"{old}.{secrets.token_urlsafe(32)}"
     # Before anything is awaited, so requests side by side agree on it.
-    _moving[cookie] = (token, now + MOVING)
-    browser, system = device_of(user_agent) if session["account_id"] else (None, None)
-    db = get_db()
+    _moving[old] = (token, now + MOVING)
     try:
-        await db.execute(
-            "UPDATE user_sessions SET token_hash = ?, browser = ?, system = ? "
-            "WHERE id = ? AND token_hash IS NULL",
-            (_hash(token), browser, system, cookie),
-        )
-        await db.commit()
+        await _keep_hash(old, token, user_agent)
     except Exception:
-        _moving.pop(cookie, None)
+        _moving.pop(old, None)
         raise
     return token
+
+
+async def _keep_hash(session_id: str, cookie: str, user_agent: Optional[str]) -> None:
+    from core.database import get_db
+
+    db = get_db()
+    await db.execute(
+        "UPDATE user_sessions SET token_hash = ?, browser = ?, system = ? "
+        "WHERE id = ? AND token_hash IS NULL",
+        (_hash(cookie), *device_of(user_agent), session_id),
+    )
+    await db.commit()
 
 
 async def touch(session_id: str) -> None:
@@ -271,7 +292,7 @@ async def end(session_ids: Iterable[Optional[str]], why: str) -> int:
 
 
 def device_id(session_id: str) -> str:
-    """What the page calls a device. Not the id itself: for a browser that
+    """What the page calls a device. Not the id itself: for a sign-in that
     hasn't been back since cookies were hashed, the id still is its cookie."""
     return hashlib.sha256(f"device:{session_id}".encode()).hexdigest()[:20]
 

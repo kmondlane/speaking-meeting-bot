@@ -197,6 +197,18 @@ async def walk(pw, report: run.Report, db: Database) -> None:
         await phone.wait_for_url(f"{HOME}/goals", timeout=WAIT)
         assert await cookie_of(phone)
 
+    async def been_at_the_other_address_before():
+        # It has a cookie there and nothing of its own: it moves like anyone.
+        visitor = await another_phone("visitor")
+        try:
+            seen = await visitor.context.request.get(f"{OTHER}/api/auth/me")
+            assert seen.ok and await cookie_of(visitor, OTHER)
+            await visitor.goto(f"{OTHER}/sign-in?next=%2Fgoals")
+            assert visitor.url == f"{HOME}/sign-in?next=%2Fgoals", visitor.url
+        finally:
+            steps.pages.pop("visitor")
+            await visitor.context.close()
+
     async def without_an_account_at_the_other_address():
         # It added someone there before the addresses became one.
         guest = await another_phone("guest")
@@ -296,6 +308,15 @@ async def walk(pw, report: run.Report, db: Database) -> None:
             await before.goto(f"{HOME}/partners")
             await expect(before.get_by_role("link", name="Account: Ana")).to_be_visible(timeout=WAIT)
             assert await cookie_of(before) == new
+            # A deploy starts the server from a copy up to a minute old, which
+            # may not have the new cookie yet.
+            forgotten = db.run(
+                "UPDATE user_sessions SET token_hash = NULL WHERE id = ? RETURNING id", old
+            )
+            assert forgotten == [(old,)]
+            await before.goto(f"{HOME}/goals")
+            await expect(before.get_by_role("link", name="Account: Ana")).to_be_visible(timeout=WAIT)
+            assert await cookie_of(before) == new
         finally:
             steps.pages.pop("before")
             await before.context.close()
@@ -322,6 +343,26 @@ async def walk(pw, report: run.Report, db: Database) -> None:
         finally:
             await thief.close()
 
+    async def another_site_changes_nothing():
+        # A page elsewhere sends a form to Diadi. Browsers leave the cookie
+        # out, and the answer must not put another one in its place.
+        await laptop.goto(f"{HOME}/sign-in?next=%2Faccount")
+        await signs_in(laptop, db)
+        await laptop.wait_for_url(f"{HOME}/account", timeout=WAIT)
+        mine = await cookie_of(laptop)
+        await laptop.goto("about:blank")
+        await laptop.set_content(
+            f'<form method="post" action="{HOME}/api/auth/sign-out"><button>Win</button></form>'
+        )
+        async with laptop.expect_response("**/api/auth/sign-out") as sent:
+            await laptop.get_by_role("button", name="Win").click()
+        assert (await sent.value).status == 403
+        assert await cookie_of(laptop) == mine
+        await laptop.goto(f"{HOME}/account")
+        await expect(laptop.get_by_text(f"Signed in as {ANA}")).to_be_visible(timeout=WAIT)
+        await laptop.get_by_role("button", name="Sign out of this device").click()
+        await asked_to_sign_in(laptop)
+
     async def goes_on_without_an_account():
         await laptop.goto(f"{HOME}/partners/new")
         await laptop.get_by_role("link", name="Continue without an account").click()
@@ -334,6 +375,7 @@ async def walk(pw, report: run.Report, db: Database) -> None:
         await steps.step("The browser is closed and opened again: still signed in", closes_and_reopens)
         await steps.step("The other address leads to the one address", other_address)
         await steps.step("A sign-in link works from the other address, and a mail scanner doesn't use it up", sign_in_link_with_the_other_address)
+        await steps.step("A browser that was at the other address before moves too", been_at_the_other_address_before)
         await steps.step("A browser with people of its own at the other address keeps them", without_an_account_at_the_other_address)
         await steps.step("Settings lists both devices", sees_both_devices)
         await steps.step("The laptop signs the phone out, and the phone asks to sign in", signs_the_phone_out)
@@ -343,6 +385,7 @@ async def walk(pw, report: run.Report, db: Database) -> None:
         await steps.step("Someone signed in before this version stays signed in", a_session_from_before)
         await steps.step("Unused for a month: sign in, then back to the page", unused_for_a_month)
         await steps.step("Signing out ends the session on the server", signs_out_here)
+        await steps.step("A form on another site can't sign anyone out", another_site_changes_nothing)
         await steps.step("Diadi still works without an account", goes_on_without_an_account)
     except run.Abort:
         pass

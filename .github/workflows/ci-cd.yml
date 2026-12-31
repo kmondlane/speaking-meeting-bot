@@ -279,6 +279,15 @@ jobs:
           # The same outside check people run after a real deploy
           # (docs/diadi-deploy.md); the web container forwards /api here.
           python3 scripts/diadi_smoke.py http://localhost:3000 http://localhost:7014
+          # A browser with a cookie but nothing of its own at another address
+          # moves to the one address. The web container asks itself first.
+          docker run -d --name diadi-web-one --network host -e PORT=3200 \
+            -e DIADI_APP_URL=https://diadi.example.com diadi-web:e2e
+          for i in $(seq 60); do curl -s -o /dev/null http://localhost:3200/hub && break; sleep 1; done
+          WENT=$(curl -s -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' \
+            -H 'Cookie: diadi_session=made-up' http://localhost:3200/hub)
+          [ "$WENT" = "307 https://diadi.example.com/hub" ] || { echo "got '$WENT'"; docker logs diadi-web-one; exit 1; }
+          docker rm -f diadi-web-one
           docker logs diadi-api-check 2>&1 | grep -i "production" | head -20 || true
           docker rm -f diadi-api-check
 

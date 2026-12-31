@@ -84,9 +84,10 @@ def test_the_cookie_is_a_secret_the_database_never_holds(client, many_links):
 
     everything = "\n".join(sqlite3.connect(database.DB_PATH).iterdump())
     assert _row(client, client)["id"] in everything
-    assert cookie not in everything and before not in everything
-    # And what it does hold opens nothing.
-    for kept in (_row(client, client)["id"], _row(client, client)["token_hash"]):
+    assert cookie not in everything
+    # And what it does hold opens nothing: nor does the cookie from before.
+    row = _row(client, client)
+    for kept in (row["id"], row["token_hash"], f"{row['id']}.x", f"{row['id']}.", before):
         assert _me(_with_cookie(client, kept))["signed_in"] is False
 
 
@@ -222,13 +223,104 @@ def test_nobody_is_signed_out_by_the_change(client, many_links):
     assert _me(settled)["signed_in"] is True
 
 
-def test_a_browser_from_before_with_no_account_keeps_its_calls(client):
+def test_a_new_cookie_outlives_a_copy_from_before_it_was_given(client, many_links):
+    """A deploy starts the server again from a copy up to a minute old."""
+    _sign_in(client, "ana@example.com")
+    account = _row(client, client)["account_id"]
+    old = _from_before(client, account=account)
+    first = _with_cookie(client, old)
+    first.headers["user-agent"] = IPHONE
+    assert _me(first)["signed_in"] is True
+    new = first.cookies.get(COOKIE)
+    assert new != old
+
+    def back_to_the_copy():
+        _run(
+            client,
+            "UPDATE user_sessions SET token_hash = NULL, browser = NULL, system = NULL WHERE id = ?",
+            old,
+        )
+        sessions._moving.clear()
+
+    # More than once: the deploy starts it three times.
+    for _ in range(2):
+        back_to_the_copy()
+        again = _with_cookie(client, new)
+        again.headers["user-agent"] = IPHONE
+        answer = again.get("/auth/me")
+        assert answer.json()["signed_in"] is True
+        assert "set-cookie" not in answer.headers
+        row = _run(client, "SELECT token_hash, system FROM user_sessions WHERE id = ?", old)
+        assert row == [(sessions._hash(new), "iPhone")]
+        # From here on the id opens nothing again, alone or with a guess.
+        for guess in (old, f"{old}.", f"{old}.{'A' * 43}"):
+            assert _me(_with_cookie(client, guess))["signed_in"] is False
+    # And signing it out holds.
+    client.post("/auth/devices/sign-out-others")
+    assert _me(_with_cookie(client, new))["signed_in"] is False
+
+
+def test_a_browser_with_no_account_keeps_the_cookie_it_has(client):
+    """It has no other way to its calls, so the version before must know it."""
     old = _from_before(client)
     browser = _with_cookie(client, old)
     call = _create_talk(browser)
     assert _run(client, "SELECT owner_session_id FROM talks WHERE id = ?", call) == [(old,)]
-    assert browser.cookies.get(COOKIE)
+    assert "set-cookie" not in browser.get(f"/talks/{call}").headers
+    assert browser.cookies.get(COOKIE) == old
+
+    new = _another_browser(client)
+    call = _create_talk(new)
+    assert _run(client, "SELECT owner_session_id FROM talks WHERE id = ?", call) == [
+        (new.cookies.get(COOKIE),)
+    ]
+
+
+def test_an_id_never_opens_an_account(client, many_links):
+    """Signing in starts a session with a secret, whatever cookie came before."""
+    old = _from_before(client)
+    browser = _with_cookie(client, old)
+    call = _create_talk(browser)
+    _sign_in(browser, "ana@example.com")
     assert browser.get(f"/talks/{call}").status_code == 200
+    thief = _with_cookie(client, old)
+    assert _me(thief)["signed_in"] is False
+    assert thief.get(f"/talks/{call}").status_code == 403
+    assert _run(
+        client, "SELECT COUNT(*) FROM user_sessions WHERE account_id IS NOT NULL AND token_hash IS NULL"
+    ) == [(0,)]
+
+
+# --- other sites ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("POST", "/auth/sign-out"),
+        ("POST", "/auth/verify"),
+        ("POST", "/auth/devices/sign-out-others"),
+        ("POST", "/talks"),
+        ("DELETE", "/auth/me"),
+    ],
+)
+def test_a_page_of_another_site_changes_nothing(client, many_links, method, path):
+    _sign_in(client, "ana@example.com")
+    elsewhere = {"sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate"}
+    # As a browser sends it: without the cookie. And with it, for good measure.
+    for browser in (_another_browser(client), client):
+        refused = browser.request(method, path, headers=elsewhere)
+        assert refused.status_code == 403
+        assert "set-cookie" not in refused.headers
+    assert _me(client)["signed_in"] is True
+
+
+def test_links_from_other_sites_and_diadis_own_pages_still_work(client, many_links):
+    _sign_in(client, "ana@example.com")
+    assert client.get("/auth/me", headers={"sec-fetch-site": "cross-site"}).json()["signed_in"]
+    for own in ("same-origin", "same-site", "none"):
+        renamed = client.patch("/auth/me", json={"name": "Ana"}, headers={"sec-fetch-site": own})
+        assert renamed.status_code == 200
 
 
 def test_an_older_database_is_only_added_to_and_the_version_before_still_runs(
@@ -282,14 +374,15 @@ def test_an_older_database_is_only_added_to_and_the_version_before_still_runs(
             found = await sessions.find("s-ana", now)
             assert found.session["account_id"] == "a_ana"
             _id, token = await sessions.start("a_ana", CHROME)
+            guest, guest_token = await sessions.start()
+            assert (await sessions.find(guest_token)).session["id"] == guest
             gone, gone_token = await sessions.start("a_ana", IPHONE)
-            await sessions.end([gone, "s-guest"], sessions.REVOKED)
-            assert (await sessions.find("s-guest", now)).session is None
-            return _id, token, gone, gone_token
+            await sessions.end([gone], sessions.REVOKED)
+            return token, gone, gone_token, guest_token
         finally:
             await database.close_db()
 
-    new, token, gone, gone_token = asyncio.run(upgrade_and_use())
+    token, gone, gone_token, guest_token = asyncio.run(upgrade_and_use())
 
     # The version before this one, on the same file: its own statements.
     back = sqlite3.connect(path)
@@ -298,6 +391,9 @@ def test_an_older_database_is_only_added_to_and_the_version_before_still_runs(
     assert back.execute(look, ("s-ana",)).fetchone()[3] == "a_ana"
     # It doesn't know the new cookies: those people sign in again there.
     assert back.execute(look, (token,)).fetchone() is None
+    # Someone without an account goes on, whichever version they started in.
+    for cookie in ("s-guest", guest_token):
+        assert back.execute(look, (cookie,)).fetchone()[0] == cookie
     # Nobody who was signed out gets back in.
     assert back.execute(look, (gone,)).fetchone()[3] is None
     assert back.execute(look, (gone_token,)).fetchone() is None
@@ -312,7 +408,6 @@ def test_an_older_database_is_only_added_to_and_the_version_before_still_runs(
     back.commit()
     assert back.execute("PRAGMA foreign_key_check").fetchall() == []
     back.close()
-    assert new
 
 
 # --- your devices ------------------------------------------------------------

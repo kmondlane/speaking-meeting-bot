@@ -61,7 +61,10 @@ async function madeSomethingHere(request: NextRequest): Promise<NextResponse | n
   if (!request.cookies.has(SESSION_COOKIE)) return null;
   try {
     const answer = await fetch(`http://127.0.0.1:${process.env.PORT || 3000}/api/auth/me`, {
-      headers: { cookie: request.headers.get("cookie") ?? "" },
+      headers: {
+        cookie: request.headers.get("cookie") ?? "",
+        "user-agent": request.headers.get("user-agent") ?? "",
+      },
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });

@@ -14,7 +14,7 @@ Speaking Meeting Bot is an AI-powered meeting agent system that enables voice-in
 
 The project also includes a **Diadi** talk system for facilitated conversations with consent workflows, talk lifecycle management, and call summaries. "Talks" are the Diadi concept for facilitated conversations (previously called "sessions"). The word "session" is now reserved for user/browser sessions.
 
-Browser sessions, signed in or not, are `diadi_session` httpOnly cookies backed by SQLite (`core/sessions.py`, `docs/diadi-sign-in.md`). The cookie is a secret and the database keeps only its hash; the row's id is another value, and talks are linked to it via `owner_session_id`. Never put the cookie's value in the database, a log or an answer, and look a cookie up only with `sessions.find()`: it applies the limits.
+Browser sessions, signed in or not, are `diadi_session` httpOnly cookies backed by SQLite (`core/sessions.py`, `docs/diadi-sign-in.md`). Signed in, the cookie is a secret and the database keeps only its hash; without an account the cookie is the row's id, which talks are linked to via `owner_session_id`. Never put a cookie's value or a session's id in a log or an answer, and look a cookie up only with `sessions.find()`: it applies the limits.
 
 The **web/** folder contains a Next.js frontend for the Diadi talk management UI.
 
@@ -373,7 +373,7 @@ web/src/
 - `TALK_INTERVENTION_ENGINES` / `TALK_BALANCE_TRACKERS` - Runtime engines per talk
 
 **SQLite (persistent, via core/database.py):**
-- `user_sessions` table - Browser sessions (hash of the cookie → session ID, account, device)
+- `user_sessions` table - Browser sessions (hash of a signed-in cookie → session ID, account, device)
 - `talks` table - Talk data (JSON blob), linked to owner session via `owner_session_id`
 - `talk_summaries` table - Call summaries, encrypted with `DIADI_CHAT_KEY`
 - `call_recordings` table - a call's encrypted transcript copy and when to delete it
