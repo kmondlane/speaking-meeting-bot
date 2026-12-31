@@ -544,3 +544,43 @@ def test_an_import_a_stopped_server_left_half_way_says_it_failed(client, phone):
     again = client.post(f"/partners/{person['partner_id']}/history/sync")
     assert again.status_code == 202, again.text
     assert _wait_done(client)[0]["status"] == "done"
+
+
+def test_a_very_long_message_in_an_export_is_read_quickly_and_kept_in_part():
+    """Put together line by line, a file of nothing but new lines took minutes."""
+    long = "Dana: one" + "\nmore" * 400_000
+    export = f"13/03/2025, 09:41 - {long}\n13/03/2025, 09:42 - Kris: ok\n".encode()
+    began = time.perf_counter()
+    parsed = whatsapp_export.parse(export)
+    first, second = whatsapp_export.to_messages(parsed, "Kris")
+    assert time.perf_counter() - began < 5
+    assert first.text == ("one" + "\nmore" * 400_000)[: whatsapp_export.LONGEST]
+    assert second.text == "ok"
+    # Two that only differ further on are still two.
+    other = whatsapp_export.parse(export.replace(b"more\n13/", b"less\n13/"))
+    assert whatsapp_export.to_messages(other, "Kris")[0].message_id != first.message_id
+
+
+def test_a_very_long_message_kept_before_is_opened_in_part(client, phone):
+    """The phone's copy was always cut; the export's now matches it, so the two
+    count as one."""
+    from core import chat_store
+    from core.whatsapp_gateway import LONGEST, ChatMessage
+
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    ana = _wait_done(client)[0]["partner_id"]
+    at, long = "2026-02-01T10:00:00+00:00", "word " * 5_000
+
+    async def keep():
+        await chat_store.save_messages(
+            ana,
+            [
+                ChatMessage("long1", False, at, long[:LONGEST]),
+                ChatMessage("x_long1", False, at, long),
+            ],
+        )
+        return [m for m in await chat_store.messages_for(ana) if m["sent_at"] == at]
+
+    (one,) = client.portal.call(keep)
+    assert one["text"] == long[:LONGEST]
