@@ -192,12 +192,15 @@ the deploys' public logs show it (step 6).
        },
        {
          "Effect": "Allow",
-         "Action": "bedrock-mantle:GetProject",
+         "Action": ["bedrock-mantle:GetProject", "bedrock-mantle:ListTagsForResource"],
          "Resource": "arn:aws:bedrock-mantle:us-east-2:<account>:project/<project>"
        }
      ]
    }
    ```
+
+   Both reads are needed: Amazon's answer about a project holds its tags, and
+   without the second one it refuses (seen on staging, 30 December 2026).
 
    ```bash
    aws iam create-role --role-name diadi-bedrock \
@@ -250,6 +253,8 @@ the deploys' public logs show it (step 6).
 
 8. **Production**: add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`,
    then deploy. Without it a release stays on `gpt-4o` and says so in its log.
+   Both sites read the same list of people: if it says `everyone` for staging, this
+   one step moves every chat here too, and step 9 is done.
 
 9. **Everyone**, before 14 January 2027: `everyone` in the secret, then deploy.
 
@@ -260,6 +265,20 @@ settings do nothing without them. Diadi is then on `gpt-4o`, until 14 January
 2027. After that day `DIADI_TEXT_MODEL` has to name another model, or
 `DIADI_CHAT_ANALYSIS=off` pauses chat reading. Notes already kept stay readable
 either way. To shut Amazon's side at once, delete the role.
+
+**Go back by the settings, not by an older version of the code.** Code from before
+Gemma takes a yes to the sentence that names Amazon for a yes to OpenAI, and would
+send that call's transcript there. It also asks nothing but `gpt-4o`.
+
+## What it can cost
+
+Diadi has limits by the hour, not in money: 300 chats read and 600 other requests
+([diadi-deploy.md](diadi-deploy.md#known-limits)), and each chat at most every ten
+minutes. In an AWS account with the newer sign-up, the owner can set a monthly spend
+limit of $20 or more for the whole AWS project. Reaching it pauses all that runs
+there, for Diadi and for anything else in it
+([Amazon](https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html)).
+What stops the spending at once is deleting the role's policy.
 
 ## What changes for people
 
@@ -304,10 +323,10 @@ it needs steps 8 and 9. What was read before stays on show, and calls go on.
 
 ## Not proven yet
 
-- Gemma on any real chat. All tests so far used made-up ones.
-- The sign-in from Cloud Run to AWS, and the answer to the retention check, have
-  only been run against stand-ins made from Amazon's documentation. The signature
-  matches Amazon's published test cases.
+- Gemma on many real chats. On 30 December 2026 it read the few on staging without
+  an error, after the sign-in from Cloud Run and the retention check had worked
+  there. Every scored test used made-up ones.
+- Gemma's summary of a real call.
 - The safety question is asked as it was tested: the same system message, lines,
   words, places and settings, but for a shorter limit on the answer. Beside a
   message to write, the reader's own words come last among the messages, which was

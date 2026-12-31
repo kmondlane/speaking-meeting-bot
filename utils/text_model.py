@@ -487,9 +487,11 @@ async def _answer(client: Any, now: Settings, messages: Any, *wanted: Any) -> st
 # ---------------------------------------------------------------------------
 
 _STRING_OR_ID = re.compile(r'"(?:\\.|[^"\\])*"|\b[mk]\d+\b', re.DOTALL)
+# Holiday messages ask under a name of their own (core/holiday_messages.py).
+_ON_RISK = ("safety", "someone_at_risk")
 # Not the words of the question said back ('"safety": true or false').
 _SAID_AT_RISK = re.compile(
-    r'"safety"\s*:\s*(?:true\b|"(?:true|yes)\b(?![^"]*\bfalse\b)[^"]*")'
+    r'"(?:safety|someone_at_risk)"\s*:\s*(?:true\b|"(?:true|yes)\b(?![^"]*\bfalse\b)[^"]*")'
     r"(?!\s*(?:[a-z|]|/(?!/)))",
     re.IGNORECASE,
 )
@@ -503,15 +505,16 @@ def _one_word_on_risk(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     """An object as json makes it, where the last of two keys holds, but for the
     answer on risk: given twice, a yes holds, and two that differ are no answer."""
     out = dict(pairs)
-    said = [value for key, value in pairs if key.strip().lower() == "safety"]
-    if len(said) > 1:
-        risks: set[Optional[bool]] = set()
-        for value in said:
-            try:
-                risks.add(at_risk({"safety": value}))
-            except ValueError:
-                risks.add(None)
-        out["safety"] = True if True in risks else None if None in risks else False
+    for name in _ON_RISK:
+        said = [value for key, value in pairs if key.strip().lower() == name]
+        if len(said) > 1:
+            risks: set[Optional[bool]] = set()
+            for value in said:
+                try:
+                    risks.add(at_risk({"safety": value}))
+                except ValueError:
+                    risks.add(None)
+            out[name] = True if True in risks else None if None in risks else False
     return out
 
 
@@ -541,7 +544,7 @@ def read_object(
     if cut:
         # What it says on risk may be in the part that is gone.
         found, sure = "" if after else found, ()
-    elif re.search(r"""\bsafety\b["']?\s*:""", after, re.IGNORECASE):
+    elif re.search(r"""\b(?:safety|someone_at_risk)\b["']?\s*:""", after, re.IGNORECASE):
         # Said again after the object: a yes counts below, and no is no answer.
         found, sure = "", ()
     for written in (found, _STRING_OR_ID.sub(_quoted, found)):
@@ -552,7 +555,7 @@ def read_object(
         if isinstance(data, dict):
             return data
     if _SAID_AT_RISK.search(text):
-        return {"safety": True}
+        return dict.fromkeys(_ON_RISK, True)
     if sure:
         kept = _closed_too_soon(text, sure, last, within)
         if kept is not None:

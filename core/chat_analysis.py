@@ -71,6 +71,7 @@ from core import (
     personal,
     safety_question,
     slang,
+    whatsapp_gateway,
 )
 from utils import text_model
 
@@ -103,6 +104,10 @@ RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Fri
 MAX_MESSAGES = 400
 MAX_CHARS = 40_000
 MAX_MESSAGE_CHARS = 600
+# How much of a message is checked against what a model writes: all that it was
+# shown, and some. A few very long ones took the whole server several seconds.
+MAX_CHECKED_CHARS = 1_000
+_GAP = re.compile(r"\s{2,}")
 # Fewer messages than this and there's nothing worth saying yet.
 MIN_MESSAGES = 3
 # A changed chat is read again at most this often.
@@ -220,10 +225,19 @@ def _window(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         size = min(len(message["text"]), MAX_MESSAGE_CHARS) + 40
         if used + size > MAX_CHARS:
             break
-        kept.append(message)
+        kept.append(_shortened(message))
         used += size
     kept.reverse()
     return kept
+
+
+def _shortened(message: dict[str, Any]) -> dict[str, Any]:
+    """A long message, as far as it is looked at. Gaps in it are made small
+    first, as they are for the model, so that it holds all the model is shown."""
+    if len(message["text"]) <= MAX_CHECKED_CHARS:
+        return message
+    text = _GAP.sub(lambda gap: "\n" if "\n" in gap[0] else " ", message["text"])
+    return {**message, "text": text[:MAX_CHECKED_CHARS]}
 
 
 def fingerprint(
@@ -1725,7 +1739,7 @@ async def open_messages(partner_id: str, ids: Collection[str]) -> dict[str, dict
             "message_id": message_id,
             "from_me": bool(from_me),
             "sent_at": sent_at,
-            "text": chat_media.plain(text, media),
+            "text": chat_media.plain(text[: whatsapp_gateway.LONGEST], media),
             "media": media,
         }
     return out

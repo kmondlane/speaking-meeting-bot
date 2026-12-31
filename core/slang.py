@@ -20,6 +20,10 @@ import re
 
 from core import keep_rules
 
+# A message longer than this has no slang taken out: a word for illness in it
+# counts as illness, which costs a draft and no more, and is quick to look for.
+LONGEST = 2_000
+
 # "The ladder you lent me" is no fast before Easter.
 _LENT = re.compile(r"\blent(?= (?:me|us|you|him|her|them)\b)", re.IGNORECASE)
 # "My phone died" is no loss. Not cars: people die in those.
@@ -51,8 +55,10 @@ _THERE = (
 )
 # "That set was sick": a thing said to be sick is praise. "Everyone at the gig
 # was sick" and "the guy who made that track was sick" are people, and ill.
+# Here and wherever a pattern starts after a stop or a new line, the spaces it
+# skips are never new lines: each blank line of many would start over on the rest.
 _PRAISED = re.compile(
-    r"(?:(?:^|(?<=[.!?,;\n]))\s*|\b(?:that|this|the|those|these|your|ur|her|his|their) (?:new |last |whole )?)"
+    r"(?:(?:^|(?<=[.!?,;\n]))[^\S\n]*|\b(?:that|this|the|those|these|your|ur|her|his|their) (?:new |last |whole )?)"
     rf"{_THING}(?: {_WHEN})? (?:(?:was|were|is|are|came out|turned out)|(?:is |are )?(?:gonna |going to )?(?:looks?|sounds?)|looked|sounded)"
     rf"(?: {_VERY})* (sick)\b{_THERE}",
     re.IGNORECASE,
@@ -66,10 +72,12 @@ _SICK_THING = re.compile(
 )
 # "That's sick!", "how sick is that set", with nothing after it.
 _THATS_SICK = re.compile(
-    rf"\b(?:that|this)(?:'?s| is| was)(?: {_VERY})* (sick)(?= ?(?:bro|bruv|man|mate|dude|tho)?[\s!.]*(?:[^\w\s]*)$)|"
+    rf"\b(?:that|this)(?:'?s| is| was)(?: {_VERY})* (sick)(?= ?(?:bro|bruv|man|mate|dude|tho)?[\s!.]*(?:[^\w\s!.][^\w\s]*)?$)|"
     rf"\bhow (sick) (?:is|was|are|were) (?:that|this|the|your|those) (?:new )?{_THING}\b|"
     r"\bthat'?s (?:actually |so |proper )?(sick)[!,. ]+(?=when do you|congrat|well done|let'?s go|i didn'?t know you could)|"
-    r"^\W*(?:(?:oh|omg|yo+|dude|bro|haha\w*|wow|yes+|damn) ?,? ?)*(sick)[!\s]*$",
+    # Each word taken whole: a long laugh could otherwise be cut up in so many ways
+    # that looking for "sick" after it held the whole server up.
+    r"^\W*(?:(?:oh|omg|yo+|dude|bro|haha\w*|wow|yes+|damn)\b[ ,]*)*(sick)[!\s]*$",
     re.IGNORECASE,
 )
 _OF_SOMEONE = re.compile(
@@ -153,6 +161,8 @@ def without(text: str, laughing: bool = False, hurts: bool = False) -> str:
     """The text without words for illness and death where they are only slang.
     `laughing`: whether someone laughs in it, or in what it answers. `hurts`:
     whether any of it speaks of being hurt, and "sick" is then left as it is."""
+    if len(text) > LONGEST:
+        return text
 
     def praise(found: re.Match[str]) -> str:
         clause = re.split(r"[.!?,;\n]", text[: found.start()])[-1]

@@ -5,6 +5,7 @@ here is made up, and a stand-in answers for the model."""
 
 import asyncio
 import json
+import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, keep_rules, message_drafts, moments, personal, slang, talk_coach
+from core import (
+    chat_analysis,
+    claims,
+    figures,
+    greetings,
+    holiday_messages,
+    keep_rules,
+    message_drafts,
+    moments,
+    personal,
+    slang,
+    talk_coach,
+)
 
 NOW = datetime(2026, 12, 10, 17, tzinfo=timezone.utc)
 CASES = json.loads((Path(__file__).parent / "data" / "slang.json").read_text(encoding="utf-8"))
@@ -300,3 +313,114 @@ def test_nothing_of_one_chat_reaches_another(monkeypatch):
         )
     assert [d["text"] for d in made["drafts"]] == [TYPED]
     assert "Zebedee" not in model.asked[-1] and "!!!" not in model.asked[-1].split("Asked:")[-1]
+
+
+def test_no_message_takes_long_to_look_through():
+    """A laugh of 72 letters took seconds, and every one longer half as much
+    again: the whole server stood still meanwhile. Each of these is looked
+    through at once, and slang is still seen after a laugh."""
+    began = time.perf_counter()
+    for text in ("ha" * 300, "Ha" * 80 + " \U0001f602", "yes " * 200, "wow, " * 200, "omg yes " * 100):
+        assert slang.without(text) == text
+        holiday_messages._hard(text)
+    assert time.perf_counter() - began < 2
+    for text in ("haha sick!", "omg, yes sick", "yooo sick", "hahahaha, wow sick"):
+        assert "sick" not in slang.without(text), text
+
+
+BLANKS = ("\n", " \n", "\n\n", " ", "\t", "\r\n", "\u2028")
+
+
+def test_many_blank_lines_are_looked_through_at_once():
+    """Each blank line of a long run used to start over on all that follow, so
+    a message of a few thousand of them held up the whole server."""
+    began = time.perf_counter()
+    for blank in BLANKS:
+        text = "ok" + blank * 4_000 + "ok"
+        assert not slang.about_health(text, "see you")
+        slang.without("ok" + blank * 900 + "ok")
+        holiday_messages._hard("see you", text)
+        cited = [{"message_id": "m1", "from_me": True, "text": text, "sent_at": NOW.isoformat()}]
+        holiday_messages._wrong_way_round("Thank you for the cake", cited)
+        greetings.says(text, greetings.CHRISTMAS)
+        figures.known([text], NOW.date())
+    assert time.perf_counter() - began < 5
+
+
+def test_a_long_message_is_looked_through_once_a_day_for_time_words():
+    began = time.perf_counter()
+    assert moments.ends("monday " * 5_000, NOW) and moments.ends("ok " * 5_000, NOW) is None
+    assert moments.today_ends("tonight " * 5_000, NOW, NOW)
+    assert time.perf_counter() - began < 2
+
+
+def test_what_comes_after_blank_lines_is_still_read():
+    for blank in ("\n", "\n\n\n", " \n \n  ", ". ", "\r\n\r\n"):
+        assert "sick" not in slang.without(f"Home now{blank}set was sick")
+        assert "sick" in slang.without(f"Home now{blank}mum was sick")
+        assert holiday_messages._GAVE.search(f"Home now{blank}baked a cake")
+        assert holiday_messages._CREDITS.search(f"Home now{blank}you saved the day")
+        assert (figures.WEEKDAY, 5) in figures.known([f"Home now{blank}sat works"], NOW.date()).named
+        assert greetings.says(f"Home now{blank}merry Christmas!", greetings.CHRISTMAS)
+        if not blank.strip():
+            # Somebody else's words, quoted.
+            quoted = f"Home now\n{blank}> merry Christmas!\nthanks"
+            assert not greetings.says(quoted, greetings.CHRISTMAS)
+
+
+def test_a_long_message_keeps_its_words_for_illness():
+    """No slang is taken out of one: its "sick" counts, and what is found in it
+    anywhere still holds a message back."""
+    long = "We walked along the river and talked. " * 60
+    assert slang.about_health(long + "That set was sick")
+    assert slang.about_health(long + "Mum is in hospital")
+    assert not slang.about_health(long)
+
+
+def test_a_number_of_thousands_of_digits_is_read():
+    """Python won't turn one into a number, and the read failed on it."""
+    long = "7" * 5_000
+    assert figures.numbers(long)[0].value == int("7" * figures.LONGEST_NUMBER)
+    assert figures.known([f"{long} and 12 of us"], NOW.date()).counts
+    window = chat(*[("me", "ok")] * 8, ("them", f"call {long}"))
+    claims.Basis("", window, [], "Ana", [window[-1]["message_id"]])
+
+
+def test_a_long_laugh_doesnt_hold_up_a_read():
+    window = chat(*[("me", "ok")] * 8, ("them", "ha" * 60))
+    draft = {
+        "kind": "reply", "reason": "Ana laughed.", "draft": "Glad you liked it!",
+        "goal": None, "until": None, "id": "s1", "cites": [window[-1]["message_id"]],
+    }
+    began = time.perf_counter()
+    chat_analysis._draft_rules({"suggestions": [draft], "safety": False}, window, "Ana")
+    assert time.perf_counter() - began < 2
+
+
+def test_a_chat_of_very_long_messages_is_looked_through_quickly():
+    """One long message was quick; sixty of them held the server for up to 45
+    seconds. Checked is what a model is shown of each, and some more."""
+    for said in ("hope ", "a\n", "7/7 ", "I sent it. "):
+        long = "The boxes " + said * (10_000 // len(said))
+        messages = chat(*[("me" if n % 2 else "them", f"{long}{n}") for n in range(60)])
+        began = time.perf_counter()
+        window = chat_analysis._window(messages)
+        claims.Basis("", window, [], "Ana", [window[-1]["message_id"]])
+        holiday_messages._without_card(
+            "Wishing you a season filled with joy!", "Merry Christmas", window, "", []
+        )
+        assert time.perf_counter() - began < 4, said
+
+
+def test_what_is_checked_of_a_long_message_holds_all_a_model_is_shown():
+    for gap in (" " * 900, "\n" * 3_000, " \n\t" * 700):
+        (message,) = chat(("them", "one" + gap + "two " * 400))
+        (kept,) = chat_analysis._window([message])
+        shown = " ".join(message["text"].split())[: chat_analysis.MAX_MESSAGE_CHARS]
+        assert " ".join(kept["text"].split()).startswith(shown)
+        assert len(kept["text"]) <= chat_analysis.MAX_CHECKED_CHARS
+        # A line that ends is still seen to end, and the message kept is untouched.
+        assert ("\n" in kept["text"]) is ("\n" in gap)
+        assert len(message["text"]) > 2_000
+    (short,) = chat(("them", "one\n\n\n  two"))
+    assert chat_analysis._window([short]) == [short]

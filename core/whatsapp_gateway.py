@@ -45,6 +45,8 @@ from core import chat_media
 # is busy taking in the phone's history and a chat list can take well over
 # the usual 15 seconds on a small machine.
 READ_TIMEOUT_SECONDS = 60
+# How much of one message is taken, in characters: far more than anyone writes.
+LONGEST = 10_000
 
 # httpx logs every request URL at INFO. A few WAHA paths carry a phone number
 # (the LID lookup), so keep its request log quiet.
@@ -476,7 +478,7 @@ def _message_from(entry: Any) -> Optional[ChatMessage]:
         message_id=message_id[:200],
         from_me=bool(entry.get("fromMe")),
         sent_at=sent_at,
-        text=text[:10_000],
+        text=text[:LONGEST],
         media=media,
         reactions=_reactions_in(entry, message_id[:200]),
     )

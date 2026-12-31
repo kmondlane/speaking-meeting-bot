@@ -171,14 +171,14 @@ _THANKS = re.compile(r"\b(?:thank|thanks|thankful|grateful|appreciate)\b", re.IG
 _CREDITS = re.compile(
     r"\b(?:thank\w*|thx|ty|cheers|grateful|appreciat\w*|legend|lifesaver|star)\b|"
     r"\b(?:could|would)n'?t have [^.!?]*\bwithout (?:you|your|u|ur)\b|"
-    r"(?:^|[.!?,\n]\s*)(?:you|u)\b",
+    r"(?:^|[.!?,\n][^\S\n]*)(?:you|u)\b",
     re.IGNORECASE,
 )
 
 
 # What the reader says they did: "I baked it", "Left a cake on your step".
 _GAVE = re.compile(
-    r"(?:^|[.!?,\n]\s*|\b(?:i|we|i'?ve|we'?ve|and) )(?:(?:just|already|finally|also|have) )*"
+    r"(?:^|[.!?,\n][^\S\n]*|\b(?:i|we|i'?ve|we'?ve|and) )(?:(?:just|already|finally|also|have) )*"
     r"(?:left|dropped|brought|bought|baked|made|cooked|got|gave|sent|lent|booked|fixed|picked|"
     r"packed|posted|printed|built|paid|sorted|organi[sz]ed|wrote|drew|knitted|painted|found|"
     r"drove|carried|helped|lifted|looked after|covered)\b",
@@ -237,7 +237,7 @@ def _wrong_way_round(text: str, cited: list[dict[str, Any]], *given: str) -> boo
     of it, it is theirs to be thanked for when the reader was glad of it."""
     if not cited or not all(m["from_me"] for m in cited):
         return False
-    said = [m["text"].replace("\u2019", "'") for m in cited]
+    said = [m["text"][: slang.LONGEST].replace("\u2019", "'") for m in cited]
     if any(_CREDITS.search(t) for t in (*given, *said)):
         return False
     theirs = any(_PRAISES_THEIRS.search(t) for t in said)
