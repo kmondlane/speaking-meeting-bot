@@ -1226,13 +1226,14 @@ async def clear_at_risk(partner_id: str) -> bool:
     that away. It covers the messages the kept read rests on, so the same ones
     can't bring it back, and a newer one can. The chat is read again, since
     nothing else was kept of it. False when nothing says so."""
+    messages = await chat_store.messages_for(partner_id)
+    # After the messages, which take a while: a read finishing meanwhile counts.
     stored = await _stored(partner_id)
     result = (stored or {}).get("result")
     fernet = chat_store._fernet()
     if not result or not result.get("safety") or fernet is None:
         return False
     until = result.get("read_until") or stored["analysed_at"] or ""
-    messages = await chat_store.messages_for(partner_id)
     result["cleared"] = [m["message_id"] for m in messages if m["sent_at"] <= until]
     result["safety"] = False
     # Until it is read again there is nothing to give a status by.
