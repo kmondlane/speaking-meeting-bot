@@ -525,7 +525,10 @@ def test_a_flag_stands_until_the_person_clears_it(client, phone, model, monkeypa
     client.post(f"/partners/{ana}/analysis/clear")
     assert len(model.calls) == asked
 
-    export = "02/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+    export = (
+        "02/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+        "02/03/2026, 12:05 - Kris: Great, thanks!\n"
+    )
     added = client.post(
         f"/partners/{ana}/history/export",
         json={
