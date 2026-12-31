@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CalendarHeart,
   Flag,
+  HeartHandshake,
   Lightbulb,
   MessageCircle,
   PenLine,
@@ -93,17 +94,25 @@ function wordsFor({ item, when }: Placed, now: Date): Words {
         title: item.title ?? "",
         detail: item.yearly ? "Every year" : undefined,
       };
+    case "unsettled":
+      return { icon: HeartHandshake, when: item.status_label ?? "", title: item.reason ?? "" };
     case "drifting": {
       const usual = often(item.usual_days ?? 1);
       const last = item.last_at ? since(item.last_at) : "a while ago";
+      const detail =
+        item.by === "call"
+          ? `You two usually have a call ${usual}. The last one was ${last}.`
+          : `You two are usually in touch ${usual}. The last time was ${last}.`;
+      // A tense exchange before the silence comes first: it is why this card
+      // is above the others.
+      if (item.status_label && item.reason) {
+        return { icon: HeartHandshake, when: item.status_label, title: item.reason, detail };
+      }
       return {
         icon: Activity,
         when: "Longer than usual",
         title: `It's been quiet with ${first}`,
-        detail:
-          item.by === "call"
-            ? `You two usually have a call ${usual}. The last one was ${last}.`
-            : `You two are usually in touch ${usual}. The last time was ${last}.`,
+        detail,
       };
     }
     case "insight":
@@ -207,8 +216,9 @@ export function ComingUpCard({
   now: Date;
   /** In the feed: which area it belongs to. In an area, the row says it. */
   area?: string;
-  /** For an insight: you've seen it, so it needn't be listed again. */
-  onSeen?: () => void;
+  /** For an insight: you've seen it, so it needn't be listed again. `card` when
+   * the button that says so was pressed, which goes with it. */
+  onSeen?: (card?: Element | null) => void;
 }) {
   const { item } = placed;
   const words = wordsFor(placed, now);
@@ -305,7 +315,11 @@ export function ComingUpCard({
           </Link>
         ))}
         {onSeen && (
-          <button type="button" onClick={onSeen} className={cn(BUTTON, QUIET)}>
+          <button
+            type="button"
+            onClick={(event) => onSeen(event.currentTarget.closest("li"))}
+            className={cn(BUTTON, QUIET)}
+          >
             Got it
           </button>
         )}

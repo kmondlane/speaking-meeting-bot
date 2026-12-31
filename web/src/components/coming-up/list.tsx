@@ -130,13 +130,27 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
     );
   }
 
+  const markSeen = ({ item }: Placed, card?: Element | null) => {
+    if (card) {
+      // On to the next card, so a keyboard or screen reader isn't left nowhere.
+      const next = card.nextElementSibling ?? card.previousElementSibling;
+      (next?.querySelector("a") ?? heading.current)?.focus({ preventScroll: true });
+    }
+    seen.mutate(item);
+  };
+
   const nothing = ranked.length === 0;
+  const since = kept.length > 0 ? came.length : 0;
   return (
     <div ref={root}>
+      {/* Said aloud too, since nothing else on the page moves. */}
+      <p role="status" className="sr-only">
+        {since > 0 && `${since} new`}
+      </p>
       {!nothing && (
         // Stays at the top while you scroll, so another area is always a tap away.
         <div className="sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
-          <AreaRow current={area} counts={counts} fresh={kept.length > 0 ? came.length : 0} onPick={pick} />
+          <AreaRow current={area} counts={counts} fresh={since} onPick={pick} />
         </div>
       )}
       <div className="page-wide mx-auto w-full px-6 pt-2 md:px-10">
@@ -157,7 +171,9 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
                     placed={placed}
                     now={now}
                     area={area ? undefined : titleOf(placed.area)}
-                    onSeen={placed.item.type === "insight" ? () => seen.mutate(placed.item) : undefined}
+                    onSeen={
+                      placed.item.type === "insight" ? (card) => markSeen(placed, card) : undefined
+                    }
                   />
                 </li>
               ))}

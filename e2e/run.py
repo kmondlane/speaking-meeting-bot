@@ -1894,12 +1894,13 @@ async def open_person(page: Page, name: str) -> None:
     await page.get_by_test_id(f"person-{name}").get_by_role("link").first.click()
 
 
-def made_up_feed(zone: str) -> tuple[list[dict], dict[str, str]]:
-    """What needs attention from 98 made-up people, as GET /coming-up finds it,
-    and the area of Home each belongs to."""
+def made_up_feed(zone: str, people: int = 98) -> tuple[list[dict], dict[str, str]]:
+    """What needs attention from that many made-up people, as GET /coming-up
+    finds it, and the area of Home each belongs to."""
     first = ("Juniper", "Marlow", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian",
              "Linnea", "Bram", "Odette", "Fenn", "Sorrel", "Alder", "Maeve")
-    names = [f"{name}{last}" for last in ("", " B.", " F.", " K.", " P.", " T.", " V.") for name in first]
+    last = ("", " B.", " F.", " K.", " P.", " T.", " V.", *(f" {n}" for n in range(people // len(first))))
+    names = [f"{first[n % len(first)]}{last[n // len(first)]}" for n in range(people)]
     now = datetime.datetime.now(datetime.timezone.utc)
     today = now.astimezone(pytz.timezone(zone)).date()
     midnight = pytz.timezone(zone).localize(
@@ -1938,7 +1939,11 @@ def made_up_feed(zone: str) -> tuple[list[dict], dict[str, str]]:
     add(6, "Today", "date", title="Birthday", date=day(0), yearly=True)
     add(7, "Next 7 days", "date", title="Garden lunch", date=day(3))
     add(8, "Next 7 days", "date", title="Moving day", date=day(6))
-    add(9, "Worth a look", "drifting", usual_days=7, by="contact", at=ago(days=4), last_at=ago(days=25), way="call")
+    add(5, "Next 7 days", "date", title="Dinner with the neighbours", date=day(1))
+    add(9, "Worth a look", "drifting", usual_days=7, by="contact", at=ago(days=4), last_at=ago(days=25), way="call",
+        status="strained", status_label="Strained", reason="A tense exchange on 2 Dec wasn't settled in the chat.")
+    add(3, "Worth a look", "unsettled", usual_days=6, at=ago(days=8), status="needs_care",
+        status_label="Needs care", reason="A tense exchange on 21 Dec wasn't settled in the chat.")
     add(10, "Worth a look", "drifting", usual_days=2, by="contact", at=ago(days=1), last_at=ago(days=9))
     add(2, "Worth a look", "open_thread", kind="goal", title="Call more often on Sundays", at=ago(days=6),
         open_path="/talks/new")
@@ -2631,6 +2636,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
             # Each card says its area, and each area has as many as the row says.
             await expect(cards.filter(has_text="Are we still on for Saturday?")).to_contain_text("Waiting for you")
+            # Tomorrow's dinner comes before everyone who is waiting.
+            await expect(cards.nth(3)).to_contain_text("Tomorrow")
             for title in ("Today", "Waiting for you", "Next 7 days", "New from your chats", "Worth a look", "Later"):
                 own = [i["partner_name"] for i in listed if area_of[i["id"]] == title]
                 await areas.get_by_role("link", name=f"{title} {len(own)}", exact=True).click()
@@ -2657,6 +2664,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(worth.get_by_role("heading", name="Worth a look", exact=True)).to_be_focused()
             row, first = await areas.bounding_box(), await cards.first.bounding_box()
             assert abs(row["y"]) < 2 and 0 <= first["y"] - row["height"] < 40, (row, first)
+            # A tense exchange not settled comes before who it's only been quiet with.
+            await expect(cards.nth(0)).to_contain_text("Strained")
+            await expect(cards.nth(0)).to_contain_text("The last time was")
+            await expect(cards.nth(1)).to_contain_text("Needs care")
+            await expect(cards.nth(2)).to_contain_text("Longer than usual")
             await shot("area")
 
             # Back is the feed where she left it. The address works by itself.
@@ -2700,12 +2712,44 @@ async def first_run(alice: Page, walk: Walk) -> None:
             new = areas.get_by_role("link", name="Feed 1 new", exact=True)
             await expect(new).to_be_visible(timeout=WAIT * 3)
             assert await people() == was
+            await expect(alice.get_by_role("status").filter(has_text="1 new")).to_have_count(1)
             await shot("feed-new")
             await new.click()
             await expect(new).to_have_count(0)
             await expect(cards).to_have_count(len(items))
             assert await people() == [i["partner_name"] for i in listed]
             assert (await people())[1] == "Posy"
+
+            # "Got it" puts one away, and leads on to the next.
+            await areas.get_by_role("link", name=re.compile("^New from your chats")).click()
+            many = await cards.count()
+            gone, after = (await people())[:2]
+            items[:] = [i for i in items if i["partner_name"] != gone or i["type"] != "insight"]
+            await cards.first.get_by_role("button", name="Got it").click()
+            await expect(cards).to_have_count(many - 1)
+            await expect(cards.first.get_by_role("link", name=f"Open {after}'s page")).to_be_focused()
+
+            # With five times as many people it is still quick.
+            items[:], area_of = made_up_feed(zone, 500)
+            started = time.monotonic()
+            await alice.goto(f"{WEB}/hub")
+            await expect(cards).to_have_count(len(items), timeout=WAIT * 2)
+            opened = time.monotonic() - started
+            tap = """async (title) => {
+                const row = document.querySelector('nav[aria-label="Feed and areas"]');
+                const link = [...row.querySelectorAll('a')].find((a) => a.textContent.startsWith(title));
+                const from = performance.now();
+                link.click();
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                return performance.now() - from;
+            }"""
+            to_area = await alice.evaluate(tap, "Later")
+            await expect(cards).to_have_count(sum(area == "Later" for area in area_of.values()))
+            to_feed = await alice.evaluate(tap, "Feed")
+            await expect(cards).to_have_count(len(items))
+            print(f"{walk.name}: {len(items)} cards from 500 people: opened in {opened:.1f}s, "
+                  f"a tap to an area {to_area:.0f}ms, back to the feed {to_feed:.0f}ms", flush=True)
+            assert to_area < 1500 and to_feed < 3000, (to_area, to_feed)
 
             # An area with nothing left in it says so, and leads back.
             items[:] = items[:3]
