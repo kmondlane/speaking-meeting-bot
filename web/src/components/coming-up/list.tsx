@@ -10,7 +10,7 @@ import { listComingUp, markInsightSeen, parseError } from "@/lib/api";
 import type { ComingUp, ComingUpItem } from "@/lib/api/types";
 import { areaPath, AreaRow } from "./areas";
 import { ComingUpCard } from "./item";
-import { AREAS, inPlace, keyOf, type AreaId } from "./order";
+import { AREAS, inPlace, keyOf, type AreaId, type Placed } from "./order";
 import { useSteady } from "./use-steady";
 
 const KEY = ["coming-up"];
@@ -66,8 +66,11 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
   }, [data, dataUpdatedAt, minute, shownAbove]);
   const { shown, fresh, settle } = useSteady(ranked, dataUpdatedAt, refetch);
 
-  const inView = area ? shown.filter((placed) => placed.area === area) : shown;
-  const came = area ? fresh.filter((placed) => placed.area === area) : fresh;
+  const here = (placed: Placed) => !area || placed.area === area;
+  const kept = shown.filter(here);
+  const came = fresh.filter(here);
+  // With nothing left to read, there is nothing to keep still for.
+  const inView = kept.length > 0 ? kept : came;
   const counts: Partial<Record<AreaId, number>> = {};
   for (const placed of ranked) counts[placed.area] = (counts[placed.area] ?? 0) + 1;
   // What came since you opened this one is counted once it shows.
@@ -116,7 +119,7 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
       {!nothing && (
         // Stays at the top while you scroll, so another area is always a tap away.
         <div className="sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
-          <AreaRow current={area} counts={counts} fresh={came.length} onPick={pick} />
+          <AreaRow current={area} counts={counts} fresh={kept.length > 0 ? came.length : 0} onPick={pick} />
         </div>
       )}
       <div className="page-wide mx-auto w-full px-6 pt-2 md:px-10">
@@ -142,7 +145,7 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
                 </li>
               ))}
             </ul>
-            {inView.length === 0 && came.length === 0 && (
+            {inView.length === 0 && (
               <EmptyState
                 icon={<Check className="h-8 w-8" aria-hidden="true" />}
                 title="Nothing here right now"
