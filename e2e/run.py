@@ -53,6 +53,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "e2e"))
+import people_page
 
 WEB = os.environ.get("WEB_URL", "http://localhost:3000").rstrip("/")
 API = os.environ.get("API_URL", "http://localhost:7014").rstrip("/")
@@ -3815,6 +3817,15 @@ async def desktop(pw, server: Server, report: Report) -> None:
     try:
         await walk.step("Alice signs in with an emailed link", alice_signs_in, True)
         await first_run(alice, walk)
+        shots = OUT / "people"
+        for label, check in (
+            ("People's circles share their rows at every size", people_page.shares_out_the_circles),
+            ("A bunch says its name and number when asked", people_page.names_a_bunch),
+            ("A tap picks a bunch and a hold only names it",
+             lambda b, web, out: people_page.taps_and_holds(b, web, out, "chromium")),
+            ("People stays quick on a slow phone", lambda b, web, _: people_page.stays_quick(b, web)),
+        ):
+            await walk.step(label, lambda check=check: check(browser, WEB, shots))
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, bob, walk, state, bot)
@@ -4078,6 +4089,10 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
+        await walk.step(
+            "On an iPhone a tap picks a bunch of people and a hold only names it",
+            lambda: people_page.taps_and_holds(browser, WEB, OUT / "people", "iphone"),
+        )
         # This one keeps the sound, so deleting the call is what asks
         # MeetingBaas to delete it.
         await make_talk(alice, walk, state, anonymous=True, sound=True)
