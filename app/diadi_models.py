@@ -1752,7 +1752,10 @@ class ComingUpItem(BaseModel):
     - call: a planned or live call, or an agreed time for one (title, at,
       stage, talk_status, open_path, as GoalItem)
     - drifting: longer without contact than is usual for you two (last_at,
-      usual_days, by; at is when it passed what's usual)
+      usual_days, by; at is when it passed what's usual). With status,
+      status_label and reason where a tense exchange isn't settled either
+    - unsettled: a tense exchange that isn't settled, with someone it isn't
+      quiet with (status, status_label and reason, as on their page; at is when)
     - open_thread: kind message (theirs, unanswered; title is its words),
       request (they asked for a call) or goal (one you set, with no call yet).
       A message asking something of you about today has today and ends_at,
@@ -1779,6 +1782,9 @@ class ComingUpItem(BaseModel):
     by: Optional[str] = Field(None, description="contact, or call when only calls are known")
     suggestion_id: Optional[str] = Field(None, description="Diadi's drafted reply, if any")
     way: Optional[str] = Field(None, description="As AnalysisPoint.way")
+    status: Optional[str] = Field(None, description="needs_care or strained: core/health.py")
+    status_label: Optional[str] = None
+    reason: Optional[str] = Field(None, description="The status's plain reason, never their words")
     asks: bool = Field(False, description="Their message asks something, or names a day ahead")
     today: bool = Field(False, description="Their message is about today, still unanswered")
     ends_at: Optional[str] = Field(None, description="When today is over for you")

@@ -822,7 +822,7 @@ export interface GoalList {
 /** One thing that needs your attention with someone. Only you see it. */
 export interface ComingUpItem {
   id: string;
-  type: "date" | "call" | "drifting" | "open_thread" | "insight";
+  type: "date" | "call" | "unsettled" | "drifting" | "open_thread" | "insight";
   /** For an open thread: their message, a call they asked for, or your goal. */
   kind?: "message" | "request" | "goal" | null;
   partner_id: string;
@@ -843,6 +843,11 @@ export interface ComingUpItem {
    * long, for a quiet stretch, and a message's place in the feed. */
   usual_days?: number | null;
   by?: "contact" | "call" | null;
+  /** Where a tense exchange isn't settled: how things stand, and the plain
+   * reason for it, as on the person's page. */
+  status?: HealthStatus | null;
+  status_label?: string | null;
+  reason?: string | null;
   suggestion_id?: string | null;
   way?: StepWay | null;
   /** Their unanswered message asks something of you about today. */

@@ -7,19 +7,22 @@ order is all there is to see.
 
 1. Today: a call that is live or about to start, then a message about today you
    haven't answered, then today's birthdays, plans and calls still ahead.
-2. Someone waiting for your answer: a call they asked for, then a message with
+2. Tomorrow's dates and calls, soonest first. There can be dozens of people
+   waiting for an answer, and under them these would be missed.
+3. Someone waiting for your answer: a call they asked for, then a message with
    a question or a day still ahead in it, then the rest. Within each, the
    people you're in touch with most often first, and then whoever has waited
    longest.
-3. Dates and calls in the next 7 days, soonest first.
-4. People it's been quiet with for longer than is usual for you two, one with
-   an argument still open first, then those you're in touch with most often.
+4. Dates and calls in the rest of the next 7 days, soonest first.
+5. People worth a look: where a tense exchange isn't settled, Strained before
+   Needs care (core/health.py), then where it's been quiet for longer than is
+   usual for you two. Within each, those you're in touch with most often first.
    Goals you set and haven't acted on come after them.
-5. New from your chats, newest first.
-6. Dates and calls further off, soonest first.
+6. New from your chats, newest first.
+7. Dates and calls further off, soonest first.
 
-In 1, 2, 4 and 5 nobody comes twice before everyone there has come once, so
-one person with several things doesn't fill the top. 3 and 6 stay in time
+In 1, 3, 5 and 6 nobody comes twice before everyone there has come once, so
+one person with several things doesn't fill the top. 2, 4 and 7 stay in time
 order whoever they are with.
 
 The same list at the same moment always comes out the same: what is still
@@ -42,6 +45,8 @@ CALL_SOON = timedelta(hours=1)
 CALL_LATE = timedelta(minutes=30)
 # Web and Home agree on this (web/src/components/coming-up/order.ts).
 DAYS_AHEAD = 7
+# The parts that are days, and stay in time order.
+_DAYS = (2, 4, 7)
 # How often two people are usually in touch, in days: most days, most weeks,
 # most months, less. Finer than this, a day's difference between two friends
 # would count for more than who has been waiting.
@@ -82,7 +87,7 @@ def _day(item: Any, at: datetime) -> Optional[datetime]:
 
 
 def _place(item: Any, at: datetime) -> tuple:
-    """Which of the six it belongs to, and where in it. Smaller is first."""
+    """Which of the seven it belongs to, and where in it. Smaller is first."""
     if item.type == "call":
         when = moments.when(item.at) if item.at else at
         if item.stage == "live":
@@ -93,21 +98,22 @@ def _place(item: Any, at: datetime) -> tuple:
         return 1, 2, -_at(item.at)
     if item.type == "open_thread" and item.kind != "goal":
         asked = 0 if item.kind == "request" else 1 if item.asks else 2
-        return 2, asked, _often(item.usual_days), _at(item.at)
+        return 3, asked, _often(item.usual_days), _at(item.at)
     if item.type in ("date", "call"):
         when = _day(item, at)
         if when is None:
-            return 7, 0
+            return 8, 0
         ahead = (when.date() - moments.local(at).date()).days
         # Tomorrow is too late for it, unless its time has already gone by.
         if ahead == 0 and (item.type == "date" or when >= at):
             return 1, 3, when.timestamp()
-        return 3 if ahead <= DAYS_AHEAD else 6, when.timestamp()
-    if item.type == "drifting":
-        return 4, 0 if item.way == "call" else 1, _often(item.usual_days), -_at(item.at)
+        return 2 if ahead == 1 else 4 if ahead <= DAYS_AHEAD else 7, when.timestamp()
+    if item.type in ("unsettled", "drifting"):
+        tense = 0 if item.status == "strained" else 1 if item.status else 2
+        return 5, tense, _often(item.usual_days), -_at(item.at)
     if item.type == "insight":
-        return 5, -_at(item.at)
-    return 4, 2, -_at(item.at)
+        return 6, -_at(item.at)
+    return 5, 3, -_at(item.at)
 
 
 def in_order(items: Iterable[Any], at: Optional[datetime] = None) -> list[Any]:
@@ -121,7 +127,7 @@ def in_order(items: Iterable[Any], at: Optional[datetime] = None) -> list[Any]:
     turns = []
     for place, partner_id, _, item in placed:
         part = place[0]
-        turn = 0 if part in (3, 6) else came[part, partner_id]
+        turn = 0 if part in _DAYS else came[part, partner_id]
         came[part, partner_id] += 1
         turns.append((part, turn, item))
     # Stable, so everyone's first keeps its place among the firsts.

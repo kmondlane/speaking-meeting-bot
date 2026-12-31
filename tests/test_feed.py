@@ -42,6 +42,10 @@ def _quiet(name: str, usual_days: float, way="message", **ago) -> ComingUpItem:
     return _item(name, "drifting", usual_days=usual_days, at=_ago(**ago), way=way)
 
 
+def _unsettled(name: str, status: str, usual_days=None, **ago) -> ComingUpItem:
+    return _item(name, "unsettled", status=status, usual_days=usual_days, at=_ago(**ago))
+
+
 def _call(name: str, stage="setting_up", **ahead) -> ComingUpItem:
     return _item(name, "call", stage=stage, at=(NOW + timedelta(**ahead)).isoformat())
 
@@ -57,16 +61,17 @@ def _order(*items, at=NOW) -> list[str]:
     return [item.partner_name for item in feed.in_order(mixed, at)]
 
 
-def test_the_six_parts_come_in_order():
+def test_the_seven_parts_come_in_order():
     assert _order(
         _call("Juniper", stage="live", minutes=-10),
         _today("Marlow", hours=1),
+        _date("Sorrel", "2026-06-12"),
         _wrote("Tamsin", hours=30),
         _date("Orrin", "2026-06-14"),
         _quiet("Wren", 7, days=3),
         _item("Isolde", "insight", at=_ago(hours=2)),
         _date("Caspian", "2026-07-20"),
-    ) == ["Juniper", "Marlow", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian"]
+    ) == ["Juniper", "Marlow", "Sorrel", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian"]
 
 
 def test_a_call_about_to_start_comes_before_a_message_about_today():
@@ -83,8 +88,21 @@ def test_what_is_only_today_is_not_left_under_everyone_who_is_waiting():
         _date("Birthday", "1990-06-11", yearly=True),
         _call("Tonight", hours=4),
         _call("Missed", hours=-4),
-        _date("Tomorrow", "2026-06-12"),
-    ) == ["Birthday", "Tonight", "Tamsin", "Missed", "Tomorrow"]
+        _date("InTwoDays", "2026-06-13"),
+    ) == ["Birthday", "Tonight", "Tamsin", "Missed", "InTwoDays"]
+
+
+def test_tomorrow_is_not_left_under_everyone_who_is_waiting():
+    waiting = [_wrote(f"Person{n}", usual_days=1, asks=True, hours=5 + n) for n in range(40)]
+    order = _order(
+        *waiting,
+        _date("Birthday", "1990-06-12", yearly=True),
+        _call("Lunchtime", hours=21),
+        _date("InTwoDays", "2026-06-13"),
+        _today("Tonight", hours=1),
+    )
+    assert order[:3] == ["Tonight", "Birthday", "Lunchtime"]
+    assert order[-1] == "InTwoDays"
 
 
 def test_a_question_comes_before_the_rest_of_who_is_waiting():
@@ -126,13 +144,33 @@ def test_the_days_are_the_readers_own():
     assert _order(*items, at=late) == ["SeventhDay", "EighthDay", "Quiet"]
 
 
-def test_an_argument_still_open_comes_first_among_the_quiet_and_goals_last():
+def test_tomorrow_is_the_readers_own_too():
+    late = datetime(2026, 6, 12, 1, 0, tzinfo=timezone.utc)
+    items = (_date("Dated", "2026-06-13"), _wrote("Waiting", hours=5))
+    assert _order(*items, at=late) == ["Waiting", "Dated"]
+    moments.set_zone("UTC")
+    assert _order(*items, at=late) == ["Dated", "Waiting"]
+
+
+def test_what_is_strained_comes_first_then_what_needs_care_then_the_quiet_then_goals():
+    strained = _quiet("StrainedAndQuiet", 30, days=9)
+    strained.status = "strained"
     assert _order(
         _item("Goal", "open_thread", kind="goal", at=_ago(days=4)),
         _quiet("Daily", 1, days=2),
-        _quiet("Heated", 30, way="call", days=9),
+        _unsettled("NeedsCare", "needs_care", usual_days=1, days=2),
+        strained,
         _quiet("Weekly", 6, days=1),
-    ) == ["Heated", "Daily", "Weekly", "Goal"]
+        _unsettled("Strained", "strained", usual_days=1, hours=5),
+    ) == ["Strained", "StrainedAndQuiet", "NeedsCare", "Daily", "Weekly", "Goal"]
+
+
+def test_a_word_from_the_read_alone_does_not_move_anyone():
+    # "way" is call where the read said "heated", which counts for nothing
+    # without a tense message to show for it (core/health.py).
+    assert _order(_quiet("Heated", 30, way="call", days=9), _quiet("Daily", 1, days=2)) == [
+        "Daily", "Heated",
+    ]
 
 
 def test_new_things_from_chats_come_newest_first():

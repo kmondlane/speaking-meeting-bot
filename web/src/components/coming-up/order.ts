@@ -79,9 +79,11 @@ export function inPlace(items: ComingUpItem[], now: Date): Placed[] {
 /**
  * What stays the same card. Someone's unanswered message is one card, whichever
  * of their messages it quotes; one that is suddenly about today is a new one,
- * so it isn't missed further down.
+ * so it isn't missed further down. A tense exchange stays one when it goes
+ * quiet as well.
  */
 export function keyOf({ item }: Placed): string {
   if (item.kind === "message") return `${item.partner_id}:${item.today ? "today" : "message"}`;
+  if (item.type === "unsettled" || item.type === "drifting") return `${item.partner_id}:look`;
   return `${item.partner_id}:${item.type}:${item.id}`;
 }

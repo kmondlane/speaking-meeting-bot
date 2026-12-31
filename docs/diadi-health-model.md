@@ -16,6 +16,12 @@ first; calls are rare and add evidence when they happen. The code is
 - **Drifting**, when the silence is unusual for the two of you. Coming up
   uses the same answer.
 
+Home's "Worth a look" also lists a tense exchange that isn't settled, with
+this status and that reason (`core/coming_up.py`), above who it has only been
+quiet with. Not for someone who may be at risk, by the chat or by what Diadi
+heard on a call, nor while suggestions are muted, a call is planned or the chat
+isn't kept up to date. Other signs that mean Needs care have no card there.
+
 Only the person who added someone sees their status. The other person never
 sees it, or that it exists.
 

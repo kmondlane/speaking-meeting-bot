@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, coming_up, live_sync
+from core import chat_analysis, coming_up, health, live_sync
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ready
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
@@ -295,6 +295,103 @@ def test_nothing_nudges_about_a_chat_nobody_has_read(client, phone, reader, monk
 
     monkeypatch.setattr(chat_analysis, "_stored", none)
     assert _items(client, "drifting", "open_thread") == []
+
+
+# --- A tense exchange that isn't settled ----------------------------------------
+
+
+def _with_an_argument(ids, settled=False):
+    tense = {"text": "You argued about the plan.", "cites": [ids[-6]], "health": False,
+             "settled": settled, "settled_cites": ids[-2:-1]}
+    return {"standing": {"tense": [tense]}, "insight": None}
+
+
+def _as_on_their_page(client, ana, item) -> bool:
+    page = client.get(f"/partners/{ana}").json()["health"]
+    return (item["status"], item["status_label"]) == (page["status"], page["label"]) and item[
+        "reason"
+    ] in [r["message"] for r in page["reasons"]]
+
+
+def test_a_tense_exchange_not_settled_shows_with_the_status_of_their_page(client, phone, reader):
+    reader.extra = _with_an_argument
+    ana = _ana(client, phone, _chat([2] * 10))
+    (item,) = _items(client)
+    assert (item["type"], item["id"], item["way"]) == ("unsettled", "unsettled", "message")
+    assert item["status"] in ("needs_care", "strained") and item["usual_days"] == 2
+    assert item["reason"].startswith("A tense exchange on ")
+    assert _as_on_their_page(client, ana, item)
+    # Nothing from the chat or the read of it is in the list.
+    assert "argued" not in json.dumps(item)
+
+
+def test_one_that_was_settled_does_not(client, phone, reader):
+    reader.extra = lambda ids: _with_an_argument(ids, settled=True)
+    _ana(client, phone, _chat([2] * 10))
+    assert _items(client) == []
+
+
+def test_with_a_silence_after_it_the_two_are_one_card(client, phone, reader):
+    reader.extra = _with_an_argument
+    ana = _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
+    (item,) = _items(client)
+    # Still a quiet one for the weekly note, which counts it as that.
+    assert (item["type"], item["status"], item["usual_days"]) == ("drifting", "strained", 2)
+    assert item["last_at"] and _as_on_their_page(client, ana, item)
+
+
+def test_beside_an_unanswered_message_it_has_its_own(client, phone, reader):
+    reader.extra = _with_an_argument
+    _ana(client, phone, _chat([2] * 10, False, "Are we on for Sunday?", timedelta(days=2)))
+    assert [i["type"] for i in _items(client)] == ["open_thread", "unsettled"]
+
+
+def test_a_tense_exchange_is_not_raised_where_nothing_may_be(client, phone, reader, monkeypatch):
+    reader.extra = _with_an_argument
+    ana = _ana(client, phone, _chat([2] * 10))
+    assert len(_items(client, "unsettled")) == 1
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
+    assert _items(client) == []
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": False})
+
+    # Diadi heard on a call that someone may be at risk.
+    from core.talk_store import TALK_STORE
+
+    talk = _create_talk(client, partner_id=ana, partner_name="Ana")
+    assert len(_items(client, "unsettled")) == 1
+    TALK_STORE[talk].intervention_counts["safety"] = 1
+    assert _items(client, "unsettled") == []
+    TALK_STORE[talk].intervention_counts["safety"] = 0
+
+    # A chat that isn't current may have been settled since.
+    monkeypatch.setenv("DIADI_LIVE_SYNC", "off")
+    assert _items(client) == []
+
+
+def test_someone_at_risk_has_no_card_for_a_tense_exchange(client, phone, reader):
+    reader.extra = lambda ids: {**_with_an_argument(ids), "safety": True}
+    _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
+    assert _items(client) == []
+
+
+def test_a_planned_call_is_the_next_step_after_a_tense_exchange(client, phone, reader):
+    reader.extra = _with_an_argument
+    ana = _ana(client, phone, _chat([2] * 10))
+    _create_talk(client, partner_id=ana, partner_name="Ana",
+                 scheduled_at=(NOW + timedelta(days=3)).isoformat())
+    assert [i["type"] for i in _items(client)] == ["call"]
+
+
+def test_the_status_is_only_worked_out_where_the_read_found_something_tense(
+    client, phone, reader, monkeypatch
+):
+    _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
+
+    async def not_asked(*args, **kwargs):
+        raise AssertionError("Home asks every minute, for everyone")
+
+    monkeypatch.setattr(health, "gather", not_asked)
+    assert len(_items(client, "drifting")) == 1
 
 
 # --- For the feed (core/feed.py) ----------------------------------------------

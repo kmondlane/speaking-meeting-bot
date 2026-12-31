@@ -14,11 +14,20 @@ goals (app/goals_routes.py); the rest comes from chats you brought in
 
 import re
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Request
 
-from app.diadi_access import held_at, limit, me, my_partner_row, people, stored_partners
+from app.diadi_access import (
+    calls_show,
+    held_at,
+    limit,
+    me,
+    my_partner_row,
+    people,
+    stored_partners,
+)
 from app.diadi_models import ComingUp, ComingUpItem, GoalItem
 from app.goals_routes import goal_items, names_of
 from core import chat_analysis, chat_store, coming_up, feed, goal_proposals
@@ -107,13 +116,18 @@ async def coming_up_for(
     imports = {i["partner_id"]: i for i in await chat_store.get_imports(list(stored))}
     say_nothing = set()
     for partner_id in names:
-        held = [held_at(t) for t in known.get(partner_id, ([], {}))[0]]
+        talks = known.get(partner_id, ([], {}))[0]
+        held = [held_at(t) for t in talks]
+        # Where Diadi heard someone may be at risk on a call, nothing nudges
+        # about a tense exchange.
+        heard_risk = any(t.intervention_counts.get("safety") for t in talks)
         found, at_risk = await coming_up.for_person(
             stored.get(partner_id) or {"id": partner_id},
             imports.get(partner_id),
             [chat_analysis._when(at) for at in held if at],
             partner_id in planned,
             now,
+            None if heard_risk else partial(calls_show, talks),
         )
         if at_risk:
             say_nothing.add(partner_id)

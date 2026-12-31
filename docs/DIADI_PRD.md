@@ -428,8 +428,10 @@ one: the status of the pair, and anything both people see.
   opens the full graph in its place and another closes it. With no days yet,
   the list comes first and the graph, saying how days get there, after it
 - Open on a feed of what is coming up, most pressing first (5.2). The order is
-  in core/feed.py: what is for today, who is waiting for you, the next 7 days,
-  who it has been quiet with, what is new from your chats, what is further off.
+  in core/feed.py: what is for today, tomorrow's dates and calls, who is waiting
+  for you, the rest of the next 7 days, who is worth a look, what is new from
+  your chats, what is further off. Worth a look starts with a tense exchange that
+  isn't settled, Strained before Needs care, then who it has been quiet with.
   It uses what Diadi already has and shows no score; each card says its area
 - Offer each area that has something in it, with how much, in a row that stays
   in reach. Only messages to answer and calls asked for are "waiting for you"
