@@ -48,9 +48,10 @@ import urllib.request
 from pathlib import Path
 
 import pytz
-import safety_first  # beside this file
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+import safety_first  # beside this file
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -4172,14 +4173,6 @@ async def desktop(pw, server: Server, report: Report) -> None:
     try:
         await walk.step("Alice signs in with an emailed link", alice_signs_in, True)
         await first_run(alice, walk)
-        await walk.step(
-            "Where someone may not be safe, they come first on Home and People",
-            lambda: safety_first.comes_first(browser, WEB, OUT / "safety", assert_readable),
-        )
-        await walk.step(
-            "One that comes while Home is open goes on top at once",
-            lambda: safety_first.comes_while_reading(browser, WEB, OUT / "safety"),
-        )
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, bob, walk, state, bot)
@@ -4358,6 +4351,14 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
         await not_the_owner(browser, size, walk)
+        await walk.step(
+            "Where someone may not be safe, they come first on Home and People",
+            lambda: safety_first.comes_first(browser, WEB, OUT / "safety", assert_readable),
+        )
+        await walk.step(
+            "One that comes while Home is open goes on top at once",
+            lambda: safety_first.comes_while_reading(browser, WEB, OUT / "safety"),
+        )
     except Abort:
         pass
     finally:
