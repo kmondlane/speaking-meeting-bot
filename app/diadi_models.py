@@ -2190,6 +2190,11 @@ class StartedFrom(BaseModel):
         max_length=20,
         description="Ids of the messages it rests on, for when it is no longer kept",
     )
+    in_box: bool = Field(
+        True,
+        description="Its first line was put in the box, to be changed there. Otherwise it is a "
+        "topic you switched on, for the message to take up",
+    )
 
 
 class MessageAbout(BaseModel):
@@ -2212,7 +2217,7 @@ class DraftAsk(MessageAbout):
 
     @model_validator(mode="after")
     def _something_to_say(self):
-        if not self.about.strip() and not self.message.strip():
+        if not self.about.strip() and not self.message.strip() and not self.started_from:
             raise ValueError("Say what it is about, or write something")
         return self
 
@@ -2367,6 +2372,21 @@ class WriteIdeas(BaseModel):
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the ideas cite, by id"
     )
+
+
+class MessageChangeAsk(BaseModel):
+    message: str = Field(..., min_length=1, max_length=2000, description="The message as it is")
+    how: str = Field(
+        ..., min_length=1, max_length=300, description="What to change in it. Said to Diadi, never kept"
+    )
+
+
+class MessageChanged(BaseModel):
+    """status: ready, no_model, failed, unchanged (it couldn't be done without
+    saying something nobody said), or help (someone may be at risk)."""
+
+    status: str
+    text: Optional[str] = None
 
 
 class MessageCheckAsk(MessageAbout):

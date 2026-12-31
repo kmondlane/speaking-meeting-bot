@@ -46,6 +46,7 @@ from core import (
     personal,
     slang,
     talk_coach,
+    to_you,
 )
 from utils import text_model
 
@@ -581,7 +582,8 @@ async def draft(
     `wishes`: the reader's greetings to others this season, for how they run."""
     messages, facts, wishes = messages or [], facts or [], wishes or []
     about = about.strip()[: message_drafts.MAX_MESSAGE_CHARS]
-    wording = own_words.may_be_message(about)
+    # A word or two are something to put in a wish here, and no message by itself.
+    wording = own_words.may_be_message(about) and len(about.split()) >= own_words.MIN_WORDS
     recent = chat_analysis._window(messages)
     by_id = {m["message_id"]: m for m in messages}
     lines = [
@@ -699,9 +701,11 @@ async def draft(
         """The message, or as much of it from the start as holds up: a last
         sentence that says too much doesn't lose the ones before it."""
         most = message_drafts.option_chars(written) if own else 700
-        made = talk_coach._plain(item, {"text": most, "why": 80})
+        made = talk_coach._plain(item, {"text": most, "why": 80}, to_send=("text",))
         if not made or (own and len(made["text"]) == most):
             return drop("shape")
+        if to_you.names_reader(made["text"]) and not to_you.names_reader(about):
+            return drop("the reader")
         made["text"] = _without_card(made["text"], opening, recent, about, wishes)
         why_not, shown = checked(item, made)
         if shown:
@@ -740,6 +744,8 @@ async def draft(
         text = made["text"]
         if own and not unsure_note and not own_words.keeps(text, about, other):
             return "left out", None
+        if own and not unsure_note and any(a.turned for a in own_words.altered(text, about, name=other)):
+            return "turned round", None
         if not _given(text, opening, greeting):
             if greetings.says(text, greeting) or (
                 greeting is greetings.NEW_YEAR and _MERRY.search(text)

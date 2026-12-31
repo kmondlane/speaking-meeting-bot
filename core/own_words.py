@@ -29,7 +29,8 @@ from core import claims, figures, personal
 from core.figures import folded
 
 MESSAGE, NOTE, UNKIND = "message", "note", "unkind"
-# Fewer words than this are something to build on, whatever they say.
+# Fewer words than this are something to build on, but for those one sends as
+# they are ("love you") and those said to them.
 MIN_WORDS = 3
 # A longer one is a laugh or a cry, and never misspelled.
 LONGEST_WORD = 40
@@ -81,6 +82,16 @@ _SPEAKS = re.compile(
 )
 _THANKS_THEM = re.compile(r"^\W*(?:thank you|thanks|thx|sorry|congrat\w*|love you|miss you)\b", re.IGNORECASE)
 _TO_THEM = re.compile(r"\b(?:you|u|ur|your|yours|yourself|you'?(?:re|ve|ll|d)|ya|y'?all)\b", re.IGNORECASE)
+# All there is to some messages, with a name or an emoji at most.
+_WHOLE = re.compile(
+    r"^\W*(?:(?:i )?(?:love|luv|miss) (?:you|u|ya)|thank (?:you|u)|thanks|thx|ty|sorry|congrat\w*|well done|good luck|"
+    r"good ?(?:night|morning)|night night|happy (?:birthday|new year|christmas|easter|anniversary)|merry christmas|happy bday|"
+    r"see (?:you|ya)(?: soon| later| then)?|on my way|omw|get home safe|sleep well|take care|"
+    r"te (?:amo|quiero|extra\u00f1o)|gracias|perd[o\u00f3]n|feliz (?:cumplea\u00f1os|anivers[a\u00e1]rio|a\u00f1o|ano novo|natal|navidad)|"
+    r"amo-te|obrigad[oa]|desculpa|saudades|je t['\u2019]aime|merci|pardon|d[e\u00e9]sol[e\u00e9]e?|bon anniversaire|"
+    r"danke|sorry|vermisse dich|ti amo|ti voglio bene|grazie|scusa|auguri|bedankt|dank je|hou van je)(?:,? \w+)?\W*$",
+    re.IGNORECASE,
+)
 _OF_THEM = re.compile(r"\b(?:he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
 # "Tell her I'm late", "something about the trip", "want to say sorry".
 _NOTES = re.compile(
@@ -103,6 +114,10 @@ def reads_as(text: str) -> Optional[str]:
     text = text.replace("\u2019", "'")
     count = len(text.split())
     to_them, note = bool(_TO_THEM.search(text)), bool(_NOTES.match(text))
+    if _WHOLE.match(text):
+        return MESSAGE
+    if count < MIN_WORDS and to_them and not note:
+        return None
     if count < MIN_WORDS or (note and not to_them and not _WANTS.match(text)):
         return NOTE
     if note:
@@ -534,6 +549,10 @@ _FEELINGS = [
 _POINTS = re.compile(r"[.!?,;:\n\u2026()]+|\s[-\u2013\u2014]\s|\s(?:and|but|because|so|y|e|et|und|en|pero|mas|mais|aber|ma|maar)\s", re.IGNORECASE)
 
 
+# As long as the reader's own, or nearly: nothing much was left out.
+REWORDED = 0.75
+
+
 def _telling(text: str, name: str) -> set[str]:
     words = personal.telling_words(text, name) - _COMMON
     return {re.sub(r"ies$", "y", word) for word in words}
@@ -544,11 +563,39 @@ def _feelings(text: str) -> set[int]:
     return {n for n, feeling in enumerate(_FEELINGS) if feeling.search(text)}
 
 
-def left_out(text: str, written: str, name: str = "") -> list[str]:
+# "A bit wonky", "looks crooked": how something is, which has many words.
+_DEGREE = frozenset(
+    "so very really pretty quite too super bit little rather totally completely look looks feel feels seem seems".split()
+)
+# What stands before a thing or a place: "the hospital", "at school".
+_BEFORE_THINGS = frozenset(
+    "a an the my your his her our their this that these those some any at in on from for with to into of by".split()
+)
+
+
+def _same_said_otherwise(part: str, name: str, told: bool) -> bool:
+    """Whether a point may have been said in another word: one with a single
+    word to know it by, that says how something is ("a bit wonky"). Once the
+    model was told that it is missing (`told`), "I can't move it" too, and still
+    never one that names a thing or a place."""
+    telling = _telling(part, name)
+    if len(telling) > 1:
+        return False
+    keys = [_key(word) for word in _WORD.findall(part)]
+    at = next((n for n, key in enumerate(keys) if key in telling), 0)
+    if not at:
+        return False
+    if keys[at - 1] in _DEGREE:
+        return True
+    return told and keys[at - 1] not in _BEFORE_THINGS and not (at == 1 and keys[0] not in _WHO)
+
+
+def left_out(text: str, written: str, name: str = "", every: bool = False, told: bool = False) -> list[str]:
     """What another way of saying it doesn't say of what the reader wrote: any
     feeling, and points once there are more than a few, a point being a stretch
     between two commas or stops that says something of its own. Empty when it
-    says enough."""
+    says enough. `every`: no point may be missing, for where the model is asked
+    to put it back. `told`: it was."""
     parts = [part.strip() for part in _POINTS.split(written) if part.strip()]
     unfelt = _feelings(written) - _feelings(text)
     said = _telling(text, name)
@@ -556,8 +603,12 @@ def left_out(text: str, written: str, name: str = "") -> list[str]:
     lost = [
         part for part, words in points if not any(personal.same_word(a, b) for a in words for b in said)
     ]
-    if len(points) - len(lost) >= (len(points) if len(points) <= 2 else 0.7 * len(points)):
+    few = every or len(points) <= 2
+    if len(points) - len(lost) >= (len(points) if few else 0.7 * len(points)):
         lost = []
+    elif len(text.split()) >= REWORDED * len(written.split()) and 2 * len(lost) <= len(points):
+        # About as long, with most of it there.
+        lost = [part for part in lost if not _same_said_otherwise(part, name, told)]
     felt = [part for part in parts if _feelings(part) & unfelt]
     if unfelt and not felt:
         felt = [written]
@@ -582,12 +633,327 @@ def says_too(written: str, words: str) -> bool:
     return bool(words.strip()) and 0 < said == so
 
 
-def same(a: str, b: str) -> bool:
-    """Whether two messages are one, but for a word or two."""
+def repeats(text: str, words: str) -> bool:
+    """Whether a text has these very words in it, one after the other."""
+    return f" {_flat(words)} " in f" {_flat(text)} "
+
+
+# ---------------------------------------------------------------------------
+# What is so, and stays so
+# ---------------------------------------------------------------------------
+
+
+class Altered(NamedTuple):
+    """Something the reader wrote that another text of it has otherwise.
+    `turned`: a yes made a no, or a no a yes, or what one of the two does given
+    to the other. Else it is gone. `sure`: no way of saying the same would do
+    that."""
+
+    words: str
+    turned: bool
+    sure: bool
+
+
+# With a "not" in it, and saying no to nothing.
+_NO_ONLY_IN_WORDS = re.compile(
+    r"\b(?:can'?t|cannot|can not|could ?n'?t) (?:wait|thank|agree more)\b|\bno (?:worries|problem|doubt|rush|need to thank)\b|"
+    # "I shouldn't have snapped": they did, and are sorry.
+    r"\bshould(?:n'?t| not) (?:have|ve)\b|"
+    r"\bnot only\b|\bwhy not\b|\bnever ?mind\b|\bdon'?t worry\b|\bnot to worry\b",
+    re.IGNORECASE,
+)
+# Said without a "not": "I wish I could come", "unable to come".
+_NOT_SO = frozenset("wish unable hardly barely if fail failed instead".split())
+_MARKS = re.compile(r"[.,!?;:\n\u2026]")
+_CUTS = re.compile(
+    r"\b(?:cut|drop|remove|delete|lose|skip|trim|without|leave out|take out|leave off|take off|only|just|no mention|"
+    r"(?:don'?t|do not|not) (?:mention|say|include|name|give)|sin|quita|sem|tira|sans|enl[e\u00e8]ve|ohne|senza|togli|zonder)\b",
+    re.IGNORECASE,
+)
+_SHORTENS = re.compile(
+    r"\b(?:short\w*|brief\w*|concise|summar\w*|simpl\w*|m[a\u00e1]s cort\w*|mais curt\w*|court\w*|k\u00fcrzer|corto|korter)\b", re.IGNORECASE
+)
+_ADDS = re.compile(r"^\W*(?:please |pls |also |and )*(?:mention|add|include|also|say|tell|ask)\b", re.IGNORECASE)
+_SWAPS = re.compile(r"\b(?:instead|rather|change|replace|swap|make it|move|not)\b", re.IGNORECASE)
+_MOVES = re.compile(
+    r"\b(?:later|earlier|sooner|move|push|postpone|reschedul\w*|(?:an)?other (?:day|time)|any ?time|different (?:day|time)|when(?:ever)?)\b",
+    re.IGNORECASE,
+)
+_RENAMES = re.compile(r"\b(?:nick ?name|names?|call (?:her|him|them|me|us))\b", re.IGNORECASE)
+# "Say it in Spanish": Lisbon is Lisboa there.
+_TRANSLATES = re.compile(
+    r"\btranslat\w*|\btraduc\w*|\b(?:in|into|to) (?:english|spanish|portuguese|french|german|italian|dutch|\w+ish|\w+ese)\b|"
+    r"\b(?:en|em|auf|in) (?:espa\u00f1ol|ingl[e\u00e9]s|portugu[e\u00e9\u00ea]s|fran\u00e7ais|anglais|deutsch|englisch|italiano|inglese)\b",
+    re.IGNORECASE,
+)
+# "Swap who drives": then the other of the two does it.
+_OTHER_ONE = re.compile(r"\b(?:swap|switch|reverse|who|other way (?:a)?round|instead of (?:me|you|him|her|them))\b", re.IGNORECASE)
+_ANSWERS = re.compile(
+    r"\b(?:say (?:yes|no)|a (?:yes|no)|declin\w*|refus\w*|accept\w*|agree\w*|turn \w+ down|opposite|cancel\w*|call (?:it )?off|"
+    r"back out|after all|positive|negative)\b",
+    re.IGNORECASE,
+)
+
+
+def _days_in(text: str) -> dict[Any, str]:
+    return {(day.kind, day.which): text[day.start : day.end] for day in figures.days(text)}
+
+
+def _numbers_in(text: str) -> dict[Any, str]:
+    """By what they come to: "7pm" is "19:00", and "three" is 3."""
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    return {
+        (n.value % 12 if n.clock else n.value, n.minutes): text[n.start : n.end] for n in figures.numbers(text)
+    }
+
+
+def _links_in(text: str) -> dict[Any, str]:
+    return {w.casefold(): w for w in _WORD.findall(text) if _IS_FIXED.fullmatch(w) and re.search(r"[^\W\d_]", w)}
+
+
+def _names_in(text: str, name: str) -> dict[Any, str]:
+    if claims._language(text) == "de":
+        # Every noun has a capital there.
+        return {}
+    skip = {_key(word) for word in _WORD.findall(name)} | {"i", "im", "ive", "ill", "id"}
+    words, gaps = _split(text)
+    found = {}
+    for n in range(1, len(words)):
+        word = re.sub(r"['\u2019]s$", "", words[n])
+        if word[0].isupper() and not (word.isupper() and len(word) > 1) and gaps[n].strip(" ,'\"") == "":
+            if _key(word) not in skip and _fact(_key(word)) is None and _key(word) not in _COMMON:
+                found[_key(word)] = word
+    return found
+
+
+def _denied(text: str) -> tuple[dict[str, str], set[str], int]:
+    """The words a "not" stands before, with it; those said without one; and
+    how many times it is said."""
+    text = _NO_ONLY_IN_WORDS.sub(" , ", text.replace("\u2019", "'"))
+    words, gaps = _split(text)
+    keys = [_key(word) for word in words]
+    noes = _NO - {"no", "nos"} if claims._language(text) == "pt" else _NO
+    denied: dict[str, str] = {}
+    at: set[int] = set()
+    for n, key in enumerate(keys):
+        if key not in noes:
+            continue
+        for m in range(n + 1, min(n + 4, len(keys))):
+            if _MARKS.search(gaps[m]):
+                break
+            if keys[m] in _SMALL or keys[m] in _WHO or keys[m] in noes or len(keys[m]) < 3:
+                continue
+            denied.setdefault(keys[m], " ".join(words[n : m + 1]))
+            at.add(m)
+            break
+    plain = {
+        key for n, key in enumerate(keys)
+        if n not in at and key not in noes and not (set(keys[max(0, n - 4) : n]) & (noes | _NOT_SO))
+    }
+    return denied, plain, sum(key in noes for key in keys)
+
+
+# What may stand between "I" and what I do.
+_BETWEEN = frozenset(
+    "will ll would d can could should shall may might must do does did have has had ve going gonna just still also never "
+    "not always already really cant dont wont didnt wouldnt couldnt shouldnt havent hasnt to".split()
+)
+# "I was hurt", "you got paid": done to them, not by them.
+_DONE_TO = frozenset("am m are re is was were be been being get got getting feel felt".split())
+_PASTS = {
+    past: base
+    for base, pasts in (
+        pair.split(":")
+        for pair in (
+            "send:sent pay:paid tell:told leave:left find:found lose:lost meet:met sell:sold spend:spent build:built "
+            "bring:brought buy:bought make:made take:took,taken do:did,done give:gave,given see:saw,seen "
+            "write:wrote,written speak:spoke,spoken break:broke,broken get:got,gotten"
+        ).split()
+    )
+    for past in pasts.split(",")
+}
+_WILL_DO = re.compile(
+    r"\b(?:i|we)(?:'ll| will| shall| need to| have to| must| should|(?:'m| am|'re| are)? (?:going to|gonna)) "
+    r"(?:(?:just|also|still|then|soon) )?([a-z]{2,40})",
+    re.IGNORECASE,
+)
+
+
+def _who_does(text: str) -> dict[str, tuple[set[str], str]]:
+    """What "I" do and "you" do, with the words that say it."""
+    words, gaps = _split(text.replace("\u2019", "'"))
+    keys = [_key(word) for word in words]
+    out: dict[str, tuple[set[str], str]] = {}
+    for n, word in enumerate(words):
+        who = {"u": "you"}.get(_who(word) or keys[n], _who(word) or keys[n])
+        if who not in ("i", "you") or word.casefold().endswith(("'m", "'re")):
+            continue
+        for m in range(n + 1, min(n + 5, len(keys))):
+            if _MARKS.search(gaps[m]) or keys[m] in _DONE_TO:
+                break
+            if keys[m] in _BETWEEN:
+                continue
+            if len(keys[m]) >= 3 and keys[m] not in _SMALL and keys[m] not in _WHO:
+                out.setdefault(keys[m], (set(), " ".join(words[n : m + 1])))[0].add(who)
+            break
+    return out
+
+
+def _one_verb(a: str, b: str) -> bool:
+    return personal.same_word(a, b) or _PASTS.get(a, a) == _PASTS.get(b, b)
+
+
+def _swapped_round(text: str, written: str) -> list[tuple[str, str]]:
+    """What the reader does and the other person does in another text, or the
+    other way round ("I'll pay you", "you'll pay me"), and what they have done
+    that is still to do there: the verb, and the reader's words for it."""
+    had, has = _who_does(written), _who_does(text)
+    out = [
+        (verb, words)
+        for verb, (who, words) in had.items()
+        for other, (by, _) in has.items()
+        if _one_verb(verb, other) and not who & by
+    ]
+    ahead = {verb.casefold() for verb in _WILL_DO.findall(written.replace("\u2019", "'"))}
+    now_ahead = {verb.casefold() for verb in _WILL_DO.findall(text.replace("\u2019", "'"))} - ahead
+    for verb, (who, words) in had.items():
+        was = _PASTS.get(verb) or (verb if verb.endswith("ed") and len(verb) > 4 else None)
+        if not was or "i" not in who or _WILL_DO.search(words):
+            continue
+        if any(
+            was in (will, f"{will}ed", f"{will}d", f"{will}{will[-1]}ed", f"{will[:-1]}ied") for will in now_ahead
+        ):
+            out.append((verb, words))
+    return out
+
+
+def _things(text: str, name: str) -> dict[str, tuple[str, bool]]:
+    """What stands after "my", "the" or "at": things and places, as said, and
+    whether the word says something of its own."""
+    words, gaps = _split(text)
+    telling = _telling(text, name)
+    out = {}
+    for n in range(1, len(words)):
+        key = _key(re.sub(r"['\u2019]s$", "", words[n]))
+        if (
+            _key(words[n - 1]) in _BEFORE_THINGS and not _MARKS.search(gaps[n])
+            and len(key) >= 3 and key not in _SMALL and key not in _WHO and not key.endswith("ing")
+            # A day, a number or a link is held to by itself (altered()).
+            and _fact(key) is None and not key[0].isdigit() and not _IS_FIXED.fullmatch(words[n])
+        ):
+            out[key] = f"{words[n - 1]} {words[n]}", key in telling
+    return out
+
+
+def another_thing(text: str, written: str, name: str = "") -> list[str]:
+    """The things and places of the reader's message that another text of it
+    doesn't name, where it names one they didn't: "my wallet" for "my
+    passport". It can be another word for the same, so it is only asked about."""
+    said, had = _telling(text, name), _telling(written, name)
+    gone = [
+        words for key, (words, telling) in _things(written, name).items()
+        if telling and not any(personal.same_word(key, word) for word in said)
+    ]
+    new = any(
+        telling and not any(personal.same_word(key, word) for word in had)
+        for key, (_, telling) in _things(text, name).items()
+    )
+    return gone if new else []
+
+
+def altered(text: str, written: str, how: str = "", name: str = "") -> list[Altered]:
+    """The links, numbers, days, names and noes of the reader's message that
+    another text of it lost or turned around, but for those that `how`, what
+    they asked to be changed, is about. A new one is for core/claims.py."""
+    out: list[Altered] = []
+    adds = bool(_ADDS.match(how)) and not _SWAPS.search(how)
+    if not _CUTS.search(how):
+        moves = bool(_MOVES.search(how)) and not adds
+        spelled = {figures._NUMBER_WORDS.get(key) for key in map(_key, _WORD.findall(text))}
+        text_words = {re.sub(r"['\u2019]s$", "", w) for w in _WORD.findall(text)}
+        kept_names = {_key(w): w for w in text_words}
+        # "The March trip", "Friday's": named, though no day by itself.
+        facts = [fact for word in kept_names if isinstance(fact := _fact(word), tuple)]
+        named_days = {(figures.WEEKDAY if kind == "day" else figures.MONTH, (n,)): "" for kind, n in facts}
+        for had, has, asked, freed in (
+            (_links_in(written), _links_in(text), _links_in(how), bool(re.search(r"\blink\b", how, re.IGNORECASE))),
+            (_days_in(written), {**_days_in(text), **named_days}, _days_in(how), moves),
+            (
+                _numbers_in(written),
+                {**_numbers_in(text), **{(n, 0): "" for n in spelled if n}},
+                _numbers_in(how),
+                moves,
+            ),
+            (_names_in(written, name), kept_names, _names_in(f"x {how}", name), bool(_RENAMES.search(how) or _TRANSLATES.search(how))),
+        ):
+            for key, words in had.items():
+                if key in has or key in asked or freed or (asked and not adds):
+                    continue
+                if _key(words) in _flat(how).split():
+                    continue
+                out.append(Altered(words, False, not _SHORTENS.search(how)))
+    denied, plain, noes = _denied(written)
+    now_denied, now_plain, now_noes = _denied(text)
+    about = set(_flat(how).split())
+    if _ANSWERS.search(how):
+        return out
+    for word, words in denied.items():
+        if word in now_plain and word not in now_denied and word not in plain and word not in about:
+            out.append(Altered(words, True, True))
+    for word, words in now_denied.items():
+        if word in plain and word not in denied and word not in now_plain and word not in about:
+            out.append(Altered(words, True, True))
+    for verb, words in [] if _OTHER_ONE.search(how) else _swapped_round(text, written):
+        if not any(_one_verb(verb, word) for word in about):
+            out.append(Altered(words, True, True))
+    if noes and not now_noes and not any(one.turned for one in out) and denied and not _CUTS.search(how):
+        out.append(Altered(next(iter(denied.values())), False, False))
+    return out
+
+
+def left_out_unasked(text: str, written: str, how: str, name: str = "", told: bool = False) -> list[str]:
+    """left_out(), but for a point that went with the day, the name or the
+    answer they asked to have changed: "Friday" for "make it Saturday"."""
+    if _ANSWERS.search(how) or _CUTS.search(how) or _SHORTENS.search(how):
+        return []
+    wrong = {one.words for one in altered(text, written, how, name)}
+
+    def asked(part: str) -> bool:
+        facts = [*altered("", part, "", name)]
+        return any(not one.turned and one.words not in wrong and not repeats(text, one.words) for one in facts)
+
+    return [part for part in left_out(text, written, name, told=told) if not asked(part)]
+
+
+# "Mention I'm free after 3", "make it warmer": how one tells Diadi, not them.
+_ORDERS = re.compile(
+    r"^\W*(?:please |pls |can you |could you )*(?:mention|say|add|make|tell|ask|include|write|put|change|sound|be|use|"
+    r"remove|drop|cut|shorten|swap|replace|fix|turn|rewrite|keep|start|end|open|close|thank|apologi[sz]e|invite)\b",
+    re.IGNORECASE,
+)
+
+
+def speaks_of(how: str, words: str) -> bool:
+    """Whether what they ask names one of these words."""
+    return bool({_key(w) for w in _WORD.findall(how)} & {_key(w) for w in _WORD.findall(words)} - _BEFORE_THINGS)
+
+
+def is_order(how: str) -> bool:
+    """Whether what the reader asks begins as an order to Diadi."""
+    return bool(_ORDERS.match(how))
+
+
+# So many of all their words in both: a word or two apart.
+SAME, ALIKE = 0.9, 0.75
+
+
+def same(a: str, b: str, much: float = SAME) -> bool:
+    """Whether two messages are one, but for a word or two. With ALIKE, whether
+    someone choosing between them would hardly see a difference."""
     if _flat(a) == _flat(b):
         return True
     one, other = set(_flat(a).split()), set(_flat(b).split())
-    return bool(one and other) and len(one & other) >= 0.9 * len(one | other)
+    return bool(one and other) and len(one & other) >= much * len(one | other)
 
 
 # ---------------------------------------------------------------------------

@@ -1084,10 +1084,12 @@ export interface MessageSuggestion {
 
 export type DismissWhy = "wrong" | "not_now" | "not_diadis_business";
 
-/** A suggestion a message was started from, and is still about after changes to it. */
+/** A suggestion a message is about: one it was started from, and is still about
+ * after changes to it (`in_box`), or a topic switched on for it to take up. */
 export interface StartedFrom {
   id: string;
   cites: string[];
+  in_box: boolean;
 }
 
 /** What a message goes with: what it is about, the message of theirs it
@@ -1096,6 +1098,13 @@ export interface MessageAbout {
   about?: string;
   reply_to?: string | null;
   started_from?: StartedFrom[];
+}
+
+/** A message changed the way you asked. "unchanged": not without saying
+ * something nobody said. "help": someone may be at risk. */
+export interface MessageChanged {
+  status: "ready" | "no_model" | "failed" | "unchanged" | "help";
+  text?: string | null;
 }
 
 /** Messages saying what you asked to say. Nothing is kept. */

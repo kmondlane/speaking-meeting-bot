@@ -75,6 +75,8 @@ SYSTEM = (
     'called not shown was done, by the same person, leave that message as it is and give '
     'the number of the one that says it as "shown_by" (or "asked"). A promise, a plan, a '
     "question or a request shows nothing done.\n"
+    "- Never put back, or add, anything meant to attack, threaten, guilt, pressure or deceive the "
+    "other person, even where it is said to be left out.\n"
     "- Add nothing new. If nothing worth sending is left, give null.\n"
     '- If the messages show someone afraid of the other, threatened, controlled, hurt, or '
     'thinking of harming themselves, set "safety" to true and correct nothing.\n'

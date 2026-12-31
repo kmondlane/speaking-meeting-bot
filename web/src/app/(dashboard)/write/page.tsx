@@ -13,7 +13,6 @@ import {
   Lock,
   MessageCircle,
   PenLine,
-  Phone,
   PhoneCall,
   RotateCcw,
   Sparkles,
@@ -26,25 +25,25 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
 import { PartnerAvatar } from "@/components/partners";
-import { Sources, usePartnerAnalysis, useStartTalkWithGoal } from "@/components/partners/analysis";
+import { usePartnerAnalysis, useStartTalkWithGoal } from "@/components/partners/analysis";
 import {
-  Dismiss,
   KindTag,
   SuggestionsState,
   WRITE_ABOUT_KEY,
   YouSend,
   callWarranted,
   firstNameOf,
-  suggestionAction,
   writePath,
 } from "@/components/write/suggestions";
 import { Changes, isGemma, modelName, useKeepChange, type Wrote } from "@/components/write/changes";
-import { Drafts, FAILED, NO_MODEL, withMore } from "@/components/write/drafts";
+import { ChangeButton, ChangeLine } from "@/components/write/change";
+import { Drafts, withChanged, withMore } from "@/components/write/drafts";
+import { FAILED, NO_MODEL } from "@/components/write/notices";
+import { Topics, asFoundNow, quoteFor, toggled, topicsFrom, type Topic, type TopicOn } from "@/components/write/topics";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
-import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
+import { ReplyQuote, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
   WriteContextPanel,
-  WriteIdeasList,
   useWriteContext,
   useWriteIdeas,
 } from "@/components/write/context";
@@ -63,12 +62,10 @@ import type {
   ChatGlance,
   MessageAbout,
   MessageDrafts,
-  MessageSuggestion,
   PartnerDetail,
   PartnerSummary,
   ToneLevel,
   ToneLevelWord,
-  WriteIdea,
 } from "@/lib/api/types";
 
 const MAX_MESSAGE = 1500;
@@ -80,8 +77,8 @@ const NEARLY_FULL = 200;
 /**
  * Write: the first of the navigation's two buttons (Write and Call).
  * Pick someone, then find the words with Diadi's help, all in one section:
- * what it suggests from your chat is where your message can start, and Diadi
- * can word it for you and check how it might land. A message that answers one of theirs is shown,
+ * what it finds in your chat are topics to switch on, and Diadi can word your
+ * message for you, change it the way you say and check how it might land. A message that answers one of theirs is shown,
  * copied and opened as a reply to it. Diadi never sends anything; you send it from your own
  * WhatsApp. Only you see any of it.
  */
@@ -276,16 +273,16 @@ function FromATalk({ partner }: { partner: PartnerDetail }) {
   );
 }
 
-/** What was in the box before a suggestion took its place. */
-interface Replaced {
+/** What was in the box before Diadi put something in its place. */
+interface Before {
   text: string;
-  from: MessageSuggestion | null;
-  idea: WriteIdea | null;
+  typed: boolean;
   replyTo: ReplyTarget | null;
-  about: string;
   gaps: string[];
   wrote: Wrote | null;
 }
+/** As many of them as can be stepped back through. */
+const MAX_BEFORE = 20;
 
 /** What was in the box, and what it went with, when Diadi was asked to word it. */
 type Ask = MessageAbout & { message: string; more?: boolean };
@@ -303,15 +300,31 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     analysis?.status === "ready" && !analysis.safety && !analysis.muted && Boolean(analysis.drafts),
   );
   const [text, setText] = React.useState("");
-  // The suggestion the message started from, so copying it can be counted.
-  const [from, setFrom] = React.useState<MessageSuggestion | null>(null);
-  // Or the thing you could say. Either stays with the message while you change it.
-  const [idea, setIdea] = React.useState<WriteIdea | null>(null);
+  // What the message is about, of what Diadi found in the chat. It stays on
+  // while you change your words, until you switch it off.
+  const [switchedOn, setOn] = React.useState<TopicOn[]>([]);
+  // The same idea as a suggestion you put away.
+  const [putAway, setPutAway] = React.useState<string[]>([]);
+  // Where someone may be at risk, or Diadi was asked to stop, there are none:
+  // not those found before the chat was read again, nor any still switched on.
+  const none = analysis?.status === "ready" && (analysis.safety || analysis.muted || !analysis.drafts);
+  const topics = none
+    ? []
+    : topicsFrom(partner.name, analysis?.status === "ready" ? analysis : undefined, ideasQuery.data).filter(
+        // In a tense stretch, only ways to mend it or to talk.
+        (topic) => !putAway.includes(topic.id) && (!analysis?.heated || callWarranted(topic.kind)),
+      );
+  // The chat may be read again meanwhile, and the same thing found anew.
+  const on = none ? [] : asFoundNow(switchedOn, topics);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
-  // Your own words, kept when a suggestion takes their place, to bring back.
-  const [replaced, setReplaced] = React.useState<Replaced | null>(null);
+  // Your own words when a suggestion takes their place, and the message before
+  // each change you asked for: the last first to come back.
+  const [before, setBefore] = React.useState<Before[]>([]);
+  const [changing, setChanging] = React.useState(false);
   // Whether what's in the box is yours, or a suggestion as Diadi wrote it.
   const [typed, setTyped] = React.useState(false);
+  // The message as the last change you asked for left it: yours to have back too.
+  const asAsked = React.useRef("");
   const box = React.useRef<HTMLTextAreaElement>(null);
   // The gaps ("[day]") in what Diadi wrote: with one still in the message, it
   // can't be copied or opened in WhatsApp. Brackets of your own are yours.
@@ -339,9 +352,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     onSuccess: (made, ask) => {
       if (made.status === "help") setOffered(null);
       else if (made.status === "ready") {
-        setOffered((before) =>
-          ask.more && before ? { ...before, made: withMore(before.made, made) } : { ask, made },
-        );
+        setOffered((was) => (ask.more && was ? { ...was, made: withMore(was.made, made) } : { ask, made }));
       }
     },
   });
@@ -359,30 +370,28 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const edit = (next: string) => {
     put(next);
     setTyped(true);
+    if (next.trim()) return;
     // Emptied: what comes next is yours from the first word.
-    if (!next.trim()) setWrote(null);
+    setWrote(null);
+    setChanging(false);
+    setOn(on.map((one) => ({ ...one, inBox: false })));
   };
-  /** Puts words in the box. `start` is what they were started from; without it
-   * they are another way to say what is there, and still about the same. */
-  const use = (
-    words: string,
-    to: ReplyTarget | null,
-    start?: { suggestion?: MessageSuggestion; idea?: WriteIdea },
-  ) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, idea, replyTo, about, gaps, wrote });
+  const keep = () => setBefore((all) => [...all, { text, typed, replyTo, gaps, wrote }].slice(-MAX_BEFORE));
+  /** Diadi's words, in the box. */
+  const fill = (words: string, readBy?: string | null) => {
     put(words);
     // Brackets you typed yourself, and had back in a draft, are still yours.
-    const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
+    const yours = gapsIn(text).filter((gap) => !gaps.includes(gap));
     setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
-    setWrote({ text: words, readBy: start?.suggestion && analysis?.read_by });
-    if (start) {
-      setFrom(start.suggestion ?? null);
-      setIdea(start.idea ?? null);
-      if (start.idea) setAbout(start.idea.title);
-      // What an idea was about goes with it.
-      else if (idea) setAbout("");
-    }
+    setWrote({ text: words, readBy });
+  };
+  /** Puts words in the box. They are what `topic` starts with, or another way
+   * to say what is there. */
+  const use = (words: string, to: ReplyTarget | null, topic?: Topic) => {
+    if ((typed || text === asAsked.current) && text.trim() && text !== words) keep();
+    fill(words, topic?.suggestion && analysis?.read_by);
+    if (topic) setOn(on.map((one) => (one.topic.id === topic.id ? { ...one, inBox: true } : one)));
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -391,18 +400,36 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
       box.current?.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" }),
     );
   };
+  const last = before[before.length - 1];
   const bringBack = () => {
-    if (!replaced) return;
-    edit(replaced.text);
-    // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, idea, replyTo, about, gaps, wrote } : null);
-    setFrom(replaced.from);
-    setIdea(replaced.idea);
-    setReplyTo(replaced.replyTo);
-    setAbout(replaced.about);
-    setGaps(replaced.gaps);
-    setWrote(replaced.wrote);
+    if (!last) return;
+    put(last.text);
+    // Changes you typed since are your words too: they wait in turn.
+    const yours = typed && text.trim() && text !== last.text ? [{ text, typed, replyTo, gaps, wrote }] : [];
+    setBefore([...yours, ...before.slice(0, -1)]);
+    setTyped(last.typed);
+    setReplyTo(last.replyTo);
+    setGaps(last.gaps);
+    setWrote(last.wrote);
     box.current?.focus({ preventScroll: true });
+  };
+  /** The message the way you asked, with the one before it a press away. What
+   * you wrote while Diadi was at it stays instead. */
+  const changed = (words: string, _how: string, was: string) => {
+    if (box.current?.value.trim() !== was) return false;
+    keep();
+    fill(words);
+    asAsked.current = words;
+  };
+  /** Switches a topic. What it answers comes along; your words stay. */
+  const toggle = (topic: Topic) => {
+    const next = toggled(on, topic);
+    const [now, then] = [quoteFor(on), quoteFor(next)];
+    if (now?.message_id !== then?.message_id) {
+      setReplyTo(then);
+      setCopied(null);
+    }
+    setOn(next);
   };
 
   // Arriving from a suggestion ("Write it" on the person's page or home):
@@ -413,15 +440,15 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     started.current = true;
     // You began before Diadi had read the chat: your words stay.
     if (box.current?.value.trim()) return;
-    const picked = analysis.suggestions.find((s) => s.id === suggestionId);
+    const picked = topicsFrom(partner.name, analysis, undefined).find((topic) => topic.id === suggestionId);
     if (picked) {
-      setText(picked.draft);
-      setGaps(gapsIn(picked.draft));
-      setWrote({ text: picked.draft, readBy: analysis.read_by });
-      setFrom(picked);
-      setReplyTo(replyTarget(picked.reply_to, analysis.quotes));
+      setText(picked.line);
+      setGaps(gapsIn(picked.line));
+      setWrote({ text: picked.line, readBy: analysis.read_by });
+      setOn([{ topic: picked, inBox: true }]);
+      setReplyTo(picked.replyTo);
     }
-  }, [analysis, suggestionId]);
+  }, [analysis, partner.name, suggestionId]);
 
   // Arriving from a step or a goal: what it's about comes along, once.
   React.useEffect(() => {
@@ -435,7 +462,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   }, [partner.id]);
 
   const mark = (action: "copied" | "opened") => {
-    if (from) markSuggestion(partner.id, from.id, { action, kind: from.kind }).catch(() => undefined);
+    for (const { topic } of on) {
+      if (topic.suggestion) markSuggestion(partner.id, topic.id, { action, kind: topic.kind }).catch(() => undefined);
+    }
     // Your words only, without the quote of theirs that goes on top.
     keepChange(wrote, text, action);
   };
@@ -479,41 +508,26 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // is another way to get in touch. Only with their number; the server says
   // nothing where someone may be at risk or suggestions are muted.
   const ring = number ? (context?.ring ?? null) : null;
-  const start = from ?? idea;
   const goesWith: MessageAbout = {
     about,
     reply_to: replyTo?.message_id ?? null,
-    started_from: start ? [{ id: start.id, cites: start.cites }] : [],
+    started_from: on.map(({ topic, inBox }) => ({ id: topic.id, cites: topic.cites.slice(0, 20), in_box: inBox })),
   };
   // Still what Diadi was asked about, or one of its own: then others are wanted.
   const asked = offered?.ask;
+  const ids = (ask?: MessageAbout) => (ask?.started_from ?? []).map((one) => one.id).sort().join();
   const sameAgain =
     Boolean(offered?.made.drafts.length) &&
     asked?.about === about &&
+    ids(asked) === ids(goesWith) &&
     (offered?.made.drafts.some((item) => item.text === text) ||
-      (asked?.message === text.trim() &&
-        asked.reply_to === goesWith.reply_to &&
-        asked.started_from?.[0]?.id === start?.id));
+      (asked?.message === text.trim() && asked.reply_to === goesWith.reply_to));
   const word = () =>
     draft.mutate(
       sameAgain && asked ? { ...asked, more: true } : { ...goesWith, message: text.trim(), more: false },
     );
 
-  // The message comes first. The suggestion it started from stays with it,
-  // above the box; the others, or all of them, are below to start from.
-  const suggestions = ready?.suggestions ?? [];
-  const picked = suggestions.find((s) => s.id === from?.id);
-  const others = suggestions.filter((s) => s !== picked);
-  const ideas = ready && others.length > 0 && (
-    <Ideas
-      partner={partner}
-      analysis={ready}
-      suggestions={others}
-      title={picked ? "Or start from" : "Diadi suggests"}
-      onUse={(words, suggestion, to) => use(words, to, { suggestion })}
-      onCall={startTalk}
-    />
-  );
+  const finding = ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle";
 
   return (
     <div className="space-y-6">
@@ -538,40 +552,28 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           </Label>
         </h2>
         <div className="mt-4 space-y-4 empty:hidden">
-          {ready && suggestions.length === 0 && (
-            <NoIdeas
-              partner={partner}
-              analysis={ready}
-              others={ideasQuery.isLoading || Boolean(ideasQuery.data?.ideas.length)}
-            />
+          {ready && ready.suggestions.length === 0 && (
+            <NoIdeas partner={partner} analysis={ready} others={finding || topics.length > 0} />
           )}
-          {ready?.heated && suggestions.length > 0 && (
+          {(ready?.heated || ideasQuery.data?.heated) && topics.length > 0 && (
             <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
               Your last messages with {first} are tense. Working that out by text tends to make it
               worse, so Diadi only suggests ways to mend it or to talk.
             </p>
           )}
-          {ready && picked && (
-            <div data-testid="suggestion" className="rounded-2xl bg-primary/5 p-4">
-              <IdeaReason partner={partner} analysis={ready} suggestion={picked} />
-              <div className="mt-1 flex flex-wrap items-center gap-2">
-                {text !== picked.draft && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      use(picked.draft, replyTarget(picked.reply_to, ready.quotes), { suggestion: picked })
-                    }
-                    className={SOFT_ACTION}
-                  >
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                    Put it back
-                  </button>
-                )}
-                <PlanCall suggestion={picked} onCall={startTalk} />
-                <Dismiss partnerId={partner.id} suggestion={picked} onDismissed={() => setFrom(null)} />
-              </div>
-            </div>
-          )}
+          <Topics
+            partner={partner}
+            topics={topics}
+            on={on}
+            loading={finding}
+            onToggle={toggle}
+            onStart={empty ? (topic) => use(topic.line, topic.replyTo, topic) : undefined}
+            onDismissed={(topic) => {
+              setPutAway((all) => [...all, topic.id, ...(topic.ideaId ? [topic.ideaId] : [])]);
+              if (on.some((one) => one.topic.id === topic.id)) toggle(topic);
+            }}
+            onCall={startTalk}
+          />
         </div>
         {about && (
           <p className="mt-3 flex items-start gap-2 rounded-2xl bg-muted/60 px-4 py-2 text-sm" data-testid="write-about">
@@ -581,10 +583,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             </span>
             <button
               type="button"
-              onClick={() => {
-                setAbout("");
-                setIdea(null);
-              }}
+              onClick={() => setAbout("")}
               aria-label="It's about something else"
               className="-my-1 -mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -621,12 +620,12 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             {left === 0 ? "No room left" : `${left} ${left === 1 ? "character" : "characters"} left`}
           </p>
         )}
-        {replaced && (
+        {last && (
           <p role="status" className="mt-1 flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground" data-testid="write-replaced">
-            This took the place of something you wrote.
+            {last.typed && "This took the place of something you wrote."}
             <button type="button" onClick={bringBack} className={TEXT_ACTION}>
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
-              Bring my words back
+              {last.typed ? "Bring my words back" : "Put it back"}
             </button>
           </p>
         )}
@@ -634,12 +633,18 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           <button
             type="button"
             className={SOFT_ACTION}
-            disabled={(empty && !about) || draft.isPending}
+            disabled={(empty && !about && on.length === 0) || draft.isPending}
             onClick={word}
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {draft.isPending ? "Finding the words…" : "Help me word it"}
           </button>
+          <ChangeButton
+            open={changing && !empty}
+            controls="change-message"
+            disabled={empty}
+            onClick={() => setChanging((open) => !open)}
+          />
           <button
             type="button"
             className={SOFT_ACTION}
@@ -650,6 +655,15 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             {check.isPending ? "Checking…" : "How might this land?"}
           </button>
         </div>
+        {changing && !empty && (
+          <ChangeLine
+            id="change-message"
+            partnerId={partner.id}
+            message={text}
+            onChanged={changed}
+            onClose={() => setChanging(false)}
+          />
+        )}
         {check.isError && (
           <p role="alert" className="mt-3 text-sm text-destructive">
             {parseError(check.error).message}
@@ -691,6 +705,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           draft={draft}
           offered={offered?.made ?? null}
           onMore={sameAgain ? word : undefined}
+          onChanged={(item, words, how) =>
+            setOffered((was) => was && { ...was, made: withChanged(was.made, item, words, how) })
+          }
           keptChanges={Boolean(context?.trying)}
           onUse={use}
           onCall={startTalk}
@@ -798,13 +815,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
               {!isGemma(analysis.read_by) && " Gemma hasn't read it yet."}
             </p>
           )}
-          {ideas}
-          <WriteIdeasList
-            partner={partner}
-            ideas={ideasQuery.data}
-            loading={ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle"}
-            onUse={(opener, picked, to) => use(opener, to, { idea: picked })}
-          />
           <Changes partnerId={partner.id} trying={Boolean(context?.trying)} />
         </div>
       </section>
@@ -815,7 +825,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         loading={contextQuery.isLoading}
         onAbout={(goal) => {
           setAbout(goal);
-          setIdea(null);
           box.current?.focus({ preventScroll: true });
         }}
       />
@@ -851,7 +860,7 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
 }
 
 /** Why there is nothing to start from, when there is a reason to give. With
- * things you could say further down (`others`), there is something. */
+ * other topics (`others`), there is something. */
 function NoIdeas({
   partner,
   analysis,
@@ -871,99 +880,4 @@ function NoIdeas({
     );
   }
   return <SuggestionsState partner={partner} analysis={analysis} />;
-}
-
-/** What a suggestion is for, why, and the messages it comes from. */
-function IdeaReason({
-  partner,
-  analysis,
-  suggestion,
-}: {
-  partner: PartnerDetail;
-  analysis: ChatAnalysis;
-  suggestion: MessageSuggestion;
-}) {
-  return (
-    <>
-      <h4 className="font-serif text-lg font-semibold">
-        {suggestionAction(suggestion.kind, partner.name)}
-      </h4>
-      <p className="mt-1 text-sm leading-relaxed">{suggestion.reason}</p>
-      <Sources point={suggestion} analysis={analysis} name={partner.name} />
-    </>
-  );
-}
-
-/** A call, beside the suggestions that need one. */
-function PlanCall({
-  suggestion,
-  onCall,
-}: {
-  suggestion: MessageSuggestion;
-  onCall: (goal?: string | null) => void;
-}) {
-  if (!callWarranted(suggestion.kind)) return null;
-  return (
-    <button
-      type="button"
-      onClick={() => onCall(suggestion.goal ?? null)}
-      className={OUTLINE_ACTION}
-    >
-      <Phone className="h-4 w-4" aria-hidden="true" />
-      Plan the call
-    </button>
-  );
-}
-
-/** Messages your own could start from, each with its reason and its sources. */
-function Ideas({
-  partner,
-  analysis,
-  suggestions,
-  title,
-  onUse,
-  onCall,
-}: {
-  partner: PartnerDetail;
-  analysis: ChatAnalysis;
-  suggestions: MessageSuggestion[];
-  title: string;
-  onUse: (draft: string, suggestion: MessageSuggestion, replyTo: ReplyTarget | null) => void;
-  onCall: (goal?: string | null) => void;
-}) {
-  return (
-    <div className="space-y-3">
-      <h3 className="font-sans text-sm font-semibold text-muted-foreground">{title}</h3>
-      <ul aria-label={title} className="space-y-3">
-        {suggestions.map((suggestion) => {
-          const replyTo = replyTarget(suggestion.reply_to, analysis.quotes);
-          return (
-            <li
-              key={suggestion.id}
-              data-testid="suggestion"
-              className="rounded-2xl border border-border/60 p-4"
-            >
-              <IdeaReason partner={partner} analysis={analysis} suggestion={suggestion} />
-              <blockquote className="mt-2 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
-                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
-                {suggestion.draft}
-              </blockquote>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onUse(suggestion.draft, suggestion, replyTo)}
-                  className={SOFT_ACTION}
-                >
-                  <PenLine className="h-4 w-4" aria-hidden="true" />
-                  Use this
-                </button>
-                <PlanCall suggestion={suggestion} onCall={onCall} />
-                <Dismiss partnerId={partner.id} suggestion={suggestion} />
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
 }

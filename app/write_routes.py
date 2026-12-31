@@ -10,6 +10,8 @@ and send it from your own WhatsApp.
   mistakes put right and up to two other ways of saying it. Reads your kept chat with them, if you brought it
   in, for how you write and what the message can be about, with what there
   is to keep in mind from it (never your own notes). Nothing is kept.
+- POST /partners/{id}/write/change: the message, changed the way you ask and no
+  more. What you ask is said to Diadi and isn't kept.
 - POST /partners/{id}/write/check: how a message you wrote might land.
   Nothing is kept.
 - POST /partners/{id}/suggestions/{suggestion_id}/mark: you copied a
@@ -55,6 +57,8 @@ from app.diadi_models import (
     DraftChangeAsk,
     DraftChanges,
     MessageAbout,
+    MessageChangeAsk,
+    MessageChanged,
     MessageCheckAsk,
     MessageDrafts,
     SuggestionMark,
@@ -99,15 +103,19 @@ async def _started(row: dict, body: MessageAbout) -> list[message_drafts.Started
     if not body.started_from:
         return []
     read = await chat_analysis.kept_result(row["id"]) or {}
+    if read.get("safety"):
+        # Someone may be at risk: a page still open from before suggests nothing.
+        return []
     made = {s["id"]: s for s in read.get("suggestions") or []}
     out = []
     for one in body.started_from:
         found = made.get(one.id) or message_drafts.kept_idea(row["id"], one.id)
         if found:
             reason = found.get("reason") or f"{found['title']}. {found['why']}"
-            out.append(message_drafts.Started(reason, tuple(found["cites"])))
+            alone = found["kind"] in chat_analysis.CALM_KINDS
+            out.append(message_drafts.Started(reason, tuple(found["cites"]), one.in_box, alone))
         else:
-            out.append(message_drafts.Started(cites=tuple(one.cites)))
+            out.append(message_drafts.Started(cites=tuple(one.cites), in_box=one.in_box))
     return out
 
 
@@ -121,6 +129,10 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         if not talk_coach.model_available():
             return MessageDrafts(status="no_model")
         messages = await _kept_chat(row)
+        came_from = await _started(row, body) if messages else []
+        if not came_from and not body.about.strip() and not body.message.strip():
+            # Only topics, and none that may be taken up any more.
+            return MessageDrafts(status="failed")
         try:
             result = await message_drafts.draft(
                 about=body.about,
@@ -133,7 +145,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
                 messages=messages,
                 facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
                 reply_to=body.reply_to,
-                came_from=await _started(row, body) if messages else [],
+                came_from=came_from,
             )
         except Exception as exc:
             logger.warning(f"[WRITE] Drafting failed: {type(exc).__name__}")
@@ -150,6 +162,33 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         as_it_is=result["as_it_is"],
         quotes=result["quotes"],
     )
+
+
+@router.post("/partners/{partner_id}/write/change", response_model=MessageChanged)
+async def change_message(partner_id: str, body: MessageChangeAsk, client_request: Request):
+    """The message, changed the way you ask."""
+    row = await my_partner_row(partner_id, client_request)
+    limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
+    limit_model_calls(row["id"])
+    with text_model.about(row["id"]):
+        if not talk_coach.model_available():
+            return MessageChanged(status="no_model")
+        try:
+            result = await message_drafts.change(
+                message=body.message,
+                how=body.how,
+                other=row["name"],
+                messages=await _kept_chat(row),
+                context=chat_analysis.own_words(
+                    row.get("relationship_context"), row.get("relationship_by")
+                ),
+            )
+        except Exception as exc:
+            logger.warning(f"[WRITE] Changing a message failed: {type(exc).__name__}")
+            return MessageChanged(status="failed")
+    if result["safety"]:
+        return MessageChanged(status="help")
+    return MessageChanged(status="ready" if result["text"] else "unchanged", text=result["text"])
 
 
 @router.post("/partners/{partner_id}/write/check", response_model=ToneCheck)
