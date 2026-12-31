@@ -5,6 +5,7 @@ here is made up, and a stand-in answers for the model."""
 
 import asyncio
 import json
+import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import chat_analysis, keep_rules, message_drafts, moments, personal, slang, talk_coach
+from core import (
+    chat_analysis,
+    holiday_messages,
+    keep_rules,
+    message_drafts,
+    moments,
+    personal,
+    slang,
+    talk_coach,
+)
 
 NOW = datetime(2026, 12, 10, 17, tzinfo=timezone.utc)
 CASES = json.loads((Path(__file__).parent / "data" / "slang.json").read_text(encoding="utf-8"))
@@ -300,3 +310,27 @@ def test_nothing_of_one_chat_reaches_another(monkeypatch):
         )
     assert [d["text"] for d in made["drafts"]] == [TYPED]
     assert "Zebedee" not in model.asked[-1] and "!!!" not in model.asked[-1].split("Asked:")[-1]
+
+
+def test_no_message_takes_long_to_look_through():
+    """A laugh of 72 letters took seconds, and every one longer half as much
+    again: the whole server stood still meanwhile. Each of these is looked
+    through at once, and slang is still seen after a laugh."""
+    began = time.perf_counter()
+    for text in ("ha" * 300, "Ha" * 80 + " \U0001f602", "yes " * 200, "wow, " * 200, "omg yes " * 100):
+        assert slang.without(text) == text
+        holiday_messages._hard(text)
+    assert time.perf_counter() - began < 2
+    for text in ("haha sick!", "omg, yes sick", "yooo sick", "hahahaha, wow sick"):
+        assert "sick" not in slang.without(text), text
+
+
+def test_a_long_laugh_doesnt_hold_up_a_read():
+    window = chat(*[("me", "ok")] * 8, ("them", "ha" * 60))
+    draft = {
+        "kind": "reply", "reason": "Ana laughed.", "draft": "Glad you liked it!",
+        "goal": None, "until": None, "id": "s1", "cites": [window[-1]["message_id"]],
+    }
+    began = time.perf_counter()
+    chat_analysis._draft_rules({"suggestions": [draft], "safety": False}, window, "Ana")
+    assert time.perf_counter() - began < 2

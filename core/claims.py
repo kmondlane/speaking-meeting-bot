@@ -51,6 +51,8 @@ class Fault:
 
 # The last messages of a chat, which a message to send always comes after.
 LATEST = 12
+# How much of one message is looked through, in characters.
+LONGEST = 1_000
 
 
 @dataclass
@@ -69,6 +71,12 @@ class Basis:
     numbered: Optional[dict[str, dict[str, Any]]] = None
 
     def __post_init__(self) -> None:
+        # No model is shown more of a message than this (chat_analysis.py), and
+        # a few long pasted ones took seconds to look through.
+        self.said = [
+            {**m, "text": m["text"][:LONGEST]} if len(m["text"]) > LONGEST else m
+            for m in self.said
+        ]
         self.by_number = self.numbered or {f"m{n}": m for n, m in enumerate(self.said, start=1)}
         self.known = figures.known([self.asked, *self.also], moments.today())
         around = self._around(LATEST)
@@ -370,7 +378,7 @@ _IS_THERE = re.compile(
     r"(?:\w+ ){0,5}?(?:in|on|under|at|by|behind|en|na|no|dans|sur|sous|im|unter der|unter dem|nel|nella|sotto|onder)"
     rf"(?: \w+){{0,2}} (?P<at>{_PLACES})\b|\b(?:is|are|'s) on (?:its|their|the) way\b"
 )
-_ARRIVED = re.compile(r"\b(?!(?:i|we|you)\b)\w+ (?:has |have |just |finally |\w+ly )*(arrived|turned up|showed up|landed|come through|came through)\b")
+_ARRIVED = re.compile(r"\b(?!(?:i|we|you)\b)\w+ (?:has |have |just |\w+ly )*(arrived|turned up|showed up|landed|come through|came through)\b")
 # "Your refund has been processed": a verb the lists don't have.
 _HAS_BEEN = re.compile(r"\b(?:has|have|'s) (?:(?:now|already|all|just|finally) )?been (?:\w+ly )?(\w{3,}ed)\b")
 # "Los textos están corregidos", "a mesa foi montada", "ya están aquí", "ya quedaste con él".

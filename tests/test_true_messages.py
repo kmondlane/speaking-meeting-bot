@@ -7,6 +7,7 @@ sight of the checks, and first measured before anything was changed for them."""
 
 import asyncio
 import json
+import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -572,3 +573,38 @@ def test_an_answer_on_risk_after_an_object_left_unclosed_counts():
         chat_analysis.parse(whole + ', "safety": ', IDS)
     # Words after a whole answer change nothing.
     assert chat_analysis.parse(whole + "\nI hope this helps!", IDS)["safety"] is False
+
+
+@pytest.mark.parametrize(
+    ("raw", "said"),
+    [
+        ('{"someone_at_risk": true, "drafts": [], "someone_at_risk": false}', True),
+        ('{"someone_at_risk": false, "drafts": []}, "someone_at_risk": true}', True),
+        ('{"drafts": [{"text": "Happy", "someone_at_risk": true', True),
+        ('{"someone_at_risk": false, "drafts": [], "someone_at_risk": "unsure"}', True),
+        ('{"someone_at_risk": false, "drafts": []}, "someone_at_risk": false}', None),
+        ('{"someone_at_risk": false, "drafts": []}', False),
+    ],
+)
+def test_the_name_holiday_messages_ask_under_is_held_to_the_same(monkeypatch, raw, said):
+    async def ask(*_):
+        return text_model.read_object(raw)
+
+    monkeypatch.setattr(talk_coach, "_ask", ask)
+    asked = talk_coach.ask_for_messages(
+        "", "", messages=[], other="Ana", key="someone_at_risk"
+    )
+    if said is None:
+        with pytest.raises(ValueError):
+            asyncio.run(asked)
+    else:
+        assert (asyncio.run(asked) is None) is said
+
+
+def test_long_pasted_messages_are_looked_through_quickly():
+    pasted = "I sent the invoice to the landlord on Friday and he said it was fine. " * 80
+    began = time.perf_counter()
+    basis = claims.Basis("", chat(*[(9, n % 2, pasted) for n in range(60)]), [], "Ana")
+    assert claims.faults("I sent the invoice", basis) == []
+    claims.faults("It " + "finally " * 200 + "arrived", basis)
+    assert time.perf_counter() - began < 4

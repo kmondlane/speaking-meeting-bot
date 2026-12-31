@@ -69,7 +69,9 @@ _THATS_SICK = re.compile(
     rf"\b(?:that|this)(?:'?s| is| was)(?: {_VERY})* (sick)(?= ?(?:bro|bruv|man|mate|dude|tho)?[\s!.]*(?:[^\w\s]*)$)|"
     rf"\bhow (sick) (?:is|was|are|were) (?:that|this|the|your|those) (?:new )?{_THING}\b|"
     r"\bthat'?s (?:actually |so |proper )?(sick)[!,. ]+(?=when do you|congrat|well done|let'?s go|i didn'?t know you could)|"
-    r"^\W*(?:(?:oh|omg|yo+|dude|bro|haha\w*|wow|yes+|damn) ?,? ?)*(sick)[!\s]*$",
+    # Each word taken whole: a long laugh could otherwise be cut up in so many ways
+    # that looking for "sick" after it held the whole server up.
+    r"^\W*(?:(?:oh|omg|yo+|dude|bro|haha\w*|wow|yes+|damn)\b[ ,]*)*(sick)[!\s]*$",
     re.IGNORECASE,
 )
 _OF_SOMEONE = re.compile(
