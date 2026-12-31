@@ -162,9 +162,69 @@ def test_a_name_is_spelled_as_the_chat_has_it_and_small_letters_are_a_habit():
     assert own_words.corrected("so sorry i didnt ring", "So sorry I didn't ring.", low=True) == "so sorry i didn't ring"
 
 
-def test_a_long_message_takes_no_time():
+@pytest.mark.parametrize(
+    "typed, proposed, right",
+    [
+        # Not a letter of a link, an address, a @name or a file, nor a figure's marks.
+        ("its on www.lakehuose.com/recieve?id=Ab1 now", "It's on www.lakehouse.com/receive?id=ab1 now",
+         "It's on www.lakehuose.com/recieve?id=Ab1 now"),
+        ("im @jhonny_b, write to jon.smiht@example.com", "I'm @johnny_b, write to jon.smith@example.com",
+         "I'm @jhonny_b, write to jon.smiht@example.com"),
+        ("look at https://example.com/dont-panic", "Look at https://example.com/don't-panic", "Look at https://example.com/dont-panic"),
+        ("its 10.5 km and I owe you 1,500", "It's 10,5 km and I owe you 1.500", "It's 10.5 km and I owe you 1,500"),
+        # Nor another day, time or amount.
+        ("see you on Tuesday then", "See you on Thursday then", "See you on Tuesday then"),
+        ("see you at 8 pm then", "See you at 8 am then", "See you at 8 pm then"),
+        ("I need two tickets for it", "I need to tickets for it", "I need two tickets for it"),
+        # Nor a no, in whatever language it is a little word in another of.
+        ("there is no problem with us", "There is problem with us", "There is no problem with us"),
+        ("I have time for you this week", "I have no time for you this week", "I have time for you this week"),
+        ("did we ever fight about it?", "Did we never fight about it?", "Did we ever fight about it?"),
+        ("it is now here with me", "It is nowhere with me", "It is now here with me"),
+        ("\u6211\u4e0d\u53bb\u4e86 \u771f\u7684 \u7231\u4f60", "\u6211\u53bb\u4e86 \u771f\u7684 \u6068\u4f60",
+         "\u6211\u4e0d\u53bb\u4e86 \u771f\u7684 \u7231\u4f60"),
+        # Nor who it is about, or when.
+        ("he's late again as usual", "She's late again as usual", "he's late again as usual"),
+        ("my son is doing well now", "My is doing well now", "My son is doing well now"),
+        ("I have to go to the lake", "I had to go to the lake", "I have to go to the lake"),
+        ("I love you.", "I love you?", "I love you."),
+        # Names, where a capital says nothing or there is none.
+        ("Zara is coming too", "Sara is coming too", "Zara is coming too"),
+        ("dinner with zara tonight?", "Dinner with Sara tonight?", "Dinner with Zara tonight?"),
+        ("I love you, see you at home", "love you, see you at home", "I love you, see you at home"),
+        ("Te quiero mucho, hermano", "Quiero mucho, hermano", "Te quiero mucho, hermano"),
+        # An emoji is there once.
+        ("cant wait \U0001f602 see you there", "Can't wait to \U0001f602 see you there", "Can't wait \U0001f602 see you there"),
+        # A list stays one.
+        ("first thing\n- milk\n- bred\n\nlove u", "First thing:\n- milk\n- bread\n\nLove you",
+         "First thing:\n- milk\n- bread\n\nLove u"),
+    ],
+)
+def test_what_is_so_stays_as_they_wrote_it(typed, proposed, right):
+    assert own_words.corrected(typed, proposed) == right
+
+
+def test_a_name_in_the_chat_is_never_put_right():
+    assert own_words.corrected("Jon says hi", "John says hi", known={"jon"}) == "Jon says hi"
+
+
+@pytest.mark.parametrize(
+    "typed, proposed",
+    [
+        ((WRITTEN + " ") * 7, (RIGHT + " ") * 7),
+        # An answer that ran on, words with nothing in common, and one endless word.
+        (" ".join(f"{n:03}ab" for n in range(300)), " ".join(f"{n:03}cd" for n in range(3000))),
+        (" ".join("abcdefgh"[n % 8] * 3 + "xyz"[n % 3] for n in range(400)), " ".join("hgfedcba"[n % 7] * 4 for n in range(400))),
+        ("ha" * 750, "ah" * 750),
+        ("a" * 700 + " " + "b" * 700, "a" * 699 + "c " + "b" * 699 + "c"),
+        ("a." * 750, "a@" * 750),
+    ],
+    ids=["usual", "ran on", "nothing in common", "a laugh", "two endless words", "dots"],
+)
+def test_a_long_message_takes_no_time(typed, proposed):
     began = datetime.now()
-    own_words.corrected((WRITTEN + " ") * 6, (RIGHT + " ") * 6)
+    own_words.corrected(typed, proposed)
+    own_words.left_out(proposed[:1500], typed, "Juno")
     assert (datetime.now() - began).total_seconds() < 2
 
 

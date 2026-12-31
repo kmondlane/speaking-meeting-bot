@@ -31,6 +31,9 @@ from core.figures import folded
 MESSAGE, NOTE, UNKIND = "message", "note", "unkind"
 # Fewer words than this are something to build on, whatever they say.
 MIN_WORDS = 3
+# A longer one is a laugh or a cry, and never misspelled.
+LONGEST_WORD = 40
+SHORT_NAME = 6
 # As many that speak of "you" are a message, whatever the model says.
 SURE_WORDS = 8
 
@@ -78,6 +81,7 @@ _SPEAKS = re.compile(
 )
 _THANKS_THEM = re.compile(r"^\W*(?:thank you|thanks|thx|sorry|congrat\w*|love you|miss you)\b", re.IGNORECASE)
 _TO_THEM = re.compile(r"\b(?:you|u|ur|your|yours|yourself|you'?(?:re|ve|ll|d)|ya|y'?all)\b", re.IGNORECASE)
+_OF_THEM = re.compile(r"\b(?:he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
 # "Tell her I'm late", "something about the trip", "want to say sorry".
 _NOTES = re.compile(
     r"^\W*(?:please |pls |maybe |can you |could you |help me )*(?:to )?(?:"
@@ -122,11 +126,28 @@ def is_message(text: str, wrote: Any) -> bool:
     return (reads_as(text) or wrote) == MESSAGE
 
 
+def may_be_note(text: str, wrote: Any) -> bool:
+    """Whether a message by its words can still be a note, as the model says:
+    "I feel bad that I forgot her birthday" is to them, or about them. Then
+    what is written from it need not keep to it."""
+    return wrote == NOTE and bool(_OF_THEM.search(text)) and not _TO_THEM.search(text)
+
+
 # ---------------------------------------------------------------------------
 # The same message, with its mistakes put right
 # ---------------------------------------------------------------------------
 
-_WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+# Told from a word, for no letter of one is a mistake: a link, an address, a
+# @name, a #tag, a file, and a figure with marks in it ("10:30", "1,500").
+_FIXED = (
+    r"(?:https?://|www\.)[^\s]{0,1500}[^\s.,!?;:)\]'\"\u2019\u201d]|[\w.+-]{1,64}@[\w-]{1,64}(?:\.[\w-]{1,64}){1,4}|[@#]\w+|"
+    r"(?<![\w.])[\w-]{1,64}(?:\.[\w-]{1,64}){0,3}\.(?:com|org|net|edu|gov|io|app|dev|ai|co|uk|eu|tv|ly|be|pdf|docx?|xlsx?|jpe?g|png|mp[34])\b(?:/[^\s]{0,1500}[^\s.,!?;:)])?|"
+    r"\d+(?:[.,:/]\d+)+[^\W\d_]*"
+)
+_IS_FIXED = re.compile(_FIXED)
+_WORD = re.compile(_FIXED + r"|[^\W_]+(?:['\u2019][^\W_]+)*")
+# Written without spaces: a "word" is a whole sentence, with a "not" in it.
+_NO_SPACES = re.compile(r"[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]")
 # Little words that grammar adds or takes away. None that says no, nor whose.
 _SMALL = frozenset(
     "a an the to of at in on for is are was were am be been being has have had do does did that with as "
@@ -136,18 +157,24 @@ _SMALL = frozenset(
     "der die das den dem ein eine einen und ist sind zu "
     "il gli i uno di che ed "
     "het een en van te er".split()
-)
+    # Little in one language, and a word that counts in another: "no", "my son", "I would die for you".
+) - frozenset("no son die van den dos per te er i".split())
 # Never changed for one another: they turn what is said around.
 _NO = frozenset(
     "not no never none nothing nobody nowhere neither nor without cannot cant dont wont didnt doesnt isnt arent "
     "wasnt werent havent hasnt hadnt couldnt wouldnt shouldnt mustnt aint "
     "nunca nada nadie ni sin nao nem sem jamais pas rien sans nicht nie kein keine nichts ohne "
-    "non mai niente senza niet nooit geen niets zonder".split()
+    "non mai niente senza niet nooit geen niets zonder ne \u043d\u0435 \u043d\u0438 \u043d\u0435\u0442 \u043d\u0456 nie yok degil".split()
 )
 _YES = frozenset(
-    "can could would should did does do is are was were has have had must will now know want went note".split()
+    "can could would should did does do is are was were has have had must will now know want went note "
+    "ever one either or nor any here where thing body".split()
 )
 _WHO = frozenset("i me my mine you he she him her his hers we us our they them".split())
+# "He's", "she'll": who it is about, with a verb on it. English.
+_WHO_DOES = re.compile(r"(i|you|he|she|it|we|they)(?:['\u2019](?:m|re|s|ve|ll|d))", re.IGNORECASE)
+# Now, or then.
+_NOW, _THEN = frozenset("am is are have has do does".split()), frozenset("was were had did".split())
 # Forms of one word, and words often typed for each other.
 _FORMS = [
     frozenset(group.split())
@@ -191,6 +218,25 @@ def _key(word: str) -> str:
     return re.sub(r"['\u2019]", "", folded(word))
 
 
+@lru_cache(maxsize=4096)
+def _fact(key: str) -> Any:
+    """The day, the time of day or the amount a word names, or None. Another is
+    another plan: "Tuesday" is no misspelling of "Thursday"."""
+    for kind, names in (("day", figures._WEEKDAYS), ("month", figures._EACH_MONTH)):
+        for n, name in enumerate(names):
+            if re.fullmatch(name, key):
+                return kind, n
+    if key in ("am", "pm", "today", "tonight", "tomorrow", "yesterday"):
+        return key
+    return figures._SHORT_DAYS.get(key, figures._NUMBER_WORDS.get(key))
+
+
+def _who(word: str) -> Optional[str]:
+    """Who it is about in "he's", or "hes"."""
+    found = _WHO_DOES.fullmatch(_UNMARKED.get(_key(word), word))
+    return found[1].casefold() if found else None
+
+
 def _split(text: str) -> tuple[list[str], list[str]]:
     """The words, and what stands before each and after the last."""
     words, gaps, at = [], [], 0
@@ -214,6 +260,9 @@ def _apart(a: str, b: str, most: int) -> int:
             if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
                 best = min(best, last[j - 2] + 1)
             row.append(best)
+        # Two rows, for a swap looks two back.
+        if min(row) > most and min(before) > most:
+            return most + 1
     return row[-1]
 
 
@@ -224,10 +273,16 @@ _SAID_DEARLY = frozenset("love loved like liked miss missed hate need care proud
 @lru_cache(maxsize=8192)
 def _mistyped(was: str, now: str) -> bool:
     """Whether `now` is `was` spelled right, or in the form its sentence needs."""
+    if _IS_FIXED.fullmatch(was) or _IS_FIXED.fullmatch(now):
+        return was.casefold() == now.casefold()
     a, b = _key(was), _key(now)
     if a == b:
         return True
-    if any(c.isdigit() for c in a + b) or (a in _WHO and b in _WHO):
+    if any(c.isdigit() for c in a + b) or (a in _WHO and b in _WHO) or _NO_SPACES.search(was + now):
+        return False
+    if (a in _NOW and b in _THEN) or (a in _THEN and b in _NOW):
+        return False
+    if (_fact(a) and _fact(b) != _fact(a) and a not in _SMALL) or (_who(was) and _who(now) not in (None, _who(was))):
         return False
     if any(a in group and b in group for group in _FORMS) or (a in _SMALL and b in _SMALL):
         return (a in _NO) == (b in _NO)
@@ -242,7 +297,11 @@ def _mistyped(was: str, now: str) -> bool:
     if len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 3:
         return True
     size = max(len(a), len(b))
+    if size > LONGEST_WORD:
+        return False
     most = 1 if size <= 4 else 2 if size <= 9 else 3
+    if len(set(a) - set(b)) > most:
+        return False
     apart = _apart(a, b, most)
     return apart == 1 or (apart <= most and a[0] == b[0])
 
@@ -263,9 +322,9 @@ def _ops(was: list[str], now: list[str]) -> list[_Op]:
                     ways.append((cost[i + 1][j + 1], "same"))
                 elif _mistyped(was[i], now[j]):
                     ways.append((cost[i + 1][j + 1] + 0.5, "same"))
-                if i + 1 < n and a[i] + a[i + 1] == b[j]:
+                if i + 1 < n and a[i] + a[i + 1] == b[j] and not _IS_FIXED.fullmatch(was[i]) and (b[j] in _NO) == bool({a[i], a[i + 1]} & _NO):
                     ways.append((cost[i + 2][j + 1] + 0.3, "joined"))
-                if j + 1 < m and a[i] == b[j] + b[j + 1]:
+                if j + 1 < m and a[i] == b[j] + b[j + 1] and (a[i] in _NO) == bool({b[j], b[j + 1]} & _NO):
                     ways.append((cost[i + 1][j + 2] + 0.3, "parted"))
             if i < n:
                 ways.append((cost[i + 1][j] + 1, "gone"))
@@ -289,11 +348,13 @@ def _between(was: str, now: str) -> str:
     if was == now:
         return was
     kept, given = _PLAIN_GAP.sub("", was), _PLAIN_GAP.sub("", now)
-    if (kept != given and not (kept == "" and given == "?")) or was.count(".") > 1 or now.count(".") > 1:
+    asks = given == "?" and not was.strip()
+    if (kept != given and not asks) or was.count(".") > 1 or now.count(".") > 1:
         return was
-    space = "".join(re.findall(r"\s", was))
-    if "\n" in space:
-        return now.strip() + space
+    if "\n" in was:
+        # A line ends with the model's mark, and the next starts as it did ("- ").
+        ends = re.match(r"[.,:?]*", now)[0]
+        return re.sub(r"^[.,:;]*", ends, was) if ends else was
     return re.sub(r"\s+", " ", now)
 
 
@@ -318,16 +379,20 @@ def corrected(text: str, proposed: Any, known: Iterable[str] = (), low: bool = F
         return _marked(text)
     was, gaps = _split(text)
     now, theirs = _split(proposed.strip().replace("\u2019", "'") if "\u2019" not in text else proposed.strip())
+    # Mostly its own words: a rewriting, or an answer that ran on, with little in it to go by.
+    if len(now) > 1.5 * len(was) + 10:
+        return _marked(text)
     ops = _ops(was, now)
     held = sum(op.i2 - op.i for op in ops if op.kind in ("same", "joined", "parted"))
-    # Mostly its own words: a rewriting, with little in it to go by.
     if not was or held < 0.6 * len(was):
         return _marked(text)
     # Little words are only taken from an answer that kept to the rest.
     astray = sum(op.kind in ("gone", "new") and not _only_grammar(op, was, now) for op in ops)
     faithful = astray <= max(2, 0.1 * len(was))
     known = {_key(word) for word in known}
-    names = _named(was, gaps)
+    # Where every noun has a capital.
+    german = claims._language(text) == "de"
+    names, theirs_named = _named(was, gaps), _named(now, theirs)
     out: list[str] = []
     # Whether what stands before the next word is the same place in both.
     side_by_side = True
@@ -341,7 +406,14 @@ def corrected(text: str, proposed: Any, known: Iterable[str] = (), low: bool = F
             while end < len(ops) and ops[end].kind in ("gone", "new"):
                 end += 1
             run = ops[n:end]
-            if faithful and side_by_side and len(run) <= 2 and all(_only_grammar(o, was, now) for o in run):
+            # One for another is only right where _mistyped() says so.
+            swapped = len({o.kind for o in run}) > 1
+            if (
+                faithful and side_by_side and not swapped and len(run) <= 2
+                and all(_only_grammar(o, was, now) for o in run)
+                # Where an emoji or a new line stands, nothing goes in between.
+                and all(o.kind == "gone" or not (_PLAIN_GAP.sub("", gaps[o.i] + theirs[o.j]) or "\n" in gaps[o.i]) for o in run)
+            ):
                 for o in run:
                     if o.kind == "gone":
                         left_over.append(gaps[o.i])
@@ -362,14 +434,29 @@ def corrected(text: str, proposed: Any, known: Iterable[str] = (), low: bool = F
         between = _between(before, theirs[op.j]) if side_by_side else before
         agrees = between.strip() == theirs[op.j].strip() and side_by_side
         said, meant = was[op.i : op.i2], now[op.j : op.j2]
-        if op.i in names and op.kind == "same" and said[0].casefold() != meant[0].casefold():
-            # Someone's name is spelled as the reader spells it, unless the chat knows better.
-            if _key(meant[0]) not in known and not figures.days(meant[0]):
-                meant = said
+        if op.kind == "same" and _key(said[0]) != _key(meant[0]) and meant[0][0].isupper():
+            # Someone's name is spelled as the reader spells it, unless the chat knows
+            # better. In small letters, or where a sentence starts, it is likely one
+            # when it is short, begins otherwise, or is in the chat as they have it.
+            name = (
+                op.i in names
+                or (op.j in theirs_named and len(said[0]) <= SHORT_NAME and not german)
+                or _key(said[0])[0] != _key(meant[0])[0]
+                or _key(said[0]) in known
+            )
+            if name and _key(meant[0]) not in known and not figures.days(meant[0]):
+                meant = said if low or op.i in names else [said[0][0].upper() + said[0][1:]]
+        elif (
+            op.i in names and op.kind == "same" and said[0].casefold() != meant[0].casefold()
+            and _key(meant[0]) not in known and not figures.days(meant[0])
+        ):
+            # Nor are its accents touched.
+            meant = said
         if op.kind == "same" and not faithful and _key(said[0]) != _key(meant[0]) and _key(said[0]) in _SMALL:
             meant = said
         if op.kind == "same":
-            meant = [_cased(said[0], meant[0], low, agrees)]
+            fixed = _IS_FIXED.fullmatch(said[0])
+            meant = [said[0] if fixed else _cased(said[0], meant[0], low, agrees)]
         out += [between, meant[0]]
         if op.kind == "parted":
             out += [theirs[op.j + 1] or " ", meant[1]]
@@ -416,6 +503,8 @@ def _marked(text: str) -> str:
         return text
 
     def mark(found: re.Match[str]) -> str:
+        if _IS_FIXED.fullmatch(found[0]):
+            return found[0]
         word = _UNMARKED.get(found[0].casefold())
         if not word:
             return found[0]
@@ -423,7 +512,7 @@ def _marked(text: str) -> str:
             return word.upper()
         return word[0].upper() + word[1:] if found[0][0].isupper() else word
 
-    return re.sub(r"(?<![\w'\u2019@#/.])[^\W\d_]+(?![\w'\u2019]|\.\w)", mark, text)
+    return re.sub(_FIXED + r"|(?<![\w'\u2019@#/.])[^\W\d_]+(?![\w'\u2019]|\.\w)", mark, text)
 
 
 # ---------------------------------------------------------------------------
