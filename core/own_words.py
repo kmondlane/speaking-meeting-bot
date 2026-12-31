@@ -680,6 +680,14 @@ _MOVES = re.compile(
     re.IGNORECASE,
 )
 _RENAMES = re.compile(r"\b(?:nick ?name|names?|call (?:her|him|them|me|us))\b", re.IGNORECASE)
+# "Say it in Spanish": Lisbon is Lisboa there.
+_TRANSLATES = re.compile(
+    r"\btranslat\w*|\btraduc\w*|\b(?:in|into|to) (?:english|spanish|portuguese|french|german|italian|dutch|\w+ish|\w+ese)\b|"
+    r"\b(?:en|em|auf|in) (?:espa\u00f1ol|ingl[e\u00e9]s|portugu[e\u00e9\u00ea]s|fran\u00e7ais|anglais|deutsch|englisch|italiano|inglese)\b",
+    re.IGNORECASE,
+)
+# "Swap who drives": then the other of the two does it.
+_OTHER_ONE = re.compile(r"\b(?:swap|switch|reverse|who|other way (?:a)?round|instead of (?:me|you|him|her|them))\b", re.IGNORECASE)
 _ANSWERS = re.compile(
     r"\b(?:say (?:yes|no)|a (?:yes|no)|declin\w*|refus\w*|accept\w*|agree\w*|turn \w+ down|opposite|cancel\w*|call (?:it )?off|"
     r"back out|after all|positive|negative)\b",
@@ -876,7 +884,7 @@ def altered(text: str, written: str, how: str = "", name: str = "") -> list[Alte
                 _numbers_in(how),
                 moves,
             ),
-            (_names_in(written, name), kept_names, _names_in(f"x {how}", name), bool(_RENAMES.search(how))),
+            (_names_in(written, name), kept_names, _names_in(f"x {how}", name), bool(_RENAMES.search(how) or _TRANSLATES.search(how))),
         ):
             for key, words in had.items():
                 if key in has or key in asked or freed or (asked and not adds):
@@ -895,7 +903,7 @@ def altered(text: str, written: str, how: str = "", name: str = "") -> list[Alte
     for word, words in now_denied.items():
         if word in plain and word not in denied and word not in now_plain and word not in about:
             out.append(Altered(words, True, True))
-    for verb, words in _swapped_round(text, written):
+    for verb, words in [] if _OTHER_ONE.search(how) else _swapped_round(text, written):
         if not any(_one_verb(verb, word) for word in about):
             out.append(Altered(words, True, True))
     if noes and not now_noes and not any(one.turned for one in out) and denied and not _CUTS.search(how):

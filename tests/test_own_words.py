@@ -700,6 +700,8 @@ LINKED_TO = "Here it is: https://example.org/a-b?x=1"
     # Free on Saturday is something to add, and moves nothing.
     (CANT, "mention I'm free Saturday", "I can't come on Saturday, sorry"),
     ("I can come on Friday", "warmer", "I can't come on Friday, so sorry"),
+    ("I'll pick you up at 6", "friendlier", "You'll pick me up at 6, can't wait"),
+    ("I sent the forms", "friendlier", "I'll send the forms, promise"),
     (MEET, "more excited", "So excited to meet at 8pm at Luigi's with Sam"),
     (MEET, "more excited", "So excited for Luigi's at 7pm"),
     (LINKED_TO, "friendlier", "Here you go! https://example.org/a-b"),
@@ -722,6 +724,10 @@ def test_a_change_leaves_what_is_so_unless_they_ask_for_it(monkeypatch, message,
     (MEET, "make it 8pm", "Meet at 8pm at Luigi's with Sam"),
     (MEET, "change Sam to Priya", "Meet at 7pm at Luigi's with Priya"),
     (LINKED_TO, "remove the link", "Here it is"),
+    ("I'll pick you up at 6", "swap who drives", "You'll pick me up at 6"),
+    ("I'll pick you up at 6", "friendlier", "I'll pick you up at 6, can't wait"),
+    ("Let's take the train to Lisbon", "say it in Spanish", "Tomemos el tren a Lisboa"),
+    ("Let's take the train to Lisbon", "change the train to the bus", "Let's take the bus to Lisbon"),
     (LINKED_TO, "friendlier", "Here you go! https://example.org/a-b?x=1"),
 ])
 def test_what_they_ask_to_change_changes(monkeypatch, message, how, after):
