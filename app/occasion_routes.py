@@ -178,5 +178,6 @@ async def draft_for_person(
         uses_chat=bool(messages),
         drafts=made["drafts"],
         missing=made["missing"],
+        as_it_is=made["as_it_is"],
         quotes=made["quotes"],
     )

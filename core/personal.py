@@ -179,6 +179,12 @@ def _openings(messages: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+def starts_low(messages: list[dict[str, Any]]) -> bool:
+    """Whether the reader mostly begins without a capital here."""
+    own = _own(messages)
+    return len(own) >= MIN_OWN_MESSAGES and sum(text[0].islower() for text in own) * 2 > len(own)
+
+
 def voice(messages: list[dict[str, Any]], name: str) -> str:
     """How the reader writes to this person, in lines for the model. Empty
     when they wrote too little to tell."""

@@ -142,6 +142,7 @@ async def ask_for_messages(
     other: str,
     about: str = "",
     key: str = "safety",
+    max_tokens: int = 1200,
 ) -> Optional[dict[str, Any]]:
     """An answer that holds messages to send, or None when someone may be at
     risk: by the model that wrote them, under `key`, or by the second one, asked
@@ -150,7 +151,7 @@ async def ask_for_messages(
     either is a yes, and a no takes a clear word from both: without one this
     raises, and nothing is suggested."""
     if text_model.safety_settings() is None:
-        data = await _ask(system, user)
+        data = await _ask(system, user, max_tokens)
         return None if text_model.at_risk({"safety": data.get(key)}) else data
     said, now = list(messages), moments.now().isoformat()
     # As messages of the reader's own, each short enough to be shown whole.
@@ -159,7 +160,7 @@ async def ask_for_messages(
         part = about[at : at + most]
         said.append({"message_id": "", "from_me": True, "sent_at": now, "text": part})
     answer, second = await asyncio.gather(
-        _ask(system, user),
+        _ask(system, user, max_tokens),
         chat_analysis._ask_if_at_risk(
             chat_analysis.build_safety_prompt(said, other), client
         ),
@@ -306,12 +307,16 @@ def _level(item: Any) -> Optional[dict[str, str]]:
     return {"level": item["level"], "note": note} if note else None
 
 
-async def tone(*, draft: str, other: str, system: str = TONE_SYSTEM) -> dict[str, Any]:
+async def tone(
+    *, draft: str, other: str, system: str = TONE_SYSTEM, before: str = ""
+) -> dict[str, Any]:
     """How a draft might land, in words, and one suggested change, quoted
     from the draft itself. `system` sets the scene: something to say in a
-    talk, or a message to send (core/message_drafts.py)."""
+    talk, or a message to send (core/message_drafts.py). `before` is what the
+    other person knows already, and no part of the draft."""
     draft = draft.strip()[:MAX_DRAFT_CHARS]
-    user = TONE_SHAPE + f"\nTalk:\nThe other person is {other}.\nThe draft:\n{draft}"
+    known = f"What {other} knows already, not part of the draft:\n{before}\n" if before else ""
+    user = TONE_SHAPE + f"\nTalk:\nThe other person is {other}.\n{known}The draft:\n{draft}"
     data = await _ask(system, user, max_tokens=700)
     result: dict[str, Any] = {
         k: _level(data.get(k)) for k in ("clarity", "directness", "warmth")

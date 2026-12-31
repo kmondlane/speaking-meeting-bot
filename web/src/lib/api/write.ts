@@ -7,6 +7,7 @@ import type {
   DismissWhy,
   DraftChange,
   DraftChanges,
+  MessageAbout,
   MessageDrafts,
   SuggestionKind,
   ToneCheck,
@@ -18,24 +19,28 @@ function partnerPath(partnerId: string, rest: string): string {
   return `/partners/${encodeURIComponent(partnerId)}/${rest}`;
 }
 
-/** Put what you want to say into a message you could send. `replyTo` is the
- * message of theirs you are answering. Nothing is kept. */
+/** Word what is in the message box: a note about what to say, or the message
+ * itself, which comes back corrected and in other words. `not_these` are the
+ * ones you have seen. Nothing is kept. */
 export function draftMessage(
   partnerId: string,
-  about: string,
-  replyTo?: string | null,
+  ask: MessageAbout & { message: string; not_these?: string[] },
 ): Promise<MessageDrafts> {
   return apiRequest<MessageDrafts>(partnerPath(partnerId, "write/draft"), {
     method: "POST",
-    body: { about, reply_to: replyTo ?? null },
+    body: ask,
   });
 }
 
 /** How a message you wrote might land. Nothing is kept. */
-export function checkMessage(partnerId: string, text: string): Promise<ToneCheck> {
+export function checkMessage(
+  partnerId: string,
+  text: string,
+  goesWith: MessageAbout = {},
+): Promise<ToneCheck> {
   return apiRequest<ToneCheck>(partnerPath(partnerId, "write/check"), {
     method: "POST",
-    body: { text },
+    body: { ...goesWith, text },
   });
 }
 

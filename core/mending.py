@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 
 from loguru import logger
 
-from core import claims, moments
+from core import claims, moments, own_words
 from utils import text_model
 
 # What a correction may take, and what a whole request may, so that the
@@ -141,6 +141,22 @@ def hold(
             tally["left open"] += 1
             return opened, None
     return None, Unsure(item, texts, [*own, *others, *extra])
+
+
+def vouched(item: dict[str, Any], text: str, basis: claims.Basis, written: str) -> dict[str, Any]:
+    """The item, where what it says was done is in the reader's own message in
+    the same words: "Thanks for fixing the gate" is theirs to say, whatever the
+    chat shows."""
+    done = {f.words for f in claims.faults(text, basis) if f.kind == claims.DONE}
+    stated = item.get("says_done")
+    if isinstance(stated, str) and stated in text:
+        done.add(stated)
+    theirs = {words for words in done if own_words.says_too(written, words)}
+    if not theirs:
+        return item
+    before = item.get(KEPT)
+    kept = _Kept(theirs | (before if isinstance(before, _Kept) else frozenset()))
+    return {**item, "says_done": None if stated in theirs else stated, KEPT: kept}
 
 
 async def mend(

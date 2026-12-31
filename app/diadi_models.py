@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 from urllib.parse import urlsplit
 
 from pydantic import (
@@ -1831,7 +1831,7 @@ class OccasionMark(BaseModel):
 
 class OccasionDraftAsk(BaseModel):
     greeting: str = Field(..., max_length=80, description="One of the page's, as chosen")
-    about: str = Field("", max_length=1500, description="Your own words for it, if any")
+    about: str = Field("", max_length=2000, description="Your own words for it, if any")
     not_this: str = Field("", max_length=1500, description="The messages you want others than")
     anyway: bool = Field(False, description="You asked for them after they were held back")
 
@@ -2172,16 +2172,46 @@ class SuggestionsMuted(BaseModel):
     muted: bool
 
 
-class DraftAsk(BaseModel):
-    about: str = Field(..., min_length=1, max_length=1500)
+class StartedFrom(BaseModel):
+    """A suggestion a message was started from, and is still about after
+    changes to it. Its words are looked up here, never taken from the page."""
+
+    id: str = Field(..., max_length=64, description="As MessageSuggestion.id or WriteIdea.id")
+    cites: List[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Ids of the messages it rests on, for when it is no longer kept",
+    )
+
+
+class MessageAbout(BaseModel):
+    """What a message goes with."""
+
     reply_to: Optional[str] = Field(
         None, max_length=200, description="Id of the message of theirs you are answering"
     )
+    started_from: List[StartedFrom] = Field(default_factory=list, max_length=6)
+
+
+class DraftAsk(MessageAbout):
+    about: str = Field("", max_length=1500, description="What it is about, or what you want to say")
+    message: str = Field(
+        "", max_length=2000, description="What is in the message box: a note, or the message itself"
+    )
+    not_these: List[Annotated[str, Field(max_length=4000)]] = Field(
+        default_factory=list, max_length=30, description="The messages you want others than"
+    )
+
+    @model_validator(mode="after")
+    def _something_to_say(self):
+        if not self.about.strip() and not self.message.strip():
+            raise ValueError("Say what it is about, or write something")
+        return self
 
 
 class MessageDraft(BaseModel):
     text: str
-    why: str
+    why: str = Field(..., description="How it differs, in a few words; may be empty")
     reply_to: Optional[str] = Field(None, description="As MessageSuggestion.reply_to")
     cites: List[str] = Field(
         default_factory=list, description="Ids of the messages it was made from"
@@ -2213,6 +2243,9 @@ class MessageDrafts(BaseModel):
         False,
         description="What was drafted said something nothing shows, or was for a day gone by, "
         "and missing asks about it",
+    )
+    as_it_is: bool = Field(
+        False, description="You had written the message, and nothing in it needed putting right"
     )
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the drafts answer or cite, by id"
@@ -2328,8 +2361,9 @@ class WriteIdeas(BaseModel):
     )
 
 
-class MessageCheckAsk(BaseModel):
-    text: str = Field(..., min_length=1, max_length=1500)
+class MessageCheckAsk(MessageAbout):
+    text: str = Field(..., min_length=1, max_length=2000)
+    about: str = Field("", max_length=1500, description="What it is about, if you said")
 
 
 class JourneyPoint(BaseModel):
