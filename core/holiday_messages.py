@@ -744,6 +744,8 @@ async def draft(
         text = made["text"]
         if own and not unsure_note and not own_words.keeps(text, about, other):
             return "left out", None
+        if own and not unsure_note and any(a.turned for a in own_words.altered(text, about, name=other)):
+            return "turned round", None
         if not _given(text, opening, greeting):
             if greetings.says(text, greeting) or (
                 greeting is greetings.NEW_YEAR and _MERRY.search(text)

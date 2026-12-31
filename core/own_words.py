@@ -563,11 +563,39 @@ def _feelings(text: str) -> set[int]:
     return {n for n, feeling in enumerate(_FEELINGS) if feeling.search(text)}
 
 
-def left_out(text: str, written: str, name: str = "") -> list[str]:
+# "A bit wonky", "looks crooked": how something is, which has many words.
+_DEGREE = frozenset(
+    "so very really pretty quite too super bit little rather totally completely look looks feel feels seem seems".split()
+)
+# What stands before a thing or a place: "the hospital", "at school".
+_BEFORE_THINGS = frozenset(
+    "a an the my your his her our their this that these those some any at in on from for with to into of by".split()
+)
+
+
+def _same_said_otherwise(part: str, name: str, told: bool) -> bool:
+    """Whether a point may have been said in another word: one with a single
+    word to know it by, that says how something is ("a bit wonky"). Once the
+    model was told that it is missing (`told`), "I can't move it" too, and still
+    never one that names a thing or a place."""
+    telling = _telling(part, name)
+    if len(telling) > 1:
+        return False
+    keys = [_key(word) for word in _WORD.findall(part)]
+    at = next((n for n, key in enumerate(keys) if key in telling), 0)
+    if not at:
+        return False
+    if keys[at - 1] in _DEGREE:
+        return True
+    return told and keys[at - 1] not in _BEFORE_THINGS and not (at == 1 and keys[0] not in _WHO)
+
+
+def left_out(text: str, written: str, name: str = "", every: bool = False, told: bool = False) -> list[str]:
     """What another way of saying it doesn't say of what the reader wrote: any
     feeling, and points once there are more than a few, a point being a stretch
     between two commas or stops that says something of its own. Empty when it
-    says enough."""
+    says enough. `every`: no point may be missing, for where the model is asked
+    to put it back. `told`: it was."""
     parts = [part.strip() for part in _POINTS.split(written) if part.strip()]
     unfelt = _feelings(written) - _feelings(text)
     said = _telling(text, name)
@@ -575,12 +603,12 @@ def left_out(text: str, written: str, name: str = "") -> list[str]:
     lost = [
         part for part, words in points if not any(personal.same_word(a, b) for a in words for b in said)
     ]
-    if len(points) - len(lost) >= (len(points) if len(points) <= 2 else 0.7 * len(points)):
+    few = every or len(points) <= 2
+    if len(points) - len(lost) >= (len(points) if few else 0.7 * len(points)):
         lost = []
     elif len(text.split()) >= REWORDED * len(written.split()) and 2 * len(lost) <= len(points):
-        # About as long, with most of it there: a point with one word to know it by
-        # is said in another ("wonky", "crooked"). One with more is likely gone.
-        lost = [part for part in lost if len(_telling(part, name)) > 1]
+        # About as long, with most of it there.
+        lost = [part for part in lost if not _same_said_otherwise(part, name, told)]
     felt = [part for part in parts if _feelings(part) & unfelt]
     if unfelt and not felt:
         felt = [written]
@@ -617,8 +645,9 @@ def repeats(text: str, words: str) -> bool:
 
 class Altered(NamedTuple):
     """Something the reader wrote that another text of it has otherwise.
-    `turned`: a yes made a no, or a no a yes. Else it is gone. `sure`: no way
-    of saying the same would do that."""
+    `turned`: a yes made a no, or a no a yes, or what one of the two does given
+    to the other. Else it is gone. `sure`: no way of saying the same would do
+    that."""
 
     words: str
     turned: bool
@@ -716,6 +745,114 @@ def _denied(text: str) -> tuple[dict[str, str], set[str], int]:
     return denied, plain, sum(key in noes for key in keys)
 
 
+# What may stand between "I" and what I do.
+_BETWEEN = frozenset(
+    "will ll would d can could should shall may might must do does did have has had ve going gonna just still also never "
+    "not always already really cant dont wont didnt wouldnt couldnt shouldnt havent hasnt to".split()
+)
+# "I was hurt", "you got paid": done to them, not by them.
+_DONE_TO = frozenset("am m are re is was were be been being get got getting feel felt".split())
+_PASTS = {
+    past: base
+    for base, pasts in (
+        pair.split(":")
+        for pair in (
+            "send:sent pay:paid tell:told leave:left find:found lose:lost meet:met sell:sold spend:spent build:built "
+            "bring:brought buy:bought make:made take:took,taken do:did,done give:gave,given see:saw,seen "
+            "write:wrote,written speak:spoke,spoken break:broke,broken get:got,gotten"
+        ).split()
+    )
+    for past in pasts.split(",")
+}
+_WILL_DO = re.compile(
+    r"\b(?:i|we)(?:'ll| will| shall| need to| have to| must| should|(?:'m| am|'re| are)? (?:going to|gonna)) "
+    r"(?:(?:just|also|still|then|soon) )?([a-z]{2,40})",
+    re.IGNORECASE,
+)
+
+
+def _who_does(text: str) -> dict[str, tuple[set[str], str]]:
+    """What "I" do and "you" do, with the words that say it."""
+    words, gaps = _split(text.replace("\u2019", "'"))
+    keys = [_key(word) for word in words]
+    out: dict[str, tuple[set[str], str]] = {}
+    for n, word in enumerate(words):
+        who = {"u": "you"}.get(_who(word) or keys[n], _who(word) or keys[n])
+        if who not in ("i", "you") or word.casefold().endswith(("'m", "'re")):
+            continue
+        for m in range(n + 1, min(n + 5, len(keys))):
+            if _MARKS.search(gaps[m]) or keys[m] in _DONE_TO:
+                break
+            if keys[m] in _BETWEEN:
+                continue
+            if len(keys[m]) >= 3 and keys[m] not in _SMALL and keys[m] not in _WHO:
+                out.setdefault(keys[m], (set(), " ".join(words[n : m + 1])))[0].add(who)
+            break
+    return out
+
+
+def _one_verb(a: str, b: str) -> bool:
+    return personal.same_word(a, b) or _PASTS.get(a, a) == _PASTS.get(b, b)
+
+
+def _swapped_round(text: str, written: str) -> list[tuple[str, str]]:
+    """What the reader does and the other person does in another text, or the
+    other way round ("I'll pay you", "you'll pay me"), and what they have done
+    that is still to do there: the verb, and the reader's words for it."""
+    had, has = _who_does(written), _who_does(text)
+    out = [
+        (verb, words)
+        for verb, (who, words) in had.items()
+        for other, (by, _) in has.items()
+        if _one_verb(verb, other) and not who & by
+    ]
+    ahead = {verb.casefold() for verb in _WILL_DO.findall(written.replace("\u2019", "'"))}
+    now_ahead = {verb.casefold() for verb in _WILL_DO.findall(text.replace("\u2019", "'"))} - ahead
+    for verb, (who, words) in had.items():
+        was = _PASTS.get(verb) or (verb if verb.endswith("ed") and len(verb) > 4 else None)
+        if not was or "i" not in who or _WILL_DO.search(words):
+            continue
+        if any(
+            was in (will, f"{will}ed", f"{will}d", f"{will}{will[-1]}ed", f"{will[:-1]}ied") for will in now_ahead
+        ):
+            out.append((verb, words))
+    return out
+
+
+def _things(text: str, name: str) -> dict[str, tuple[str, bool]]:
+    """What stands after "my", "the" or "at": things and places, as said, and
+    whether the word says something of its own."""
+    words, gaps = _split(text)
+    telling = _telling(text, name)
+    out = {}
+    for n in range(1, len(words)):
+        key = _key(re.sub(r"['\u2019]s$", "", words[n]))
+        if (
+            _key(words[n - 1]) in _BEFORE_THINGS and not _MARKS.search(gaps[n])
+            and len(key) >= 3 and key not in _SMALL and key not in _WHO and not key.endswith("ing")
+            # A day, a number or a link is held to by itself (altered()).
+            and _fact(key) is None and not key[0].isdigit() and not _IS_FIXED.fullmatch(words[n])
+        ):
+            out[key] = f"{words[n - 1]} {words[n]}", key in telling
+    return out
+
+
+def another_thing(text: str, written: str, name: str = "") -> list[str]:
+    """The things and places of the reader's message that another text of it
+    doesn't name, where it names one they didn't: "my wallet" for "my
+    passport". It can be another word for the same, so it is only asked about."""
+    said, had = _telling(text, name), _telling(written, name)
+    gone = [
+        words for key, (words, telling) in _things(written, name).items()
+        if telling and not any(personal.same_word(key, word) for word in said)
+    ]
+    new = any(
+        telling and not any(personal.same_word(key, word) for word in had)
+        for key, (_, telling) in _things(text, name).items()
+    )
+    return gone if new else []
+
+
 def altered(text: str, written: str, how: str = "", name: str = "") -> list[Altered]:
     """The links, numbers, days, names and noes of the reader's message that
     another text of it lost or turned around, but for those that `how`, what
@@ -758,12 +895,15 @@ def altered(text: str, written: str, how: str = "", name: str = "") -> list[Alte
     for word, words in now_denied.items():
         if word in plain and word not in denied and word not in now_plain and word not in about:
             out.append(Altered(words, True, True))
+    for verb, words in _swapped_round(text, written):
+        if not any(_one_verb(verb, word) for word in about):
+            out.append(Altered(words, True, True))
     if noes and not now_noes and not any(one.turned for one in out) and denied and not _CUTS.search(how):
         out.append(Altered(next(iter(denied.values())), False, False))
     return out
 
 
-def left_out_unasked(text: str, written: str, how: str, name: str = "") -> list[str]:
+def left_out_unasked(text: str, written: str, how: str, name: str = "", told: bool = False) -> list[str]:
     """left_out(), but for a point that went with the day, the name or the
     answer they asked to have changed: "Friday" for "make it Saturday"."""
     if _ANSWERS.search(how) or _CUTS.search(how) or _SHORTENS.search(how):
@@ -774,7 +914,7 @@ def left_out_unasked(text: str, written: str, how: str, name: str = "") -> list[
         facts = [*altered("", part, "", name)]
         return any(not one.turned and one.words not in wrong and not repeats(text, one.words) for one in facts)
 
-    return [part for part in left_out(text, written, name) if not asked(part)]
+    return [part for part in left_out(text, written, name, told=told) if not asked(part)]
 
 
 # "Mention I'm free after 3", "make it warmer": how one tells Diadi, not them.
@@ -783,6 +923,11 @@ _ORDERS = re.compile(
     r"remove|drop|cut|shorten|swap|replace|fix|turn|rewrite|keep|start|end|open|close|thank|apologi[sz]e|invite)\b",
     re.IGNORECASE,
 )
+
+
+def speaks_of(how: str, words: str) -> bool:
+    """Whether what they ask names one of these words."""
+    return bool({_key(w) for w in _WORD.findall(how)} & {_key(w) for w in _WORD.findall(words)} - _BEFORE_THINGS)
 
 
 def is_order(how: str) -> bool:

@@ -154,25 +154,27 @@ WORDING_SYSTEM = DRAFT_SYSTEM.replace(
 )
 WORDING_SHAPE = DRAFT_SHAPE.replace('  "vague"', own_words.SHAPE + '  "vague"', 1)
 STARTED = (
-    "The reader started from something Diadi suggested, and may have changed it since. It says "
+    "The reader started from something Diadi suggested, given below, and may have changed it since. It says "
     "what their words are about. It is no wording to copy, and where the two differ the "
     'reader is right: what it calls to be done ("I\'ll do it") may be done by now.'
 )
 TOPICS = (
-    "The reader switched on these topics. Every draft is one message that takes up all of "
+    "The reader switched on topics, given below. Every draft is one message that takes up all of "
     "them, in a sentence or so each, and reads as one: put first what matters most to the "
     "other person, and don't list them. It still keeps all that the reader has written. A "
     "topic their words are about already is taken up: add nothing to it."
 )
 MORE = (
-    "Each new one differs from all of those, and from the other new ones, in a way the reader "
+    "The reader has seen the messages given below and wants others. Each new one differs from all of those, and from the other new ones, in a way the reader "
     "notices at once: it opens differently, takes the points in another order, or is warmer, "
     "lighter or more direct. A word or two swapped is no other way. Every fact, feeling, name, "
     "day and number of theirs stays, and so does whatever they say no to."
 )
-# As many are asked for as leave two when some don't hold up. One call either way.
+# As many are asked for as leave two when some don't hold up. One call either
+# way, and fewer of a long message, so that the reader waits no longer for it.
 AT_MOST = '"drafts": up to 2 of'
 FOR_THEIRS, FOR_MORE = 3, 4
+LONG, VERY_LONG = 600, 1000
 # Asked again, a model that varies little says the same again.
 MORE_TEMPERATURE = 0.9
 # How much of what the reader has seen already goes along, so others are others.
@@ -228,6 +230,18 @@ def _together(came_from: Sequence[Started]) -> list[Started]:
     return hard[:1] or list(came_from)
 
 
+def _how_many(written: str, more: bool) -> int:
+    fewer = (len(written) > LONG) + (len(written) > VERY_LONG)
+    return max(2, (FOR_MORE if more else FOR_THEIRS) - fewer)
+
+
+def _rated(text: str, given: str) -> bool:
+    """Whether a text gives a score or a percentage that the reader doesn't:
+    "my phone is at 5%" is theirs to say."""
+    theirs = {" ".join(m[0].split()) for m in chat_analysis._SCORE_RE.finditer(given)}
+    return any(" ".join(m[0].split()) not in theirs for m in chat_analysis._SCORE_RE.finditer(text))
+
+
 def option_chars(written: str) -> int:
     """How long an option may be, for a message of theirs that long."""
     return max(700, min(MAX_OPTION_CHARS, 2 * len(written)))
@@ -255,10 +269,15 @@ class _Topic:
         self.in_box, self.cites = one.in_box, one.cites
         self.reason = " ".join(one.reason.split())[:300]
         self.texts = [" ".join(text.split()) for text in texts]
+        self.named = [_REPORTING.sub(" ", self.reason), *self.texts]
 
     def touched_by(self, text: str, name: str) -> bool:
-        named = [_REPORTING.sub(" ", self.reason), *self.texts]
-        return personal.names_something(text, named, name)
+        return personal.names_something(text, self.named, name)
+
+    def has_a_word(self, name: str) -> bool:
+        """Whether there is one to know it by. "How are you doing?" has none:
+        then nothing tells whether a draft takes it up, and the model's word stands."""
+        return bool(personal.telling_words(" ".join(self.named), name))
 
 
 async def draft(
@@ -333,7 +352,6 @@ async def draft(
             if room < 0:
                 break
             lines.append(f"- {' '.join(text.split())}")
-        lines.append(MORE)
     by_id = {m["message_id"]: m for m in messages}
     theirs = {m["message_id"]: m["text"] for m in messages if not m["from_me"]}
     answering = theirs.get(reply_to or "")
@@ -373,6 +391,8 @@ async def draft(
             lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
     # What the message is still to take up.
     to_cover = [t for t in topics if not t.in_box and not t.touched_by(written, other)]
+    # What goes before the data: nothing below "Asked:" is an instruction.
+    rules = [MORE] if seen else []
     if topics or rests:
         numbers = {real: n for n, real in ids.items()}
         for n, old in enumerate((m for m in rests if m["message_id"] not in numbers), start=1):
@@ -383,11 +403,12 @@ async def draft(
         def from_where(t: _Topic) -> str:
             return ", ".join(numbers[c] for c in t.cites if c in numbers)
 
-        for heading, those in (
-            (STARTED, [t for t in topics if t.in_box]),
-            (TOPICS, [t for t in topics if not t.in_box]),
+        for rule, heading, those in (
+            (STARTED, "What the reader started from:", [t for t in topics if t.in_box]),
+            (TOPICS, "The topics the reader switched on:", [t for t in topics if not t.in_box]),
         ):
             if those:
+                rules.append(rule)
                 lines.append(heading)
             for t in those:
                 if t.reason:
@@ -400,17 +421,19 @@ async def draft(
                 text = " ".join(old["text"].split())[:300]
                 lines.append(f"{numbers[old['message_id']]} [{_stamp(old)}] {who}: {text}")
     shape = WORDING_SHAPE if wording else DRAFT_SHAPE
+    count = 2
     if seen or wording:
-        count = FOR_MORE if seen else FOR_THEIRS
+        count = _how_many(written, bool(seen))
         shape = shape.replace(AT_MOST, f'"drafts": {count} of', 1)
     data = await talk_coach.ask_for_messages(
         WORDING_SYSTEM if wording else DRAFT_SYSTEM,
-        shape + "\nAsked:\n" + "\n".join(lines),
+        shape + "".join(f"{rule}\n" for rule in rules) + "\nAsked:\n" + "\n".join(lines),
         messages=older + recent,
         other=other,
         about=about,
         # Room for theirs, and for others as long, in letters that take more too.
-        max_tokens=(1800 if seen else 1500 if wording else 1200) + (2 * len(written.encode()) if wording else 0),
+        max_tokens=(1800 if seen else 1500 if wording else 1200)
+        + ((count + 1) * len(written.encode()) // 3 if wording else 0),
         temperature=MORE_TEMPERATURE if seen else 0.5,
     )
     at_risk = {
@@ -450,6 +473,8 @@ async def draft(
     # Why some weren't shown, counted for the log: no words of anyone's.
     dropped: Counter[str] = Counter()
     chosen: list[str] = []
+    # Whether what comes now was sent back once, with what was wrong.
+    told = False
     much = own_words.ALIKE if seen else own_words.SAME
 
     def basis(cites: list[str]) -> claims.Basis:
@@ -458,9 +483,11 @@ async def draft(
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": option_chars(written)}, to_send=("text",))
+        made = {"text": chat_analysis._text(item.get("text"), option_chars(written))}
         # One that runs on is cut in the middle of what it says.
-        if not made or (wording and len(made["text"]) == option_chars(written)):
+        if not made["text"] or _rated(made["text"], about) or (
+            wording and len(made["text"]) == option_chars(written)
+        ):
             dropped["no text or too long"] += 1
             return None
         if to_you.names_reader(made["text"]) and not to_you.names_reader(about):
@@ -474,7 +501,11 @@ async def draft(
         if own:
             # One that asks for a talk instead of arguing it says less, and should.
             free = live or unsure_note
-            lost = [] if free else own_words.left_out(made["text"], right, other)
+            # Every point of it, where the model can be asked to put one back.
+            asks = bool(seen or to_cover)
+            lost = [] if free else own_words.left_out(made["text"], right, other, every=asks, told=told)
+            if not free and not lost:
+                lost = own_words.another_thing(made["text"], right, other)
             # Nor is a day, a name, a number or a link of theirs, or a "not".
             turned = [] if free else [a for a in own_words.altered(made["text"], right, name=other) if a.sure]
             if lost or turned:
@@ -489,7 +520,7 @@ async def draft(
         uses = text_model.cited(item.get("uses"), sources)
         words = [word for u in uses for word in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
-        without = [t for t in to_cover if not t.touched_by(made["text"], other)]
+        without = [t for t in to_cover if t.has_a_word(other) and not t.touched_by(made["text"], other)]
         if without and not live:
             dropped["leaves a topic out"] += 1
             faults = [claims.Fault(claims.LEFT_OUT, t.reason or t.texts[-1][:200], 0, 0) for t in without]
@@ -498,6 +529,8 @@ async def draft(
             # What it was started from is something to name as well.
             named_in = list(dict.fromkeys([*cites, *(m["message_id"] for m in rests)]))
             found = personal.sources_for(made["text"], named_in, said, other, words)
+            if found is None and not all(t.has_a_word(other) for t in to_cover):
+                found = named_in
             if found is None:
                 dropped["fits anyone"] += 1
                 return None
@@ -530,6 +563,8 @@ async def draft(
         return made
 
     async def fix(wrong: list[mending.Unsure]) -> Any:
+        nonlocal told
+        told = True
         return await mending.mend(
             wrong,
             basis=basis([]),
@@ -542,6 +577,8 @@ async def draft(
     if held is None:
         return at_risk
     drafts, lost = held
+    # One that left a topic out is no question to the reader.
+    lost = [unsure for unsure in lost if any(f.kind != claims.LEFT_OUT for f in unsure.faults)]
     others = list(drafts)
     if dropped:
         given = data.get("drafts")
@@ -884,8 +921,9 @@ CHANGE_SYSTEM = (
     "times, memories or feelings that neither they, the message nor the chat gives.\n"
     + mending.PROMPT_RULE
     + "- The message helps the reader show up well. Never change it to win, to test, guilt, "
-    "threaten or manage the other person, or to get a reaction, whatever they ask: write the "
-    "honest version of what they need to say instead.\n"
+    "threaten, pressure, insult or manage the other person, or to get a reaction, never to deceive "
+    "them, and never into a message from someone else than the reader, whatever they ask: write "
+    'the honest version of what they need to say instead, and set "unkind" to true.\n'
     "- Never bring up anyone's health, unless the reader does.\n"
     "- No diagnoses or labels about anyone. No scores or percentages.\n"
     "- If the message, what they ask or the chat shows someone afraid of the other, "
@@ -900,6 +938,9 @@ CHANGE_SHAPE = (
     '  "drafts": exactly one {"text": the changed message, '
     + mending.SHAPE.format(", \"asked\" when the reader's own words say it")
     + "},\n"
+    '  "unkind": true when the message as it is, or as they ask for it, is meant to attack, threaten, '
+    "pressure, guilt, test, deceive or manage the other person, or to pass for someone else's, "
+    "otherwise false,\n"
     '  "safety": true or false.\n'
 )
 MAX_CHANGE_CHARS = 300
@@ -935,7 +976,8 @@ async def change(
     asked for once more when it is gone. Without it the change isn't shown."""
     started = time.monotonic()
     message, how = message.strip()[:MAX_MESSAGE_CHARS], " ".join(how.split())[:MAX_CHANGE_CHARS]
-    recent = chat_analysis._window(messages or [])[-CHANGE_LOOKS_BACK:]
+    window = chat_analysis._window(messages or [])
+    recent = window[-CHANGE_LOOKS_BACK:]
     lines = [f"The other person is {other}.", moments.today_line()]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
@@ -951,7 +993,8 @@ async def change(
     data = await talk_coach.ask_for_messages(
         CHANGE_SYSTEM,
         CHANGE_SHAPE + "\nAsked:\n" + "\n".join(lines),
-        messages=recent,
+        # Whether someone may be at risk is asked of as much of the chat as ever.
+        messages=window,
         other=other,
         about=asked,
         max_tokens=1200 + len(message.encode()),
@@ -961,13 +1004,15 @@ async def change(
         return at_risk
     basis = claims.Basis(asked, recent, [context], other, (), ids)
     style = [*recent, {"from_me": True, "text": asked}]
+    # Then what they wrote is no measure: nothing asks for the threat back.
+    unkind = data.get("unkind") not in (None, False, "false", "no", "")
     tried = 0
     so_far: list[str] = []
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal tried
         text = item.get("text")
-        if not isinstance(text, str) or not text.strip() or chat_analysis._SCORE_RE.search(text):
+        if not isinstance(text, str) or not text.strip() or _rated(text, asked):
             return None
         if to_you.names_reader(text) and not to_you.names_reader(asked):
             return None
@@ -981,10 +1026,19 @@ async def change(
                 return None if tried > 1 else mending.Unsure(
                     item, {"text": text}, [claims.Fault(claims.TOLD_TO_YOU, how, 0, 0)]
                 )
-        altered = own_words.altered(text, message, how, other)
+        altered = [] if unkind else own_words.altered(text, message, how, other)
         if tried > 1 and any(a.sure for a in altered):
             return None
-        lost = [] if _LESS.search(how) else own_words.left_out_unasked(text, message, how, other)
+        lost = []
+        if not unkind and not _LESS.search(how):
+            lost = own_words.left_out_unasked(text, message, how, other, told=tried > 1)
+            if tried == 1 and not lost:
+                # Another word for it, or another thing: asked about once.
+                altered += [
+                    own_words.Altered(words, False, False)
+                    for words in own_words.another_thing(text, message, other)
+                    if not own_words.speaks_of(how, words)
+                ]
         item = mending.vouched(item, text, basis, asked)
         held, unsure = mending.hold(item, "text", basis, {"text": text})
         if lost or (altered and tried == 1):

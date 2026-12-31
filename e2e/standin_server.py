@@ -250,7 +250,7 @@ def _own_words(user: str):
 
 def _on_topics(user: str):
     """What the model answers with two topics switched on: one message for both."""
-    if not ("switched on these topics" in user and "lemon" in user and "Sunday" in user):
+    if not ("The topics the reader switched on:" in user and "lemon" in user and "Sunday" in user):
         return None
     base = {"wrote": "message", "vague": False, "live": None, "missing": None, "safety": False}
 
