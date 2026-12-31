@@ -546,7 +546,10 @@ function Statuses({
   onPick: (status: HealthStatus | null) => void;
   className?: string;
 }) {
+  // Apart, so that moving the cursor away doesn't take the name from the one
+  // the keyboard is on, nor a click elsewhere from the one under the cursor.
   const [near, setNear] = React.useState<HealthStatus | null>(null);
+  const [focused, setFocused] = React.useState<HealthStatus | null>(null);
   const hold = React.useRef<{ timer?: number; held: boolean }>({ held: false });
   React.useEffect(() => {
     const { current } = hold;
@@ -558,7 +561,7 @@ function Statuses({
     count: people.filter((p) => statusOf(p) === value).length,
   })).filter(({ value, count }) => count > 0 || status === value);
   if (offered.length === 0) return null;
-  const named = offered.some(({ value }) => value === near) ? near : status;
+  const named = [near, focused].find((it) => offered.some(({ value }) => value === it)) ?? status;
   const leave = () => {
     window.clearTimeout(hold.current.timer);
     setNear(null);
@@ -568,7 +571,8 @@ function Statuses({
     <div role="group" aria-label="Filter by status" className={cn("pb-8 lg:gap-2 lg:pb-7", className)}>
       {offered.map(({ value, count }, i) => {
         const on = status === value;
-        const crowded = offered.length > 3;
+        // With three or more, a long name is wider than the room beside it.
+        const crowded = offered.length > 2;
         return (
           <button
             key={value}
@@ -596,9 +600,9 @@ function Statuses({
               if (hold.current.held) event.preventDefault();
             }}
             onFocus={(event) => {
-              if (event.target.matches(":focus-visible")) setNear(value);
+              if (event.target.matches(":focus-visible")) setFocused(value);
             }}
-            onBlur={leave}
+            onBlur={() => setFocused(null)}
             onClick={(event) => {
               // Letting go after a hold isn't a tap. A key press has no detail.
               if (hold.current.held && event.detail > 0) return;
