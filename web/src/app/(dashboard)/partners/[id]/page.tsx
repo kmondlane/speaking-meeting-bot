@@ -16,7 +16,7 @@ import {
   WhatsAppChat,
   canDispute,
 } from "@/components/partners";
-import { NoteNotRight } from "@/components/partners/not-right";
+import { ClearAtRisk, NoteNotRight } from "@/components/partners/not-right";
 import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
@@ -173,6 +173,9 @@ function Standing({ partner }: { partner: PartnerDetail }) {
           <p className="text-base leading-relaxed" data-testid="health-reason">
             {partner.health.reason}
           </p>
+        )}
+        {partner.health.private && partner.health.status === "not_shown" && (
+          <ClearAtRisk partnerId={partner.id} name={partner.name} />
         )}
         {canDispute(partner.health) && (
           <NoteNotRight

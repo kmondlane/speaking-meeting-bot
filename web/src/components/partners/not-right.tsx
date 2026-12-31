@@ -1,8 +1,9 @@
 "use client";
 
+import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshStatuses } from "@/hooks/use-people-changes";
-import { parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
+import { clearAtRisk, parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
 
 /**
  * "This doesn't look right", and Undo, for what Diadi says about the two of
@@ -83,6 +84,62 @@ export function UncountReason({
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * For "someone may not be safe": the only way it goes away, so it is asked
+ * twice. A newer message can bring it back.
+ */
+export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: string }) {
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = React.useState(false);
+  const clear = useMutation({
+    mutationFn: () => clearAtRisk(partnerId),
+    onSuccess: () => refreshStatuses(queryClient),
+  });
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        data-testid="clear-at-risk"
+        onClick={() => setAsking(true)}
+        className={NOT_RIGHT_BUTTON}
+      >
+        Nobody is at risk here
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-1 text-sm" data-testid="clear-at-risk-sure">
+      <p>
+        Diadi will read your chat with {name} again, give a status and suggest messages. A newer
+        message can bring this back.
+      </p>
+      <div className="flex flex-wrap gap-x-4">
+        <button
+          type="button"
+          disabled={clear.isPending}
+          onClick={() => clear.mutate()}
+          className={NOT_RIGHT_BUTTON}
+        >
+          Yes, nobody is at risk
+        </button>
+        <button
+          type="button"
+          disabled={clear.isPending}
+          onClick={() => setAsking(false)}
+          className={NOT_RIGHT_BUTTON}
+        >
+          Keep it
+        </button>
+      </div>
+      {clear.error && (
+        <span role="alert" className="block text-xs text-destructive">
+          {parseError(clear.error).message}
+        </span>
+      )}
+    </div>
   );
 }
 
