@@ -37,8 +37,14 @@ then only for the people chosen by id ([below](#for-a-few-people-first)).
 
 ## For a few people first
 
-`DIADI_GEMMA_PEOPLE` is a Google secret that holds the ids of the people whose
-chats may go to Amazon, separated by commas: the `p_...` at the end of a person's
+Each site has a list of its own, a Google secret it reads as `DIADI_GEMMA_PEOPLE`:
+
+| Site | The secret |
+|---|---|
+| Staging | `DIADI_GEMMA_PEOPLE` |
+| Production | `DIADI_GEMMA_PEOPLE_PRODUCTION`. While it doesn't exist, nobody's chats go to Amazon there, and the deploy says so |
+
+It holds the ids of the people whose chats may go to Amazon, separated by commas: the `p_...` at the end of a person's
 page address. It is a secret because it is about people, and this repository and
 its logs are public. Diadi neither asks nor tells anyone that they were chosen.
 
@@ -100,7 +106,7 @@ phone. Someone already there with a chat needs none. (A fresh copy of production
 save the file. Then in Diadi on staging: the person's page (add them under People if they
 aren't there), Chat history and exports, Add a chat export, and pick the file.
 
-**To change the list**, add a version to the secret, then run that site's last
+**To change a list**, add a version to that site's secret, then run its last
 deploy again: it is read when the server starts. Staging also starts afresh by itself
 after a quiet spell, and then has the new list without a deploy.
 
@@ -109,8 +115,9 @@ printf 'p_...,p_...' | gcloud secrets versions add DIADI_GEMMA_PEOPLE \
   --data-file=- --project diadi-486721
 ```
 
-Both sites use the same secret, though production ignores it until step 8. To stop
-at once without a deploy, delete the AWS role's policy: nothing can be asked then.
+(`DIADI_GEMMA_PEOPLE_PRODUCTION` for production.) Neither list changes anything on
+the other site. The role and the variables below are shared. To stop both at once
+without a deploy, delete the AWS role's policy: nothing can be asked then.
 
 ## Setting it up
 
@@ -224,7 +231,7 @@ the deploys' public logs show it (step 6).
      --member "serviceAccount:<that address>" --role roles/secretmanager.secretAccessor
    ```
 
-5. **Who it is for**, a secret too, starting with nobody:
+5. **Who it is for on staging**, a secret too, starting with nobody:
 
    ```bash
    printf 'nobody' | gcloud secrets create DIADI_GEMMA_PEOPLE --data-file=- \
@@ -251,16 +258,28 @@ the deploys' public logs show it (step 6).
    made-up person first, with a made-up chat added on their history page as a
    WhatsApp export, before anyone real: staging holds a copy of real chats.
 
-8. **Production**: add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`,
-   then deploy. Without it a release stays on `gpt-4o` and says so in its log.
-   Both sites read the same list of people: if it says `everyone` for staging, this
-   one step moves every chat here too, and step 9 is done.
+   With a model, a safety model or a project missing, the deploy stops and says
+   which, and the version before it keeps running.
 
-9. **Everyone**, before 14 January 2027: `everyone` in the secret, then deploy.
+8. **Production**: its own list first, with who it is for there (ids, or
+   `everyone`), readable by the same identity:
+
+   ```bash
+   printf 'nobody' | gcloud secrets create DIADI_GEMMA_PEOPLE_PRODUCTION --data-file=- \
+     --project diadi-486721
+   gcloud secrets add-iam-policy-binding DIADI_GEMMA_PEOPLE_PRODUCTION --project diadi-486721 \
+     --member "serviceAccount:<that address>" --role roles/secretmanager.secretAccessor
+   ```
+
+   Then add the variable `DIADI_TEXT_MODEL_LIVE` with the value `yes`, and deploy.
+   Without the variable a release stays on `gpt-4o` and says so in its log. Without
+   the list, or with `nobody` in it, it signs in to Amazon and sends nothing there.
+
+9. **Everyone**, before 14 January 2027: `everyone` in production's list, then deploy.
 
 ## Going back
 
-For one person, take them off the list. For all: clear `DIADI_TEXT_MODEL_URL` and `DIADI_TEXT_MODEL` and deploy again; the other
+For one person, take them off that site's list. For all: clear `DIADI_TEXT_MODEL_URL` and `DIADI_TEXT_MODEL` and deploy again; the other
 settings do nothing without them. Diadi is then on `gpt-4o`, until 14 January
 2027. After that day `DIADI_TEXT_MODEL` has to name another model, or
 `DIADI_CHAT_ANALYSIS=off` pauses chat reading. Notes already kept stay readable
@@ -293,6 +312,13 @@ What stops the spending at once is deleting the role's policy.
 - **With `everyone`, a chat already read keeps its read**, suggested messages
   included, until a screen lists it, its page is opened, or a message arrives. The safety question
   reaches a quiet chat only then.
+- **"Someone may be at risk" stays.** No read takes it away, by whichever model:
+  only the one who brought the chat in can, on that person's page ("Nobody is at
+  risk here"). So a switch of models can add one and never drops one. It also shows
+  while a setting is missing and no model can be asked. While chat reading is switched
+  off (`DIADI_CHAT_ANALYSIS=off`) nothing from a chat shows, this included; it is kept,
+  and is there again afterwards. Code from before this rule drops it after two reads
+  that don't say so.
 - **Writing to someone.** Drafts, ideas and holiday messages ask the separate
   question too, about the chat and what the reader wants to say. A yes from either
   model shows the help screen or nothing to send; no clear answer shows that it

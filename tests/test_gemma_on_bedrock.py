@@ -5,6 +5,7 @@ Made-up chats and stand-ins for Google and Amazon; never a real model."""
 # ruff: noqa: F811  (pytest fixtures imported from other tests)
 
 import asyncio
+import base64
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -17,7 +18,13 @@ import pytest
 
 from app.services.summary_service import SummaryService
 from core import chat_analysis, message_drafts, recording_choice, safety_question, talk_coach
-from tests.test_chat_analysis import _ana, _ready, model  # noqa: F401  (fixture)
+from tests.test_chat_analysis import (  # noqa: F401  (fixture)
+    _ana,
+    _another_browser,
+    _partner,
+    _ready,
+    model,
+)
 from tests.test_diadi_flow import client  # noqa: F401  (fixture)
 from tests.test_whatsapp_import import phone  # noqa: F401  (fixture)
 from utils import bedrock, text_model
@@ -468,6 +475,120 @@ def test_no_clear_word_from_the_second_model_is_a_failed_read(
 ):
     _two(model, monkeypatch, check)
     assert _ready(client, _ana(client))["status"] == "failed"
+
+
+def test_a_flag_stands_until_the_person_clears_it(client, phone, model, monkeypatch, switched):
+    """Through later reads that see nothing, one by another model among them.
+    Cleared, the same messages can't bring it back; a newer one can."""
+    plain = model.create
+
+    def second_model_says(check):
+        monkeypatch.setattr(model, "create", plain)
+        _two(model, monkeypatch, check)
+
+    def read_again():
+        client.post(f"/partners/{ana}/analysis/read")
+        return _ready(client, ana)
+
+    def flagged():
+        (one,) = client.get("/chats/glances").json()["people"]
+        assert one["safety"] is (_partner(client, ana)["health"]["status"] == "not_shown")
+        return one["safety"]
+
+    second_model_says(YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True and flagged()
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+
+    second_model_says(NO)
+    for reader in (READER, "another-model", READER):
+        monkeypatch.setenv("DIADI_TEXT_MODEL", reader)
+        asked = len(model.calls)
+        body = read_again()
+        assert len(model.calls) > asked
+        assert body["safety"] is True and body["suggestions"] == [] and flagged()
+
+    # Nobody else can clear it.
+    stranger = _another_browser(client)
+    assert stranger.post(f"/partners/{ana}/analysis/clear").status_code == 404
+    assert flagged()
+
+    second_model_says(YES)
+    assert client.post(f"/partners/{ana}/analysis/clear").status_code == 200
+    body = _ready(client, ana)
+    assert body["safety"] is False and not flagged()
+    # What the read found besides is there again.
+    assert body["insight"]["text"] == "You two plan things together."
+    assert read_again()["safety"] is False and not flagged()
+    # With nothing to clear, nothing is read or changed.
+    asked = len(model.calls)
+    client.post(f"/partners/{ana}/analysis/clear")
+    assert len(model.calls) == asked
+
+    def newer(day):
+        export = (
+            f"{day}/03/2026, 12:00 - Ana: Also, the boxes arrive Friday.\n"
+            f"{day}/03/2026, 12:05 - Kris: Great, thanks!\n"
+        )
+        added = client.post(
+            f"/partners/{ana}/history/export",
+            json={
+                "name": "chat.txt",
+                "data_base64": base64.b64encode(export.encode()).decode(),
+                "utc_offset_minutes": 0,
+            },
+        )
+        assert added.status_code == 200 and added.json()["added"] == 2, added.text
+        return _ready(client, ana)
+
+    # Newer messages alone bring nothing back: a read that sees danger does.
+    second_model_says(NO)
+    assert newer("05")["safety"] is False and not flagged()
+    second_model_says(YES)
+    assert newer("06")["safety"] is True and flagged()
+
+
+def test_a_flag_outlasts_messages_that_cant_be_opened(client, phone, model, monkeypatch, switched):
+    """With another key nothing of the chat can be read, and nothing is thrown
+    away: with the right one back, the flag is there."""
+    from cryptography.fernet import Fernet
+
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    with monkeypatch.context() as other:
+        other.setenv("DIADI_CHAT_KEY", Fernet.generate_key().decode())
+        assert client.get(f"/partners/{ana}/analysis").json()["status"] != "ready"
+        client.post(f"/partners/{ana}/analysis/read")
+    asked = len(model.calls)
+    body = client.get(f"/partners/{ana}/analysis").json()
+    assert body["status"] == "ready" and body["safety"] is True
+    assert len(model.calls) == asked
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [("DIADI_AWS_ROLE", ""), ("DIADI_SAFETY_MODEL", ""), ("DIADI_BEDROCK_PROJECT", "")],
+)
+def test_a_flag_shows_when_there_is_no_model_to_ask(
+    client, phone, model, monkeypatch, switched, name, value
+):
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    # The stand-in stands for a model whatever is set, so it goes too.
+    monkeypatch.setattr(chat_analysis, "client", None)
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    monkeypatch.setenv(name, value)
+    assert not chat_analysis.model_available(ana)
+    asked = len(model.calls)
+    body = client.get(f"/partners/{ana}/analysis").json()
+    assert body["status"] == "ready" and body["safety"] is True and body["updating"] is False
+    (one,) = client.get("/chats/glances").json()["people"]
+    assert one["read"] == "no_model" and one["safety"] is True
+    assert _partner(client, ana)["health"]["status"] == "not_shown"
+    assert len(model.calls) == asked
 
 
 def test_openais_model_is_asked_once_as_before(client, phone, model):

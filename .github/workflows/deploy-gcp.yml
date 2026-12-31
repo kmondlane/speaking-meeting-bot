@@ -77,6 +77,16 @@ jobs:
             DIADI_SAFETY_MODEL="" DIADI_BEDROCK_PROJECT=""
             echo "::warning::DIADI_TEXT_MODEL_LIVE isn't \"yes\", so the text model stays the default here"
           fi
+          # At Amazon each of these is needed: without one nothing can be read or
+          # written, so stop here and leave the version before this one running.
+          if [[ "$DIADI_TEXT_MODEL_URL" =~ ^https?://[^/]*(\.aws|\.amazonaws\.com)(:|/|$) ]]; then
+            for NAME in DIADI_TEXT_MODEL DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
+              if [ -z "${!NAME}" ]; then
+                echo "::error::$NAME isn't set, and DIADI_TEXT_MODEL_URL is Amazon's; see docs/diadi-gemma.md"
+                exit 1
+              fi
+            done
+          fi
 
           BACKUP_FLAGS=()
           if [ -n "$DIADI_BACKUP_BUCKET" ] || [ -n "$WAHA_URL" ]; then
@@ -147,12 +157,13 @@ jobs:
           if [ -n "$DIADI_BEDROCK_PROJECT" ] && [ -n "$DIADI_TEXT_MODEL_URL" ]; then
             SECRETS="$SECRETS,DIADI_AWS_ROLE=DIADI_AWS_ROLE:latest"
             # Whose chats may go there (docs/diadi-gemma.md). A secret too, since
-            # it is about people. Without it, or with it empty: nobody's.
-            if gcloud secrets describe DIADI_GEMMA_PEOPLE \
+            # it is about people, and the live site's own: staging's list is
+            # another one, never used here. Without it: nobody's.
+            if gcloud secrets describe DIADI_GEMMA_PEOPLE_PRODUCTION \
               --project=${{ env.PROJECT_ID }} >/dev/null 2>&1; then
-              SECRETS="$SECRETS,DIADI_GEMMA_PEOPLE=DIADI_GEMMA_PEOPLE:latest"
+              SECRETS="$SECRETS,DIADI_GEMMA_PEOPLE=DIADI_GEMMA_PEOPLE_PRODUCTION:latest"
             else
-              echo "::warning::Secret DIADI_GEMMA_PEOPLE not found; nobody's chats go to Amazon"
+              echo "::warning::Secret DIADI_GEMMA_PEOPLE_PRODUCTION not found; nobody's chats go to Amazon"
             fi
           # Any other model that isn't OpenAI's may need a key of its own.
           elif [ -n "$DIADI_TEXT_MODEL_URL" ] && gcloud secrets describe \

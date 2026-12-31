@@ -103,6 +103,15 @@ if [ "$DEPLOY_BACKEND" = true ]; then
     echo "ERROR: DIADI_TEXT_MODEL_URL needs DIADI_TEXT_MODEL_LIVE=yes; see docs/diadi-gemma.md"
     exit 1
   fi
+  # As in deploy-gcp.yml: at Amazon each of these is needed.
+  if [[ "${DIADI_TEXT_MODEL_URL:-}" =~ ^https?://[^/]*(\.aws|\.amazonaws\.com)(:|/|$) ]]; then
+    for NAME in DIADI_TEXT_MODEL DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
+      if [ -z "${!NAME:-}" ]; then
+        echo "ERROR: ${NAME} isn't set, and DIADI_TEXT_MODEL_URL is Amazon's; see docs/diadi-gemma.md"
+        exit 1
+      fi
+    done
+  fi
   for NAME in DIADI_TEXT_MODEL DIADI_TEXT_MODEL_URL DIADI_TEXT_MODEL_EFFORT \
     DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
     if [ -n "${!NAME:-}" ]; then
@@ -129,6 +138,13 @@ if [ "$DEPLOY_BACKEND" = true ]; then
       SECRETS="${SECRETS},${NAME}=${NAME}:latest"
     fi
   done
+  # Whose chats may go to Amazon: the live site's own list, never staging's.
+  # These secrets replace all there were, so left out it would become nobody.
+  if gcloud secrets describe DIADI_GEMMA_PEOPLE_PRODUCTION >/dev/null 2>&1; then
+    SECRETS="${SECRETS},DIADI_GEMMA_PEOPLE=DIADI_GEMMA_PEOPLE_PRODUCTION:latest"
+  else
+    echo "WARNING: secret DIADI_GEMMA_PEOPLE_PRODUCTION not found; nobody's chats go to Amazon"
+  fi
 
   gcloud run deploy "${BACKEND_SERVICE}" "${BACKUP_FLAGS[@]}" \
     --image "${REGISTRY}/${BACKEND_SERVICE}" \

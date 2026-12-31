@@ -129,17 +129,32 @@ def test_anything_but_a_no_counts_as_at_risk(said):
     assert chat_analysis.parse(json.dumps({"safety": False}), {})["safety"] is False
 
 
-def test_it_takes_two_clear_reads_to_lift_at_risk():
-    def clear():
-        return chat_analysis.parse(json.dumps({"safety": False}), {})
+def _read(safety):
+    return chat_analysis.parse(json.dumps({"safety": safety}), {})
 
-    flagged = {"safety": True}
-    first = clear()
-    chat_analysis._stay_careful(first, flagged)
-    assert first["safety"] is True and first["suggestions"] == []
-    second = clear()
-    chat_analysis._stay_careful(second, first)
-    assert second["safety"] is False
-    untouched = clear()
-    chat_analysis._stay_careful(untouched, None)
+
+def test_no_number_of_clear_reads_lifts_at_risk():
+    """Only the person does (clear_at_risk). A kept read from when two clear
+    reads in a row did, with one of them made, is held to this too."""
+    for before in ({"safety": True}, {"safety": True, "cleared_once": True}):
+        for _ in range(3):
+            read = _read(False)
+            chat_analysis._stay_careful(read, before, WINDOW)
+            assert read["safety"] is True and read["suggestions"] == []
+            before = read
+    untouched = _read(False)
+    chat_analysis._stay_careful(untouched, None, WINDOW)
     assert untouched["safety"] is False
+
+
+def test_what_was_cleared_comes_back_only_with_another_message():
+    cleared = {"safety": False, "cleared": [m["message_id"] for m in WINDOW[:-1]]}
+    again = _read(True)
+    chat_analysis._stay_careful(again, cleared, WINDOW[:-1])
+    assert again["safety"] is False and again["standing"]["left_out"] is True
+    # Remembered, for the next read of the same messages.
+    assert again["cleared"] == cleared["cleared"]
+    newer = _read(True)
+    chat_analysis._stay_careful(newer, again, WINDOW)
+    assert newer["safety"] is True and "cleared" not in newer
+    assert not chat_analysis._cleared(cleared, [])

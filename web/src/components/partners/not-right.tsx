@@ -1,8 +1,9 @@
 "use client";
 
+import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshStatuses } from "@/hooks/use-people-changes";
-import { parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
+import { clearAtRisk, parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
 
 /**
  * "This doesn't look right", and Undo, for what Diadi says about the two of
@@ -83,6 +84,86 @@ export function UncountReason({
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * For "someone may not be safe": the only way it goes away, so it is asked
+ * twice. A read with a newer message in it can bring it back.
+ */
+export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: string }) {
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = React.useState(false);
+  const question = React.useId();
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const keep = React.useRef<HTMLButtonElement>(null);
+  const asked = React.useRef(false);
+  // From the press itself: a second one can come before the button is off.
+  const sending = React.useRef(false);
+  // The button pressed is gone each time, so the keyboard moves on with it.
+  React.useEffect(() => {
+    if (asking) keep.current?.focus();
+    else if (asked.current) opener.current?.focus();
+    asked.current = asking;
+  }, [asking]);
+  const clear = useMutation({
+    mutationFn: () => clearAtRisk(partnerId),
+    // Only what was pressed is sent: a second go could clear what a newer read says.
+    retry: false,
+    onSuccess: () => refreshStatuses(queryClient),
+    onSettled: () => {
+      sending.current = false;
+    },
+  });
+  if (!asking) {
+    return (
+      <button
+        ref={opener}
+        type="button"
+        data-testid="clear-at-risk"
+        onClick={() => setAsking(true)}
+        className={NOT_RIGHT_BUTTON}
+      >
+        Clear this: nobody is at risk
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-1 text-sm" data-testid="clear-at-risk-sure">
+      <p id={question}>
+        Diadi will read your chat with {name} again, give a status and suggest messages. When a
+        newer message comes in, it looks at the whole chat again and may say this again.
+      </p>
+      <div className="flex flex-wrap gap-x-4">
+        <button
+          type="button"
+          disabled={clear.isPending}
+          onClick={() => {
+            if (sending.current) return;
+            sending.current = true;
+            clear.mutate();
+          }}
+          className={NOT_RIGHT_BUTTON}
+        >
+          Yes, nobody is at risk
+        </button>
+        <button
+          ref={keep}
+          type="button"
+          aria-describedby={question}
+          disabled={clear.isPending}
+          onClick={() => setAsking(false)}
+          className={NOT_RIGHT_BUTTON}
+        >
+          Keep it
+        </button>
+      </div>
+      {clear.error && (
+        <span role="alert" className="block text-xs text-destructive">
+          {parseError(clear.error).message}
+        </span>
+      )}
+    </div>
   );
 }
 

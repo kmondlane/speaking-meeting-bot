@@ -58,6 +58,17 @@ jobs:
           DIADI_SAFETY_MODEL: ${{ vars.DIADI_SAFETY_MODEL }}
           DIADI_BEDROCK_PROJECT: ${{ vars.DIADI_BEDROCK_PROJECT }}
         run: |
+          # At Amazon each of these is needed: without one nothing can be read or
+          # written, so stop here and leave the version before this one running.
+          if [[ "$DIADI_TEXT_MODEL_URL" =~ ^https?://[^/]*(\.aws|\.amazonaws\.com)(:|/|$) ]]; then
+            for NAME in DIADI_TEXT_MODEL DIADI_SAFETY_MODEL DIADI_BEDROCK_PROJECT; do
+              if [ -z "${!NAME}" ]; then
+                echo "::error::$NAME isn't set, and DIADI_TEXT_MODEL_URL is Amazon's; see docs/diadi-gemma.md"
+                exit 1
+              fi
+            done
+          fi
+
           # DIADI_CHAT_KEY is read only, pinned to the one version there is.
           SECRETS="MEETING_BAAS_API_KEY=MEETING_BAAS_API_KEY:latest"
           SECRETS="$SECRETS,OPENAI_API_KEY=OPENAI_API_KEY:latest"
@@ -71,7 +82,8 @@ jobs:
           if [ -n "$DIADI_BEDROCK_PROJECT" ] && [ -n "$DIADI_TEXT_MODEL_URL" ]; then
             SECRETS="$SECRETS,DIADI_AWS_ROLE=DIADI_AWS_ROLE:latest"
             # Whose chats may go there (docs/diadi-gemma.md). A secret too, since
-            # it is about people. Without it, or with it empty: nobody's.
+            # it is about people, and staging's own: the live site has another
+            # (deploy-gcp.yml). Without it: nobody's.
             if gcloud secrets describe DIADI_GEMMA_PEOPLE \
               --project="$PROJECT_ID" >/dev/null 2>&1; then
               SECRETS="$SECRETS,DIADI_GEMMA_PEOPLE=DIADI_GEMMA_PEOPLE:latest"

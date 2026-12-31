@@ -567,9 +567,12 @@ def _object(content: str) -> dict[str, Any]:
     )
 
 
-def parse(content: str, ids: dict[str, str], at_risk: bool = False) -> dict[str, Any]:
+def parse(
+    content: str, ids: dict[str, str], at_risk: bool = False, cleared: bool = False
+) -> dict[str, Any]:
     """The model's answer, keeping only points with real citations. `at_risk`
-    is another model's yes, which this one's answer can't undo."""
+    is another model's yes, which this one's answer can't undo. `cleared`: the
+    person has said about these same messages that nobody is (_cleared)."""
     data = _object(content)
 
     def many(key: str, fields: dict[str, int], cap: int) -> list[dict[str, Any]]:
@@ -580,7 +583,7 @@ def parse(content: str, ids: dict[str, str], at_risk: bool = False) -> dict[str,
     heated = data.get("heated") is True
     # Anything but a plain "no" is taken as "someone may be at risk".
     # Silence isn't a no: a read that left this out has failed.
-    safety = at_risk or text_model.at_risk(data)
+    safety = (at_risk or text_model.at_risk(data)) and not cleared
     return {
         "insight": _point(data.get("insight"), ids, {"text": 400}),
         "focus": _point(data.get("focus"), ids, {"title": 80, "text": 400}),
@@ -722,13 +725,32 @@ def _keep_halves(point_id: str) -> tuple[str, str]:
     return point_id[:12], point_id[12:]
 
 
-def _stay_careful(result: dict[str, Any], before: Optional[dict[str, Any]]) -> None:
-    """Two reads of the same chat can differ. Once a read says someone may be
-    at risk, one later read that doesn't isn't enough to start giving a status
-    and suggesting messages again: it takes two in a row."""
-    if result["safety"] or not (before or {}).get("safety") or before.get("cleared_once"):
+def _cleared(before: Optional[dict[str, Any]], window: list[dict[str, Any]]) -> bool:
+    """Whether the person cleared "someone may be at risk" (clear_at_risk) and
+    there is nothing in this read that they hadn't cleared: one message more,
+    and what the read says counts again."""
+    cleared = set((before or {}).get("cleared") or [])
+    return bool(window) and all(m["message_id"] in cleared for m in window)
+
+
+def _stay_careful(
+    result: dict[str, Any], before: Optional[dict[str, Any]], window: list[dict[str, Any]]
+) -> None:
+    """Once a read says someone may be at risk, that stands until the person
+    clears it (clear_at_risk), whatever later reads say and whichever model
+    makes them: two reads of the same chat can differ, and one that sees
+    nothing isn't a reason to give a status and suggest messages again."""
+    if _cleared(before, window):
+        result["cleared"] = before["cleared"]
+        if result["safety"]:
+            # Said once more, too late to read the rest without it: no status
+            # may be made of a read that left everything hard out.
+            result["safety"] = False
+            result["standing"]["left_out"] = True
         return
-    result["safety"] = result["cleared_once"] = True
+    if result["safety"] or not (before or {}).get("safety"):
+        return
+    result["safety"] = True
     for key in ("suggestions", "next_steps", *KEPT_KEYS):
         result[key] = []
     result["proposed_goal"] = None
@@ -1035,14 +1057,18 @@ _IN_EVERY_READ = ("insight", "summary", "standing")
 
 
 def _settle(
-    read: str | BaseException, at_risk: bool | BaseException, ids: dict[str, str]
+    read: str | BaseException,
+    at_risk: bool | BaseException,
+    ids: dict[str, str],
+    cleared: bool = False,
 ) -> dict[str, Any]:
     """One result from the two models' answers, or from what went wrong.
 
     A yes from either is a yes, also when the other said no, failed or never
     answered. A no takes both: without a clear word from each, and no yes, the
-    read has failed, and the person is told it couldn't be read."""
-    if at_risk is True:
+    read has failed, and the person is told it couldn't be read. `cleared`: as
+    for parse(), a yes is one they have already answered."""
+    if at_risk is True and not cleared:
         try:
             if isinstance(read, BaseException):
                 raise read
@@ -1051,7 +1077,7 @@ def _settle(
             return parse('{"safety": true}', ids)
     if isinstance(read, BaseException):
         raise read
-    result = parse(read, ids)
+    result = parse(read, ids, cleared=cleared)
     if result["safety"]:
         return result
     if isinstance(at_risk, BaseException):
@@ -1130,6 +1156,22 @@ async def forget(partner_id: str) -> None:
     await db.commit()
 
 
+async def _too_few(partner_id: str, messages: list[dict[str, Any]]) -> bool:
+    """Whether there is too little left of a chat to read; what was read of it
+    then goes. Not when its messages are there and none can be opened, as with
+    another key: that would drop "someone may be at risk" with nobody saying so."""
+    if len(messages) >= MIN_MESSAGES:
+        return False
+    if not messages:
+        cursor = await database.get_db().execute(
+            "SELECT 1 FROM chat_messages WHERE partner_id = ? LIMIT 1", (partner_id,)
+        )
+        if await cursor.fetchone():
+            return True
+    await forget(partner_id)
+    return True
+
+
 async def _run(partner_id: str, name: str, context: str) -> None:
     # Said here, whoever started the read: it decides where the chat is sent.
     with text_model.about(partner_id):
@@ -1152,7 +1194,7 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
         if text_model.safety_settings() is None:
             async with _reading_gate():
                 answer = await _ask(user)
-            result = parse(answer, ids)
+            at_risk = None
         else:
             async with _reading_gate():
                 answer, at_risk = await asyncio.gather(
@@ -1160,10 +1202,21 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
                     _ask_if_at_risk(build_safety_prompt(window, name)),
                     return_exceptions=True,
                 )
-            result = _settle(answer, at_risk, ids)
+        cleared = _cleared((await _stored(partner_id) or {}).get("result"), window)
+        if at_risk is None:
+            result = parse(answer, ids, cleared=cleared)
+        else:
+            result = _settle(answer, at_risk, ids, cleared)
         result = await finish(result, window, name, context)
+        # Removed or forgotten while the model read: keep nothing.
+        if not await chat_store._partner_exists(partner_id):
+            await forget(partner_id)
+            return
+        if await _too_few(partner_id, await chat_store.messages_for(partner_id)):
+            return
+        # Looked up again, and last: it may have been cleared meanwhile.
         before = (await _stored(partner_id) or {}).get("result")
-        _stay_careful(result, before)
+        _stay_careful(result, before, window)
         _carry_over(result, before, window, messages)
         result["counts"] = counts(messages)
         result["messages_read"] = len(window)
@@ -1172,12 +1225,6 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
         fernet = chat_store._fernet()
         if fernet is None:
             raise RuntimeError("no key")
-        # Removed or forgotten while the model read: keep nothing.
-        if not await chat_store._partner_exists(partner_id) or (
-            len(await chat_store.messages_for(partner_id)) < MIN_MESSAGES
-        ):
-            await forget(partner_id)
-            return
         await _save(
             partner_id,
             fingerprint=mark,
@@ -1202,6 +1249,30 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
     finally:
         if _tasks.get(partner_id) is asyncio.current_task():
             _tasks.pop(partner_id, None)
+
+
+async def clear_at_risk(partner_id: str) -> bool:
+    """The person says nobody is at risk in this chat: the only thing that takes
+    that away. It covers the messages the kept read rests on, so the same ones
+    can't bring it back, and a newer one can. The chat is read again, since
+    nothing else was kept of it. False when nothing says so."""
+    messages = await chat_store.messages_for(partner_id)
+    # After the messages, which take a while: a read finishing meanwhile counts.
+    stored = await _stored(partner_id)
+    result = (stored or {}).get("result")
+    fernet = chat_store._fernet()
+    if not result or not result.get("safety") or fernet is None:
+        return False
+    until = result.get("read_until") or stored["analysed_at"] or ""
+    result["cleared"] = [m["message_id"] for m in messages if m["sent_at"] <= until]
+    result["safety"] = False
+    # Until it is read again there is nothing to give a status by.
+    result.pop("standing", None)
+    await _save(
+        partner_id, fingerprint="", body=fernet.encrypt(json.dumps(result).encode())
+    )
+    await chat_store.read_now(partner_id)
+    return True
 
 
 def running(partner_id: str) -> bool:
@@ -1424,11 +1495,15 @@ async def glance(
         "suggestion": None,
         "safety": False,
     }
-    if where not in ("ready", "reading", "waiting"):
+    if where == "off":
         return out
     stored = await _stored(partner_id)
     result = (stored or {}).get("result")
     if not result:
+        return out
+    # Said whatever else can't be, such as with no model to read with.
+    out["safety"] = bool(result.get("safety"))
+    if where not in ("ready", "reading", "waiting"):
         return out
     cursor = await database.get_db().execute(
         "SELECT message_id FROM chat_messages WHERE partner_id = ?", (partner_id,)
@@ -1454,7 +1529,6 @@ async def glance(
     if suggestions:
         first = suggestions[0]
         out["suggestion"] = {"id": first["id"], "kind": first["kind"], "reason": first["reason"]}
-    out["safety"] = bool(kept.get("safety"))
     if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
         kept = _held_back(kept)
     opened = await open_messages(partner_id, (kept.get("insight") or {}).get("cites") or [])
@@ -1480,15 +1554,16 @@ async def read(
     status: off (switched off), no_model (no model on this Diadi), too_few
     (not enough messages), reading (first read under way), ready, failed.
     A kept read keeps showing while a newer one is made, without any point
-    whose messages are gone.
+    whose messages are gone. One that says someone may be at risk also shows
+    while there is no model.
     """
     if not analysis_enabled() or not chat_store.ready():
         return {"status": "off"}
-    if not model_available(partner_id):
+    able = model_available(partner_id)
+    if not able and not ((await _stored(partner_id) or {}).get("result") or {}).get("safety"):
         return {"status": "no_model"}
     messages = await chat_store.messages_for(partner_id)
-    if len(messages) < MIN_MESSAGES:
-        await forget(partner_id)
+    if await _too_few(partner_id, messages):
         # "early" only where there is a chat to speak of.
         return {"status": "too_few", "messages": len(messages), "early": bool(messages)}
     current = fingerprint(_window(messages), name, context, partner_id)
@@ -1504,7 +1579,7 @@ async def read(
         )
     )
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
-    if wanted and not running(partner_id):
+    if able and wanted and not running(partner_id):
         # The place is taken before the next await, so two requests that
         # arrive together (the import finishing, the progress page asking)
         # can't each start a read of the same chat.

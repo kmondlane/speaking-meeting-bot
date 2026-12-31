@@ -138,8 +138,10 @@ Checks in code on everything the AI returns:
   health, sexuality, religion, politics, crime, immigration, money trouble
   or something told in confidence is not evidence at all.
 - **The at-risk rule from #71 applies.** No status, no nudges. Once a read
-  says so, it takes two later reads in a row that don't before a status
-  comes back, because two reads can differ.
+  says so, it stands until you say nobody is at risk, on that person's page.
+  Later reads that don't see it change nothing, because two reads can differ
+  and models get switched. The messages you cleared can't bring it back; a
+  read with a newer message in it can.
 - **"An argument still going" needs proof.** The AI's yes cites nothing, so it
   counts only beside a tense message at the very end of the chat, and for
   three days. Alone it never changes the status.

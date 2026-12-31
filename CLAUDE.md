@@ -182,7 +182,9 @@ FastAPI Server (app/main.py:7014)
 ├── "This doesn't look right" (app/notes_routes.py, core/chat_analysis.py)
 │   └── a reason citing messages stops counting; the status word and other
 │       reasons are only noted; a marked insight goes everywhere. Never where
-│       someone may be at risk, and no mark may touch that handling
+│       someone may be at risk, and no mark may touch that handling: once a
+│       read says so it stands, whatever later reads say, until the owner clears
+│       it (chat_analysis.clear_at_risk, "Clear this: nobody is at risk")
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
@@ -446,7 +448,7 @@ Optional:
 - `DIADI_REMINDERS` - `on` lets people turn on the weekly note and sends it; also needs `DIADI_REMINDERS_TOKEN`, email and `DIADI_APP_URL`. Default off. Never on staging.
 - `DIADI_TEXT_MODEL`, `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_KEY`, `DIADI_TEXT_MODEL_EFFORT` - The model outside live calls (default: OpenAI's `gpt-4o`, shut off 14 January 2027); see `docs/diadi-text-model.md`.
 - `DIADI_SAFETY_MODEL`, `DIADI_BEDROCK_PROJECT`, `DIADI_AWS_ROLE` - Gemma on Amazon Bedrock (off until set); see `docs/diadi-gemma.md`.
-- `DIADI_GEMMA_PEOPLE` - Whose chats may go to Amazon: partner ids, or `everyone` (default: nobody). Never put a real id in the repository.
+- `DIADI_GEMMA_PEOPLE` - Whose chats may go to Amazon: partner ids, or `everyone` (default: nobody). Each site has its own secret for it; production's is `DIADI_GEMMA_PEOPLE_PRODUCTION`. Never put a real id in the repository.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)

@@ -16,7 +16,7 @@ import {
   WhatsAppChat,
   canDispute,
 } from "@/components/partners";
-import { NoteNotRight } from "@/components/partners/not-right";
+import { ClearAtRisk, NoteNotRight } from "@/components/partners/not-right";
 import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
@@ -189,6 +189,10 @@ function Standing({ partner }: { partner: PartnerDetail }) {
           partnerId={canDispute(partner.health) ? partner.id : undefined}
           setAside={partner.health.set_aside}
         />
+        {/* Under the reason: above it, it would read as Diadi's own word. */}
+        {partner.health.private && partner.health.status === "not_shown" && (
+          <ClearAtRisk partnerId={partner.id} name={partner.name} />
+        )}
         {contact && (
           <p className="text-sm text-muted-foreground" data-testid="last-contact">
             Last contact: {since(contact.at)} ({contact.by})

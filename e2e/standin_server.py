@@ -29,8 +29,9 @@ engine. Only the calls that leave the server are replaced:
   to the backend, as WAHA does when someone writes in the group (or, with
   chat_id, in a one-to-one chat, which live sync then reads again; with call
   too, they call instead; with react_to, they react to that message). POST
-  /_standin/choose names the one person to have Gemma at Amazon, or nobody. No
-  real WhatsApp service is involved.
+  /_standin/choose names the one person to have Gemma at Amazon, or nobody, and
+  POST /_standin/risk whether a read says someone may be at risk. No real
+  WhatsApp service is involved.
 
 Run with the project's environment, for example:
     DIADI_DB_PATH=/tmp/run/diadi.db CORS_ALLOW_ORIGINS=http://localhost:3000 \
@@ -71,6 +72,10 @@ GEMMA = {
     "DIADI_BEDROCK_PROJECT": "proj_madeup",
     "DIADI_AWS_ROLE": "arn:aws:iam::000000000000:role/diadi-made-up",
 }
+
+
+# Whether the reads of chats say that someone may be at risk.
+_AT_RISK = {"said": False}
 
 
 def _choose(partner_id: str) -> None:
@@ -182,7 +187,7 @@ class _ChatRead:
             )
             else [],
             "heated": False,
-            "safety": False,
+            "safety": _AT_RISK["said"],
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -578,6 +583,9 @@ class _Waha(BaseHTTPRequestHandler):
             return self._incoming(self._body())
         if path == "/_standin/choose":
             _choose(self._body()["partner_id"])
+            return self._json(200, {})
+        if path == "/_standin/risk":
+            _AT_RISK["said"] = self._body()["said"]
             return self._json(200, {})
         if path == "/_standin/session":
             type(self).status = self._body()["status"]

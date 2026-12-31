@@ -5,6 +5,8 @@
   else the partner doesn't exist. Asking starts a new read when the chat
   changed.
 - POST /partners/{id}/analysis/read: read it again now.
+- POST /partners/{id}/analysis/clear: the read says someone may be at risk,
+  and the person says nobody is.
 - GET /chats/glances: for the home screen, each of your kept chats in a
   line: where the read stands, its insight and first next step. Only for
   the person who brought the chats in. Never asks the model itself, but
@@ -159,6 +161,15 @@ async def read_again(partner_id: str, client_request: Request):
         message="Diadi has read this a lot just now. Try again in an hour.",
     )
     return await _analysis(row, client_request, again=True)
+
+
+@router.post("/partners/{partner_id}/analysis/clear", response_model=ChatAnalysis)
+async def clear_at_risk(partner_id: str, client_request: Request):
+    """Nobody is at risk here: takes that away, until a newer message says
+    otherwise. Nothing else does. Does nothing when no read says so."""
+    row = await _mine(partner_id, client_request)
+    await chat_analysis.clear_at_risk(row["id"])
+    return await _analysis(row, client_request)
 
 
 @router.get("/partners/{partner_id}/journey", response_model=PartnerJourney)

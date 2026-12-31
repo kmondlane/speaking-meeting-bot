@@ -29,6 +29,14 @@ export function readPartnerChatAgain(partnerId: string): Promise<ChatAnalysis> {
   });
 }
 
+/** Nobody is at risk in this chat: takes that away until a newer message says
+ * otherwise, and reads the chat again. */
+export function clearAtRisk(partnerId: string): Promise<ChatAnalysis> {
+  return apiRequest<ChatAnalysis>(`/partners/${encodeURIComponent(partnerId)}/analysis/clear`, {
+    method: "POST",
+  });
+}
+
 export function getPartnerJourney(partnerId: string): Promise<PartnerJourney> {
   return apiRequest<PartnerJourney>(`/partners/${encodeURIComponent(partnerId)}/journey`);
 }
