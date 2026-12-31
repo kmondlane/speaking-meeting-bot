@@ -83,19 +83,35 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
     if ((root.current?.getBoundingClientRect().top ?? 0) < 0) root.current?.scrollIntoView();
     heading.current?.focus({ preventScroll: true });
   }, []);
-  // After a tap only: with Back, the browser returns to where you were. Before
-  // the new view is painted, so it never shows from the middle first.
+  // After a tap, the start of the new view; with Back, where you left this one.
+  // Before it is painted, so it never shows from somewhere else first.
   const picked = React.useRef(false);
+  const last = React.useRef(area);
   React.useLayoutEffect(() => {
-    if (!picked.current) return;
-    picked.current = false;
-    toStart();
+    if (last.current === area) return;
+    last.current = area;
+    if (picked.current) {
+      picked.current = false;
+      toStart();
+      return;
+    }
+    // Safari doesn't always find the place again by itself. Used once: later
+    // the browser knows better where you were.
+    const { homeScroll, ...state } = window.history.state ?? {};
+    if (typeof homeScroll !== "number") return;
+    window.history.replaceState(state, "");
+    const back = () => window.scrollTo(0, homeScroll);
+    back();
+    // And once more after its own try.
+    const frame = window.requestAnimationFrame(back);
+    return () => window.cancelAnimationFrame(frame);
   }, [area, toStart]);
 
   const pick = (next: AreaId | null) => {
     settle();
     if (next === area) return toStart();
     picked.current = true;
+    window.history.replaceState({ ...window.history.state, homeScroll: window.scrollY }, "");
     // Next follows the address. Pushed here, before anything moves, so Back
     // finds this view as you left it; and with nothing to fetch it's instant.
     window.history.pushState(null, "", areaPath(next));

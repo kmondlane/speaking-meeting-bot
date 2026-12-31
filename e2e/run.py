@@ -2635,11 +2635,22 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await shot("area")
 
             # Back is the feed where she left it. The address works by itself.
-            await alice.go_back()
-            await expect(feed).to_be_visible()
-            await expect(cards).to_have_count(len(items))
-            await alice.wait_for_function("Math.abs(scrollY - 4000) < 60", timeout=WAIT)
-            await alice.go_forward()
+            # More than once, as Safari found the place again only most times.
+            for left in (4000, 2500, 5200):
+                await alice.go_back()
+                await expect(feed).to_be_visible()
+                await expect(cards).to_have_count(len(items))
+                if left != 4000:
+                    await alice.evaluate("(y) => window.scrollTo(0, y)", left)
+                    await look.click()
+                    await expect(worth).to_be_visible()
+                    await alice.go_back()
+                    await expect(feed).to_be_visible()
+                await alice.wait_for_timeout(300)
+                at = await alice.evaluate("scrollY")
+                assert abs(at - left) < 60, f"back at {at}, not {left}"
+                await alice.go_forward()
+                await expect(worth).to_be_visible()
             await expect(worth).to_be_visible()
             await alice.reload()
             await expect(worth).to_be_visible(timeout=WAIT)
