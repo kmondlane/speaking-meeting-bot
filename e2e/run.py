@@ -47,14 +47,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import people_page  # beside this file
 import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "e2e"))
-import people_page
 
 WEB = os.environ.get("WEB_URL", "http://localhost:3000").rstrip("/")
 API = os.environ.get("API_URL", "http://localhost:7014").rstrip("/")
