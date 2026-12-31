@@ -377,6 +377,28 @@ def test_what_they_ask_wish_or_deny_isnt_said_to_be_so(typed, made_up):
     assert mending.vouched(item, item["text"], basis, typed) == item
 
 
+def test_a_message_that_may_be_a_note_gives_both(monkeypatch):
+    typed = "I feel bad that I didnt remember her birthday"
+    Model(monkeypatch, wrote="note", drafts=[option("So sorry I forgot your birthday!", "Says sorry")])
+    assert [d["text"] for d in ask(typed)["drafts"]] == [
+        "I feel bad that I didn't remember her birthday", "So sorry I forgot your birthday!"
+    ]
+
+
+def test_labels_are_checked_when_only_others_are_shown(monkeypatch):
+    Model(monkeypatch, wrote="message", corrected=RIGHT, drafts=[option(WARMER, "Suggests a day")])
+    assert [d["why"] for d in ask(WRITTEN, not_these=[RIGHT])["drafts"]] == [""]
+
+
+def test_a_full_box_loses_nothing_and_an_option_that_runs_on_isnt_shown(monkeypatch):
+    typed = ("Youve been a rock and I love you for it. " * 40)[:1500]
+    Model(monkeypatch, wrote="message", corrected=None, drafts=[option("You've been a rock and I love you for it. " * 90)])
+    (only,) = ask(typed)["drafts"]
+    assert only["text"].count("You've been a rock") == typed.count("Youve been a rock") and len(only["text"]) > 1500
+    again = ask(only["text"])
+    assert again["drafts"] == [] and again["as_it_is"]
+
+
 def test_someone_at_risk_stops_everything_and_an_unkind_message_isnt_polished(monkeypatch):
     Model(monkeypatch, wrote="message", corrected=RIGHT, drafts=[option(WARMER)], safety=True)
     made = ask(WRITTEN)

@@ -665,6 +665,7 @@ async def draft(
         }
 
     own, written = wording and own_words.is_message(about, data.get("wrote")), about
+    unsure_note = own and own_words.may_be_note(about, data.get("wrote"))
     if own:
         about = own_words.corrected(
             written,
@@ -697,8 +698,9 @@ async def draft(
     def one(item: Any) -> Optional[dict[str, Any]]:
         """The message, or as much of it from the start as holds up: a last
         sentence that says too much doesn't lose the ones before it."""
-        made = talk_coach._plain(item, {"text": 700, "why": 80})
-        if not made:
+        most = message_drafts.option_chars(written) if own else 700
+        made = talk_coach._plain(item, {"text": most, "why": 80})
+        if not made or (own and len(made["text"]) == most):
             return drop("shape")
         made["text"] = _without_card(made["text"], opening, recent, about, wishes)
         why_not, shown = checked(item, made)
@@ -736,7 +738,7 @@ async def draft(
             if link.search(made["text"]) and not link.search(about):
                 return "link", None
         text = made["text"]
-        if own and not own_words.keeps(text, about, other):
+        if own and not unsure_note and not own_words.keeps(text, about, other):
             return "left out", None
         if not _given(text, opening, greeting):
             if greetings.says(text, greeting) or (

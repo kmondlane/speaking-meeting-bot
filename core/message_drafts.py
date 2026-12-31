@@ -58,7 +58,9 @@ from core import (
 )
 from utils import text_model
 
-MAX_MESSAGE_CHARS = 1500
+# More than fits the box (1500), for what a correction adds to a full one.
+MAX_MESSAGE_CHARS = 2000
+MAX_OPTION_CHARS = 1500
 MUTED = "*"
 ACTIONS = ("copied", "opened", "dismissed")
 # Why a suggestion was dismissed, in one tap.
@@ -190,6 +192,11 @@ class Started:
 
 # As many of the messages the suggestions rest on go along with them.
 MAX_STARTED = 12
+
+
+def option_chars(written: str) -> int:
+    """How long an option may be, for a message of theirs that long."""
+    return max(700, min(MAX_OPTION_CHARS, 2 * len(written)))
 
 
 def _rests_on(came_from: Sequence[Started], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -335,6 +342,7 @@ async def draft(
     # the model says: it isn't a matter for a call either. Answering a message,
     # or asking to talk something out, is already about something.
     own = wording and own_words.is_message(written, data.get("wrote"))
+    unsure_note = own and own_words.may_be_note(written, data.get("wrote"))
     general = not own and not answering and not personal.telling_words(about, other)
     if general:
         live = None
@@ -363,14 +371,15 @@ async def draft(
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": max(700, 2 * len(written)), "why": 80})
-        if not made:
+        made = talk_coach._plain(item, {"text": option_chars(written), "why": 80})
+        # One that runs on is cut in the middle of what it says.
+        if not made or (wording and len(made["text"]) == option_chars(written)):
             return None
         if any(own_words.same(made["text"], text) for text in [*seen, *([right] if own else [])]):
             return None
         if own:
             # One that asks for a talk instead of arguing it says less, and should.
-            lost = [] if live else own_words.left_out(made["text"], right, other)
+            lost = [] if live or unsure_note else own_words.left_out(made["text"], right, other)
             if lost and (right != written or seen):
                 return None
             if lost:
@@ -425,12 +434,13 @@ async def draft(
     if held is None:
         return at_risk
     drafts, lost = held
+    others = list(drafts)
     if own and right != written and right not in seen:
         # Theirs, so nothing here is held to the chat.
         yours = {"text": right, "why": own_words.LABEL, "cites": [], "around": []}
         drafts = [{**yours, "reply_to": reply_to if answering else None}, *drafts]
-    for made in drafts[1:] if own and right != written else drafts:
-        beside = [right] if own else [d["text"] for d in drafts]
+    for made in others:
+        beside = [right] if own else [d["text"] for d in others]
         made["why"] = own_words.true_label(made["why"], made["text"], beside)
     missing = None
     if own:

@@ -1831,7 +1831,7 @@ class OccasionMark(BaseModel):
 
 class OccasionDraftAsk(BaseModel):
     greeting: str = Field(..., max_length=80, description="One of the page's, as chosen")
-    about: str = Field("", max_length=1500, description="Your own words for it, if any")
+    about: str = Field("", max_length=2000, description="Your own words for it, if any")
     not_this: str = Field("", max_length=1500, description="The messages you want others than")
     anyway: bool = Field(False, description="You asked for them after they were held back")
 
@@ -2196,7 +2196,7 @@ class MessageAbout(BaseModel):
 class DraftAsk(MessageAbout):
     about: str = Field("", max_length=1500, description="What it is about, or what you want to say")
     message: str = Field(
-        "", max_length=1500, description="What is in the message box: a note, or the message itself"
+        "", max_length=2000, description="What is in the message box: a note, or the message itself"
     )
     not_these: List[Annotated[str, Field(max_length=4000)]] = Field(
         default_factory=list, max_length=30, description="The messages you want others than"
@@ -2362,7 +2362,7 @@ class WriteIdeas(BaseModel):
 
 
 class MessageCheckAsk(MessageAbout):
-    text: str = Field(..., min_length=1, max_length=1500)
+    text: str = Field(..., min_length=1, max_length=2000)
     about: str = Field("", max_length=1500, description="What it is about, if you said")
 
 
