@@ -95,6 +95,27 @@ def test_the_live_site_stays_as_it_is_until_told(tmp_path):
     assert code == 0 and "DIADI_AWS_ROLE" not in given and "amazon" not in given.lower()
 
 
+@pytest.mark.parametrize("live", ["", "no"])
+def test_nothing_about_amazon_can_stop_an_ordinary_release(live, tmp_path):
+    """With the switch off, whatever is set, half set or missing: the live site
+    is deployed, on its usual model, and no list or role is asked for."""
+    names = ("DIADI_TEXT_MODEL", "DIADI_TEXT_MODEL_URL", "DIADI_SAFETY_MODEL", "DIADI_BEDROCK_PROJECT")
+    nothing = "DIADI_AWS_ROLE DIADI_GEMMA_PEOPLE DIADI_GEMMA_PEOPLE_PRODUCTION"
+    for kept in itertools.product((True, False), repeat=len(names)):
+        changed = {name: "" for name, keep in zip(names, kept, strict=True) if not keep}
+        code, said, given = deploy(PRODUCTION, tmp_path, nothing, DIADI_TEXT_MODEL_LIVE=live, **changed)
+        assert code == 0, (changed, said)
+        assert "DIADI_AWS_ROLE" not in given and "DIADI_GEMMA_PEOPLE" not in given
+        assert "amazon" not in given.lower() and ".aws" not in given
+
+
+def test_the_live_site_never_reads_stagings_list(tmp_path):
+    """Switched on before it has a list of its own: nobody's chats, not staging's."""
+    code, said, given = deploy(PRODUCTION, tmp_path, missing="DIADI_GEMMA_PEOPLE_PRODUCTION")
+    assert code == 0 and "DIADI_GEMMA_PEOPLE" not in given
+    assert "nobody's chats go to Amazon" in said
+
+
 def test_the_script_run_by_hand_uses_the_live_sites_list_too():
     text = (WORKFLOWS.parents[1] / "scripts" / "deploy_gcp.sh").read_text(encoding="utf-8")
     assert re.findall(r"DIADI_GEMMA_PEOPLE=(\w+):latest", text) == ["DIADI_GEMMA_PEOPLE_PRODUCTION"]
