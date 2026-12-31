@@ -160,6 +160,17 @@ def _owner(session_id: Optional[str], account_id: Optional[str]) -> tuple:
     return (session_id, session_id, account_id, account_id)
 
 
+# Since then a proposal is said to them before they see it (core/to_you.py), so
+# "the reader" in a goal kept later is their own word.
+_SAID_SINCE = "2027-01-15"
+
+
+def _said(row: dict[str, Any]) -> dict[str, Any]:
+    """A kept goal, said to them where Diadi proposed it. Their own words are theirs."""
+    theirs = str(row["proposal_id"]).startswith(OWN) or str(row["created_at"]) >= _SAID_SINCE
+    return row if theirs or not row["goal"] else {**row, "goal": to_you.said(row["goal"])}
+
+
 async def marks_for(
     session_id: Optional[str], account_id: Optional[str]
 ) -> list[dict[str, Any]]:
@@ -171,12 +182,7 @@ async def marks_for(
         f"FROM partner_goals WHERE {_MINE} ORDER BY created_at",
         _owner(session_id, account_id),
     )
-    rows = [dict(row) for row in await cursor.fetchall()]
-    # Their own words are theirs. One Diadi proposed is said to them (core/to_you.py).
-    return [
-        row if str(row["proposal_id"]).startswith(OWN) or not row["goal"] else {**row, "goal": to_you.said(row["goal"])}
-        for row in rows
-    ]
+    return [_said(dict(row)) for row in await cursor.fetchall()]
 
 
 async def dismissed(

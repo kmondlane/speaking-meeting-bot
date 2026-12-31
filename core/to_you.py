@@ -2,8 +2,8 @@
 
 Its prompts call them "the reader", and a model sometimes says so back. What
 is shown goes through said(), when it is made and when it is read back from
-what was kept. Never a message to send, nor a quote: names_reader() tells one
-that has the word in it.
+what was kept. Never a message to send, nor a quote, nor what stands between
+quotation marks in it: names_reader() tells a message that has the word in it.
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ _READER = re.compile(r"\bthe reader(?:['\u2019]s)?\b", re.IGNORECASE)
 _THEIRS = re.compile(r"\b(the) reader(['\u2019])s\b", re.IGNORECASE)
 # Where it does something, and isn't who something is done to.
 _WHO = re.compile(
-    r"(?P<before>^|[.!?:;,\u2026(\u2013\u2014-]\s*|\b(?:and|but|or|that|because|so|when|whenever|if|while|as|since|where|after|before|"
-    r"whether|until|once|though|although|which|what|how|why|who|then|also|now|did|does|has|is|was|will|would|could|can)\s+)"
+    r"(?P<before>^|[.!?:;,\u2026(\u2013\u2014-]\s*|\b(?:and|but|or|nor|than|that|because|so|when|whenever|if|while|as|since|where|after|before|"
+    r"whether|until|once|though|although|which|what|how|why|who|then|also|now|thinks?|says?|said|knows?|feels?|hopes?|believes?|did|does|has|is|was|will|would|could|can)\s+)"
     r"(?P<the>the) reader(?P<between>(?:\s+(?:still|also|just|now|then|never|always|often|usually|sometimes|once|recently|already|"
     r"only|really|even|later|both|either|not))*)(?P<verb>\s+[a-z]+(?:['\u2019][a-z]+)?)?",
     re.IGNORECASE,
@@ -28,8 +28,12 @@ _WHO = re.compile(
 # "The reader's been", "the reader's not": no belonging.
 _HAS = re.compile(r"\b(the) reader(['\u2019])s(?=\s+(?:been|got|gone|done|had|made|said|asked|promised)\b)", re.IGNORECASE)
 _IS = re.compile(r"\b(the) reader(['\u2019])s(?=\s+(?:not|going|still|always|planning|looking|waiting|trying|hoping|happy|sorry)\b)", re.IGNORECASE)
+# What someone said, as they said it.
+_QUOTED = re.compile(r"(\"[^\"\n]*\"|\u201c[^\u201d\n]*\u201d)")
+# "Ana lent you the reader": a thing of that name.
+_A_THING = re.compile(r"\byou the reader\b", re.IGNORECASE)
 # The label alone ("Reader promised"), as the messages are shown to a model.
-_LABEL = re.compile(r"(?:^|(?<=[.!?] ))Reader(?=['\u2019]s? |\s+[a-z])")
+_LABEL = re.compile(r"(?:^|(?<=[.!?] ))Reader(?!['\u2019]s Digest)(?=['\u2019]s? |\s+[a-z])")
 _IRREGULAR = {
     "is": "are", "was": "were", "has": "have", "does": "do", "goes": "go", "isn't": "aren't", "wasn't": "weren't",
     "hasn't": "haven't", "doesn't": "don't",
@@ -65,12 +69,21 @@ def _you(the: str, starts: bool) -> str:
 
 def said(text: str) -> str:
     """A text of Diadi's own, said to the person it is for."""
-    text = _LABEL.sub("The reader", text)
-    if not _READER.search(text):
+    if "reader" not in text.casefold():
+        return text
+    parts = _QUOTED.split(text)
+    return "".join(part if n % 2 else _said(part, first=not n) for n, part in enumerate(parts))
+
+
+def _said(text: str, first: bool) -> str:
+    """The same for what stands between two quotes. `first`: the text starts with it."""
+    if first:
+        text = _LABEL.sub("The reader", text)
+    if not _READER.search(text) or _A_THING.search(text):
         return text
 
     def starts(at: int) -> bool:
-        return not text[:at].strip() or text[:at].rstrip().endswith((".", "!", "?", "\u2026"))
+        return (first and not text[:at].strip()) or text[:at].rstrip().endswith((".", "!", "?", "\u2026"))
 
     def does(found: re.Match[str]) -> str:
         verb = found["verb"] or ""
