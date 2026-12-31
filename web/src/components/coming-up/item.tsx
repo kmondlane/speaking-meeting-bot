@@ -197,10 +197,13 @@ function actionsFor(item: ComingUpItem, now: Date): Action[] {
 export function ComingUpCard({
   placed,
   now,
+  area,
   onSeen,
 }: {
   placed: Placed;
   now: Date;
+  /** In the feed: which area it belongs to. In an area, the row says it. */
+  area?: string;
   /** For an insight: you've seen it, so it needn't be listed again. */
   onSeen?: () => void;
 }) {
@@ -208,6 +211,8 @@ export function ComingUpCard({
   const words = wordsFor(placed, now);
   const actions = actionsFor(item, now);
   const Icon = words.icon;
+  // "For today" and "New from your chat" say it already.
+  const said = item.type === "insight" || item.today || words.when === area;
   const soon =
     Boolean(item.today) ||
     item.stage === "live" ||
@@ -248,6 +253,14 @@ export function ComingUpCard({
         <div className="min-w-0 flex-1">
           <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
             <Icon className={cn("h-4 w-4 shrink-0", soon && "text-primary")} aria-hidden="true" />
+            {area && !said && (
+              <>
+                <span className="font-semibold text-foreground" data-testid="coming-up-area">
+                  {area}
+                </span>
+                <span aria-hidden="true">·</span>
+              </>
+            )}
             <span className={cn("font-semibold", soon && "text-primary")} data-testid="coming-up-when">
               {words.when}
             </span>

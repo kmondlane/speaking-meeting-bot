@@ -839,7 +839,8 @@ export interface ComingUpItem {
   talk_status?: string | null;
   open_path?: string | null;
   last_at?: string | null;
-  /** The usual number of days between times you two are in touch. */
+  /** The usual number of days between times you two are in touch: how long is
+   * long, for a quiet stretch, and a message's place in the feed. */
   usual_days?: number | null;
   by?: "contact" | "call" | null;
   suggestion_id?: string | null;

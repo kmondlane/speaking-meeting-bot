@@ -7,7 +7,7 @@ import { ArrowRight } from "lucide-react";
 import { AccountAvatar, AccountChip } from "@/components/account";
 import { ActivityGraph } from "@/components/activity/activity-graph";
 import { recentDays } from "@/components/activity/days";
-import { ComingUpList, ForTodayList } from "@/components/coming-up/list";
+import { ComingUpList } from "@/components/coming-up/list";
 import { InlineErrorFallback } from "@/components/error";
 import { ActiveTalkCard, Welcome } from "@/components/hub";
 import { StartMenu } from "@/components/navigation/start-menu";
@@ -16,19 +16,17 @@ import { RecordingDeletions } from "@/components/talk/recording-deletions";
 import { getActivity, listPartners, listTalks, parseError, shouldRetryQuery } from "@/lib/api";
 import { getAccount } from "@/lib/api/auth";
 import { transformTalk } from "@/lib/transform-talk";
-import { cn } from "@/lib/utils";
 
 /**
- * HubPage is home: a message about today you haven't answered first, while
- * there's still time, then a call that is live or ready, then the past 90 days
+ * HubPage is home: a call that is live or ready, then the past 90 days
  * as a small graph that opens to a day at a time, with a banner under it around
- * a holiday, then what needs you across
- * everyone, in time order. With no days to show yet, what needs you comes
- * first and the graph, saying how days get there, after it. How things stand
- * with each person is on People. A new account with nobody and no talks gets
- * the welcome instead.
+ * a holiday, then what needs you across everyone, as a feed with the most
+ * pressing first or an area of it at a time. With no days to show yet, what
+ * needs you comes first and the graph, saying how days get there, after it. How
+ * things stand with each person is on People. A new account with nobody and no
+ * talks gets the welcome instead.
  *
- * The graph and the list stay current by themselves as messages arrive
+ * The graph and the feed stay current by themselves as messages arrive
  * (hooks/use-people-changes.ts).
  */
 export default function HubPage() {
@@ -119,26 +117,26 @@ export default function HubPage() {
     );
   }
 
-  // One graph and one list, keyed, so when the first days arrive while Home is
+  // One graph and one feed, keyed, so when the first days arrive while Home is
   // open they swap places without starting over (nor the graph closing). Their
   // order on the page is their order in the page, for screen readers and Tab.
   const graph = (
-    <div key="graph" className={graphFirst ? "mt-8" : undefined}>
+    <div key="graph" className={graphFirst ? "mt-5 md:mt-8" : undefined}>
       {/* Right across the screen, past the page's own width. */}
       <ActivityGraph small={graphFirst} />
     </div>
   );
   const holidays = (
     <div key="holidays" className="page-wide mx-auto w-full px-6 md:px-10">
-      <OccasionBanner className="mt-6" />
+      <OccasionBanner className="mt-4 md:mt-6" />
     </div>
   );
   const list = (
-    <div
-      key="list"
-      className={cn("page-wide mx-auto w-full px-6 pt-8 md:px-10", !graphFirst && "pb-8")}
-    >
-      <ComingUpList shownAbove={primaryActiveTalk?.id} />
+    <div key="list" className={graphFirst ? "pt-2 md:pt-4" : "pb-8 pt-4"}>
+      {/* It goes by the address (?area=). */}
+      <React.Suspense fallback={null}>
+        <ComingUpList shownAbove={primaryActiveTalk?.id} />
+      </React.Suspense>
     </div>
   );
   return (
@@ -146,7 +144,6 @@ export default function HubPage() {
       <div className="page page-wide pb-0 md:pb-0">
         <HubHeader />
         <RecordingDeletions className="mt-6 lg:max-w-xl" />
-        <ForTodayList className="mt-8 lg:max-w-3xl" />
         {primaryActiveTalk && (
           <section aria-labelledby="active-call-title" className="mt-8 lg:max-w-xl">
             <h2

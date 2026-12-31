@@ -16,8 +16,8 @@ an insight was seen.
   you about today ("come round tonight at 8?", or "tomorrow" said yesterday).
   It can't wait for your usual reply time, so it shows straight away, even
   when they wrote again after it, and goes once you answer (write, react or
-  call) or the day is over, in your own calendar (core/moments.py). Home puts
-  it first. A missed party taught this (Kris, 2026-12-24).
+  call) or the day is over, in your own calendar (core/moments.py). The feed
+  puts it at the top (core/feed.py). A missed party taught this (Kris, 2026-12-24).
 
 Both claim something about now ("you haven't written"), so they are only made
 of a chat that Diadi is keeping current. A chat brought in from an export, or
@@ -40,6 +40,7 @@ from core import (
     chat_analysis,
     chat_media,
     chat_reactions,
+    feed,
     health,
     keep_rules,
     moments,
@@ -59,7 +60,7 @@ TODAY_LOOKS_BACK = 20
 # A message about today asks something of you: a question, or an invitation
 # to you. Anything else about today waits as any message does, and so does
 # news that only names a plan ("had lunch with Sam today", "I'm coming home
-# tonight", "invited to a party tonight"): first on Home is no place for it.
+# tonight", "invited to a party tonight"): the top of Home is no place for it.
 _ASKS = re.compile(
     r"\?|¿|\b(?:come (?:over|round|around|by|along|out|with)|join (?:us|me)|fancy|"
     r"up for|(?:you|u) (?:want|wanna)|you in|are you (?:free|around)|invite you|"
@@ -117,6 +118,8 @@ async def _unanswered(
         "at": sent.isoformat(),
         # A list read at a glance is no place for someone's health.
         "title": _quote(message, keep_rules.about_health(message["text"])),
+        # For its place in the feed; never said on the page.
+        "asks": feed.wants_answer(message["text"], sent, now),
     }
 
 
@@ -248,13 +251,24 @@ async def for_person(
         partner_id, times, reactions, last_call, now, read["read_until"]
     )
     waiting = waiting or await _unanswered(partner_id, times, reactions, last_call, now)
+    if not waiting and (not times or call_planned):
+        return out, False
+    calls = [chat_analysis._when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
+    written = [chat_analysis._when(m["sent_at"]) for m in times]
+    reacted = [chat_analysis._when(r["at"]) for r in reactions]
+    in_touch = [*written, *reacted, *calls, *held]
     if waiting:
-        out.append({**waiting, "way": way, "suggestion_id": read["reply_id"]})
-    elif times and not call_planned:
-        calls = [chat_analysis._when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
-        written = [chat_analysis._when(m["sent_at"]) for m in times]
-        reacted = [chat_analysis._when(r["at"]) for r in reactions]
-        drift = _drifting([*written, *reacted, *calls, *held], "contact", now)
+        usual = rhythm(in_touch)
+        out.append(
+            {
+                **waiting,
+                "way": way,
+                "suggestion_id": read["reply_id"],
+                "usual_days": usual.usual_days if usual else None,
+            }
+        )
+    else:
+        drift = _drifting(in_touch, "contact", now)
         if drift:
             out.append({**drift, "way": way})
     return out, False

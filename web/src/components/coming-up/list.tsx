@@ -1,70 +1,49 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Check } from "lucide-react";
 import { EmptyState } from "@/components/common";
 import { InlineErrorFallback } from "@/components/error";
 import { listComingUp, markInsightSeen, parseError } from "@/lib/api";
 import type { ComingUp, ComingUpItem } from "@/lib/api/types";
+import { areaPath, AreaRow } from "./areas";
 import { ComingUpCard } from "./item";
-import { forToday, inOrder } from "./order";
+import { AREAS, inPlace, keyOf, type AreaId } from "./order";
+import { useSteady } from "./use-steady";
 
 const KEY = ["coming-up"];
 
-/** The one list, shared by everything on Home that shows part of it. */
-function useComingUp() {
-  return useQuery({
+const titleOf = (id: AreaId) => AREAS.find((area) => area.id === id)?.title ?? "";
+
+/** The time, moving on each minute, so what is over goes on a page left open. */
+function useMinute(): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/**
+ * Coming up, on Home: what needs your attention across everyone, each item
+ * leading to Write or Call for that person (core/coming_up.py). It opens on
+ * the feed, all of it with the most pressing first (core/feed.py); a tap in the
+ * row above shows one area instead, in the same order. Only you see it.
+ * `shownAbove` is a call that already has its own card above, so while it is
+ * live it isn't said twice.
+ */
+export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
+  const queryClient = useQueryClient();
+  const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: KEY,
     queryFn: listComingUp,
     // You come back here after answering someone: look again each time.
     refetchOnMount: "always",
     refetchInterval: 60_000,
   });
-}
-
-/**
- * For today, at the top of Home: messages about today you haven't answered,
- * while there's still time (core/coming_up.py). Each goes once you reply or
- * the day is over. Nothing at all when there are none.
- */
-export function ForTodayList({ className }: { className?: string }) {
-  const { data } = useComingUp();
-  // Checked each minute, so one goes when the day ends on a page left open.
-  const [now, setNow] = React.useState(() => new Date());
-  React.useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const today = React.useMemo(() => forToday(data?.items ?? [], now), [data, now]);
-  if (today.length === 0) return null;
-  return (
-    <section aria-labelledby="for-today-title" className={className}>
-      <h2 id="for-today-title" className="mb-4 font-serif text-2xl font-semibold">
-        For today
-      </h2>
-      <ul className="space-y-4">
-        {today.map((placed) => (
-          <li key={`${placed.item.partner_id}:${placed.item.id}`}>
-            <ComingUpCard placed={placed} now={now} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/**
- * Coming up, on Home: one list of what needs your attention across everyone,
- * soonest first, each item leading to Write or Call for that person. Dates
- * from Keep in mind, planned calls, people it's been quiet with for longer
- * than is usual for the two of you, open threads and new insights
- * (core/coming_up.py). Only you see it. `shownAbove` is a call that already
- * has its own card above the list, so while it is live it isn't said twice.
- */
-export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
-  const queryClient = useQueryClient();
-  const { data, isLoading, error, refetch, dataUpdatedAt } = useComingUp();
   const seen = useMutation({
     mutationFn: (item: ComingUpItem) => markInsightSeen(item.partner_id, item.id),
     onMutate: (item) =>
@@ -73,61 +52,127 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
       ),
     onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
   });
-  const { sections, now } = React.useMemo(() => {
-    // As of the latest answer, so the day turns over on a page left open.
-    const at = dataUpdatedAt ? new Date(dataUpdatedAt) : new Date();
+
+  const asked = useSearchParams().get("area");
+  const area = AREAS.find(({ id }) => id === asked)?.id ?? null;
+
+  const minute = useMinute();
+  const { ranked, now } = React.useMemo(() => {
+    const at = new Date(Math.max(minute, dataUpdatedAt));
     const items = (data?.items ?? []).filter(
       (item) => !(item.stage === "live" && item.open_path === `/talks/${shownAbove}`),
     );
-    return { now: at, sections: inOrder(items, at) };
-  }, [data, dataUpdatedAt, shownAbove]);
+    return { now: at, ranked: inPlace(items, at) };
+  }, [data, dataUpdatedAt, minute, shownAbove]);
+  const { shown, fresh, settle } = useSteady(ranked, dataUpdatedAt, refetch);
 
-  return (
-    <div>
-      {isLoading && (
-        <div className="space-y-4" aria-busy="true">
+  const inView = area ? shown.filter((placed) => placed.area === area) : shown;
+  const came = area ? fresh.filter((placed) => placed.area === area) : fresh;
+  const counts: Partial<Record<AreaId, number>> = {};
+  for (const placed of ranked) counts[placed.area] = (counts[placed.area] ?? 0) + 1;
+  // What came since you opened this one is counted once it shows.
+  if (area) counts[area] = inView.length;
+
+  const root = React.useRef<HTMLDivElement>(null);
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  /** From far down one view, to the start of the next. */
+  const toStart = React.useCallback(() => {
+    if ((root.current?.getBoundingClientRect().top ?? 0) < 0) root.current?.scrollIntoView();
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  // After a tap only: with Back, the browser returns to where you were.
+  const picked = React.useRef(false);
+  React.useEffect(() => {
+    if (!picked.current) return;
+    picked.current = false;
+    toStart();
+  }, [area, toStart]);
+
+  const pick = (next: AreaId | null) => {
+    settle();
+    if (next === area) return toStart();
+    picked.current = true;
+    // Next follows the address. Pushed here, before anything moves, so Back
+    // finds this view as you left it; and with nothing to fetch it's instant.
+    window.history.pushState(null, "", areaPath(next));
+  };
+
+  if (isLoading) {
+    return (
+      <div className="page-wide mx-auto w-full px-6 pt-2 md:px-10" aria-busy="true">
+        <div className="h-11 w-full max-w-md animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
+        <div className="mt-4 space-y-4 lg:max-w-4xl">
           {[0, 1, 2].map((i) => (
-            <div key={i} className="h-28 animate-pulse rounded-[24px] bg-muted" />
+            <div key={i} className="h-28 animate-pulse rounded-[24px] bg-muted motion-reduce:animate-none" />
           ))}
         </div>
-      )}
-      {error && !data && (
-        <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
-      )}
+      </div>
+    );
+  }
 
-      {/* On a laptop the headings stand beside the list, so it stays one column. */}
-      <div className="space-y-10">
-        {sections.map((section) => (
-          <section
-            key={section.title}
-            aria-label={section.title}
-            className="lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-x-6"
-          >
-            <h2 className="mb-4 font-serif text-2xl font-semibold lg:sticky lg:top-10 lg:mb-0 lg:self-start lg:pt-5">
-              {section.title}
+  const nothing = ranked.length === 0;
+  return (
+    <div ref={root}>
+      {!nothing && (
+        // Stays at the top while you scroll, so another area is always a tap away.
+        <div className="sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
+          <AreaRow current={area} counts={counts} onPick={pick} />
+          {came.length > 0 && (
+            <div className="pointer-events-none absolute inset-x-0 top-full flex justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  settle();
+                  toStart();
+                }}
+                className="pointer-events-auto min-h-11 rounded-full bg-secondary px-5 text-sm font-semibold text-secondary-foreground shadow-elevated hover:bg-secondary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {came.length} new
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="page-wide mx-auto w-full px-6 pt-2 md:px-10">
+        {error && !data && (
+          <InlineErrorFallback message={parseError(error).message} onRetry={() => refetch()} />
+        )}
+        {!nothing && (
+          <section aria-label={area ? titleOf(area) : "Feed"}>
+            {/* The row says it already; this is where a tap in it leads the reader. */}
+            <h2 ref={heading} tabIndex={-1} className="sr-only">
+              {area ? titleOf(area) : "Feed"}
             </h2>
-            <ul className="space-y-4">
-              {section.items.map((placed) => (
-                <li key={`${placed.item.partner_id}:${placed.item.id}`}>
+            {/* Clear of the row when Tab brings a card back into view. */}
+            <ul className="space-y-4 lg:max-w-4xl [&_a]:scroll-mt-20 [&_button]:scroll-mt-20">
+              {inView.map((placed) => (
+                <li key={keyOf(placed)}>
                   <ComingUpCard
                     placed={placed}
                     now={now}
+                    area={area ? undefined : titleOf(placed.area)}
                     onSeen={placed.item.type === "insight" ? () => seen.mutate(placed.item) : undefined}
                   />
                 </li>
               ))}
             </ul>
+            {inView.length === 0 && came.length === 0 && (
+              <EmptyState
+                icon={<Check className="h-8 w-8" aria-hidden="true" />}
+                title="Nothing here right now"
+                action={{ label: "Back to the feed", onClick: () => pick(null) }}
+              />
+            )}
           </section>
-        ))}
+        )}
+        {data && nothing && (
+          <EmptyState
+            icon={<CalendarDays className="h-8 w-8" aria-hidden="true" />}
+            title="Nothing needs you right now"
+            action={{ label: "Write to someone", href: "/write" }}
+          />
+        )}
       </div>
-
-      {data && sections.length === 0 && !data.items.some((item) => item.today) && (
-        <EmptyState
-          icon={<CalendarDays className="h-8 w-8" aria-hidden="true" />}
-          title="Nothing needs you right now"
-          action={{ label: "Write to someone", href: "/write" }}
-        />
-      )}
     </div>
   );
 }

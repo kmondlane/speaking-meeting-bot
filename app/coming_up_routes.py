@@ -1,8 +1,7 @@
 """GET /coming-up: what needs your attention, across everyone you talk with.
 
-One list for Home, which puts it in order: dates and planned
-calls have a day, the rest is waiting now. Days are compared in the reader's
-own calendar, so the page does that rather than the server.
+One list for Home, most pressing first (core/feed.py). Which area of Home a
+thing belongs to goes by the reader's own calendar, so the page works that out.
 
 Everything is yours alone. Calls and goals come from your own talks and
 goals (app/goals_routes.py); the rest comes from chats you brought in
@@ -22,7 +21,7 @@ from fastapi import APIRouter, HTTPException, Request
 from app.diadi_access import held_at, limit, me, my_partner_row, people, stored_partners
 from app.diadi_models import ComingUp, ComingUpItem, GoalItem
 from app.goals_routes import goal_items, names_of
-from core import chat_analysis, chat_store, coming_up, goal_proposals
+from core import chat_analysis, chat_store, coming_up, feed, goal_proposals
 
 router = APIRouter(include_in_schema=False)
 
@@ -49,9 +48,9 @@ def _open_thread(goal: GoalItem, now: datetime) -> bool:
 @router.get("/coming-up", response_model=ComingUp)
 async def list_coming_up(client_request: Request):
     """Dates, calls, people you're drifting from, open threads and new
-    insights. Only you see them."""
+    insights, in the order of the feed. Only you see them."""
     items, _ = await coming_up_items(client_request)
-    return ComingUp(items=items)
+    return ComingUp(items=feed.in_order(items))
 
 
 async def coming_up_items(

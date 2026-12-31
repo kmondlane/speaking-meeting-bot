@@ -295,3 +295,27 @@ def test_nothing_nudges_about_a_chat_nobody_has_read(client, phone, reader, monk
 
     monkeypatch.setattr(chat_analysis, "_stored", none)
     assert _items(client, "drifting", "open_thread") == []
+
+
+# --- For the feed (core/feed.py) ----------------------------------------------
+
+
+def test_an_unanswered_message_says_what_places_it_in_the_feed(client, phone, reader):
+    chat = _chat([2] * 10, last_from_me=False, last_text="Are we on for Sunday?",
+                 since=timedelta(days=12))
+    _ana(client, phone, chat)
+    (item,) = _items(client, "open_thread")
+    assert item["asks"] is True and item["usual_days"] == 2
+
+
+def test_the_list_comes_in_the_order_of_the_feed(client, phone, reader):
+    reader.extra = _with_a_date
+    chat = _chat([2] * 10, last_from_me=False, last_text="Lunch was lovely",
+                 since=timedelta(days=12))
+    ana = _ana(client, phone, chat)
+    _create_talk(
+        client, partner_id=ana, partner_name="Ana",
+        scheduled_at=(NOW + timedelta(minutes=30)).isoformat(),
+    )
+    types = [i["type"] for i in _items(client) if i["type"] != "date"]
+    assert types == ["call", "open_thread", "insight"]

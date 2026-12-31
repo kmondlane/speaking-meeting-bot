@@ -329,11 +329,14 @@ sizes of screen.
 - Call: plan a call with someone
 
 **Places:**
-- Home: what is coming up, across everyone, soonest first: planned calls,
-  birthdays and plans, people it has been quiet with for longer than is usual
-  for the two of you, open threads and new insights. Above it, a small graph of
+- Home: a feed of what is coming up, across everyone, most pressing first:
+  planned calls, birthdays and plans, people it has been quiet with for longer
+  than is usual for the two of you, open threads and new insights. A row above
+  it leads to each area by itself, at its own address: Today, Waiting for you,
+  Next 7 days, New from your chats, Worth a look and Later
+  (/hub?area=waiting-for-you). Above the row, a small graph of
   the days you were in touch in the past 90 days, which opens to a day at a
-  time; with no days yet, the graph comes after the list. Only you see it. (Coming up was a
+  time; with no days yet, the graph comes after the feed. Only you see it. (Coming up was a
   place of its own until 2026-12-21; /coming-up leads to Home)
 - People: everyone you have in Diadi, how things stand at a glance (the
   wreaths) and the next step with each. This was Home until 2026-12-21
@@ -424,9 +427,13 @@ one: the status of the pair, and anything both people see.
   small strip of the same leaves, so the list still shows on a phone; a tap
   opens the full graph in its place and another closes it. With no days yet,
   the list comes first and the graph, saying how days get there, after it
-- List what is coming up, soonest first (5.2). Only messages
-  to answer and calls asked for are "waiting for you"; new insights have their
-  own section
+- Open on a feed of what is coming up, most pressing first (5.2). The order is
+  in core/feed.py: what is for now, who is waiting for you, the next 7 days,
+  who it has been quiet with, what is new from your chats, what is further off.
+  It uses what Diadi already has and shows no score; each card says its area
+- Offer each area that has something in it, with how much, in a row that stays
+  in reach. Only messages to answer and calls asked for are "waiting for you"
+- Keep the feed still while it is read: what comes since waits behind "1 new"
 - Offer Write and Call from the "+" beside the title
 - Past calls are one link away ("All your calls"), not a section of their own
 
