@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Speaking Meeting Bot is an AI-powered meeting agent system that enables voice-interactive bots to join Google Meet, Microsoft Teams, and Zoom meetings. The system combines:
 - **Pipecat** - AI framework for real-time voice conversations
 - **MeetingBaas** - Meeting platform integration API
-- **OpenAI GPT-4** - Language model for bot intelligence
+- **OpenAI** - Language models: one for the live call (`utils/llm_config.py`), one for all other reading and writing (`utils/text_model.py`, `docs/diadi-text-model.md`)
 - **Cartesia** - Text-to-speech synthesis
 - **Deepgram/Gladia** - Speech-to-text transcription
 - **FastAPI** - REST API and WebSocket server
@@ -115,6 +115,7 @@ FastAPI Server (app/main.py:7014)
 │       ├── GET /talks - List talks (filtered by user session)
 │       ├── POST /talks/{id}/consent - Record partner consent
 │       ├── PUT /talks/{id}/recording - Change what's kept (before the start)
+│       ├── PUT /talks/{id}/step-in - Change when Diadi may step in (before the start)
 │       ├── GET /talks/{id}/transcript - The kept transcript, for both people
 │       ├── POST /talks/{id}/start - Start talk
 │       ├── POST /talks/{id}/pause - Pause (kill switch)
@@ -181,7 +182,9 @@ FastAPI Server (app/main.py:7014)
 ├── "This doesn't look right" (app/notes_routes.py, core/chat_analysis.py)
 │   └── a reason citing messages stops counting; the status word and other
 │       reasons are only noted; a marked insight goes everywhere. Never where
-│       someone may be at risk, and no mark may touch that handling
+│       someone may be at risk, and no mark may touch that handling: once a
+│       read says so it stands, whatever later reads say, until the owner clears
+│       it (chat_analysis.clear_at_risk, "Clear this: nobody is at risk")
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,
@@ -213,13 +216,38 @@ FastAPI Server (app/main.py:7014)
 │       follow-up is counted
 ├── Personal suggestions (core/personal.py)
 │   └── suggested messages, drafts and goals must name something from the chat,
-│       in the owner's own voice there; otherwise Diadi says there isn't enough
+│       in the owner's own voice there; otherwise Diadi says there isn't enough.
+│       Every draft goes out through personal.as_written(): emoji, dashes,
+│       capitals and exclamation marks as they type them to that person.
+│       core/slang.py tells "that set was sick" from illness in words to send;
+│       measure a change to it on tests/data/slang.json, where nothing real may
+│       slip by. What is kept in mind stays with core/keep_rules.py alone
+├── What a message may say (core/claims.py, core/figures.py, core/mending.py)
+│   └── nothing said to be done, no day, time, number, name or place that the
+│       chat or the owner's request doesn't give, in seven languages. A gap
+│       ("[day]") where one will do, else the model is asked once more with
+│       the reason, else it is dropped. Every message to send goes through
+│       mending.hold(); measure a change to the lists on
+│       tests/data/true_messages*.json, good messages stopped included. Write
+│       holds a message back until its gaps are filled (web/src/lib/gaps.ts)
 ├── A suggestion's moment (core/moments.py)
 │   └── every suggested message, idea and draft is shown only while its moment
 │       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the
 │       reader's days (the web app sends X-Diadi-Time-Zone). One put away
 │       starts a new read of a quiet chat. Its sources open onto the stretch of
 │       conversation around it, both sides ("around"), hidden text kept out
+├── The text model (utils/text_model.py, docs/diadi-text-model.md)
+│   └── every model call outside a live call goes through ask(): one setting for
+│       the model, its address and key. Never make a client elsewhere, never
+│       fall back to another model, and read "safety" only with at_risk(): left out is a failure, not a no
+│       At Amazon (utils/bedrock.py) nothing is sent until the project says it keeps nothing,
+│       and a second model is asked core/safety_question.py: don't change a word untested.
+│       Only what is about someone in DIADI_GEMMA_PEOPLE goes there: wrap whatever asks
+│       about a person in text_model.about(partner_id), and put nothing from anyone
+│       else's chat in it (tests/test_gemma_for_chosen_people.py)
+├── What you change in a draft (core/draft_changes.py, components/write/changes.tsx)
+│   └── only for someone in DIADI_GEMMA_PEOPLE: the message as Diadi wrote it beside
+│       what left the box. Encrypted, the person's alone, never in a prompt
 ├── Call summary (app/services/summary_service.py)
 │   └── Diadi keeps no words from a call, so there is no model call and no
 │       agreements, action items or invented balance: it states who, the goal
@@ -231,8 +259,8 @@ FastAPI Server (app/main.py:7014)
 │   └── beside the message: status and reason, last messages, what's waiting,
 │       Coming up, Keep in mind and open goals (GET .../write/context), and a
 │       few things to say (POST .../write/ideas), each citing messages; none
-│       when at risk or muted, and none naming a person, place or day the
-│       messages don't (keep_rules.made_up_name). When it's been quiet or
+│       when at risk or muted, and none saying more than the messages do
+│       (core/mending.py). When it's been quiet or
 │       tense, "Give them a ring" (a tel: link: an ordinary call, no invite,
 │       recording or Diadi) sits beside Open in WhatsApp (health.ring); only
 │       with their number, never at risk or muted
@@ -357,10 +385,11 @@ States: `draft` → `pending_consent` → `ready` → `in_progress` ↔ `paused`
 ### Intervention Engine Policy
 The intervention engine (`core/intervention_engine.py`) follows a minimal intervention philosophy:
 - The bot speaks only when called on ("Diadi", its display name, or "hey facilitator") or when this policy triggers a voice intervention. It never answers every turn (`respond_mode="mentioned"`, set in `TalkService.start_talk`)
-- The kind of call (`FacilitatorConfig.kind`: `catch_up`, `decide`, `disagreement`, the default) presets the activity and facilitator on the setup screen, and picks the opening and the guide it answers by when called on (`core/referee.py`). Hostile remarks and safety are handled the same in every kind. Table in `docs/diadi-facilitation.md`
-- How active it is comes from the talk's setup (`FacilitatorConfig.activity`, chosen when setting up the call). `lead` (default): the greeting says how the call will go (ground rules in a disagreement) and asks the invited person the kind's opening question, an opening round asks the other, and balance, 5-minutes-left and drift prompts are spoken. `background`: it speaks only when things get hostile, tense or one-sided, and leaves silence and drift alone for the first 3 minutes
-- A hostile remark (name-calling, insults, contempt, threats) is called out as soon as that person finishes, in both settings, with no start-up wait. It goes up in steps for the call, the same for both people: call-out, ground rules, reframe, break, end the call. A mention of violence, abuse or self-harm stops the mediating (`core/referee.py`, `InterventionEngine.on_conduct`). Diadi never says a helpline aloud and none goes on the video: the numbers are on each person's own page only (`web/src/lib/safety.ts`), with the same fold on every recap. The bot asks the talk's model about each finished line (`scripts/diadi_conduct.py`) and sends the server only the kind and the speaker; lines it is asked to speak wait until nobody is mid-sentence. Frames, sources and how to test: `docs/diadi-facilitation.md`. Don't change the wording of the check without running `scripts/diadi_referee_eval.py`
-- After more than 30 seconds with nobody talking (`PAUSE_BEFORE_SPEAKING`, the only place that sets it; `PAUSE_AFTER_HARD`, 60, after a flagged line or a long turn) it may say one short thing about what was just said. Not every pause: at least 2 minutes apart when it leads, 5 in the background, and it stops when nobody answers. Never during a break it suggested, while paused or after a safety concern; off with Silence Detection. The server decides when (`InterventionEngine.pause_tick`), the bot decides what (`scripts/diadi_pause.py`, `core/pause_prompt.py`) and reports only the kind of line. Don't change its wording without running `scripts/diadi_pause_eval.py`
+- The kind of call (`FacilitatorConfig.kind`: `catch_up`, `decide`, `disagreement`, the default) presets the facilitator on the setup screen, and picks the opening and the guide it answers by when called on (`core/referee.py`). Hostile remarks and safety are handled the same in every kind. Table in `docs/diadi-facilitation.md`
+- When it may step in, each person picks for themselves (`Participant.step_in`: insults, time, silence, balance, drift, lead), at setup and on the invite page, and it uses only what both picked (`core/step_in.py:agreed`). No answer is never a yes: until both answer it steps in for nothing but safety, and says so without claiming an agreement (calls set up with the question carry `Talk.asks_step_in`). The page starts with insults and time ticked: quiet otherwise, even in a disagreement, and it speaks into a long silence only if both chose that. Short prompts are at most 2 every 30 minutes. Safety always stays on. The greeting is a few short sentences: it is an AI, what both agreed, "Say my name", the recording notice, then one question; ground rules only after a hostile remark. Calls from before the choice (`step_in` unset for both) keep `FacilitatorConfig.activity`: `lead` speaks balance, time and drift prompts, `background` only hostile, tense or one-sided moments
+- Diadi speaks at Cartesia's default speed (`DIADI_TTS_SPEED`, 1.0; plain `/bots` keep 1.2), waits for a real gap before a held line (1.5 s of nobody talking, and not while it is speaking; call-outs and its closing words take a 0.4 s one after 4 s; ordinary lines are dropped after 15 s), and stops when someone talks over any line it says (`FacilitationGate` in `scripts/diadi_pipeline.py`), except safety lines and the joined-later notice (`keep`), which even "Diadi" doesn't cut: the answer waits. A safety line (`urgent`) takes the first short gap, a speaking line stops for it, and only the recording notice may follow it; the joined-later notice waits its turn. A cut greeting is said again in full once, then only its recording notice. The greeting waits up to 30 s for both people to be in the meeting (`everyone_here`). The bot reports whether each line was heard (`line_outcome`): one that wasn't isn't counted (a call-out talked over twice at the same step is), and Diadi leaves only after its closing words, and after a safety line if one is due. An answer whose words come while someone is talking waits up to 10 s for a 0.4 s gap. A safety concern said just before a pause is still raised in it (`ConductProcessor`, `InterventionEngine.on_conduct`); what is said in the pause itself is not checked and never reaches the model (`FacilitationState.said_in_pause`, `CommandProcessor`). `tests/test_call_timings.py` checks these waits as they are, on a clock of its own, and `tests/test_call_simulation.py` plays 2,000 random calls
+- A hostile remark (name-calling, insults, contempt, threats) is called out as soon as that person finishes, with no start-up wait, unless one of the two unticked insults. It goes up in steps for the call, the same for both people: call-out, ground rules, reframe, break, end the call. A mention of violence, abuse or self-harm stops the mediating (`core/referee.py`, `InterventionEngine.on_conduct`). Diadi never says a helpline aloud and none goes on the video: the numbers are on each person's own page only (`web/src/lib/safety.ts`), with the same fold on every recap. The bot asks the talk's model about each finished line (`scripts/diadi_conduct.py`) and sends the server only the kind and the speaker; lines it is asked to speak wait until nobody is mid-sentence. Frames, sources and how to test: `docs/diadi-facilitation.md`. Don't change the wording of the check without running `scripts/diadi_referee_eval.py`
+- After more than 30 seconds with nobody talking (`PAUSE_BEFORE_SPEAKING`, the only place that sets it; `PAUSE_AFTER_HARD`, 60, after a flagged line or a long turn) it may say one short thing about what was just said. Only when both picked silence (or, on an older call, it leads); at least 2 minutes apart when it leads, 5 otherwise, and it stops when nobody answers. Never during a break it suggested, while paused or after a safety concern; off with Silence Detection. The server decides when (`InterventionEngine.pause_tick`), the bot decides what (`scripts/diadi_pause.py`, `core/pause_prompt.py`) and reports only the kind of line. Don't change its wording without running `scripts/diadi_pause_eval.py`
 - A name is used in a call-out or a pause line only when the meeting's speaker and the learnt voice agree (`core/speaker_match.py`); unclear means no name, and with no voice labels nobody is named
 - A Diadi bot waits 25 minutes of silence during a break or pause (`referee.BREAK_WAIT_SECS`, also MeetingBaas's silence timeout for Diadi calls); otherwise its pipeline still leaves after 5. Plain `/bots` is unchanged
 - No more than 1 intervention every 2 minutes
@@ -417,6 +446,9 @@ Optional:
 - `DIADI_DELETE_OLD_RECORDINGS` - `on` also deletes recordings with no maker written down. Production only; never set it on a copy of production's data.
 - `DIADI_ENV` - Environment mode (default: `development`). Controls cookie security and log format: `development` = colored text logs, `production` = JSON structured logs for Cloud Run.
 - `DIADI_REMINDERS` - `on` lets people turn on the weekly note and sends it; also needs `DIADI_REMINDERS_TOKEN`, email and `DIADI_APP_URL`. Default off. Never on staging.
+- `DIADI_TEXT_MODEL`, `DIADI_TEXT_MODEL_URL`, `DIADI_TEXT_MODEL_KEY`, `DIADI_TEXT_MODEL_EFFORT` - The model outside live calls (default: OpenAI's `gpt-4o`, shut off 14 January 2027); see `docs/diadi-text-model.md`.
+- `DIADI_SAFETY_MODEL`, `DIADI_BEDROCK_PROJECT`, `DIADI_AWS_ROLE` - Gemma on Amazon Bedrock (off until set); see `docs/diadi-gemma.md`.
+- `DIADI_GEMMA_PEOPLE` - Whose chats may go to Amazon: partner ids, or `everyone` (default: nobody). Each site has its own secret for it; production's is `DIADI_GEMMA_PEOPLE_PRODUCTION`. Never put a real id in the repository.
 - `DIADI_VIDEO_CARDS` - `on` shows intervention cards on the facilitator's video and plays its voice through the same page (Meet and Teams, public https `BASE_URL`). Default off; on in staging.
 - `LOG_LEVEL` - Logging level (default: `INFO`). Set to `DEBUG` for verbose output, `WARNING` to reduce noise.
 - `ALLOWED_ORIGINS` - Comma-separated CORS origins (default: localhost:3000, localhost:7014, Cloud Run frontend)

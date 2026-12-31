@@ -96,6 +96,48 @@ def test_not_an_export():
         whatsapp_export.parse(b"Dear Dana,\nhow are you?\n")
 
 
+GROUP = (
+    "13/03/2025, 09:40 - Kris created group \"Lunch\"\n"
+    "13/03/2025, 09:41 - Dana Reyes: Are we still on for Sunday?\n"
+    "13/03/2025, 09:43 - Kris: Yes!\n"
+    "13/03/2025, 09:44 - +44 7700 900001: I'll be late\n"
+)
+
+
+def test_a_group_isnt_one_persons_chat():
+    """Everyone in it but you would be put down as the one person."""
+    with pytest.raises(whatsapp_export.ExportError, match="group"):
+        whatsapp_export.parse(GROUP.encode())
+    # Also when only two of them wrote, one of whom isn't you.
+    for made in (
+        '13/03/2025, 09:40 - Kris created group "Lunch"\n13/03/2025, 09:41 - Dana: Hi\n'
+        "13/03/2025, 09:43 - Eli: Hello\n",
+        "[13/03/2025, 09:40:00] Lunch: \u200eKris created this group\n"
+        "[13/03/2025, 09:41:00] Dana: Hi\n[13/03/2025, 09:43:00] Eli: Hello\n",
+    ):
+        with pytest.raises(whatsapp_export.ExportError, match="group"):
+            whatsapp_export.parse(made.encode())
+    # Saying so in a message is no notice, and lines pasted from another chat
+    # are the words of whoever pasted them.
+    pasted = "13/03/2025, 09:44 - Kris: I created group chats\n[12/03/2025, 08:00:01] Mum: hi\n"
+    parsed = whatsapp_export.parse(f"{ANDROID}{pasted}".encode())
+    assert parsed.senders == ["Dana Reyes", "Kris"]
+    assert parsed.lines[-1][2] == "I created group chats\n[12/03/2025, 08:00:01] Mum: hi"
+    # A notice of WhatsApp's that reads like a sender is no third person.
+    notice = "13/03/2025, 09:42 - " + "Messages you send to this chat are kept for a day, and then " * 2
+    assert len(whatsapp_export.parse(f"{ANDROID}{notice}: tap to change\n".encode()).lines) == 4
+
+
+@pytest.mark.parametrize(
+    "stamp", ["13/03/2025, 9:41\u202fam", "3/13/25, 9:41\u202fAM", "13.03.25, 09:41", "2025-03-13, 9:41 a.m."]
+)
+def test_how_androids_write_the_time(stamp):
+    export = f"{stamp} - Dana Reyes: On for Sunday?\n{stamp} - Kris: Yes!\n"
+    parsed = whatsapp_export.parse(export.encode())
+    assert parsed.senders == ["Dana Reyes", "Kris"]
+    assert {when.isoformat()[:16] for _, when, _ in parsed.lines} == {"2025-03-13T09:41"}
+
+
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode()).decode()
 
@@ -502,3 +544,43 @@ def test_an_import_a_stopped_server_left_half_way_says_it_failed(client, phone):
     again = client.post(f"/partners/{person['partner_id']}/history/sync")
     assert again.status_code == 202, again.text
     assert _wait_done(client)[0]["status"] == "done"
+
+
+def test_a_very_long_message_in_an_export_is_read_quickly_and_kept_in_part():
+    """Put together line by line, a file of nothing but new lines took minutes."""
+    long = "Dana: one" + "\nmore" * 400_000
+    export = f"13/03/2025, 09:41 - {long}\n13/03/2025, 09:42 - Kris: ok\n".encode()
+    began = time.perf_counter()
+    parsed = whatsapp_export.parse(export)
+    first, second = whatsapp_export.to_messages(parsed, "Kris")
+    assert time.perf_counter() - began < 5
+    assert first.text == ("one" + "\nmore" * 400_000)[: whatsapp_export.LONGEST]
+    assert second.text == "ok"
+    # Two that only differ further on are still two.
+    other = whatsapp_export.parse(export.replace(b"more\n13/", b"less\n13/"))
+    assert whatsapp_export.to_messages(other, "Kris")[0].message_id != first.message_id
+
+
+def test_a_very_long_message_kept_before_is_opened_in_part(client, phone):
+    """The phone's copy was always cut; the export's now matches it, so the two
+    count as one."""
+    from core import chat_store
+    from core.whatsapp_gateway import LONGEST, ChatMessage
+
+    _sign_in(client, OWNER)
+    client.post("/whatsapp/import", json={"chat_ids": ["447700900001@c.us"]})
+    ana = _wait_done(client)[0]["partner_id"]
+    at, long = "2026-02-01T10:00:00+00:00", "word " * 5_000
+
+    async def keep():
+        await chat_store.save_messages(
+            ana,
+            [
+                ChatMessage("long1", False, at, long[:LONGEST]),
+                ChatMessage("x_long1", False, at, long),
+            ],
+        )
+        return [m for m in await chat_store.messages_for(ana) if m["sent_at"] == at]
+
+    (one,) = client.portal.call(keep)
+    assert one["text"] == long[:LONGEST]

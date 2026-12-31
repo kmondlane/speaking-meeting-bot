@@ -353,7 +353,8 @@ async def test_a_pause_during_the_check_still_keeps_a_safety_concern_private(
             )
             await asyncio.wait_for(sent.wait(), 5)
         await processor.cleanup()
-        spoken.assert_not_awaited()
+        # Still raised, though nobody's words are sent on.
+        spoken.assert_awaited_once()
         assert paused == [200] and needs == []
         await _end(alice, talk)
         await call_summary.try_due()

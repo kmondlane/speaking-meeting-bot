@@ -19,37 +19,26 @@ DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off stops friction() from
 reading the chat.
 """
 
-import json
-import os
-import re
+import asyncio
 from typing import Any, Optional
 
-from core import chat_analysis
+from core import chat_analysis, moments
+from utils import text_model
 
 LLM_TIMEOUT_SECS = 60.0
 MAX_NOTE_CHARS = 2000
 MAX_DRAFT_CHARS = 2000
 MAX_INSTRUCTION_CHARS = 200
 
-# The OpenAI client; tests and the e2e stand-in replace it.
+# A stand-in for the model's client, for tests and the e2e walk-through. Unset,
+# utils/text_model.py makes the real one.
 client: Any = None
 
 LEVELS = ("strong", "fine", "needs_care")
 
 
 def model_available() -> bool:
-    return client is not None or bool(os.getenv("OPENAI_API_KEY"))
-
-
-def _client():
-    global client
-    if client is None:
-        import openai
-
-        client = openai.AsyncOpenAI(
-            api_key=os.getenv("OPENAI_API_KEY"), timeout=LLM_TIMEOUT_SECS
-        )
-    return client
+    return client is not None or text_model.available()
 
 
 RULES = (
@@ -132,22 +121,59 @@ def _talk_lines(goal: str, other: str, context: str, note: str) -> str:
 
 
 async def _ask(system: str, user: str, max_tokens: int = 1200) -> dict[str, Any]:
-    response = await _client().chat.completions.create(
-        model=chat_analysis._model(),
-        response_format={"type": "json_object"},
-        messages=[
+    answer = await text_model.ask(
+        [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
         max_tokens=max_tokens,
         temperature=0.5,
+        timeout=LLM_TIMEOUT_SECS,
+        client=client,
     )
-    content = response.choices[0].message.content or ""
-    match = re.search(r"\{.*\}", content, re.DOTALL)
-    data = json.loads(match.group(0) if match else content)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    return data
+    return text_model.read_object(answer)
+
+
+async def ask_for_messages(
+    system: str,
+    user: str,
+    *,
+    messages: list[dict[str, Any]],
+    other: str,
+    about: str = "",
+    key: str = "safety",
+) -> Optional[dict[str, Any]]:
+    """An answer that holds messages to send, or None when someone may be at
+    risk: by the model that wrote them, under `key`, or by the second one, asked
+    beside it about the chat and what the reader wants to say
+    (DIADI_SAFETY_MODEL). As with a read (chat_analysis._settle), a yes from
+    either is a yes, and a no takes a clear word from both: without one this
+    raises, and nothing is suggested."""
+    if text_model.safety_settings() is None:
+        data = await _ask(system, user)
+        return None if text_model.at_risk({"safety": data.get(key)}) else data
+    said, now = list(messages), moments.now().isoformat()
+    # As messages of the reader's own, each short enough to be shown whole.
+    about, most = " ".join(about.split()), chat_analysis.MAX_MESSAGE_CHARS
+    for at in range(0, len(about), most):
+        part = about[at : at + most]
+        said.append({"message_id": "", "from_me": True, "sent_at": now, "text": part})
+    answer, second = await asyncio.gather(
+        _ask(system, user),
+        chat_analysis._ask_if_at_risk(
+            chat_analysis.build_safety_prompt(said, other), client
+        ),
+        return_exceptions=True,
+    )
+    if second is True:
+        return None
+    if isinstance(answer, BaseException):
+        raise answer
+    if text_model.at_risk({"safety": answer.get(key)}):
+        return None
+    if isinstance(second, BaseException):
+        raise second
+    return answer
 
 
 def _clean(value: Any, limit: int) -> Optional[str]:

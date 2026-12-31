@@ -40,9 +40,10 @@ def _chat(gaps, last_from_me=True, last_text="Talk soon then", since=None):
     out = []
     for n, when in enumerate(reversed(days)):
         last = n == len(days) - 1
-        out.append(
-            ChatMessage(f"t{n}", False, (when - timedelta(minutes=5)).isoformat(), f"Hello {n}")
-        )
+        # On the same day, also when the tests run just after midnight: five
+        # minutes earlier would make it two days in touch.
+        hello = max(when - timedelta(minutes=5), when.replace(hour=0, minute=0, second=0))
+        out.append(ChatMessage(f"t{n}", False, hello.isoformat(), f"Hello {n}"))
         out.append(
             ChatMessage(
                 f"y{n}",
@@ -61,7 +62,10 @@ class Reader:
 
     async def create(self, **kwargs):
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
-        answer = {"insight": {"text": "You plan things together.", "cites": ids[:1]}}
+        answer = {
+            "insight": {"text": "You plan things together.", "cites": ids[:1]},
+            "safety": False,
+        }
         answer |= self.extra(ids) if callable(self.extra) else self.extra
         message = SimpleNamespace(content=json.dumps(answer))
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])

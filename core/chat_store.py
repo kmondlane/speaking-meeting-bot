@@ -256,7 +256,8 @@ def _opened(fernet: Any, rows: Any) -> list[dict[str, Any]]:
         except Exception:
             continue  # kept with another key
         media = chat_media.kind_of_text(text) if media is None else media or None
-        text = chat_media.plain(text, media)
+        # An export kept before there was a limit may hold a longer one.
+        text = chat_media.plain(text[: whatsapp_gateway.LONGEST], media)
         message = {
             "message_id": message_id,
             "from_me": bool(from_me),
@@ -366,7 +367,10 @@ async def set_words_left_out(account_id: str, words: list[str]) -> int:
         "SELECT id FROM partners WHERE owner_account_id = ?", (account_id,)
     )
     removed = 0
+    from core import draft_changes
+
     for (partner_id,) in await cursor.fetchall():
+        await draft_changes.leave_out(partner_id, clean)
         rows = await db.execute(
             "SELECT message_id, body FROM chat_messages WHERE partner_id = ?",
             (partner_id,),
@@ -432,9 +436,11 @@ async def purge(partner_id: str) -> None:
     await db.execute("DELETE FROM whatsapp_calls WHERE partner_id = ?", (partner_id,))
     await db.commit()
     # What was made of the chat goes with it.
-    from core import chat_analysis
+    from core import chat_analysis, draft_changes
 
     await chat_analysis.forget(partner_id)
+    # And what the person changed in the messages written from it.
+    await draft_changes.forget(partner_id)
     # So does a relationship Diadi guessed from it and nobody checked.
     await database.clear_suggested_relationship(partner_id, _now())
 

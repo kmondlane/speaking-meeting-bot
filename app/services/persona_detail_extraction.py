@@ -1,8 +1,13 @@
-import openai
-import json
-import os
 from typing import Any, Dict
+
 from loguru import logger
+
+from utils import text_model
+
+
+# Far more than a persona needs; there was no limit before.
+MAX_TOKENS = 4000
+
 
 async def extract_persona_details_from_prompt(
     prompt_text: str,
@@ -25,50 +30,29 @@ Extract the information in the following JSON format. If a field cannot be deter
 
 JSON Output:'''
 
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        # Not an error: a server without its own OpenAI key runs the prompt
-        # as written (see join_meeting).
-        logger.info("No server OpenAI key: skipping persona extraction")
+    if not text_model.available():
+        # Not an error: a server without its own model runs the prompt as
+        # written (see join_meeting).
+        logger.info("No server text model: skipping persona extraction")
         return None
 
     try:
-        # Use async client
-        client = openai.AsyncOpenAI(api_key=api_key)
-
-        response = await client.chat.completions.create(
-            model="gpt-4o",
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": prompt},
-            ],
+        content = await text_model.ask(
+            [{"role": "system", "content": prompt}], max_tokens=MAX_TOKENS
         )
+        extracted_data = text_model.read_object(content)
 
-        content = response.choices[0].message.content
-        if content:
-            extracted_data = json.loads(content)
-            
-            # Apply default values and handle nulls/empty strings
-            extracted_data["name"] = extracted_data.get("name") or "Bot"
-            extracted_data["gender"] = extracted_data.get("gender") or "male"
+        # Apply default values and handle nulls/empty strings
+        extracted_data["name"] = extracted_data.get("name") or "Bot"
+        extracted_data["gender"] = extracted_data.get("gender") or "male"
+        extracted_data["description"] = extracted_data.get("description") or prompt_text
 
-            extracted_data['description'] = extracted_data.get("description") or prompt_text
-
-            # Ensure characteristics is a list, default to empty list if null or not list
-            characteristics = extracted_data.get("characteristics")
-            extracted_data["characteristics"] = characteristics if isinstance(characteristics, list) else []
-            
-            return extracted_data
-        else:
-            logger.warning("LLM returned empty content for persona details extraction.")
-            return None
-
-    except json.JSONDecodeError as e:
-        logger.error(f"Failed to parse JSON from LLM response: {e}")
-        return None
-    except openai.AuthenticationError as e:
-        logger.error(f"OpenAI Authentication Error: {e}. Please check your API key.")
-        return None
+        # Ensure characteristics is a list, default to empty list if null or not list
+        characteristics = extracted_data.get("characteristics")
+        extracted_data["characteristics"] = (
+            characteristics if isinstance(characteristics, list) else []
+        )
+        return extracted_data
     except Exception as e:
-        logger.error(f"Error during LLM persona details extraction: {e}")
-        return None 
+        logger.error(f"Persona details not extracted: {type(e).__name__}")
+        return None

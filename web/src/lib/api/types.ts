@@ -58,6 +58,18 @@ export interface RecordingTerms {
   link_line: string;
 }
 
+/** When Diadi may step in without being asked (core/step_in.py). */
+export type StepInChoice = "insults" | "time" | "silence" | "balance" | "drift" | "lead";
+
+/** When Diadi may step in, as you read it: your answer, never the other person's. */
+export interface StepInView {
+  /** Your answer; null until you give one. */
+  mine: StepInChoice[] | null;
+  /** What you both picked; empty until the call has started. */
+  agreed: StepInChoice[];
+  both_answered: boolean;
+}
+
 export interface TalkTranscript {
   status: "not_offered" | "waiting" | "kept" | "deleted" | "none";
   lines: { speaker: string; text: string }[];
@@ -94,6 +106,8 @@ export interface Talk {
   /** None on calls set up before there was a choice. */
   recording?: RecordingChoice | null;
   recording_terms?: RecordingTerms | null;
+  /** None on calls set up before both people were asked. */
+  step_in_view?: StepInView | null;
 }
 
 export interface ParticipantBalance {
@@ -152,6 +166,8 @@ export interface CreateTalkRequest {
   from_goal_id?: string;
   /** What the call keeps; the server's default when left out. */
   recording?: RecordingChoice;
+  /** When you let Diadi step in without being asked; no answer when left out. */
+  step_in?: StepInChoice[];
 }
 
 export interface CreateTalkResponse {
@@ -173,6 +189,8 @@ export interface ConsentRequest {
   agreed_to?: string;
   /** They also chose "Remember our calls" for this call. */
   remember?: boolean;
+  /** When they let Diadi step in without being asked. */
+  step_in?: StepInChoice[];
 }
 
 export interface ConsentResponse {
@@ -960,6 +978,8 @@ export interface ChatAnalysis {
   updating: boolean;
   current: boolean;
   analysed_at?: string | null;
+  /** The model that read it, for someone chosen to try another one with. */
+  read_by?: string | null;
   messages_read?: number | null;
   /** Too few messages to say anything about the two of you yet. */
   early?: boolean;
@@ -1066,6 +1086,8 @@ export interface MessageDrafts {
   drafts: { text: string; why: string; reply_to?: string | null; cites: string[]; around?: string[] }[];
   /** Set when there was nothing specific to write from: what to add. */
   missing?: string | null;
+  /** What was drafted said something nothing shows, or was for a day gone by, and `missing` asks about it. */
+  unsure?: boolean;
   /** The messages the drafts answer or were made from, by id. */
   quotes: Record<string, CitedMessage>;
   /** Set when this goes better out loud: the drafts then ask for a talk. */
@@ -1256,9 +1278,22 @@ export interface WriteContext {
    * or a tense exchange wasn't settled. Only with their number; never where
    * someone may be at risk or suggestions are muted. */
   ring?: "quiet" | "tense" | null;
+  /** Chosen to try another model with: what you change in its messages is kept. */
+  trying?: boolean;
   messages: LatestMessage[];
   coming_up: ComingUpItem[];
   goals: GoalItem[];
+}
+
+/** A message as Diadi put it in the box, and as it left the box. */
+export interface DraftChange {
+  wrote: string;
+  used: string;
+  how: "copied" | "opened";
+}
+
+export interface DraftChanges {
+  changes: (DraftChange & { id: string; at: string; model: string })[];
 }
 
 /** Something you could say, from your chat: what to bring up, a first line

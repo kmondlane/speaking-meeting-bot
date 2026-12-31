@@ -109,9 +109,8 @@ function wordsFor({ item, when }: Placed, now: Date): Words {
       if (item.kind === "goal") {
         return {
           icon: Flag,
-          when: item.at ? `Set ${since(item.at)}` : "Your goal",
+          when: item.at ? `Your goal, set ${since(item.at)}` : "Your goal",
           title: item.title ?? "",
-          detail: "A goal of yours, with no call planned about it yet.",
         };
       }
       if (item.kind === "request") {
@@ -128,7 +127,6 @@ function wordsFor({ item, when }: Placed, now: Date): Words {
           when: "For today",
           title: `${first}'s message is about today`,
           quote: item.title ?? undefined,
-          detail: "There's still time to answer. This goes once you reply, or when the day is over.",
         };
       }
       return {

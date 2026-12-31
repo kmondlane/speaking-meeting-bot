@@ -13,15 +13,18 @@ import { cn } from "@/lib/utils";
 export const NO_MODEL = "Diadi can't write suggestions on this server right now.";
 export const FAILED = "Diadi couldn't do that just now. Try again in a moment.";
 
-/** Messages Diadi drafted from your words, under them. Nothing is kept. */
+/** Messages Diadi drafted from your words, under them. What you asked isn't kept. */
 export function Drafts({
   partner,
   draft,
+  keptChanges = false,
   onUse,
   onCall,
 }: {
   partner: { id: string; name: string };
   draft: UseMutationResult<MessageDrafts, Error, string>;
+  /** The one you use is kept beside what you make of it (components/write/changes.tsx). */
+  keptChanges?: boolean;
   onUse: (draft: string, replyTo: ReplyTarget | null) => void;
   onCall: (goal?: string | null) => void;
 }) {
@@ -64,12 +67,14 @@ export function Drafts({
           )}
           {result.missing && (
             <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-missing">
-              <p>
-                {result.uses_chat
-                  ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
-                  : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
-              </p>
-              <p className="mt-1 font-semibold">{result.missing}</p>
+              {!result.unsure && (
+                <p className="mb-1">
+                  {result.uses_chat
+                    ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
+                    : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
+                </p>
+              )}
+              <p className="font-semibold">{result.missing}</p>
               <p className="mt-1 text-muted-foreground">Add it to your message above and ask again.</p>
             </div>
           )}
@@ -97,7 +102,11 @@ export function Drafts({
               </div>
             );
           })}
-          <p className="text-xs text-muted-foreground">Nothing you asked here is kept.</p>
+          <p className="text-xs text-muted-foreground">
+            {keptChanges
+              ? "What you ask isn't kept. A message you use is, beside what you change in it, until you delete it."
+              : "Nothing you asked here is kept."}
+          </p>
         </div>
       )}
     </>

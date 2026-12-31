@@ -166,15 +166,9 @@ async def test_declining_needs_no_agreement(app):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "activity, ending",
-    [
-        ("lead", "what do you most want from this call?"),
-        ("background", "just say Diadi."),
-    ],
-)
+@pytest.mark.parametrize("activity", ["lead", "background"])
 async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
-    app, create_bot, activity, ending
+    app, create_bot, activity
 ):
     async with _browser(app) as alice, _browser(app) as bob:
         made = await alice.post(
@@ -189,16 +183,16 @@ async def test_the_greeting_said_and_posted_in_the_meeting_says_so(
     assert recording_choice.notice(RecordingChoice()) in greeting
     # MeetingBaas posts entry_message in the chat: the same, kept short.
     assert recording_choice.notice(RecordingChoice()) in sent["entry_message"]
-    assert "just say Diadi." in sent["entry_message"]
+    assert "Say my name if you want me." in sent["entry_message"]
     assert "ground rules" not in sent["entry_message"]
     assert sent["bot_name"] == "Diadi (transcribing)"
     assert sent["recording_mode"] == "audio_only"
-    assert "just say Diadi." in greeting
-    assert greeting.endswith(ending)
-    # Leading, it opens with the ground rules too, after the recording.
-    assert ("ground rules" in greeting) == (activity == "lead")
-    if activity == "lead":
-        assert greeting.index("recorded") < greeting.index("ground rules")
+    assert "Say my name if you want me." in greeting
+    # Neither picked "lead" (core/step_in.py), whatever the old setting says:
+    # no ground rules, and the question to begin comes after the recording.
+    assert "ground rules" not in greeting
+    assert greeting.endswith("do you want to start?")
+    assert greeting.index("recorded") < greeting.index("do you want to start?")
     # What people are told has to stay true.
     assert sent["transcription_enabled"] is True
 
@@ -290,13 +284,46 @@ async def test_someone_who_joins_later_is_told_once(meeting):
 
     await meeting.there("Ann", "Bob", "Zed", "Diadi Bot")
     meeting.said.assert_awaited_once_with(
-        "c", {"action": "speak", "text": notice.JOINED_LATER_NOTICE}
+        "c",
+        {
+            "action": "speak",
+            "text": notice.JOINED_LATER_NOTICE,
+            # In a gap, never over someone or over the greeting.
+            "wait": True,
+            "keep": True,
+        },
     )
     assert meeting.posted.call_args.args[:2] == ("bot-1", notice.JOINED_LATER_NOTICE)
 
     await meeting.there("Ann")
     await meeting.there("Ann", "Zed", "Diadi Bot")
     meeting.said.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_the_bot_is_told_once_when_both_people_are_there(meeting, monkeypatch):
+    connected = MagicMock(return_value=None)
+    monkeypatch.setattr("core.connection.registry.get_pipecat", connected)
+    here = ("c", {"action": "everyone_here"})
+
+    def told():
+        return [c.args for c in meeting.said.await_args_list if c.args == here]
+
+    await meeting.there("Ann", "Diadi Bot")
+    await meeting.there("Ann", "Bob", "Diadi Bot")
+    await asyncio.sleep(0)
+    assert told() == []  # its process isn't connected yet
+    connected.return_value = object()
+    for _ in range(3):
+        await meeting.there("Ann", "Bob", "Diadi Bot")
+        await asyncio.sleep(0)
+    assert told() == [here]
+
+
+def test_the_late_notice_says_who_is_speaking():
+    assert notice.JOINED_LATER_NOTICE.startswith(
+        "For anyone who just joined: I'm Diadi, an AI."
+    )
 
 
 @pytest.mark.asyncio

@@ -108,6 +108,7 @@ from utils.runtime import get_state_dir
 from utils.speakers import read_recent_speakers
 from scripts.diadi_pipeline import (
     BreakIdle,
+    FacilitationGate,
     FacilitationState,
     build_diadi_processors,
     diadi_talk_id,
@@ -344,8 +345,20 @@ def _coerce_float(value, default=None):
         return default
 
 
+# Cartesia's own normal speed. A Diadi call speaks at it: 1.2 sounded rushed
+# for someone keeping a hard conversation calm.
+DIADI_TTS_SPEED = 1.0
+# Every other bot keeps the speed it always had.
+DEFAULT_TTS_SPEED = 1.2
+
+
 def resolve_tts_speed(persona: dict | None) -> float:
-    """Resolve TTS speed with request data taking precedence over env defaults."""
+    """Resolve TTS speed with request data taking precedence over env defaults.
+
+    A Diadi call (persona with ``diadi_talk_id``) reads DIADI_TTS_SPEED from
+    the environment instead, and otherwise speaks at Cartesia's normal 1.0,
+    so a local CARTESIA_TTS_SPEED meant for other bots doesn't speed it up.
+    """
     persona = persona or {}
     speech_config = persona.get("speech") or persona.get("tts") or {}
     persona_speed = None
@@ -362,12 +375,14 @@ def resolve_tts_speed(persona: dict | None) -> float:
         or persona.get("speed")
     )
     speed = _coerce_float(persona_speed)
+    if speed is None and persona.get("diadi_talk_id"):
+        speed = _coerce_float(os.getenv("DIADI_TTS_SPEED"), DIADI_TTS_SPEED)
     if speed is None:
         speed = _coerce_float(
             os.getenv("CARTESIA_TTS_SPEED")
             or os.getenv("TTS_SPEED")
             or os.getenv("SPEECH_SPEED"),
-            1.2,
+            DEFAULT_TTS_SPEED,
         )
     return min(max(speed, 0.6), 1.5)
 
@@ -1622,6 +1637,7 @@ async def main(
             speaker_of=lambda: _only_speaker(meeting_url, bot_display_name),
             names=wake_phrases,
             state=diadi_state,
+            notice=str(persona_data.get("diadi_notice") or ""),
         )
         if talk_id
         else ([], [], [])
@@ -1714,7 +1730,12 @@ async def main(
     persona_entry_message = entry_message or persona.get("entry_message", "")
     if persona_entry_message:
         log_and_flush(logging.INFO, f"[BOT] Will speak entry message ({len(persona_entry_message)} chars)")
-
+    diadi_gate = next(
+        (p for p in diadi_before_tts if isinstance(p, FacilitationGate)), None
+    )
+    if persona_entry_message and diadi_gate is not None:
+        # Until then no prompt goes out: they don't know who is speaking.
+        diadi_gate.expect_greeting()
 
     # Bot should speak its introduction and then drive the conversation
     async def start_conversation():
@@ -1771,14 +1792,21 @@ async def main(
             m.get("role") in ("user", "assistant") for m in context.messages
         )
 
-        if conversation_started:
+        # Diadi's greeting says who it is and that the call is recorded, so it
+        # is never skipped: it waits for a gap, and for an answer to go first.
+        if conversation_started and not (persona_entry_message and diadi_gate):
             log_and_flush(logging.INFO, "[BOT] Conversation already started — skipping entry message")
         elif persona_entry_message:
             # Speak the entry VERBATIM via TTS — instructing the LLM to "say
             # exactly" proved unreliable (gpt-4.1 riffs on it). Record it in
             # the context afterwards so the LLM knows what it already said.
             log_and_flush(logging.INFO, "[BOT] Speaking entry message verbatim via TTS")
-            await task.queue_frames([TTSSpeakFrame(persona_entry_message)])
+            if diadi_gate is not None:
+                # A Diadi greeting waits for a gap, and is said again if
+                # someone talks over it (scripts/diadi_pipeline.py).
+                await diadi_gate.greet(persona_entry_message)
+            else:
+                await task.queue_frames([TTSSpeakFrame(persona_entry_message)])
             context.messages.append(
                 {"role": "assistant", "content": persona_entry_message}
             )

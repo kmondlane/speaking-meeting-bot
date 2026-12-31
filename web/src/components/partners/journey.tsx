@@ -97,7 +97,6 @@ export function Journey({ partner }: { partner: PartnerDetail }) {
 
   return (
     <Fold id="journey" headingId="journey-heading" title="Journey" summary={summary} attention={journey.isError}>
-      <p className="mb-5 text-sm text-muted-foreground [overflow-wrap:anywhere]">You and {partner.name}, over time.</p>
       {journey.data ? (
         <Timeline partner={partner} points={journey.data.points} calls={journey.data.whatsapp_calls} />
       ) : journey.isError ? (
@@ -154,7 +153,7 @@ function Timeline({
         ) : (
           <p className="mt-3 text-sm text-muted-foreground">
             {partner.talk_count === 0
-              ? `Once you and ${partner.name} have calls you've both agreed Diadi may remember, how things stood after each shows here.`
+              ? "No calls yet."
               : "None of your calls count towards your status yet. Turn on “Remember our calls” on both sides to see this."}
           </p>
         )}
@@ -212,7 +211,7 @@ function Timeline({
             </span>
           </p>
         )}
-        {read && read.moments.length > 0 && <OnlyYou name={partner.name} analysis={read} />}
+        {read && read.moments.length > 0 && <OnlyYou analysis={read} />}
       </section>
     </div>
   );

@@ -31,10 +31,10 @@ const STYLES: { id: RehearsalStyle; name: string; about: string }[] = [
   { id: "worried", name: "Worried", about: "Looks for reassurance" },
 ];
 
-const MODES: { id: RehearsalMode; name: string; about: string }[] = [
-  { id: "opening", name: "The opening", about: "Starting the conversation right" },
-  { id: "hard_moment", name: "A hard moment", about: "Staying steady when it gets tense" },
-  { id: "agreement", name: "Reaching agreement", about: "Getting to something you both accept" },
+const MODES: { id: RehearsalMode; name: string }[] = [
+  { id: "opening", name: "The opening" },
+  { id: "hard_moment", name: "A hard moment" },
+  { id: "agreement", name: "Reaching agreement" },
 ];
 
 const GUIDANCE: { id: RehearsalGuidance; name: string; about: string }[] = [
@@ -53,7 +53,7 @@ function Choice<T extends string>({
   columns,
 }: {
   label: string;
-  options: { id: T; name: string; about: string }[];
+  options: { id: T; name: string; about?: string }[];
   value: T;
   onChange: (value: T) => void;
   columns?: boolean;
@@ -75,10 +75,11 @@ function Choice<T extends string>({
             className={cn(
               "flex min-h-16 flex-col rounded-3xl border-2 bg-card p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               value === option.id ? "border-primary" : "border-transparent hover:bg-muted",
+              !option.about && "justify-center",
             )}
           >
             <span className="font-semibold">{option.name}</span>
-            <span className="text-xs text-muted-foreground">{option.about}</span>
+            {option.about && <span className="text-xs text-muted-foreground">{option.about}</span>}
           </button>
         ))}
       </div>
@@ -105,7 +106,6 @@ export function Rehearsal({
   const [guidance, setGuidance] = React.useState<RehearsalGuidance>("light");
   const [lines, setLines] = React.useState<Line[]>([]);
   const [draft, setDraft] = React.useState("");
-  const [usesChat, setUsesChat] = React.useState<boolean | null>(null);
   const [problem, setProblem] = React.useState<string | null>(null);
   const endRef = React.useRef<HTMLLIElement>(null);
 
@@ -128,7 +128,6 @@ export function Rehearsal({
         return;
       }
       setProblem(null);
-      setUsesChat(result.uses_chat);
       const next = [...turns];
       const last = next[next.length - 1];
       if (last && last.from === "you" && result.note) next[next.length - 1] = { ...last, note: result.note };
@@ -176,8 +175,7 @@ export function Rehearsal({
             Practise your call with {otherName}: <span className="text-foreground">{goal}</span>
           </p>
           <p className="mt-3 rounded-2xl bg-muted/60 px-4 py-3 text-sm">
-            Diadi plays {otherName} so you can practise. It&apos;s a rehearsal, not {otherName}: they never see
-            it, and Diadi doesn&apos;t keep it.
+            It&apos;s a rehearsal, not {otherName}: they never see it, and Diadi doesn&apos;t keep it.
           </p>
         </div>
         <Choice label={`Play ${otherName} as`} options={STYLES} value={style} onChange={setStyle} columns />
@@ -225,12 +223,7 @@ export function Rehearsal({
         className="mx-auto mb-2 w-fit max-w-[90%] rounded-full border border-white/15 px-4 py-2 text-center text-xs text-white/75"
         data-testid="rehearsal-label"
       >
-        A rehearsal: Diadi is playing {otherName}, not {otherName}
-        {usesChat === null
-          ? "."
-          : usesChat
-            ? `, from your goal, your notes and your WhatsApp chat.`
-            : `, from your goal and your notes only.`}
+        A rehearsal: Diadi is playing {otherName}, not {otherName}.
       </p>
 
       <ol aria-label="Rehearsal" aria-live="polite" className="mx-auto w-full max-w-2xl flex-1 space-y-4 overflow-y-auto px-4 py-4">

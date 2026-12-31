@@ -50,6 +50,8 @@ from app.diadi_models import (
     RecordingDeletionsResponse,
     RecordingOptionsResponse,
     RecordingTerms,
+    StepInRequest,
+    StepInView,
     TranscriptResponse,
     StartTalkRequest,
     StartTalkResponse,
@@ -98,7 +100,7 @@ from app.services.talk_service import (
     starting_besides,
     talk_service,
 )
-from core import call_summary, kept_transcripts, recording_choice, stage
+from core import call_summary, kept_transcripts, recording_choice, stage, step_in
 from core.diadi_env import is_development
 from meetingbaas_pipecat.utils.logger import logger
 
@@ -133,15 +135,38 @@ def _public_talk(talk: Talk, role: Optional[str]) -> Talk:
         else None
     )
     # An agreement to something else (an earlier choice or wording) isn't one.
+    # When each lets Diadi step in stays theirs: each reads only what both
+    # picked, and their own answer.
     participants = [
-        p
-        if recording_choice.agreed(choice, p)
-        else p.model_copy(update={"recording_agreed_at": None})
+        (
+            p
+            if recording_choice.agreed(choice, p)
+            else p.model_copy(update={"recording_agreed_at": None})
+        ).model_copy(update={"step_in": None})
         for p in talk.participants
     ]
+    # What both picked would give the other's answer away while it can still be
+    # changed: tick everything, read what matches, untick. Diadi says it at the
+    # start of the call instead.
+    both = step_in.agreed(talk)
+    can_change = talk.status in (
+        TalkStatus.DRAFT,
+        TalkStatus.PENDING_CONSENT,
+        TalkStatus.READY,
+    )
+    step_in_view = (
+        StepInView(
+            mine=step_in.mine(talk, role),
+            agreed=[] if can_change else step_in.in_order(both),
+            both_answered=step_in.both_answered(talk),
+        )
+        if both is not None
+        else None
+    )
     return talk.model_copy(
         update={
             "recording_terms": terms,
+            "step_in_view": step_in_view,
             "participants": participants,
             "paused_by": TALK_PAUSED_BY.get(talk.id) if paused else None,
             "resume_requested_by": (
@@ -285,6 +310,7 @@ async def create_talk(
             # With no key to keep a transcript with, there is no choice to
             # make: the call is recorded as calls were before.
             recording=request.recording if kept_transcripts.available() else None,
+            step_in=request.step_in,
         )
         from core.talk_store import update_talk
 
@@ -512,6 +538,7 @@ async def record_consent(
             recording_agreed=request.recording_agreed,
             agreed_to=request.agreed_to,
             remember=request.remember,
+            step_in=request.step_in,
         )
         # A signed-in partner keeps the talk on their account from the start.
         _session_id, account_id = _me(client_request)
@@ -523,7 +550,7 @@ async def record_consent(
 
         return ConsentResponse(
             status=talk.status,
-            participants=talk.participants,
+            participants=_public_talk(talk, "invitee").participants,
         )
 
     except ValueError as e:
@@ -576,6 +603,33 @@ async def agree_to_recording(
     return RecordingAgreementResponse(
         talk_id=talk_id, role=role, recording_agreed_at=agreed_at
     )
+
+
+@router.put(
+    "/talks/{talk_id}/step-in",
+    tags=["talks"],
+    response_model=Talk,
+    responses={
+        400: {"description": "The call has started, or you haven't accepted yet"},
+        403: {"description": "Not the talk's creator or invited partner"},
+        404: {"description": "Talk not found"},
+    },
+)
+async def change_step_in(talk_id: str, body: StepInRequest, client_request: Request):
+    """Your answer to "When may Diadi step in without being asked?", before
+    the call starts. Each person answers for themselves; Diadi uses only what
+    both picked. Safety is always on and isn't a choice."""
+    from core.talk_store import get_talk_async
+
+    talk = await get_talk_async(talk_id)
+    if not talk:
+        raise HTTPException(status_code=404, detail="Call not found")
+    role = _role_for(talk, body.invite_token, client_request)
+    try:
+        talk = await talk_service.change_step_in(talk_id, role, list(body.choices))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _public_talk(talk, role).model_copy(update={"viewer_role": role})
 
 
 @router.put(

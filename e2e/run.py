@@ -608,6 +608,28 @@ def _standin_session(status: str) -> None:
 _WRITTEN = [0]
 
 
+def choose_for_gemma(partner_id: str) -> None:
+    """Have the one person tried with Gemma at Amazon, or nobody ("")."""
+    request = urllib.request.Request(
+        f"{WAHA}/_standin/choose",
+        data=json.dumps({"partner_id": partner_id}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5):
+        pass
+
+
+def reads_say_at_risk(said: bool) -> None:
+    """Have the stand-in for the model say that someone may be at risk, or not."""
+    request = urllib.request.Request(
+        f"{WAHA}/_standin/risk",
+        data=json.dumps({"said": said}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=5):
+        pass
+
+
 def whatsapp_message(chat_id: str, text: str, from_me: bool = False) -> dict:
     """Someone writes in a one-to-one WhatsApp chat on the linked phone: the
     stand-in adds it to that chat and posts the gateway's signed event."""
@@ -762,7 +784,10 @@ async def make_talk(
             page.get_by_role("button", name="What's kept: Transcript only, for 30 days")
         ).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
+        # Quiet by default: insults and the five-minute line, nothing else.
+        await expect(
+            page.get_by_role("button", name="When Diadi may step in: If it gets insulting, and 1 more")
+        ).to_be_visible()
         await expect(page.get_by_role("button", name="Voice: Jacqueline")).to_be_visible()
         # There is no call yet, so there is no invite link to copy.
         assert "/invite/" not in await page.content(), "setup showed an invite link before there was a call"
@@ -792,23 +817,24 @@ async def make_talk(
         # The kind of call only presets the rows, and the default is what they show.
         disagreement = page.get_by_role("button", name="Working through a disagreement")
         await expect(disagreement).to_have_attribute("aria-pressed", "true")
-        await page.get_by_role("button", name="Catching up").click()
-        await expect(page.get_by_role("button", name="How active it is: Stay in the background")).to_be_visible()
         await page.get_by_role("button", name="Deciding something").click()
-        await expect(page.get_by_role("button", name="How active it is: Lead from the start")).to_be_visible()
         await expect(page.get_by_role("button", name="Facilitator: Decision Catalyst")).to_be_visible()
         await disagreement.click()
         await expect(page.get_by_role("button", name="Facilitator: Neutral")).to_be_visible()
-        await open_setting(page, "How active it is")
-        # How active it is: it leads unless you choose otherwise, for each call.
-        lead = page.get_by_role("radio", name=re.compile("Lead from the start"))
-        background = page.get_by_role("radio", name=re.compile("Stay in the background"))
-        await expect(lead).to_have_attribute("aria-checked", "true")
-        await background.click()
-        await expect(background).to_have_attribute("aria-checked", "true")
-        await expect(page.get_by_text(re.compile("speaks only when things get hostile"))).to_be_visible()
-        await lead.click()
-        await expect(lead).to_have_attribute("aria-checked", "true")
+        # The kind of call never changes when Diadi may step in: each person picks.
+        await open_setting(page, "When Diadi may step in")
+        await expect(page.get_by_text("Neither of you sees the other")).to_be_visible()
+        for name, ticked in (
+            ("If it gets insulting", True),
+            ("When five minutes are left", True),
+            ("After a long silence", False),
+            ("To open the call by asking each of us a question", False),
+        ):
+            box = page.get_by_role("checkbox", name=name)
+            await (expect(box).to_be_checked() if ticked else expect(box).not_to_be_checked())
+        await page.get_by_role("checkbox", name="To open the call by asking each of us a question").check()
+        # A long silence too: Bob ticks it as well, so the quiet-moment card shows.
+        await page.get_by_role("checkbox", name="After a long silence").check()
         if sound:
             await open_setting(page, "What's kept")
             await page.get_by_role("button", name="Sound and transcript", exact=True).click()
@@ -820,10 +846,10 @@ async def make_talk(
         await expect(page.get_by_role("button", name="Play Ailsa")).to_be_visible()
         await open_setting(page, "Privacy and behaviour")
         # Privacy and live analysis switches: "Don't use our names" starts off, the
-        # three live analysis switches start on.
+        # two live analysis switches start on.
         anon = page.get_by_role("switch", name="Don't use our names")
         await expect(anon).to_have_attribute("aria-checked", "false")
-        for name in ("Room tone", "Tension Alerts", "Talking time"):
+        for name in ("Room tone", "Talking time"):
             await expect(page.get_by_role("switch", name=name)).to_have_attribute("aria-checked", "true")
         await anon.click()
         await expect(anon).to_have_attribute("aria-checked", "true")
@@ -842,7 +868,14 @@ async def make_talk(
         assert facilitator["anonymous_mode"] is anonymous, facilitator
         assert facilitator["sentiment_analysis"] and facilitator["tension_alerts"], facilitator
         assert facilitator["dialogue_equity"], facilitator
-        assert facilitator["activity"] == "lead", facilitator
+        # For older calls only: what both pick is what counts.
+        assert facilitator["activity"] == "background", facilitator
+        assert (await created.value).request.post_data_json["step_in"] == [
+            "insults",
+            "time",
+            "silence",
+            "lead",
+        ]
         assert facilitator["kind"] == "disagreement", facilitator
         assert facilitator["voice"] == "ailsa", facilitator
         sent = (await created.value).request.post_data_json
@@ -928,8 +961,10 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.goto(state["invite_link"])
         await expect(shown(bob.get_by_role("heading", name="You're Invited."))).to_be_visible(timeout=WAIT)
         await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("Diadi, an AI, joins the two of you")
-        # The call leads, and the invite says so.
-        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text("asks each of you what you want")
+        # It stays quiet unless both let it step in, and Bob chooses for himself.
+        await expect(shown(bob.get_by_test_id("what-facilitated-means"))).to_contain_text(
+            "It stays quiet unless you call on it, or you both let it step in."
+        )
         await expect(shown(bob.get_by_text(GOAL))).to_be_visible()
         await _midshot(bob, walk, "invite")
         await answer_safety_question(bob, "They can see if you decline")
@@ -954,6 +989,13 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await shown(bob.get_by_role("checkbox", name=re.compile("recorded and transcribed"))).check()
         # "Remember our calls" is a box of its own: unticked, and not needed.
         await expect(shown(bob.get_by_role("checkbox", name=re.compile("Remember our calls")))).not_to_be_checked()
+        # Bob answers the step-in question for himself; Alice's answer isn't shown.
+        await expect(shown(bob.get_by_text("When may Diadi step in without being asked?"))).to_be_visible()
+        await expect(shown(bob.get_by_role("checkbox", name="If it gets insulting"))).to_be_checked()
+        await expect(
+            shown(bob.get_by_role("checkbox", name="To open the call by asking each of us a question"))
+        ).not_to_be_checked()
+        await shown(bob.get_by_role("checkbox", name="After a long silence")).check()
         await shown(bob.get_by_role("button", name="Accept", exact=True)).click()
         await expect(bob.get_by_role("heading", name="You're All Set!")).to_be_visible(timeout=WAIT)
         await expect(bob.get_by_role("link", name="Open the meeting")).to_have_attribute("href", MEETING)
@@ -997,11 +1039,13 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await alice.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await alice.wait_for_url(re.compile(r".*/talks/[A-Za-z0-9_-]+/prepare$"), timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Get ready")).to_be_visible(timeout=WAIT)
+        # What Diadi reads to help is said before anything is asked of it.
+        await expect(alice.get_by_text("Diadi reads your private notes and any WhatsApp chat with Bob")).to_be_visible()
         await answer_safety_question(alice, "They can tell if the call doesn't happen.")
         await alice.get_by_role("button", name="Look for where it could get hard").click()
         point = alice.get_by_role("article", name="Timing")
         await expect(point).to_contain_text("Could we pick a date", timeout=WAIT)
-        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("From your goal and your notes only")
+        await expect(alice.get_by_test_id("friction-basis")).to_contain_text("Bob's own words aren't part of this")
         assert "%" not in await alice.get_by_role("main").inner_text()
         await _midshot(alice, walk, "get-ready")
 
@@ -1040,6 +1084,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await bob.get_by_role("link", name=re.compile("Get ready with Diadi")).click()
         await bob.wait_for_url(re.compile(r".*/invite/[^/]+/prepare$"), timeout=WAIT)
         await expect(bob.get_by_text("For your call with Alice")).to_be_visible(timeout=WAIT)
+        await expect(bob.get_by_text("Diadi reads your private notes. Nothing here reaches Alice")).to_be_visible()
         await bob.get_by_role("button", name="Look for where it could get hard").click()
         await expect(bob.get_by_test_id("friction-basis")).to_contain_text("Alice's own words aren't part of this", timeout=WAIT)
         await bob.get_by_role("link", name="Back to the call").click()
@@ -1063,7 +1108,7 @@ async def invite_and_start(alice: Page, bob: Page, walk: Walk, state: dict, bot:
         await expect(lines.first).to_contain_text("Diadi as Bob", timeout=WAIT)
         await expect(lines.first).to_contain_text("not sure March 3 works")
         await expect(alice.get_by_test_id("rehearsal-label")).to_contain_text(
-            "A rehearsal: Diadi is playing Bob, not Bob, from your goal and your notes only."
+            "A rehearsal: Diadi is playing Bob, not Bob."
         )
         await alice.get_by_label("What you say").fill("It matters to me that we pick a date today.")
         await alice.get_by_role("button", name="Send").click()
@@ -1244,32 +1289,33 @@ async def spoken_nudge(
     alice: Page, bob: Page, walk: Walk, state: dict, bot: StandinBot
 ) -> None:
     async def run():
-        since = len(bot.received)
-        deadline = time.time() + 70
-        got = False
-        while time.time() < deadline and not got:
-            # Both people keep talking (so no quiet-moment nudge) while tension stays high.
-            await bot.send(
-                {"type": "speech_activity", "data": {"is_speaking": True}, "session_id": state["talk_id"]},
-                {"type": "tension", "data": {"level": 0.9}, "session_id": state["talk_id"]},
-            )
-            got = await bot.wait_for(b"speak", since, 2)
-        assert got, "the bot was never asked to speak while tension stayed high"
+        # Both left put-downs ticked, the one thing it steps in for unasked here
+        # (rising tension is never offered). Each put-down is called out aloud,
+        # one step further each time; the fourth offers a break.
         dialog = alice.get_by_role("dialog")
-        # Clear any earlier nudge still on screen; the tension one is next in line.
-        for _ in range(3):
-            await expect(dialog).to_be_visible(timeout=WAIT)
-            if "tension" in (await dialog.inner_text()).lower():
-                break
-            await dialog.get_by_role("button", name=re.compile("^(Continue|Got it|Skip)$")).first.click()
-            await alice.wait_for_timeout(500)
-        await expect(dialog).to_contain_text("tension", timeout=WAIT)
-        # The tension card (session_setup_identity_19) offers a breath or "We're okay".
-        await expect(dialog.get_by_role("button", name="Let's take a breath")).to_be_visible()
-        await _midshot(alice, walk, "tension-card")
-        # The breath really pauses Diadi, for both of them.
+        steps = (b"ang on", b"Same for both", b"Let me try", b"take a break")
+        for n, said in enumerate(steps):
+            if n:
+                await alice.wait_for_timeout(21_000)  # InterventionEngine.CONDUCT_GAP
+            since = len(bot.received)
+            await bot.send(
+                {"type": "conduct", "data": {"kind": "insult", "speaker": "Bob"}, "session_id": state["talk_id"]}
+            )
+            assert await bot.wait_for(said, since, 10), f"put-down {n + 1} wasn't called out aloud"
+            # Clear the cards before the break one.
+            for _ in range(3):
+                await expect(dialog).to_be_visible(timeout=WAIT)
+                if await dialog.get_by_role("button", name="Let's take a break").count():
+                    break
+                await dialog.get_by_role("button", name=re.compile("^(Understood|Continue|Got it|Skip)$")).first.click()
+                await alice.wait_for_timeout(500)
+                if not await dialog.count():
+                    break
+        await expect(dialog.get_by_role("button", name="Let's take a break")).to_be_visible(timeout=WAIT)
+        await _midshot(alice, walk, "break-card")
+        # The break really pauses Diadi, for both of them.
         since = len(bot.received)
-        await dialog.get_by_role("button", name="Let's take a breath").click()
+        await dialog.get_by_role("button", name="Let's take a break").click()
         assert await bot.wait_for(b"pause", since, 10), "the break button didn't pause Diadi"
         assert await bot.wait_for(b"take a break", since, 10), "Diadi never said it was a break"
         await expect(alice.get_by_text("Diadi is paused")).to_be_visible(timeout=WAIT)
@@ -1281,7 +1327,7 @@ async def spoken_nudge(
         assert await bot.wait_for(b"resume", since, 10), "the bot never got the resume"
         await expect(alice.get_by_text("Diadi is listening")).to_be_visible(timeout=WAIT)
 
-    await walk.step("Rising tension makes the bot speak a nudge; its break button pauses Diadi", run)
+    await walk.step("Put-downs are called out aloud, step by step; the break card pauses Diadi", run)
 
 
 # What Alice writes down after the call.
@@ -1953,7 +1999,6 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("link", name="Plan a call with Carol").click()
         await expect(alice.locator("#partnerName")).to_have_value("Carol", timeout=WAIT)
         await expect(alice.get_by_role("button", name="Carol", exact=True)).to_have_attribute("aria-pressed", "true")
-        await expect(alice.get_by_text("This is your first call with Carol.")).to_be_visible()
 
     async def hub_and_list_show_carol():
         # Somebody added, but nothing kept yet: Home says so, and draws no days.
@@ -2040,7 +2085,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         for name in ("Dana", "Eli", "Fran"):
             await expect(chats.get_by_role("switch", name=name)).not_to_be_checked()
         await expect(alice.get_by_role("button", name="Pick who to bring in")).to_be_disabled()
-        await expect(alice.get_by_text("as many as you like")).to_be_visible()
+        await expect(alice.get_by_text("nothing from the rest")).to_be_visible()
         await _midshot(alice, walk, "pick")
         await chats.get_by_role("switch", name="Dana").check()
         await chats.get_by_role("switch", name="Eli").check()
@@ -2053,7 +2098,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(steps.filter(has_text="Eli")).to_contain_text("1 message, back to")
         # Diadi reads each chat by itself once it is in: Dana's is read before
         # Alice has opened her page, and Eli's single message is too few.
-        await expect(steps.filter(has_text="Dana").get_by_test_id("import-read")).to_contain_text("Read.", timeout=WAIT)
+        await expect(steps.filter(has_text="Dana").get_by_test_id("import-read")).to_have_text("Diadi has read the chat.", timeout=WAIT)
         await expect(steps.filter(has_text="Eli").get_by_test_id("import-read")).to_contain_text("Too few messages")
         reads = await alice.evaluate(
             "async () => (await (await fetch('/api/whatsapp/import', {credentials: 'include'})).json())"
@@ -2092,7 +2137,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # Brought in from the phone, so it stays current by itself.
         await expect(whatsapp.get_by_test_id("chat-source")).to_have_text("Live", timeout=WAIT)
         await assert_readable(whatsapp.get_by_test_id("chat-source"))
-        await expect(whatsapp.get_by_test_id("chat-live")).to_contain_text("Nothing to press")
+        await expect(alice.get_by_text("new ones from either of you as they arrive")).to_be_visible()
         await expect(whatsapp.get_by_test_id("messages-kept")).to_have_text("12")
         read_before = len(waha_calls("chat_messages"))
         # A double (or triple) tap lands before the button disables: three
@@ -2513,7 +2558,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(growth.get_by_role("list", name="Next steps")).to_have_count(0)
         await expect(growth).to_contain_text("Only you see this")
         journey = await unfold(alice, "Journey")
-        await expect(journey.get_by_text("Once you and Dana have calls")).to_be_visible()
+        await expect(journey.get_by_text("No calls yet.")).to_be_visible()
         await expect(journey.get_by_test_id("moment")).to_contain_text("Sunday plans")
         await expect(journey).to_contain_text("Only you see this")
         await expect(
@@ -2632,7 +2677,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         assert len(waha_calls("chat_messages")) == read_before + 1, waha_calls("chat_messages")
 
         await alice.goto(f"{WEB}/account/whatsapp")
-        await expect(alice.get_by_test_id("sync-live")).to_contain_text("stay current by themselves", timeout=WAIT)
+        await expect(alice.get_by_test_id("sync-live")).to_have_text("Live: new messages keep coming in", timeout=WAIT)
 
     async def alice_gets_help_writing_to_dana():
         # Private coaching between talks (docs/DIADI_PRD.md, 2.1): from the
@@ -2721,7 +2766,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await quote.check()
         # The number is in that link and nowhere else on the page.
         assert (await alice.content()).count("5550100021") == 1
-        await expect(section).to_contain_text("WhatsApp opens your chat with Dana")
+        await expect(section).to_contain_text("Diadi never sends anything to Dana")
         assert not waha_calls("send_text") or all(
             c["chat_id"] != dana for c in waha_calls("send_text")
         ), "Diadi wrote to Dana itself"
@@ -2730,20 +2775,32 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await _midshot(alice, walk, "write")
 
         # In her own words: Diadi drafts, and says when a call is better.
+        # The day the model made up is left for her to fill in.
         await message.fill("I can't make Sunday and want another day")
         await alice.get_by_role("button", name="Help me word it").click()
         drafts = alice.get_by_test_id("drafts")
-        await expect(drafts).to_contain_text("Could we do Saturday instead?", timeout=WAIT)
+        await expect(drafts).to_contain_text("Could we do [day] instead?", timeout=WAIT)
         await expect(drafts).to_contain_text("Nothing you asked here is kept.")
         await drafts.get_by_role("button", name="Use this").first.click()
-        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do [day] instead?")
         # It took the place of words Alice typed, which she can have back, even
         # after touching the suggestion.
         await message.press_sequentially(" ")
         await alice.get_by_role("button", name="Bring my words back").click()
         await expect(message).to_have_value("I can't make Sunday and want another day")
         await drafts.get_by_role("button", name="Use this").first.click()
-        await expect(message).to_have_value("I can't make Sunday after all. Could we do Saturday instead?")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do [day] instead?")
+        # With the day still open, it can't be copied or opened in WhatsApp.
+        for name in ("Copy", "Open in WhatsApp"):
+            await alice.get_by_role("button", name=name, exact=True).click()
+            await expect(alice.get_by_test_id("fill-in-first")).to_have_text("Fill in [day] first.")
+        await expect(alice.get_by_role("link", name="Open in WhatsApp")).to_have_count(0)
+        await _midshot(alice, walk, "write-fill-in")
+        # The gap is selected: typing fills it.
+        await alice.keyboard.type("Tuesday")
+        await expect(message).to_have_value("I can't make Sunday after all. Could we do Tuesday instead?")
+        await expect(alice.get_by_test_id("fill-in-first")).to_have_count(0)
+        assert "Tuesday" in (await send.get_attribute("href") or "")
         # It still answers Dana's question, until Alice says it doesn't.
         replying = alice.locator("[data-testid=reply-to]:has(button)")
         await expect(replying).to_contain_text("Are we still on for 11 on Sunday?")
@@ -2757,6 +2814,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(missing).to_contain_text("What would you like to do with Dana?", timeout=WAIT)
         await expect(drafts).not_to_contain_text("We should spend more time together!")
         await _midshot(alice, walk, "write-missing")
+        # A message for a day gone by: Diadi says so instead of showing nothing.
+        await message.fill("Wish Dana luck for the quiz")
+        await alice.get_by_role("button", name="Help me word it").click()
+        await expect(missing).to_contain_text("That day looks to have passed.", timeout=WAIT)
+        await expect(drafts).not_to_contain_text("Good luck at the quiz!")
+        await expect(drafts).not_to_contain_text("didn't find enough")
+        await _midshot(alice, walk, "write-day-passed")
         await message.fill("Tell Dana she was wrong about the rota")
         await alice.get_by_role("button", name="Help me word it").click()
         await expect(drafts).to_contain_text("This one goes better out loud.", timeout=WAIT)
@@ -2787,6 +2851,101 @@ async def first_run(alice: Page, walk: Walk) -> None:
         whatsapp_message(dana, "Yes! See you at 11.", from_me=True)
         await alice.goto(f"{WEB}/partners/{dana_id}")
         await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
+
+    async def _dana_and_eli() -> dict:
+        listed = await alice.evaluate(
+            "async () => (await (await fetch('/api/partners', {credentials: 'include'})).json()).partners"
+        )
+        return {p["name"]: p["id"] for p in listed}
+
+    async def _write_until_read_by(partner_id: str, who: str) -> None:
+        """Open Write until it says who read the chat ("" for the usual model).
+        A chat read in the last STANDIN_REREAD_SECONDS isn't read again yet, and
+        live sync's own read of the step before may only just have ended."""
+        read_by = alice.get_by_test_id("read-by")
+        for tries_left in range(9, -1, -1):
+            await alice.goto(f"{WEB}/write?partner={partner_id}")
+            await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+            try:
+                if who:
+                    await expect(read_by).to_have_text(f"Your chat was read by {who}.", timeout=4000)
+                else:
+                    # From the server too: the page starts without the line.
+                    said = await alice.evaluate(
+                        "async () => (await (await fetch('/api/partners/" + partner_id + "/analysis', "
+                        "{credentials: 'include'})).json())"
+                    )
+                    assert said["status"] == "ready" and not said["read_by"], said["read_by"]
+                    await alice.reload()
+                    await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+                    await expect(read_by).to_have_count(0, timeout=4000)
+                return
+            except AssertionError:
+                if not tries_left:
+                    raise
+                await asyncio.sleep(1)
+
+    async def tries_gemma_with_dana():
+        # The people chosen for Gemma (docs/diadi-gemma.md): Write says who read
+        # the chat, and keeps what Diadi wrote beside what Alice sent off.
+        ids = await _dana_and_eli()
+        message = alice.locator("#your-message")
+        kept = alice.get_by_role("region", name="What you changed")
+        copy = alice.get_by_role("button", name="Copy", exact=True)
+        copied = alice.get_by_role("button", name="Copied")
+        used = "Can't do Sunday, sorry! Tuesday?"
+        choose_for_gemma(ids["Dana"])
+        await _write_until_read_by(ids["Dana"], "Gemma")
+        await expect(kept).to_have_count(0)
+        # Browsers differ in who may copy: here every copy works.
+        await alice.evaluate(
+            "Object.defineProperty(navigator, 'clipboard', "
+            "{value: {writeText: async () => {}}, configurable: true})"
+        )
+        await message.fill("I can't make Sunday and want another day")
+        await alice.get_by_role("button", name="Help me word it").click()
+        drafts = alice.get_by_test_id("drafts")
+        await expect(drafts).to_contain_text(
+            "A message you use is, beside what you change in it, until you delete it.", timeout=WAIT
+        )
+        await drafts.get_by_role("button", name="Use this").first.click()
+        await message.fill(used)
+        await copy.click()
+        await expect(copied).to_be_visible(timeout=WAIT)
+        await expect(kept).to_contain_text("1 of 1 message", timeout=WAIT)
+        # Words of her own, put in place of Diadi's, aren't kept.
+        await message.fill("Did you get my note?")
+        await copy.click()
+        await expect(copied).to_be_visible(timeout=WAIT)
+        await unfold(alice, "What you changed")
+        pairs = alice.get_by_test_id("write-changes")
+        for shown_there in (
+            "Gemma wrote", "I can't make Sunday after all. Could we do [day] instead?", "You copied", used
+        ):
+            await expect(pairs).to_contain_text(shown_there)
+        await expect(pairs.get_by_role("listitem")).to_have_count(1)
+        await _midshot(alice, walk, "what-you-changed")
+
+    async def gemma_is_for_dana_alone():
+        ids = await _dana_and_eli()
+        read_by = alice.get_by_test_id("read-by")
+        kept = alice.get_by_role("region", name="What you changed")
+        try:
+            await alice.goto(f"{WEB}/write?partner={ids['Eli']}")
+            await expect(alice.get_by_role("heading", name="Write to Eli")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("write-context")).to_be_visible(timeout=WAIT)
+            await expect(read_by).to_have_count(0)
+
+            await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
+            await expect(kept).to_be_visible(timeout=WAIT)
+            await unfold(alice, "What you changed")
+            await alice.get_by_role("button", name="Delete these").click()
+            await expect(kept).to_have_count(0, timeout=WAIT)
+        finally:
+            choose_for_gemma("")
+        # Taken off the list: read again by the usual model, which isn't named.
+        await _write_until_read_by(ids["Dana"], "")
 
     async def wishes_people_a_merry_christmas():
         # A holiday's page (core/occasions.py), from set answers so it is
@@ -3369,6 +3528,134 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 )
                 assert gone in (200, 204), gone
 
+    async def clears_a_wrong_at_risk():
+        # "Someone may not be safe" stays, whatever later reads say, until Alice
+        # clears it on Dana's page. Only a read with a newer message brings it back.
+        dana = (await _dana_and_eli())["Dana"]
+        opener = alice.get_by_test_id("clear-at-risk")
+        sure = alice.get_by_test_id("clear-at-risk-sure")
+        yes = sure.get_by_role("button", name="Yes, nobody is at risk", exact=True)
+        keep = sure.get_by_role("button", name="Keep it", exact=True)
+        # The card "How you two are doing".
+        card = alice.get_by_role("heading", name="How you two are doing", exact=True).locator("xpath=../../..")
+        before = alice.viewport_size
+
+        async def analysis() -> dict:
+            return await alice.evaluate(
+                "async (id) => (await (await fetch(`/api/partners/${id}/analysis`, {credentials: 'include'})).json())",
+                dana,
+            )
+
+        async def read_once_more(at_risk: bool, message: str = "") -> bool:
+            """The answer of a new read: after a message, or of the same ones."""
+            reads_say_at_risk(at_risk)
+            last = (await analysis())["analysed_at"]
+            if message:
+                assert whatsapp_message("15550100021@c.us", message).get("outcome") == "chat will be read"
+            for _ in range(60):
+                await asyncio.sleep(1)
+                if not message:
+                    await alice.evaluate(
+                        "async (id) => (await fetch(`/api/partners/${id}/analysis/read`, "
+                        "{method: 'POST', credentials: 'include'})).status",
+                        dana,
+                    )
+                now = await analysis()
+                if now["analysed_at"] != last and not now["updating"] and now["status"] == "ready":
+                    return now["safety"]
+            raise AssertionError(f"Dana's chat wasn't read again: {now['status']}")
+
+        async def shot(label: str) -> None:
+            await _midshot(alice, walk, label)
+            if os.environ.get("E2E_LOG_SHOTS"):
+                jpg = await card.screenshot(type="jpeg", quality=70)
+                print(f"=====SHOT {walk.name}-{walk.n:02d}-{label}.jpg", flush=True)
+                print(base64.b64encode(jpg).decode(), flush=True)
+                print("=====END", flush=True)
+
+        try:
+            assert await read_once_more(True, "Are you home later?") is True
+            assert await read_once_more(False, "Never mind, all good") is True
+            await alice.goto(f"{WEB}/partners/{dana}")
+            await expect(opener).to_be_visible(timeout=WAIT)
+            await expect(card).to_contain_text("suggests nothing here")
+            await expect(opener).to_have_text("Clear this: nobody is at risk")
+            # Under the reason, or it reads as Diadi saying that nobody is.
+            reason = card.get_by_text("someone may not be safe").first
+            assert (await reason.bounding_box())["y"] < (await opener.bounding_box())["y"]
+
+            sizes = [(320, 640), (390, 844)] + ([(1280, 800)] if walk.name == "desktop" else [])
+            for width, height in sizes:
+                await alice.set_viewport_size({"width": width, "height": height})
+                await shot(f"at-risk-{width}")
+                await opener.click()
+                await expect(sure).to_contain_text("may say this again")
+                for button in (yes, keep):
+                    box = await button.bounding_box()
+                    assert box and box["height"] >= 44 and box["x"] >= 0 and box["x"] + box["width"] <= width, box
+                await shot(f"at-risk-sure-{width}")
+                await keep.click()
+                await expect(sure).to_have_count(0)
+
+            # By keyboard: the focus goes along, first to the answer that changes nothing.
+            await opener.focus()
+            await alice.keyboard.press("Enter")
+            await expect(keep).to_be_focused()
+            await alice.keyboard.press("Enter")
+            await expect(opener).to_be_focused()
+            await alice.keyboard.press("Enter")
+            await expect(keep).to_be_focused()
+
+            # It fails: that is said, nothing changed, and it can be pressed again.
+            clearing = "**/api/partners/*/analysis/clear"
+            pressed = []
+
+            async def fails(route):
+                pressed.append("failed")
+                await route.fulfill(status=503, json={"detail": "Diadi couldn't do that just now"})
+
+            async def slowly(route):
+                pressed.append("sent")
+                await asyncio.sleep(1)
+                await route.continue_()
+
+            await alice.route(clearing, fails)
+            await yes.click()
+            await expect(sure.get_by_role("alert")).to_have_text("Diadi couldn't do that just now", timeout=WAIT)
+            await expect(yes).to_be_enabled()
+            await shot("at-risk-failed")
+            await alice.unroute(clearing, fails)
+            assert (await analysis())["safety"] is True
+
+            # Pressed twice, it is asked once, and the status comes back.
+            await alice.route(clearing, slowly)
+            if walk.name == "desktop":
+                await yes.focus()
+                await alice.keyboard.press("Enter")
+                await alice.keyboard.press("Enter")
+            else:
+                await yes.dblclick()
+            await expect(yes).to_be_disabled()
+            await expect(sure).to_have_count(0, timeout=WAIT)
+            await expect(opener).to_have_count(0)
+            await alice.unroute(clearing, slowly)
+            assert pressed == ["failed", "sent"], pressed
+            await expect(card).not_to_contain_text("may not be safe")
+            await alice.wait_for_timeout(1500)
+            await shot("at-risk-cleared")
+
+            # The same messages can't bring it back, nor can a newer one by itself.
+            assert await read_once_more(True) is False
+            assert await read_once_more(False, "See you Sunday") is False
+            # A read that sees danger with a newer message there can.
+            assert await read_once_more(True, "Call me?") is True
+            await alice.reload()
+            await expect(opener).to_be_visible(timeout=WAIT)
+        finally:
+            reads_say_at_risk(False)
+            if before:
+                await alice.set_viewport_size(before)
+
     async def removes_imported_people():
         # Removing someone deletes what was brought in for them.
         for name in ("Dana", "Eli", "Fran"):
@@ -3406,12 +3693,15 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
+    await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
+    await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)
     await walk.step("Alice keeps things in mind about Dana, from the chat and her own notes and links", keeps_dana_in_mind)
     await walk.step("Dana calls Alice on WhatsApp, and it goes on their journey", dana_calls_on_whatsapp)
     await walk.step("Diadi proposes a goal with Dana, and Alice keeps it in her own words", keeps_a_proposed_goal)
     await walk.step("Typing a name finds Fran on WhatsApp and fills in the rest", adds_fran_by_typing)
     await walk.step("Alice ticks everyone else on her WhatsApp, less two, and adds them at once", adds_several_at_once)
+    await walk.step("Someone may not be safe: that stays until Alice says nobody is at risk", clears_a_wrong_at_risk)
     await walk.step("Removing them deletes what was brought in", removes_imported_people)
 
 

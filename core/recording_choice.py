@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from utils import text_model
+
 # The call summary written from the kept transcript (core/call_summary.py). On,
 # it adds the sentence that says so and moves the wording version, so both
 # people are asked again.
@@ -20,15 +22,36 @@ SUMMARY_FROM_TRANSCRIPT = True
 WORDING = 1
 WORDING_WITH_SUMMARY = 2
 
+_SUMMARY_STAYS = (
+    " The summary stays after the transcript is deleted, until the person who set "
+    "up this call deletes the call."
+)
 SUMMARY_SENTENCE = (
     "After the call, the transcript is sent to OpenAI to write the call summary "
-    "you both see. The summary stays after the transcript is deleted, until the "
-    "person who set up this call deletes the call."
+    "you both see." + _SUMMARY_STAYS
 )
+# One wording for each company whose model may write the summary, so that a yes
+# to one is never a yes to another: moving, and moving back, asks both again.
+# A server without a wording of its own gets no transcript (summary_service.py).
+_SUMMARY_WORDINGS = {
+    "OpenAI": (WORDING_WITH_SUMMARY, SUMMARY_SENTENCE),
+    "Amazon": (
+        3,
+        "After the call, the transcript is sent to Amazon, where AI models read "
+        "it and write the call summary you both see." + _SUMMARY_STAYS,
+    ),
+}
+
+
+def _summary_wording() -> tuple[int, str]:
+    """The number and the sentence for the company in use now."""
+    return _SUMMARY_WORDINGS.get(
+        text_model.company() or "", (WORDING_WITH_SUMMARY, SUMMARY_SENTENCE)
+    )
 
 
 def wording() -> int:
-    return WORDING_WITH_SUMMARY if SUMMARY_FROM_TRANSCRIPT else WORDING
+    return _summary_wording()[0] if SUMMARY_FROM_TRANSCRIPT else WORDING
 
 
 def key(choice: Any) -> str:
@@ -45,17 +68,12 @@ def agreed(choice: Optional[Any], person: Any) -> bool:
 
 def covers_summary(choice: Optional[Any], person: Any) -> bool:
     """Whether what this person agreed to, for this choice, had the sentence
-    about the summary (SUMMARY_SENTENCE)."""
+    about the summary, naming the company that would get the transcript now."""
     if not SUMMARY_FROM_TRANSCRIPT or not choice or not person.recording_agreed_at:
         return False
     start = f"{choice.keep}:{choice.days or 'until-deleted'}:"
     agreed_to = person.recording_agreed_to or ""
-    version = agreed_to.removeprefix(start)
-    return (
-        agreed_to.startswith(start)
-        and version.isdigit()
-        and int(version) >= WORDING_WITH_SUMMARY
-    )
+    return agreed_to == f"{start}{wording()}"
 
 
 def summary_allowed(talk: Any) -> bool:
@@ -175,5 +193,5 @@ def facts(choice: Any) -> list[str]:
         "its copy and asks MeetingBaas to delete what it holds."
     )
     if SUMMARY_FROM_TRANSCRIPT:
-        lines.append(SUMMARY_SENTENCE)
+        lines.append(_summary_wording()[1])
     return lines

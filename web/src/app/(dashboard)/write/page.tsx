@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, type UseMutationResult } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { gapsIn } from "@/lib/gaps";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/common";
@@ -37,6 +38,8 @@ import {
   suggestionAction,
   writePath,
 } from "@/components/write/suggestions";
+import { Changes, isGemma, modelName, useKeepChange, type Wrote } from "@/components/write/changes";
+import { Drafts, FAILED, NO_MODEL } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
@@ -58,7 +61,6 @@ import {
 import type {
   ChatAnalysis,
   ChatGlance,
-  MessageDrafts,
   MessageSuggestion,
   PartnerDetail,
   PartnerSummary,
@@ -66,9 +68,9 @@ import type {
   ToneLevelWord,
 } from "@/lib/api/types";
 
-const NO_MODEL = "Diadi can't write suggestions on this server right now.";
-const FAILED = "Diadi couldn't do that just now. Try again in a moment.";
 const MAX_MESSAGE = 1500;
+const OPEN_ACTION =
+  "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 sm:flex-none sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 /** Say how much room is left once this little is. */
 const NEARLY_FULL = 200;
 
@@ -133,8 +135,7 @@ function PickSomeone() {
       <header>
         <h1 className="font-serif text-3xl font-semibold md:text-4xl">Write</h1>
         <p className="mt-2 max-w-prose text-muted-foreground">
-          Who do you want to write to? Diadi helps you find the words. You send the message
-          yourself, from your own WhatsApp.
+          Who do you want to write to?
         </p>
       </header>
 
@@ -156,7 +157,7 @@ function PickSomeone() {
         <EmptyState
           icon={<PenLine className="h-8 w-8" aria-hidden="true" />}
           title="Nobody to write to yet"
-          description="Add someone, or bring your people in from WhatsApp, and Diadi can help you write to them."
+          description="Add someone, or bring your people in from WhatsApp."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
@@ -278,6 +279,8 @@ interface Replaced {
   from: MessageSuggestion | null;
   replyTo: ReplyTarget | null;
   about: string;
+  gaps: string[];
+  wrote: Wrote | null;
 }
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
@@ -301,6 +304,13 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // Whether what's in the box is yours, or a suggestion as Diadi wrote it.
   const [typed, setTyped] = React.useState(false);
   const box = React.useRef<HTMLTextAreaElement>(null);
+  // The gaps ("[day]") in what Diadi wrote: with one still in the message, it
+  // can't be copied or opened in WhatsApp. Brackets of your own are yours.
+  const [gaps, setGaps] = React.useState<string[]>([]);
+  // The message as Diadi put it in the box, while what's there comes from it.
+  const [wrote, setWrote] = React.useState<Wrote | null>(null);
+  const keepChange = useKeepChange(partner.id, Boolean(context?.trying));
+  const [stopped, setStopped] = React.useState(false);
   // The message of theirs this one answers, and whether it goes along on top.
   const [replyTo, setReplyTo] = React.useState<ReplyTarget | null>(null);
   const [quoting, setQuoting] = React.useState(true);
@@ -314,16 +324,23 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const put = (next: string) => {
     setText(next);
     setCopied(null);
+    setStopped(false);
     check.reset();
   };
   const edit = (next: string) => {
     put(next);
     setTyped(true);
+    // Emptied: what comes next is yours from the first word.
+    if (!next.trim()) setWrote(null);
   };
   const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about });
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps, wrote });
     put(words);
+    // Brackets you typed yourself, and had back in a draft, are still yours.
+    const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
+    setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
+    setWrote({ text: words, readBy: suggestion && analysis?.read_by });
     setFrom(suggestion);
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
@@ -337,10 +354,12 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (!replaced) return;
     edit(replaced.text);
     // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about } : null);
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps, wrote } : null);
     setFrom(replaced.from);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
+    setGaps(replaced.gaps);
+    setWrote(replaced.wrote);
     box.current?.focus({ preventScroll: true });
   };
 
@@ -355,6 +374,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     const picked = analysis.suggestions.find((s) => s.id === suggestionId);
     if (picked) {
       setText(picked.draft);
+      setGaps(gapsIn(picked.draft));
+      setWrote({ text: picked.draft, readBy: analysis.read_by });
       setFrom(picked);
       setReplyTo(replyTarget(picked.reply_to, analysis.quotes));
     }
@@ -373,6 +394,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
 
   const mark = (action: "copied" | "opened") => {
     if (from) markSuggestion(partner.id, from.id, { action, kind: from.kind }).catch(() => undefined);
+    // Your words only, without the quote of theirs that goes on top.
+    keepChange(wrote, text, action);
   };
   const copy = async () => {
     try {
@@ -390,10 +413,19 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     const quote = change.quote.replace(/^["'“”.…\s]+|["'“”.…\s]+$/g, "");
     const flat = text.includes(quote) ? text : text.split(/\s+/).join(" ");
     edit(flat.replace(quote, () => change.instead));
+    setGaps((before) => [...before, ...gapsIn(change.instead)]);
   };
 
   const ready = analysis?.status === "ready" ? analysis : undefined;
   const empty = !text.trim();
+  const unfilled = gaps.find((gap) => text.includes(gap));
+  /** Selects the gap, so that typing fills it. */
+  const fillIn = (gap: string) => {
+    const at = text.indexOf(gap);
+    setStopped(true);
+    box.current?.focus();
+    box.current?.setSelectionRange(at, at + gap.length);
+  };
   const left = MAX_MESSAGE - text.length;
   // What copying and opening WhatsApp hand over: your words and the reply's target.
   const outgoing = withQuote(text, quoting ? replyTo : null);
@@ -432,12 +464,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           hasPhoto={partner.has_photo}
           className="h-16 w-16 shrink-0 text-2xl shadow-card ring-2 ring-card"
         />
-        <div className="min-w-0">
-          <h1 className="font-serif text-3xl font-semibold">Write to {first}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Diadi helps you find the words. You send the message yourself.
-          </p>
-        </div>
+        <h1 className="min-w-0 font-serif text-3xl font-semibold">Write to {first}</h1>
       </header>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -450,9 +477,6 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             Your message
           </Label>
         </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Write it as it comes. Diadi can help with the words.
-        </p>
         <div className="mt-4 space-y-4 empty:hidden">
           {ready && suggestions.length === 0 && <NoIdeas partner={partner} analysis={ready} />}
           {ready?.heated && suggestions.length > 0 && (
@@ -596,11 +620,12 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         <Drafts
           partner={partner}
           draft={draft}
+          keptChanges={Boolean(context?.trying)}
           onUse={(words, to) => use(words, null, to)}
           onCall={startTalk}
         />
         {replyTo && (
-          <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+          <label className="mt-4 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
             <input
               type="checkbox"
               checked={quoting}
@@ -608,41 +633,38 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                 setQuoting(event.target.checked);
                 setCopied(null);
               }}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+              className="h-5 w-5 shrink-0 accent-primary"
             />
-            <span>
-              <span className="font-semibold">Quote {first}&apos;s message above mine</span>
-              <span className="block text-xs text-muted-foreground">
-                {quoting
-                  ? "A link can't start a WhatsApp reply, so their words go on top of yours as a quote."
-                  : `To make it a reply, choose Reply on ${first}'s message in WhatsApp before you send.`}
-              </span>
-            </span>
+            <span className="font-semibold">Quote {first}&apos;s message above mine</span>
           </label>
         )}
         <div className="mt-6 flex flex-wrap items-center gap-2">
-          <a
-            href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-disabled={cantOpen}
-            onClick={(event) => {
-              if (cantOpen) event.preventDefault();
-              else mark("opened");
-            }}
-            className={cn(
-              "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 sm:flex-none sm:px-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-              cantOpen && "pointer-events-none opacity-50",
-            )}
-          >
-            <MessageCircle className="h-5 w-5" aria-hidden="true" />
-            Open in WhatsApp
-          </a>
+          {unfilled ? (
+            <button type="button" className={OPEN_ACTION} onClick={() => fillIn(unfilled)}>
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              Open in WhatsApp
+            </button>
+          ) : (
+            <a
+              href={cantOpen ? undefined : `https://wa.me/${number}?text=${encodeURIComponent(outgoing)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={cantOpen}
+              onClick={(event) => {
+                if (cantOpen) event.preventDefault();
+                else mark("opened");
+              }}
+              className={cn(OPEN_ACTION, cantOpen && "pointer-events-none opacity-50")}
+            >
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+              Open in WhatsApp
+            </a>
+          )}
           <button
             type="button"
             className={cn(OUTLINE_ACTION, "min-h-12 sm:px-5")}
             disabled={empty}
-            onClick={copy}
+            onClick={() => (unfilled ? fillIn(unfilled) : copy())}
           >
             {copied === "yes" ? (
               <Check className="h-4 w-4" aria-hidden="true" />
@@ -663,6 +685,11 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             </a>
           )}
         </div>
+        {stopped && unfilled && (
+          <p role="alert" className="mt-2 text-sm" data-testid="fill-in-first">
+            Fill in <span className="font-semibold">{unfilled}</span> first.
+          </p>
+        )}
         {ring && (
           <p id="give-a-ring-why" className="mt-2 text-sm" data-testid="give-a-ring-why">
             {ring === "tense"
@@ -678,13 +705,13 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             Your browser didn&apos;t let Diadi copy it. Select the message and copy it yourself.
           </p>
         )}
-        <p className="mt-2 text-xs text-muted-foreground">
-          {contextQuery.isLoading
-            ? `Finding your chat with ${first}…`
-            : number
-              ? `WhatsApp opens your chat with ${first}, with the message written; you press send.`
+        {(contextQuery.isLoading || !number) && (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {contextQuery.isLoading
+              ? `Finding your chat with ${first}…`
               : `WhatsApp opens with the message written; you choose ${first}'s chat and press send.`}
-        </p>
+          </p>
+        )}
         <YouSend name={partner.name} className="mt-2" />
 
         <div className="mt-6 space-y-6 border-t border-border pt-6 empty:hidden">
@@ -692,6 +719,12 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
               <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
               Diadi is reading your chat with {first}…
+            </p>
+          )}
+          {analysis?.read_by && (
+            <p className="text-xs text-muted-foreground" data-testid="read-by">
+              Your chat was read by {modelName(analysis.read_by)}.
+              {!isGemma(analysis.read_by) && " Gemma hasn't read it yet."}
             </p>
           )}
           {ideas}
@@ -704,6 +737,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
               setAbout(idea.title);
             }}
           />
+          <Changes partnerId={partner.id} trying={Boolean(context?.trying)} />
         </div>
       </section>
       <WriteContextPanel
@@ -753,7 +787,7 @@ function NoIdeas({ partner, analysis }: { partner: PartnerDetail; analysis: Chat
     return (
       <p className="text-sm text-muted-foreground" data-testid="suggestions-none">
         Diadi has nothing specific to suggest from your chat with {firstNameOf(partner.name)} right
-        now. Start from your own words, and it can help with the wording.
+        now. Start from your own words.
       </p>
     );
   }
@@ -852,100 +886,5 @@ function Ideas({
         })}
       </ul>
     </div>
-  );
-}
-
-/** Messages Diadi drafted from your words, under them. Nothing is kept. */
-function Drafts({
-  partner,
-  draft,
-  onUse,
-  onCall,
-}: {
-  partner: PartnerDetail;
-  draft: UseMutationResult<MessageDrafts, Error, string>;
-  onUse: (draft: string, replyTo: ReplyTarget | null) => void;
-  onCall: (goal?: string | null) => void;
-}) {
-  const first = firstNameOf(partner.name);
-  const result = draft.data;
-  return (
-    <>
-      {draft.isError && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
-          {parseError(draft.error).message}
-        </p>
-      )}
-      {result && (result.status === "no_model" || result.status === "failed") && (
-        <p role="status" className="mt-3 text-sm text-muted-foreground">
-          {result.status === "no_model" ? NO_MODEL : FAILED}
-        </p>
-      )}
-      {result?.status === "help" && (
-        <p className="mt-3 rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-help">
-          This sounds hard, and it isn&apos;t something Diadi should draft a message for. If you
-          ever feel unsafe with someone, talk to a person you trust or a local support line. Diadi
-          is not a crisis service.
-        </p>
-      )}
-      {result?.status === "ready" && (
-        <div className="mt-4 space-y-3" data-testid="drafts">
-          {result.live && (
-            <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm">
-              <p className="font-semibold">This one goes better out loud.</p>
-              <p className="mt-0.5">{result.live.reason}</p>
-              <button
-                type="button"
-                onClick={() => onCall(result.live?.goal)}
-                className={TEXT_ACTION}
-              >
-                <Phone className="h-4 w-4" aria-hidden="true" />
-                Plan a call with {first}
-              </button>
-            </div>
-          )}
-          {result.missing && (
-            <div className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="draft-missing">
-              <p>
-                {result.uses_chat
-                  ? `Diadi didn't find enough in your chat with ${first} to make this personal.`
-                  : `Diadi has no chat with ${first} to go on, so it can't make this personal yet.`}
-              </p>
-              <p className="mt-1 font-semibold">{result.missing}</p>
-              <p className="mt-1 text-muted-foreground">Add it to your message above and ask again.</p>
-            </div>
-          )}
-          {result.drafts.length === 0 && !result.live && !result.missing && (
-            <p className="text-sm text-muted-foreground">
-              Diadi had nothing to suggest for that. Try saying a little more.
-            </p>
-          )}
-          {result.drafts.map((item) => {
-            const replyTo = replyTarget(item.reply_to, result.quotes);
-            return (
-              <div key={item.text} className="rounded-2xl border border-border/60 p-4">
-                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
-                <p className="font-serif text-base leading-snug">{item.text}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{item.why}</p>
-                <Sources point={item} analysis={result} name={partner.name} />
-                <button
-                  type="button"
-                  onClick={() => onUse(item.text, replyTo)}
-                  className={cn(SOFT_ACTION, "mt-2")}
-                >
-                  <PenLine className="h-4 w-4" aria-hidden="true" />
-                  Use this
-                </button>
-              </div>
-            );
-          })}
-          <p className="text-xs text-muted-foreground">
-            {result.uses_chat
-              ? `Diadi read your latest messages with ${first} for what to say and how you say it. Nothing you asked here is kept.`
-              : "Written from your words alone. Nothing you asked here is kept."}
-          </p>
-        </div>
-      )}
-    </>
   );
 }

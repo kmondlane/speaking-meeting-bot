@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineErrorFallback } from "@/components/error";
 import {
   HealthBadge,
@@ -16,7 +16,7 @@ import {
   WhatsAppChat,
   canDispute,
 } from "@/components/partners";
-import { NoteNotRight } from "@/components/partners/not-right";
+import { ClearAtRisk, NoteNotRight } from "@/components/partners/not-right";
 import { PartnerName } from "@/components/partners/name";
 import { Relationship } from "@/components/partners/relationship";
 import { PartnerGoals } from "@/components/goals/proposals";
@@ -167,28 +167,6 @@ function Standing({ partner }: { partner: PartnerDetail }) {
           <h2 className="font-serif text-xl">How you two are doing</h2>
           <HealthBadge health={partner.health} />
         </CardTitle>
-        <CardDescription>
-          {partner.health.basis === "chat" || partner.health.basis === "chat_and_calls" ? (
-            <>
-              From your messages with {partner.name}: how warm they are, whether you both
-              write, how often against your usual, plans you kept, and what&apos;s still
-              open
-              {partner.health.basis === "chat_and_calls" ? ", and from calls that count towards your status." : "."}
-            </>
-          ) : partner.remembered_talks > 0 ? (
-            <>
-              From your last {partner.health.talks_considered}{" "}
-              {partner.health.talks_considered === 1 ? "call that counts" : "calls that count"}{" "}
-              towards your status: how you each felt afterwards, how evenly you shared the talking, and whether you
-              reached agreements.
-            </>
-          ) : (
-            <>
-              From the messages you bring in, and from calls you&apos;ve both agreed Diadi
-              may remember.
-            </>
-          )}
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {partner.health.reason && partner.health.reasons[0]?.message !== partner.health.reason && (
@@ -211,6 +189,10 @@ function Standing({ partner }: { partner: PartnerDetail }) {
           partnerId={canDispute(partner.health) ? partner.id : undefined}
           setAside={partner.health.set_aside}
         />
+        {/* Under the reason: above it, it would read as Diadi's own word. */}
+        {partner.health.private && partner.health.status === "not_shown" && (
+          <ClearAtRisk partnerId={partner.id} name={partner.name} />
+        )}
         {contact && (
           <p className="text-sm text-muted-foreground" data-testid="last-contact">
             Last contact: {since(contact.at)} ({contact.by})
@@ -353,10 +335,6 @@ function FirstStep({ partner, children }: { partner: PartnerDetail; children: Re
       <h2 id="first-step-title" className="font-serif text-2xl font-bold">
         Start with {firstName}
       </h2>
-      <p className="mt-2 text-muted-foreground">
-        Say what you&apos;d like to tell {firstName} and Diadi helps you find the words. You send
-        the message yourself.
-      </p>
       <div className="mt-6">{children}</div>
     </section>
   );

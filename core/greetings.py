@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 # Lines WhatsApp quotes, as Diadi's own replies carry them (withQuote in
 # web/src/components/write/reply.tsx): somebody else's words.
-_QUOTED = re.compile(r"^\s*>.*$", re.MULTILINE)
+_QUOTED = re.compile(r"^[^\S\n]*>.*$", re.MULTILINE)
 _LONG = re.compile(r"(.)\1{2,}")
 _SENTENCE = re.compile(r"([^.,;:!?\n]+)([.,;:!?\n]*)")
 

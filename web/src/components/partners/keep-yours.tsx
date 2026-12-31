@@ -36,12 +36,6 @@ export function Yours({ partner, notes }: { partner: PartnerDetail; notes: Partn
       <h3 id="yours-heading" className="text-lg font-semibold">
         Your notes and links
       </h3>
-      {notes.length === 0 && !adding && (
-        <p className="mt-1 max-w-[60ch] text-sm text-muted-foreground">
-          Something {partner.name} mentioned, a gift idea, an article to send. Whatever you&apos;d want to
-          remember next time.
-        </p>
-      )}
       {lists.map(
         ({ label, rows }) =>
           rows.length > 0 && (

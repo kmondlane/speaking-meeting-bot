@@ -49,6 +49,7 @@ class FakeModel:
             "proposed_goal": {"goal": "Decide on the move together", "why": "It keeps coming up.", "cites": ids[1:2]},
             "moments": [{"title": "Ana asks", "text": "Ana asked to talk about the move.", "cites": ids[1:2]}],
             "relationship": self.relationship and {**self.relationship, "cites": ids[:1]},
+            "safety": False,
         }
         content = json.dumps(answer)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -384,7 +385,8 @@ def test_counts_need_no_model():
 def test_the_answer_must_cite():
     ids = {"m1": "real-1"}
     parsed = chat_analysis.parse(
-        '```json\n{"insight": {"text": "x", "cites": ["m1", "m7"]}, "summary": {"text": "y"}}\n```',
+        '```json\n{"insight": {"text": "x", "cites": ["m1", "m7"]}, "summary": {"text": "y"}, '
+        '"safety": false}\n```',
         ids,
     )
     assert parsed["insight"]["cites"] == ["real-1"]
@@ -413,7 +415,7 @@ def test_each_step_says_if_a_message_or_a_call_suits_it():
 def test_a_goal_asks_for_a_call_only_when_the_read_says_so():
     def way(said=None, **flags):
         goal = {"goal": "a", "why": "b", "cites": ["m1"], **({"way": said} if said else {})}
-        answer = json.dumps({"proposed_goal": goal, **flags})
+        answer = json.dumps({"proposed_goal": goal, "safety": False, **flags})
         return chat_analysis.parse(answer, {"m1": "real-1"})["proposed_goal"]["way"]
 
     assert way() is None and way("message") == "message" and way("call") == "call"

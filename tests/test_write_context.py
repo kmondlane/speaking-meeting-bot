@@ -141,7 +141,7 @@ def test_two_ideas_from_one_message_are_both_kept(client, phone, model, ideas):
     ideas.ideas = lambda ids: [
         {"kind": "reply", "title": "The cake", "opener": "I'll bring the cake.",
          "why": "Ana asked about the cake.", "uses": ids[-1:]},
-        {"kind": "follow_through", "title": "Baking the cake", "opener": "Cake's in the oven.",
+        {"kind": "follow_through", "title": "Baking the cake", "opener": "I'll bake the cake.",
          "why": "Ana asked you to bring the cake.", "uses": ids[-1:]},
         # The same kind from the same message is the same idea.
         {"kind": "reply", "title": "Cake", "opener": "Bringing the cake!",
@@ -159,9 +159,6 @@ def test_an_idea_must_cite_a_message_and_name_what_it_says(client, phone, model,
         # Cites a message that says nothing about it.
         {"kind": "reach_out", "title": "Climbing again", "opener": "Climbing soon?",
          "why": "You both like it.", "uses": ids[:1]},
-        # A time nobody wrote.
-        {"kind": "reply", "title": "The cake", "opener": "Cake at 7?", "why": "Ana asked.",
-         "uses": ids[-1:]},
         # Not a kind Diadi allows.
         {"kind": "win", "title": "The cake", "opener": "Cake.", "why": "Ana asked.", "uses": ids[-1:]},
         # Health is never brought up.
@@ -292,9 +289,11 @@ def test_health_is_left_out_of_the_last_messages():
 
 @pytest.mark.parametrize(
     "opener",
-    ["Friday for cake?", "cake on friday?", "Cake tomorrow?", "Cake this weekend?", "Cake, Tom?", "Cake in May?"],
+    ["Cake, Tom?", "Cake with Tom and Joanna?", "I've baked the cake!"],
 )
-def test_an_invented_day_or_name_is_dropped_however_it_is_written(client, phone, model, ideas, opener):
+def test_an_invented_name_or_deed_is_dropped_when_it_cannot_be_put_right(
+    client, phone, model, ideas, opener
+):
     ana = _ana(client)
     _ready(client, ana)
     ideas.ideas = lambda ids: [
@@ -304,6 +303,29 @@ def test_an_invented_day_or_name_is_dropped_however_it_is_written(client, phone,
          "why": "Ana asked about the cake.", "uses": ids[-1:]},
     ]
     assert [i["title"] for i in _ideas(client, ana)["ideas"]] == ["Cake on Sunday"]
+
+
+@pytest.mark.parametrize(
+    ("opener", "shown"),
+    [
+        ("Friday for cake?", "[day] for cake?"),
+        ("cake on friday?", "cake on [day]?"),
+        ("Cake tomorrow?", "Cake [day]?"),
+        ("Cake in May?", "Cake in [month]?"),
+        ("Cake at 7?", "Cake at [time]?"),
+        ("Cake at Nando's?", "Cake at [place]?"),
+    ],
+)
+def test_an_invented_day_or_time_is_left_open(client, phone, model, ideas, opener, shown):
+    ana = _ana(client)
+    _ready(client, ana)
+    ideas.ideas = lambda ids: [
+        {"kind": "reply", "title": "The cake", "opener": opener,
+         "why": "Ana asked about the cake.", "uses": ids[-1:]},
+    ]
+    assert [i["opener"] for i in _ideas(client, ana)["ideas"]] == [shown]
+    # Nothing to ask the model about.
+    assert len(ideas.calls) == 1
 
 
 # --- "Give them a ring": an ordinary phone call, beside Open in WhatsApp -------

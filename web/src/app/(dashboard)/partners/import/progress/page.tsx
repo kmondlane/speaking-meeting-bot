@@ -60,13 +60,11 @@ export default function ImportProgressPage() {
       <h1 className="mt-10 text-center font-serif text-3xl font-bold">
         {allDone ? "Your people are in" : allIn ? "Making sense of your chats" : "Syncing your history"}
       </h1>
-      <p className="mt-3 max-w-[320px] text-center text-base leading-relaxed text-muted-foreground">
-        {allDone
-          ? "WhatsApp gives a newly linked device only part of each chat, so each line says how far back it reached."
-          : allIn
-            ? "The chats are in. Diadi is reading each one, so what it noticed is there when you open them. You can leave this page; it carries on."
-            : "Diadi is bringing in the chats you picked, then reads each one. You can leave this page; it carries on."}
-      </p>
+      {!allDone && (
+        <p className="mt-3 max-w-[320px] text-center text-base leading-relaxed text-muted-foreground">
+          You can leave this page; it carries on.
+        </p>
+      )}
 
       <ul className="mt-10 w-full space-y-5" aria-label="People being brought in">
         {people.map((person) => (
@@ -178,7 +176,7 @@ function readLine(person: WhatsAppImportItem): string | null {
       return "Diadi is reading the chat…";
     case "ready":
       // True either side of the bar, which only their page knows.
-      return "Read. Open their page to see more.";
+      return "Diadi has read the chat.";
     case "failed":
       return "Diadi couldn't read the chat just now. It tries again when you open their page.";
     case "too_few":

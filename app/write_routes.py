@@ -15,6 +15,10 @@ and send it from your own WhatsApp.
   suggested message, opened WhatsApp with it, or dismissed it (and why).
 - PUT /partners/{id}/suggestions/muted: stop, or start again, suggesting
   messages for this person.
+- POST, GET and DELETE /partners/{id}/write/changes: only for someone chosen to
+  try another model with (DIADI_GEMMA_PEOPLE), a message as Diadi wrote it
+  beside what you copied or opened in WhatsApp, so you can see what you change.
+  Kept encrypted until you delete it (core/draft_changes.py).
 - GET /chats/suggestion-counts: how many suggestions you copied, opened or dismissed.
 - GET /partners/{id}/write/context: what helps beside the message: the last
   messages of your kept chat, what is coming up with them, your open goals
@@ -47,6 +51,8 @@ from app.diadi_access import (
 )
 from app.diadi_models import (
     DraftAsk,
+    DraftChangeAsk,
+    DraftChanges,
     MessageCheckAsk,
     MessageDrafts,
     SuggestionMark,
@@ -58,12 +64,14 @@ from app.diadi_models import (
 from core import (
     chat_analysis,
     chat_store,
+    draft_changes,
     goal_proposals,
     message_drafts,
     talk_coach,
     whatsapp_gateway,
 )
 from meetingbaas_pipecat.utils.logger import logger
+from utils import text_model
 
 router = APIRouter(include_in_schema=False)
 
@@ -88,23 +96,24 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
     row = await my_partner_row(partner_id, client_request)
     limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
     limit_model_calls(row["id"])
-    if not talk_coach.model_available():
-        return MessageDrafts(status="no_model")
-    messages = await _kept_chat(row)
-    try:
-        result = await message_drafts.draft(
-            about=body.about,
-            other=row["name"],
-            context=chat_analysis.own_words(
-                row.get("relationship_context"), row.get("relationship_by")
-            ),
-            messages=messages,
-            facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
-            reply_to=body.reply_to,
-        )
-    except Exception as exc:
-        logger.warning(f"[WRITE] Drafting failed: {type(exc).__name__}")
-        return MessageDrafts(status="failed")
+    with text_model.about(row["id"]):
+        if not talk_coach.model_available():
+            return MessageDrafts(status="no_model")
+        messages = await _kept_chat(row)
+        try:
+            result = await message_drafts.draft(
+                about=body.about,
+                other=row["name"],
+                context=chat_analysis.own_words(
+                    row.get("relationship_context"), row.get("relationship_by")
+                ),
+                messages=messages,
+                facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
+                reply_to=body.reply_to,
+            )
+        except Exception as exc:
+            logger.warning(f"[WRITE] Drafting failed: {type(exc).__name__}")
+            return MessageDrafts(status="failed")
     if result["safety"]:
         return MessageDrafts(status="help", uses_chat=bool(messages))
     return MessageDrafts(
@@ -113,6 +122,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         drafts=result["drafts"],
         live=result["live"],
         missing=result["missing"],
+        unsure=result["unsure"],
         quotes=result["quotes"],
     )
 
@@ -123,13 +133,14 @@ async def check_message(partner_id: str, body: MessageCheckAsk, client_request: 
     row = await my_partner_row(partner_id, client_request)
     limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
     limit_model_calls(row["id"])
-    if not talk_coach.model_available():
-        return ToneCheck(status="no_model")
-    try:
-        result = await message_drafts.tone(text=body.text, other=row["name"])
-    except Exception as exc:
-        logger.warning(f"[WRITE] Checking a message failed: {type(exc).__name__}")
-        return ToneCheck(status="failed")
+    with text_model.about(row["id"]):
+        if not talk_coach.model_available():
+            return ToneCheck(status="no_model")
+        try:
+            result = await message_drafts.tone(text=body.text, other=row["name"])
+        except Exception as exc:
+            logger.warning(f"[WRITE] Checking a message failed: {type(exc).__name__}")
+            return ToneCheck(status="failed")
     return ToneCheck(status="ready", **result)
 
 
@@ -155,6 +166,30 @@ async def mute_suggestions(partner_id: str, body: SuggestionsMuted, client_reque
     limit(client_request, "suggestion_mark", 300, "Too many changes. Try again later.")
     await message_drafts.set_muted(partner_id, body.muted)
     return SuggestionsMuted(muted=body.muted)
+
+
+@router.post("/partners/{partner_id}/write/changes", status_code=204)
+async def keep_change(partner_id: str, body: DraftChangeAsk, client_request: Request):
+    """What you made of a message Diadi wrote. Kept only for someone chosen to
+    try another model with; for anyone else nothing is, and nothing is said."""
+    row = await my_partner_row(partner_id, client_request)
+    limit(client_request, "suggestion_mark", 300, "Too many changes. Try again later.")
+    await draft_changes.keep(row["id"], body.wrote, body.used, body.how, body.read_by)
+
+
+@router.get("/partners/{partner_id}/write/changes", response_model=DraftChanges)
+async def kept_changes(partner_id: str, client_request: Request):
+    """Each message Diadi wrote to this person beside what you made of it."""
+    row = await my_partner_row(partner_id, client_request)
+    return DraftChanges(changes=await draft_changes.listed(row["id"]))
+
+
+@router.delete("/partners/{partner_id}/write/changes", status_code=204)
+async def delete_changes(partner_id: str, client_request: Request):
+    """Delete what is kept of your changes for this person."""
+    row = await my_partner_row(partner_id, client_request)
+    limit(client_request, "suggestion_mark", 300, "Too many changes. Try again later.")
+    await draft_changes.forget(row["id"])
 
 
 @router.get("/chats/suggestion-counts")
@@ -211,6 +246,7 @@ async def write_context(partner_id: str, client_request: Request):
         whatsapp_number=number,
         at_risk=at_risk,
         ring=await _ring(row, client_request) if number and not at_risk else None,
+        trying=draft_changes.kept_for(row["id"]),
         messages=message_drafts.latest(messages),
         coming_up=items,
         goals=goals,
@@ -236,30 +272,31 @@ async def write_ideas(partner_id: str, client_request: Request):
     heated = bool(read.get("heated"))
     if message_drafts.MUTED in await message_drafts.marks_for(row["id"]):
         return WriteIdeas(status="muted", heated=heated)
-    if not talk_coach.model_available():
-        return WriteIdeas(status="no_model", heated=heated)
-    limit(client_request, "write_ideas", 40, "Diadi has suggested a lot just now. Try again in an hour.")
-    limit_model_calls(row["id"])
-    standing = await _standing_reason(row)
-    if standing is None:
-        return WriteIdeas(status="not_shown")
-    goals = [g.goal for g in await _open_goals(row["id"], client_request)][:3]
-    try:
-        found = await message_drafts.ideas(
-            partner_id=row["id"],
-            other=row["name"],
-            messages=messages,
-            context=chat_analysis.own_words(
-                row.get("relationship_context"), row.get("relationship_by")
-            ),
-            facts=await chat_analysis.facts_for(row["id"], messages),
-            goals=goals,
-            standing=standing,
-            heated=heated,
-        )
-    except Exception as exc:
-        logger.warning(f"[WRITE] Suggesting what to say failed: {type(exc).__name__}")
-        return WriteIdeas(status="failed", heated=heated)
+    with text_model.about(row["id"]):
+        if not talk_coach.model_available():
+            return WriteIdeas(status="no_model", heated=heated)
+        limit(client_request, "write_ideas", 40, "Diadi has suggested a lot just now. Try again in an hour.")
+        limit_model_calls(row["id"])
+        standing = await _standing_reason(row)
+        if standing is None:
+            return WriteIdeas(status="not_shown")
+        goals = [g.goal for g in await _open_goals(row["id"], client_request)][:3]
+        try:
+            found = await message_drafts.ideas(
+                partner_id=row["id"],
+                other=row["name"],
+                messages=messages,
+                context=chat_analysis.own_words(
+                    row.get("relationship_context"), row.get("relationship_by")
+                ),
+                facts=await chat_analysis.facts_for(row["id"], messages),
+                goals=goals,
+                standing=standing,
+                heated=heated,
+            )
+        except Exception as exc:
+            logger.warning(f"[WRITE] Suggesting what to say failed: {type(exc).__name__}")
+            return WriteIdeas(status="failed", heated=heated)
     if found["safety"]:
         return WriteIdeas(status="not_shown")
     return WriteIdeas(status="ready", heated=heated, ideas=found["ideas"], quotes=found["quotes"])

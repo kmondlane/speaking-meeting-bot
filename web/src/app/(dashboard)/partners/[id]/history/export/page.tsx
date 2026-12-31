@@ -67,13 +67,11 @@ export default function ExportGuidePage() {
   const steps = [
     {
       icon: Smartphone,
-      title: "Open WhatsApp",
-      text: "Unlock your phone and open WhatsApp.",
+      title: "Open WhatsApp on your phone",
     },
     {
       icon: MessageSquare,
       title: `Open your chat with ${name}`,
-      text: `Scroll through your chats and tap the one with ${name}.`,
     },
     {
       icon: MoreVertical,
@@ -83,7 +81,7 @@ export default function ExportGuidePage() {
     {
       icon: StickyNote,
       title: "Choose “Without media”",
-      text: "A smaller, text-only file. Save it to Files, or send it to yourself, so you can pick it here.",
+      text: "Save it to Files, or send it to yourself, so you can pick it here.",
     },
   ];
 
@@ -108,9 +106,6 @@ export default function ExportGuidePage() {
         <br />
         your chat
       </h1>
-      <p className="mt-3 text-base text-muted-foreground">
-        Four steps on your phone, then pick the file here.
-      </p>
 
       <ol className="mt-8 space-y-4">
         {steps.map((step, index) => (
@@ -126,7 +121,9 @@ export default function ExportGuidePage() {
                 Step {String(index + 1).padStart(2, "0")}
               </p>
               <p className="mt-1 text-lg font-bold">{step.title}</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+              {step.text && (
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+              )}
             </div>
           </li>
         ))}
@@ -144,10 +141,7 @@ export default function ExportGuidePage() {
       {senders && file && (
         <fieldset className="mt-8 rounded-[2rem] border border-primary/30 bg-card p-6">
           <legend className="px-2 font-serif text-xl font-bold">Which one is you?</legend>
-          <p className="text-sm text-muted-foreground">
-            The file has these names in it. Pick yours, so Diadi knows which side is {name}&apos;s.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2">
             {senders.map((sender) => (
               <button
                 key={sender}

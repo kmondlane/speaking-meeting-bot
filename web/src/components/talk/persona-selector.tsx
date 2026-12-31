@@ -10,7 +10,6 @@ import type { FacilitatorPersona } from "@/types/talk";
 interface PersonaOption {
   id: FacilitatorPersona;
   name: string;
-  subtitle: string;
   description: string;
   icon: React.ElementType;
 }
@@ -19,7 +18,6 @@ const PERSONA_OPTIONS: PersonaOption[] = [
   {
     id: "neutral_mediator",
     name: "Neutral",
-    subtitle: "BALANCED DIALOGUE",
     description:
       "Calm, impartial facilitator focused on fair representation of both perspectives.",
     icon: Shield,
@@ -27,7 +25,6 @@ const PERSONA_OPTIONS: PersonaOption[] = [
   {
     id: "deep_empath",
     name: "Deep Empath",
-    subtitle: "EMOTIONAL ANCHOR",
     description:
       "Warm, emotionally attuned facilitator prioritizing emotional safety and understanding.",
     icon: Heart,
@@ -35,7 +32,6 @@ const PERSONA_OPTIONS: PersonaOption[] = [
   {
     id: "decision_catalyst",
     name: "Decision Catalyst",
-    subtitle: "RAPID RESOLUTION",
     description:
       "Focused, action-oriented facilitator driving toward concrete decisions and outcomes.",
     icon: Zap,
@@ -106,9 +102,6 @@ export function PersonaSelector({
                   </span>
                 )}
               </div>
-              <p className="text-xs font-medium tracking-wider text-muted-foreground mb-1">
-                {persona.subtitle}
-              </p>
               <p className="text-sm text-muted-foreground line-clamp-2">
                 {persona.description}
               </p>

@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { inviteeActivity } from "./activity-selector";
+import { DEFAULT_STEP_IN, STEP_IN_QUESTION, StepInFields } from "./step-in-choice";
 import {
   RecordingCheckbox,
   RecordingDeletion,
@@ -23,7 +24,7 @@ import {
 } from "./recording-agreement";
 import { getAccount } from "@/lib/api/auth";
 import { cn } from "@/lib/utils";
-import type { RecordingTerms } from "@/lib/api/types";
+import type { RecordingTerms, StepInChoice } from "@/lib/api/types";
 import type { CallKind, FacilitatorActivity } from "@/types/talk";
 
 interface ConsentFormProps {
@@ -32,15 +33,17 @@ interface ConsentFormProps {
   scheduledAt?: string;
   durationMinutes: number;
   meetingUrl?: string;
-  /** How active Diadi is in this call. */
+  /** How active Diadi is, on a call set up before both people were asked. */
   activity?: FacilitatorActivity;
+  /** Whether this call asks you when Diadi may step in (newer calls). */
+  asksStepIn?: boolean;
   /** What this call keeps; none on calls set up before there was a choice. */
   terms?: RecordingTerms | null;
   /** Why the last answer didn't go through. */
   failure?: string;
   /** What the call is for. */
   kind?: CallKind;
-  onAccept: (inviteeName: string, remember: boolean) => Promise<void>;
+  onAccept: (inviteeName: string, remember: boolean, stepIn?: StepInChoice[]) => Promise<void>;
   onDecline: () => Promise<void>;
   isSubmitting?: boolean;
   className?: string;
@@ -57,6 +60,7 @@ export function ConsentForm({
   durationMinutes,
   meetingUrl,
   activity,
+  asksStepIn = false,
   terms,
   failure,
   kind,
@@ -81,6 +85,8 @@ export function ConsentForm({
   const recordingErrorId = `recording-error-${fieldId}`;
   // Optional, and never ticked for them.
   const [remember, setRemember] = React.useState(false);
+  // Their own answer: the other person's is never shown.
+  const [stepIn, setStepIn] = React.useState<StepInChoice[]>(DEFAULT_STEP_IN);
 
   const handleAccept = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +103,7 @@ export function ConsentForm({
       return;
     }
 
-    await onAccept(inviteeName.trim(), remember);
+    await onAccept(inviteeName.trim(), remember, asksStepIn ? stepIn : undefined);
   };
 
   const formatSchedule = () => {
@@ -141,7 +147,11 @@ export function ConsentForm({
           {/* What Diadi does, for someone who has never had it on a call */}
           <div className="space-y-2 text-sm leading-relaxed" data-testid="what-facilitated-means">
             <p>Diadi, an AI, joins the two of you on the call. It doesn&apos;t take sides.</p>
-            <p>{inviteeActivity(activity, kind)}</p>
+            {asksStepIn ? (
+              <p>It stays quiet unless you call on it, or you both let it step in.</p>
+            ) : (
+              <p>{inviteeActivity(activity, kind)}</p>
+            )}
             <p>
               Either of you can pause Diadi or end the call. Pausing doesn&apos;t stop the recording;
               ending the call in Diadi does.
@@ -171,6 +181,13 @@ export function ConsentForm({
                 </p>
               )}
             </div>
+
+            {asksStepIn && (
+              <fieldset className="space-y-3 rounded-lg border border-border p-3">
+                <legend className="px-1 text-sm font-medium">{STEP_IN_QUESTION}</legend>
+                <StepInFields value={stepIn} onChange={setStepIn} disabled={isSubmitting} />
+              </fieldset>
+            )}
 
             {/* What is recorded and who holds it stays in view: agreeing has to be informed. */}
             {terms ? (

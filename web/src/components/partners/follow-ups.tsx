@@ -77,7 +77,7 @@ function WhatsAppThread({
         <div className="min-w-0 flex-1">
           <p className="font-medium">{item.title}</p>
           <p className="text-sm text-muted-foreground">
-            Messages from your WhatsApp chat with {partnerName}. What you write here goes to the chat too.
+            What you write here goes to your WhatsApp chat with {partnerName} too.
           </p>
         </div>
       </div>
@@ -289,8 +289,7 @@ function FollowUpItem({
           />
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              {note.length}/{MAX_NOTE}. Working through a disagreement? That goes better in a call than in
-              notes.
+              {note.length}/{MAX_NOTE}
             </p>
             <Button size="sm" type="submit" disabled={!note.trim() || mutation.isPending}>
               Send
@@ -479,9 +478,6 @@ export function FollowUps({ talkId, partnerName, inviteToken, className }: Follo
           )}
         </CardTitle>
         <CardDescription>
-          {data?.follow_ups.some((item) => item.unheard)
-            ? "What's listed for this call."
-            : "What you agreed in this call."}{" "}
           You and {partnerName} see the same list and each other&apos;s notes.
         </CardDescription>
       </CardHeader>

@@ -6,6 +6,7 @@ import { Check, Copy, Loader2, MessageCircle, RotateCcw, Sparkles } from "lucide
 import { Textarea } from "@/components/ui/textarea";
 import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
 import { useWriteContext } from "@/components/write/context";
+import { useKeepChange } from "@/components/write/changes";
 import { Drafts } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { firstNameOf } from "@/components/write/suggestions";
@@ -181,6 +182,7 @@ export function HolidayComposer({
   const send = React.useRef<HTMLDivElement>(null);
   const contextQuery = useWriteContext(person.partner_id);
   const startTalk = useStartTalkWithGoal(person.partner_id);
+  const keepChange = useKeepChange(person.partner_id, Boolean(contextQuery.data?.trying));
   const write = (next: string) => {
     setText(next);
     setCopied(null);
@@ -285,6 +287,7 @@ export function HolidayComposer({
       await navigator.clipboard.writeText(text);
       setCopied("yes");
       setHandedOver(true);
+      keepChange(filled, text, "copied");
     } catch {
       setCopied("failed");
     }
@@ -410,7 +413,10 @@ export function HolidayComposer({
           aria-disabled={cantOpen}
           onClick={(event) => {
             if (cantOpen) event.preventDefault();
-            else setHandedOver(true);
+            else {
+              setHandedOver(true);
+              keepChange(filled, text, "opened");
+            }
           }}
           className={cn(
             "inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-foreground px-3 text-base font-bold text-background transition-colors hover:bg-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:flex-none sm:px-6",

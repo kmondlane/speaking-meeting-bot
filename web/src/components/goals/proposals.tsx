@@ -223,7 +223,7 @@ export function GoalProposals({ proposals }: { proposals: GoalProposal[] }) {
           Suggested goals
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          For people you have no open goal with, from your own chats and calls. Only you see them.
+          Only you see them.
         </p>
       </div>
       {shown.map((p) => (

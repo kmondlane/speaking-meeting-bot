@@ -125,7 +125,6 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
         <EmptyState
           icon={<CalendarDays className="h-8 w-8" aria-hidden="true" />}
           title="Nothing needs you right now"
-          description="Planned calls, birthdays and plans, messages to answer and people it's been quiet with show up here."
           action={{ label: "Write to someone", href: "/write" }}
         />
       )}

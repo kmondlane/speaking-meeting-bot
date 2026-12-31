@@ -58,7 +58,7 @@ export default function PeoplePage() {
           Your relationships.
         </h1>
         <p className="mt-2 text-sm font-medium text-muted-foreground">
-          How things stand with each person, from your messages and your calls. Only you see it.
+          Only you see this.
         </p>
       </header>
 
@@ -78,7 +78,7 @@ export default function PeoplePage() {
         <EmptyState
           icon={<Users className="h-10 w-10" aria-hidden="true" />}
           title="Nobody here yet"
-          description="Add the people who matter to you: a partner, family, friends, people you work with. Each gets a page of their own, with how things stand and what to say next."
+          description="Add the people who matter to you: a partner, family, friends, people you work with."
           action={{ label: "Add someone", href: "/partners/new" }}
         />
       )}
@@ -126,7 +126,6 @@ function StartTalkCard() {
       href: "/write",
       icon: PenLine,
       title: "Write a message",
-      text: "A reply, a thank-you, a check-in. Diadi helps with the words; you send it yourself.",
       look: "bg-card shadow-card hover:shadow-elevated",
     },
     {
@@ -135,13 +134,12 @@ function StartTalkCard() {
       href: "/talks/new",
       icon: Phone,
       title: "Plan a call",
-      text: "A disagreement, a decision for two, something you keep putting off. Diadi joins you both and keeps it fair.",
       look: "border-2 border-dashed border-border bg-transparent hover:border-primary/50 hover:bg-card",
     },
   ];
   return (
     <div className="space-y-8 lg:pt-1">
-      {choices.map(({ id, heading: label, href, icon: Icon, title, text, look }) => (
+      {choices.map(({ id, heading: label, href, icon: Icon, title, look }) => (
         <section key={href} aria-labelledby={id}>
           <h2 id={id} className={heading}>
             {label}
@@ -150,10 +148,7 @@ function StartTalkCard() {
             <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#F4F1EB] text-primary">
               <Icon className="h-6 w-6" aria-hidden="true" />
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-serif text-lg font-semibold">{title}</span>
-              <span className="block text-sm text-muted-foreground">{text}</span>
-            </span>
+            <span className="min-w-0 flex-1 font-serif text-lg font-semibold">{title}</span>
             <ArrowRight
               className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
               aria-hidden="true"

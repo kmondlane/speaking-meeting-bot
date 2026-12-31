@@ -48,7 +48,8 @@ Kris approved on 2026-12-23 sending the transcript to OpenAI after a call, for
 the summary both people see, as long as both are told first.
 
 - **Only when both agreed before the call was recorded** to wording that says so
-  (wording 2 on, `recording_choice.covers_summary`). That is noted on the call's
+  and names the company in use: 2 for OpenAI, 3 for Amazon
+  (`recording_choice.covers_summary`, [diadi-gemma.md](diadi-gemma.md)). That is noted on the call's
   row when Diadi is sent; agreeing later doesn't count, and the stored version
   of each agreement is checked again before sending. Everyone who had agreed to
   wording 1 for a call not yet started is asked again.

@@ -127,12 +127,7 @@ export function ComingUpPanel({ partner }: { partner: PartnerDetail }) {
         href={`${open}/prepare`}
         className="flex min-h-11 items-center justify-between gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-semibold text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span>
-          Get ready
-          <span className="block text-xs font-normal text-muted-foreground">
-            Where it could get hard, opening lines, and a tone check
-          </span>
-        </span>
+        Get ready
         <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
       </Link>
     </Panel>
@@ -172,7 +167,7 @@ export function GrowthSteps({ partner, shown }: { partner: PartnerDetail; shown:
       headingId="growth-heading"
       title="Growth path"
       level="h3"
-      summary={analysis.focus?.title ?? "Steps from your chat"}
+      summary={analysis.focus?.title}
       bodyClassName="space-y-3 rounded-[1.5rem] bg-card p-5 shadow-sm"
     >
       {analysis.focus && (
@@ -200,7 +195,7 @@ export function GrowthSteps({ partner, shown }: { partner: PartnerDetail; shown:
           A goal for you two: <span className="font-semibold">{proposed}</span>
         </p>
       )}
-      <OnlyYou name={partner.name} analysis={analysis} />
+      <OnlyYou analysis={analysis} />
       <Link href={`/partners/${partner.id}/growth`} className={MORE}>
         Steps and sources
         <ArrowRight className="h-4 w-4" aria-hidden="true" />

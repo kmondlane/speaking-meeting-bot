@@ -30,18 +30,18 @@ export const ACTIVITY_OPTIONS: ActivityOption[] = [
     name: "Lead from the start",
     icon: Megaphone,
     description: "Opens the call and keeps it fair.",
-    note: "It sets the ground rules, asks each of you in turn what you want from the call, keeps turns fair, helps after a long pause and steps in when needed.",
+    note: "It asks each of you in turn what you want from the call, keeps turns fair, helps after a long pause and steps in when needed.",
     invitee:
-      "It opens with the ground rules, asks each of you what you want from the call, and steps in when needed.",
+      "It asks each of you what you want from the call, and steps in when needed.",
     byKind: {
       catch_up: {
         note: "It asks each of you in turn what's been on your mind, keeps turns fair, helps after a long pause and steps in when needed.",
         invitee: "It asks each of you what's been on your mind, and steps in when needed.",
       },
       decide: {
-        note: "It asks you to take turns, asks each of you what you're deciding and what matters to you, keeps turns fair, helps after a long pause and steps in when needed.",
+        note: "It asks each of you what you're deciding and what matters to you, keeps turns fair, helps after a long pause and steps in when needed.",
         invitee:
-          "It asks you to take turns, asks each of you what you're deciding and what matters to you, and steps in when needed.",
+          "It asks each of you what you're deciding and what matters to you, and steps in when needed.",
       },
     },
   },

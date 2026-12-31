@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from typing import Awaitable, Callable, Deque, Dict, List, Optional, Tuple
+from typing import Awaitable, Callable, Deque, Dict, List, Optional, Set, Tuple
 
 from pipecat.frames.frames import TranscriptionFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -139,6 +139,7 @@ class ConductProcessor(FrameProcessor):
         ask: Optional[Ask],
         speaker_of: Callable[[], Optional[str]] = lambda: None,
         is_paused: Callable[[], bool] = lambda: False,
+        said_in_pause: Optional[Callable[[TranscriptionFrame], bool]] = None,
         remember_need: Callable[[str], None] = lambda need: None,
         voices: Optional[VoiceNames] = None,
     ):
@@ -147,11 +148,9 @@ class ConductProcessor(FrameProcessor):
         self._checker = ConductChecker(ask)
         self._speaker_of = speaker_of
         self._is_paused = is_paused
+        self._said_in_pause = said_in_pause or (lambda frame: is_paused())
         self._remember_need = remember_need
-        self._queue: "asyncio.Queue[Tuple[str, Optional[str], Optional[str]]]" = (
-            asyncio.Queue()
-        )
-        self._task: Optional[asyncio.Task] = None
+        self._judging: Set[asyncio.Task] = set()
         self._voices = voices or VoiceNames()
         self._noting: Optional[asyncio.Task] = None
 
@@ -160,24 +159,23 @@ class ConductProcessor(FrameProcessor):
             self._voices.shown(self._speaker_of())
             await asyncio.sleep(self.NOTE_SECS)
 
-    async def _run(self) -> None:
-        # One line at a time, in order, so each is judged with the lines before it.
-        while True:
-            text, voice, speaker = await self._queue.get()
-            verdict = await self._checker.check(text, voice)
-            if verdict.kind == referee.NONE:
-                continue
-            # While paused only a safety concern goes, for a line heard before
-            # the pause: the server says nothing, but marks the call so what
-            # was said is never sent on for a summary.
-            if self._is_paused() and verdict.kind != referee.SAFETY:
-                continue
-            if verdict.need and not self._is_paused():
-                self._remember_need(verdict.need)
-            data = {"kind": verdict.kind}
-            if speaker:
-                data["speaker"] = speaker
-            await self._emitter.emit("conduct", data)
+    async def _judge(self, text: str, voice: Optional[str], speaker: Optional[str]) -> None:
+        """Side by side, so a slow model never puts a safety concern behind the
+        lines before it. Each still sees those: they are noted in order."""
+        verdict = await self._checker.check(text, voice)
+        if verdict.kind == referee.NONE:
+            return
+        # While paused only a safety concern goes, for a line said before the
+        # pause. It is still raised, and the call is marked so that what was
+        # said is never sent on for a summary.
+        if self._is_paused() and verdict.kind != referee.SAFETY:
+            return
+        if verdict.need and not self._is_paused():
+            self._remember_need(verdict.need)
+        data = {"kind": verdict.kind}
+        if speaker:
+            data["speaker"] = speaker
+        await self._emitter.emit("conduct", data)
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -188,28 +186,29 @@ class ConductProcessor(FrameProcessor):
         if direction == FrameDirection.DOWNSTREAM and isinstance(
             frame, TranscriptionFrame
         ):
+            private = self._said_in_pause(frame)  # May shorten its text.
             text = (frame.text or "").strip()
-            if text and not self._is_paused():
-                if self._task is None or self._task.done():
-                    self._task = asyncio.create_task(self._run())
+            if text and not private:
                 # The transcriber's voice label keeps A and B apart for the
                 # model. The meeting's name goes to the server only when the
                 # voice is known to be theirs (core/speaker_match.py).
                 words = words_of(frame)
                 shown = self._speaker_of()
                 self._voices.learn(words, shown)
-                self._queue.put_nowait(
-                    (
+                judging = asyncio.create_task(
+                    self._judge(
                         text,
                         _voice_of(frame) or shown,
                         self._voices.agreed(words, shown),
                     )
                 )
+                self._judging.add(judging)
+                judging.add_done_callback(self._judging.discard)
 
         await self.push_frame(frame, direction)
 
     async def cleanup(self):
-        for task in (self._task, self._noting):
+        for task in (*self._judging, self._noting):
             if task is not None and not task.done():
                 task.cancel()
         self._checker.clear()

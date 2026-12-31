@@ -80,7 +80,7 @@ _RUN_PIPELINE = """
 import asyncio, json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from pipecat.frames.frames import EndFrame, LLMTextFrame, TextFrame, TTSSpeakFrame
+from pipecat.frames.frames import EndFrame, LLMFullResponseStartFrame, LLMTextFrame, TextFrame, TTSSpeakFrame
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from scripts import meetingbaas as m
 from scripts.diadi_pipeline import build_diadi_processors
@@ -114,7 +114,8 @@ async def run():
         [LLMTextFrame("while paused")],
         [control("speak", text="spoken while paused")],
         [control("resume")],
-        [LLMTextFrame("after")],
+        [LLMTextFrame("the end of an answer whose start nobody heard")],
+        [LLMFullResponseStartFrame(), LLMTextFrame("after")],
     ):
         await worker.queue_frames(frames)
         await asyncio.sleep(0.3)

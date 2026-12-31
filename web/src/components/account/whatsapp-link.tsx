@@ -65,9 +65,6 @@ function KeptChats() {
       >
         Your chats
       </h2>
-      <p className="text-sm text-muted-foreground">
-        Delete the chats Diadi keeps for you, or leave words out.
-      </p>
       <Link
         href="/account/whatsapp"
         className="inline-flex min-h-11 items-center text-sm font-bold text-foreground underline underline-offset-4"
@@ -155,10 +152,6 @@ function Connect({ failed }: { failed: boolean }) {
     <>
       <WhatsAppTile />
       <h3 className="font-serif text-2xl font-bold sm:text-3xl">Link WhatsApp</h3>
-      <p className="mx-auto mt-3 max-w-sm text-base leading-relaxed text-muted-foreground">
-        Bring in the people you talk with most, with the chats you choose, so Diadi starts with
-        your people instead of empty screens.
-      </p>
       {failed && (
         <p role="alert" className="mt-4 text-sm text-destructive">
           The last link didn&apos;t work. Try again.
@@ -211,9 +204,6 @@ function ScanCode() {
   return (
     <>
       <h3 className="font-serif text-2xl font-bold sm:text-3xl">Scan with your phone</h3>
-      <p className="mx-auto mt-3 max-w-sm text-base leading-relaxed text-muted-foreground">
-        This page moves on by itself once WhatsApp links.
-      </p>
       <div className="mx-auto mt-6 flex aspect-square w-full max-w-[264px] items-center justify-center rounded-3xl border border-border/60 bg-white p-4">
         {src ? (
           // eslint-disable-next-line @next/next/no-img-element -- a blob: URL

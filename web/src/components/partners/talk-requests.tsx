@@ -264,8 +264,7 @@ export function TalkRequests({
           Ask for a call
         </CardTitle>
         <CardDescription>
-          For something that&apos;s hard to settle in writing. You and {partnerName} both see the same
-          request.
+          You and {partnerName} both see the same request.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

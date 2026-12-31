@@ -73,14 +73,9 @@ function Path({ partner }: { partner: PartnerDetail }) {
     <>
       {analysis.focus && (
         <section aria-labelledby="focus-heading" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 id="focus-heading" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-              Focus for now
-            </h2>
-            <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-secondary">
-              From your messages
-            </span>
-          </div>
+          <h2 id="focus-heading" className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+            Focus for now
+          </h2>
           <div className="rounded-[2rem] border border-primary/15 bg-card p-6 shadow-[0_8px_30px_rgba(0,0,0,0.06)]">
             <div className="flex gap-4">
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
@@ -129,7 +124,7 @@ function Path({ partner }: { partner: PartnerDetail }) {
           Diadi didn&apos;t find anything to suggest from your messages with {partner.name} yet.
         </p>
       )}
-      {!empty && <OnlyYou name={partner.name} analysis={analysis} />}
+      {!empty && <OnlyYou analysis={analysis} />}
     </>
   );
 }

@@ -419,7 +419,7 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     now = now or datetime.now(timezone.utc)
     name = e.name or "They"
     if e.safety:
-        why = "Diadi gives no status here: something in this chat suggests someone may not be safe."
+        why = "Diadi gives no status and suggests nothing here: something in this chat suggests someone may not be safe."
         return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
     if e.uncovered:
         reasons = [Reason("chat", "info", UNCOVERED)]

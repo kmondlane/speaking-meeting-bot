@@ -157,8 +157,7 @@ export default function GoalsPage() {
         <div className="rounded-[2rem] border border-dashed border-border p-8 text-center">
           <p className="font-serif text-xl font-semibold">No goals yet</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Add one of your own. When your chats or calls with someone point to a goal, Diadi suggests
-            it here too. Only you see your goals, unless you bring one into a call.
+            Add one of your own. Only you see your goals, unless you bring one into a call.
           </p>
           <Link
             href="/write"

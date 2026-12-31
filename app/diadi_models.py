@@ -119,6 +119,14 @@ class Participant(BaseModel):
         description="The recording choice and wording version they agreed to; "
         "none on calls set up without a choice",
     )
+    step_in: Optional[List[str]] = Field(
+        None,
+        description=(
+            "When they let Diadi step in without being asked (core/step_in.py "
+            "CHOICES); none until they answer, and on calls set up before the "
+            "choice. Never shown to the other person"
+        ),
+    )
 
 
 class FacilitatorActivity(str, Enum):
@@ -208,6 +216,37 @@ class FacilitatorConfig(BaseModel):
     dialogue_equity: bool = Field(
         default=True,
         description="Show each person's speaking time and nudge when one dominates",
+    )
+
+
+StepInChoice = Literal["insults", "time", "silence", "balance", "drift", "lead"]
+
+
+class StepInView(BaseModel):
+    """When Diadi may step in, as one of the two people reads it. Each sees
+    their own answer, never the other's; and, once the call has started and
+    neither can change theirs, what both picked."""
+
+    mine: Optional[List[StepInChoice]] = Field(
+        None, description="What you picked; none until you answer"
+    )
+    agreed: List[StepInChoice] = Field(
+        default_factory=list,
+        description="What both picked; empty until the call has started",
+    )
+    both_answered: bool = Field(
+        False, description="Whether both of you have answered for yourselves"
+    )
+
+
+class StepInRequest(BaseModel):
+    """Your answer to "When may Diadi step in without being asked?"."""
+
+    choices: List[StepInChoice] = Field(
+        ..., max_length=6, description="What you tick; an empty list means only when called on"
+    )
+    invite_token: Optional[str] = Field(
+        None, description="For the invited partner: their invite token"
     )
 
 
@@ -349,6 +388,16 @@ class Talk(BaseModel):
     )
     recording_terms: Optional[RecordingTerms] = Field(
         None, description="Filled in when the call is read; never stored"
+    )
+    asks_step_in: bool = Field(
+        False,
+        description="Set up when each person was asked when Diadi may step in "
+        "(core/step_in.py); false on calls set up before that",
+    )
+    step_in_view: Optional[StepInView] = Field(
+        None,
+        description="When Diadi may step in, for whoever reads it; none on calls "
+        "set up before the choice. Never stored",
     )
     bot_id: Optional[str] = Field(
         None, description="MeetingBaas bot ID when talk is active"
@@ -571,6 +620,12 @@ class CreateTalkRequest(BaseModel):
     recording: RecordingChoice = Field(
         default_factory=RecordingChoice, description="What is recorded and kept"
     )
+    step_in: Optional[List[StepInChoice]] = Field(
+        None,
+        max_length=6,
+        description="When you let Diadi step in without being asked; none means "
+        "no answer yet, never the defaults",
+    )
     from_talk_id: Optional[str] = Field(
         None,
         max_length=64,
@@ -638,6 +693,11 @@ class ConsentRequest(BaseModel):
             "Whether the invitee also chose 'Remember our calls' for this call. "
             "Optional; false changes nothing"
         ),
+    )
+    step_in: Optional[List[StepInChoice]] = Field(
+        None,
+        max_length=6,
+        description="When the invitee lets Diadi step in without being asked",
     )
 
 
@@ -2067,6 +2127,9 @@ class ChatAnalysis(BaseModel):
         "are left out as when `early`",
     )
     analysed_at: Optional[str] = None
+    read_by: Optional[str] = Field(
+        None, description="The model that read it, for someone whose chat goes to Amazon"
+    )
     messages_read: Optional[int] = None
     insight: Optional[AnalysisPoint] = None
     focus: Optional[AnalysisPoint] = None
@@ -2146,6 +2209,11 @@ class MessageDrafts(BaseModel):
     missing: Optional[str] = Field(
         None, description="Set when nothing specific was found to write from: what to add"
     )
+    unsure: bool = Field(
+        False,
+        description="What was drafted said something nothing shows, or was for a day gone by, "
+        "and missing asks about it",
+    )
     quotes: Dict[str, CitedMessage] = Field(
         default_factory=dict, description="The messages the drafts answer or cite, by id"
     )
@@ -2189,9 +2257,43 @@ class WriteContext(BaseModel):
     whatsapp_number: Optional[str] = None
     at_risk: bool = False
     ring: Optional[str] = None
+    trying: bool = Field(
+        False,
+        description="This person was chosen to try another model with: what you change "
+        "in its messages is kept (POST /partners/{id}/write/changes)",
+    )
     messages: List[LatestMessage] = Field(default_factory=list)
     coming_up: List[ComingUpItem] = Field(default_factory=list)
     goals: List[GoalItem] = Field(default_factory=list)
+
+
+class DraftChange(BaseModel):
+    """A message as Diadi put it in the box, and as it left the box."""
+
+    wrote: str = Field(..., min_length=1, max_length=1500)
+    used: str = Field(..., min_length=1, max_length=1500)
+    how: Literal["copied", "opened"]
+
+
+class DraftChangeAsk(DraftChange):
+    read_by: Optional[str] = Field(
+        None,
+        max_length=100,
+        description="For a message suggested by a read of the chat: ChatAnalysis.read_by",
+    )
+
+
+class KeptDraftChange(DraftChange):
+    id: str
+    at: str
+    model: str
+
+
+class DraftChanges(BaseModel):
+    """What you changed in Diadi's messages to someone, the latest first. Only
+    you see it."""
+
+    changes: List[KeptDraftChange] = Field(default_factory=list)
 
 
 class WriteIdea(BaseModel):

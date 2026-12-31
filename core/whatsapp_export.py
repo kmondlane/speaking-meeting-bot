@@ -22,11 +22,12 @@ from typing import Optional
 import pytz
 
 from core.chat_media import kind_of_text
-from core.whatsapp_gateway import ChatMessage
+from core.whatsapp_gateway import LONGEST, ChatMessage
 
 # The file sent (a .txt, or an iPhone's .zip) and the chat text inside it.
 MAX_UPLOAD_BYTES = 6 * 1024 * 1024
 MAX_BYTES = 10 * 1024 * 1024
+MAX_NAME = 60
 
 # Invisible marks WhatsApp puts around names and numbers. The left-to-right
 # mark (U+200E) is kept until each message is read: an iPhone starts
@@ -39,6 +40,8 @@ _LINE = re.compile(
     r"(?:\]\s*|\s+[-–]\s+)"
     r"(?P<rest>.*)$"
 )
+# WhatsApp's own notice at the start of a group, on an English phone.
+_GROUP_MADE = re.compile(r"\bcreated (?:this )?group\b", re.IGNORECASE)
 _MEDIA = {
     "image omitted": "[photo]",
     "video omitted": "[video]",
@@ -105,12 +108,19 @@ def parse(data: bytes) -> Parsed:
     if len(data) > MAX_BYTES:
         raise ExportError("That file is too big. Export the chat without media.")
     text = data.decode("utf-8-sig", errors="replace").translate(_MARKS)
-    raw: list[list] = []  # [date, time, ampm, sender, text]
+    raw: list[list] = []  # [date, time, ampm, sender, lines of text]
+    iphone = None
+    group = False
     for line in text.splitlines():
         match = _LINE.match(line)
-        if match:
+        # One file has one shape: a line of the other is words someone pasted.
+        if match and iphone is None:
+            iphone = line.startswith("[")
+        if match and line.startswith("[") is iphone:
             rest = match["rest"]
             sender, sep, body = rest.partition(": ")
+            if not sep or body.startswith(_LRM):
+                group = group or bool(_GROUP_MADE.search(rest))
             if not sep:
                 raw.append([None, None, None, None, None])  # WhatsApp's own line
                 continue
@@ -120,20 +130,22 @@ def parse(data: bytes) -> Parsed:
                     match["time"],
                     match["ampm"],
                     sender.replace(_LRM, "").strip(),
-                    body,
+                    [body],
                 ]
             )
         elif raw and raw[-1][3] is not None:
-            raw[-1][4] += "\n" + line
+            raw[-1][4].append(line)
     raw = [r for r in raw if r[3] is not None]
     if not raw:
         raise ExportError("That doesn't look like a WhatsApp chat export.")
     order = _date_order([r[0] for r in raw])
     lines = []
-    for date, time, ampm, sender, body in raw:
+    for date, time, ampm, sender, written in raw:
         when = _when(date, time, ampm, order)
         if when is None:
             continue
+        # Joined here, not line by line: a message of many lines took minutes.
+        body = "\n".join(written)
         marked = body.lstrip().startswith(_LRM)
         body = body.replace(_LRM, "").strip()
         lowered = body.lower()
@@ -148,6 +160,12 @@ def parse(data: bytes) -> Parsed:
     if not lines:
         raise ExportError("That doesn't look like a WhatsApp chat export.")
     senders = list(dict.fromkeys(s for s, _, _ in lines))
+    # In a chat with one person, everyone but you is them: a group's messages
+    # would all be put down to one. A name this long is a notice of WhatsApp's.
+    if group or sum(len(s) <= MAX_NAME for s in senders) > 2:
+        raise ExportError(
+            "That looks like a group chat. Export your chat with one person."
+        )
     return Parsed(senders=senders, lines=lines)
 
 
@@ -220,5 +238,6 @@ def to_messages(
         key = f"{stamp[:16]}|{int(from_me)}|{body}|{repeats[same]}"
         digest = hashlib.sha256(key.encode()).hexdigest()
         media = kind_of_text(body)
-        out.append(ChatMessage(f"x_{digest[:32]}", from_me, stamp, body, media))
+        # The id is from all of it, so a file sent before still adds nothing twice.
+        out.append(ChatMessage(f"x_{digest[:32]}", from_me, stamp, body[:LONGEST], media))
     return out

@@ -38,7 +38,19 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from core import chat_analysis, chat_media, database, keep_rules, moments, personal, talk_coach
+from core import (
+    chat_analysis,
+    chat_media,
+    claims,
+    database,
+    keep_rules,
+    mending,
+    moments,
+    personal,
+    slang,
+    talk_coach,
+)
+from utils import text_model
 
 MAX_MESSAGE_CHARS = 1500
 MUTED = "*"
@@ -68,9 +80,9 @@ DRAFT_SYSTEM = (
     "sent to anyone.\n"
     "- Claim nothing the reader or the messages didn't say: no made-up plans, places, "
     "times, memories or feelings. Something only planned or talked about hasn't happened: "
-    "never write as if it had. Where the message needs something only the reader "
-    "knows, leave a gap in square brackets, like [day].\n"
-    "- The reader's voice, as they write to this person: their language, their words, "
+    "never write as if it had.\n"
+    + mending.PROMPT_RULE
+    + "- The reader's voice, as they write to this person: their language, their words, "
     "their usual length and warmth, how they open a message, whether they use the other "
     "person's name. \"How the reader writes\", when given, is counted from their own "
     "messages: follow it. No therapy vocabulary. No emoji unless the reader uses them. "
@@ -103,8 +115,9 @@ DRAFT_SHAPE = (
     'the id (like "m12") of the one message from the other person that this directly '
     "answers, or null when it answers none or no messages are given, \"until\": "
     '"YYYY-MM-DD", the last day it still fits as written when it is tied to a day, '
-    "otherwise null}, each a different "
-    "way of saying it,\n"
+    "otherwise null, "
+    + mending.SHAPE.format(", \"asked\" when the reader's own words say it")
+    + "}, each a different way of saying it,\n"
     '  "missing": one short question to the reader asking for the detail that would make '
     "this specific, or null when there are drafts,\n"
     '  "live": {"reason": one sentence on why this goes better out loud, "goal": a '
@@ -114,6 +127,11 @@ DRAFT_SHAPE = (
 
 # Asked when there is nothing to write from and the model didn't ask.
 MISSING = "What do you have in mind: a plan, a place, something you talked about?"
+# Asked when every draft said something of its own that couldn't be put right.
+UNSURE_DONE = "Is it done already, or still to do?"
+UNSURE_DETAIL = "Which day, time or place do you mean?"
+# Asked when every draft was for a moment gone by (core/moments.py).
+MOMENT_OVER = "That day looks to have passed. What would you like to say now?"
 
 MESSAGE_TONE_SYSTEM = (
     "You help one person check how a message they are about to send to someone "
@@ -154,6 +172,7 @@ async def draft(
     then every draft answers that one. Otherwise the model says which one a
     draft answers, if any. Either way it comes back as the real message's id.
     Messages answered or cited are under "quotes"."""
+    started = time.monotonic()
     messages, facts = messages or [], facts or []
     about = about.strip()[:MAX_MESSAGE_CHARS]
     lines = [
@@ -190,9 +209,18 @@ async def draft(
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
-    data = await talk_coach._ask(DRAFT_SYSTEM, DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines))
-    if data.get("safety") is True:
-        return {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
+    data = await talk_coach.ask_for_messages(
+        DRAFT_SYSTEM,
+        DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines),
+        # The one being answered too, when it is older than the rest.
+        messages=[m for m in messages if m["message_id"] == reply_to and m not in recent]
+        + recent,
+        other=other,
+        about=about,
+    )
+    at_risk = {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
+    if data is None:
+        return at_risk
 
     live = talk_coach._plain(data.get("live"), {"reason": 300, "goal": 200})
     # Words that would fit anyone need something from the chat. The model has
@@ -205,14 +233,21 @@ async def draft(
     needs_source = general or (
         data.get("vague") is not False and not live and not answering
     )
-    material = [about, context, *(m["text"] for m in recent), *(f["text"] for f in facts)]
+    # The one being answered may be older than the rest.
+    said = [m for m in messages if m["message_id"] == reply_to and m not in recent] + recent
+    also = [context, *(f["text"] for f in facts)]
+    numbered = {n: by_id[c] for n, c in ids.items()}
+    too_late = False
 
-    def one(item: Any) -> Optional[dict[str, Any]]:
+    def basis(cites: list[str]) -> claims.Basis:
+        return claims.Basis(about, said, also, other, cites, numbered)
+
+    def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
+        nonlocal too_late
         made = talk_coach._plain(item, {"text": 700, "why": 80})
         if not made:
             return None
-        uses = item.get("uses") if isinstance(item.get("uses"), list) else []
-        uses = [u for u in uses if isinstance(u, str) and u in sources]
+        uses = text_model.cited(item.get("uses"), sources)
         words = [word for u in uses for word in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
         if needs_source:
@@ -221,31 +256,49 @@ async def draft(
                 return None
             cites = found
             words += [by_id[c]["text"] for c in cites]
-        if personal.made_up_number(made["text"], material):
-            return None
-        named = item.get("reply_to")
-        real = ids.get(named) if isinstance(named, str) else None
+        named = text_model.cited([item.get("reply_to")], ids)
+        real = ids[named[0]] if named else None
         made["reply_to"] = reply_to if answering else real if real in theirs else None
         # Health comes up only when the reader or the message answered did.
-        if not keep_rules.about_health(about, theirs.get(made["reply_to"] or "", "")):
-            if keep_rules.about_health(made["text"], *words):
+        if not slang.about_health(about, theirs.get(made["reply_to"] or "", "")):
+            if slang.about_health(made["text"], *words):
                 return None
         # Answering a moment gone by as if it were still ahead.
         answered = [by_id[c] for c in (made["reply_to"], *cites) if c and c in by_id]
         if not chat_analysis._fits_now(
             {"draft": made["text"], "until": item.get("until")}, answered
         ):
+            too_late = True
             return None
+        rests_on = [c for c in (made["reply_to"], *cites) if c]
+        text, unsure = mending.hold(item, "text", basis(rests_on), {"text": made["text"]})
+        if text is None:
+            return unsure
         made["cites"] = cites
-        made["text"] = personal.in_voice(made["text"], recent)
-        made["around"] = chat_analysis.around(
-            [c for c in (made["reply_to"], *cites) if c], messages
-        )
+        made["text"] = personal.as_written(text, recent, other)
+        made["around"] = chat_analysis.around(rests_on, messages)
         return made
 
-    drafts = talk_coach._many(data, "drafts", one, 2)
+    async def fix(wrong: list[mending.Unsure]) -> Any:
+        return await mending.mend(
+            wrong,
+            basis=basis([]),
+            voice=voice,
+            seconds=mending.seconds_left(started),
+            ask=talk_coach._ask,
+        )
+
+    held = await mending.all_of(data.get("drafts"), one, 2, fix)
+    if held is None:
+        return at_risk
+    drafts, lost = held
     missing = None
-    if needs_source and not drafts:
+    if not drafts and lost:
+        done = any(fault.kind == claims.DONE for unsure in lost for fault in unsure.faults)
+        missing = UNSURE_DONE if done else UNSURE_DETAIL
+    elif not drafts and too_late and not live:
+        missing = MOMENT_OVER
+    elif needs_source and not drafts:
         missing = talk_coach._clean(data.get("missing"), 200) or MISSING
     quotes = {
         c: {
@@ -258,7 +311,14 @@ async def draft(
         if c
     }
     quotes = {**chat_analysis._around_quotes(drafts, by_id), **quotes}
-    return {"drafts": drafts, "live": live, "safety": False, "missing": missing, "quotes": quotes}
+    return {
+        "drafts": drafts,
+        "live": live,
+        "safety": False,
+        "missing": missing,
+        "unsure": not drafts and (bool(lost) or missing == MOMENT_OVER),
+        "quotes": quotes,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -310,9 +370,9 @@ IDEAS_SYSTEM = (
     'general wish like "catch up" or "spend more time together".\n'
     "- Claim nothing the messages don't say: no made-up people, places, days, times, "
     "plans or feelings. Something only planned hasn't happened: never write as if it "
-    "had. Where a line needs something only the reader knows, leave a gap in square "
-    "brackets, like [day].\n"
-    "- Help the reader show up well: answer, thank, follow through, reach out, own "
+    "had.\n"
+    + mending.PROMPT_RULE
+    + "- Help the reader show up well: answer, thank, follow through, reach out, own "
     "their part or ask to talk. Never to win, test, guilt or manage the other "
     "person.\n"
     "- If the chat is tense, only offer ways to mend it or to ask for a time to "
@@ -340,8 +400,9 @@ IDEAS_SHAPE = (
     'short sentence on what in the chat this comes from, "uses": the ids (like "m12" '
     'or "k3") of the messages and things to keep in mind it comes from, at least one '
     'message, "until": "YYYY-MM-DD", the last day it still fits as written when it is '
-    "tied to a day, otherwise null}, each about a different thing; fewer, or none, when "
-    "the chat gives "
+    "tied to a day, otherwise null, "
+    + mending.SHAPE.format("").replace("the words in it", "the words in the opener")
+    + "}, each about a different thing; fewer, or none, when the chat gives "
     "nothing specific,\n"
     '  "safety": true or false.\n'
 )
@@ -370,11 +431,13 @@ async def ideas(
     goals with them and `standing` the plain reason their status gives.
 
     Held in code whatever the model answered: an idea must cite a message and
-    name something in it, may name no person, place or day the messages around
-    it don't, no number they don't have, and nothing touching on health or
-    anything else kept out of what Diadi shows. In a tense chat, only ways to
+    name something in it, and touch on nothing kept out of what Diadi shows,
+    health included. A person, a place, a day, a number or a thing done that
+    the chat doesn't give is left open or corrected (core/mending.py), or the
+    idea is dropped. In a tense chat, only ways to
     mend it or to ask to talk. Kept in memory for a while for the chat as it
     stands, so opening the page again doesn't ask again."""
+    started = time.monotonic()
     facts, goals = facts or [], goals or []
     recent = chat_analysis._window(messages)
     key = _ideas_key(
@@ -428,21 +491,30 @@ async def ideas(
         text = " ".join(message["text"].split())[:300]
         lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
 
-    data = await talk_coach._ask(IDEAS_SYSTEM, IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines))
-    if data.get("safety") is True:
-        found = {"safety": True, "ideas": [], "quotes": {}}
-        _remember(key, found)
-        return found
+    data = await talk_coach.ask_for_messages(
+        IDEAS_SYSTEM,
+        IDEAS_SHAPE + "\nChat:\n" + "\n".join(lines),
+        messages=recent,
+        other=other,
+    )
+    at_risk = {"safety": True, "ideas": [], "quotes": {}}
+    if data is None:
+        _remember(key, at_risk)
+        return at_risk
 
-    def one(item: Any) -> Optional[dict[str, Any]]:
+    numbered = {n: by_id[c] for n, c in ids.items()}
+
+    def basis(cites: list[str]) -> claims.Basis:
+        return claims.Basis("", recent, [context, *(f["text"] for f in facts)], other, cites, numbered)
+
+    def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         made = talk_coach._plain(item, {"title": 100, "opener": 300, "why": 240})
         kind = item.get("kind") if isinstance(item, dict) else None
         if not made or kind not in chat_analysis.SUGGESTION_KINDS:
             return None
         if heated and kind not in chat_analysis.CALM_KINDS:
             return None
-        uses = item.get("uses") if isinstance(item.get("uses"), list) else []
-        uses = [u for u in uses if isinstance(u, str) and u in sources]
+        uses = text_model.cited(item.get("uses"), sources)
         words = [w for u in uses for w in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:6]
         if not cites:
@@ -452,35 +524,40 @@ async def ideas(
         if found is None:
             return None
         cites = found
-        cited = [by_id[c]["text"] for c in cites]
-        # Anyone, anywhere or any day the messages around it don't name. All
-        # three together as well: a line of two words is too short to judge.
-        whole = f"{said} {made['why']}"
-        if any(
-            keep_rules.made_up_name(text, cites, recent, other)
-            for text in (made["title"], made["opener"], made["why"], whole)
-        ) or keep_rules.made_up_day(said, cites, recent):
-            return None
-        if personal.made_up_number(said + " " + made["why"], [*cited, *words, context]):
-            return None
-        point = {"text": said + " " + made["why"], "cites": cites}
-        if keep_rules.sensitive(point, by_id):
+        if slang.sensitive(said + " " + made["why"], *(by_id[c]["text"] for c in cites)):
             return None
         if not chat_analysis._fits_now(
             {"draft": made["opener"], "until": item.get("until"), "kind": kind},
             [by_id[c] for c in cites],
         ):
             return None
+        texts = {k: made[k] for k in ("title", "opener", "why")}
+        opener, unsure = mending.hold(item, "opener", basis(cites), texts)
+        if opener is None:
+            return unsure
         made["kind"] = kind
         made["cites"] = cites
-        made["opener"] = personal.in_voice(made["opener"], recent)
+        made["opener"] = personal.as_written(opener, recent, other)
         made["reply_to"] = chat_analysis._answers({"kind": kind, "cites": cites}, by_id)
         made["id"] = _ideas_key("", [kind, *cites])[-12:]
         made["around"] = chat_analysis.around(cites, recent)
         return made
 
+    async def fix(wrong: list[mending.Unsure]) -> Any:
+        return await mending.mend(
+            wrong,
+            basis=basis([]),
+            voice=voice,
+            seconds=mending.seconds_left(started),
+            ask=talk_coach._ask,
+        )
+
+    held = await mending.all_of(data.get("ideas"), one, MAX_IDEAS * 2, fix)
+    if held is None:
+        _remember(key, at_risk)
+        return at_risk
     out: list[dict[str, Any]] = []
-    for idea in talk_coach._many(data, "ideas", one, MAX_IDEAS * 2):
+    for idea in held[0]:
         if all(idea["id"] != other_idea["id"] for other_idea in out):
             out.append(idea)
     out = out[:MAX_IDEAS]
