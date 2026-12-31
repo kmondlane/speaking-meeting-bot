@@ -2751,7 +2751,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
             # "Got it" puts one away, and leads on to the next.
             await areas.get_by_role("link", name=re.compile("^New from your chats")).click()
-            many = await cards.count()
+            many = sum(i["type"] == "insight" for i in items)
+            await expect(cards).to_have_count(many)
             gone, after = (await people())[:2]
             items[:] = [i for i in items if i["partner_name"] != gone or i["type"] != "insight"]
             await cards.first.get_by_role("button", name="Got it").click()
@@ -2767,9 +2768,13 @@ async def first_run(alice: Page, walk: Walk) -> None:
             tap = """async (title) => {
                 const row = document.querySelector('nav[aria-label="Feed and areas"]');
                 const link = [...row.querySelectorAll('a')].find((a) => a.textContent.startsWith(title));
+                const cards = () => document.querySelectorAll('main article').length;
+                const before = cards();
+                const frame = () => new Promise((done) => requestAnimationFrame(done));
                 const from = performance.now();
                 link.click();
-                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                while (cards() === before && performance.now() - from < 10000) await frame();
+                await frame();
                 return performance.now() - from;
             }"""
             to_area = await alice.evaluate(tap, "Later")
