@@ -24,6 +24,9 @@ others run this season, counted, gives the length and the shape. Sentences that
 belong on a card are left off, and capitals, dashes and emoji are put the way
 they type them (core/personal.py). It is worked out anew each time, and kept
 nowhere.
+
+What the reader has written themselves comes back first, with its mistakes put
+right and nothing left out, as on Write (core/own_words.py).
 """
 
 from __future__ import annotations
@@ -33,7 +36,17 @@ import re
 from statistics import median
 from typing import Any, Optional
 
-from core import chat_analysis, greetings, keep_rules, message_drafts, moments, personal, slang, talk_coach
+from core import (
+    chat_analysis,
+    greetings,
+    keep_rules,
+    message_drafts,
+    moments,
+    own_words,
+    personal,
+    slang,
+    talk_coach,
+)
 from utils import text_model
 
 MAX_DRAFTS = 3
@@ -112,6 +125,10 @@ SHAPE = (
     "threatened, controlled or hurt by them, or thinking of harming themselves; false for every "
     "other chat.\n"
 )
+
+# The same where the reader has typed something that may be the message itself.
+WORDING_SYSTEM = SYSTEM.replace("Rules:\n", "Rules:\n" + own_words.PROMPT_RULES, 1)
+WORDING_SHAPE = SHAPE.replace('  "drafts"', own_words.SHAPE + '  "drafts"', 1)
 
 # Written with capitals, and nobody's name: "a happy New Year", "Christmas Day".
 # "Santa Fe" is a place.
@@ -564,6 +581,7 @@ async def draft(
     `wishes`: the reader's greetings to others this season, for how they run."""
     messages, facts, wishes = messages or [], facts or [], wishes or []
     about = about.strip()[: message_drafts.MAX_MESSAGE_CHARS]
+    wording = own_words.may_be_message(about)
     recent = chat_analysis._window(messages)
     by_id = {m["message_id"]: m for m in messages}
     lines = [
@@ -579,9 +597,10 @@ async def draft(
             f"What the reader wants to say, or began to write, whose words stay: {about}"
         )
     if not_this.strip():
+        other_ones = "worded in new ways" if wording else "about something else"
         lines.append(
-            "The reader has seen these and wants something different, about something "
-            f"else: {' '.join(not_this.split())}"
+            f"The reader has seen these and wants something different, {other_ones}: "
+            f"{' '.join(not_this.split())}"
         )
     if theirs:
         said = " ".join(theirs["text"].split())[:300]
@@ -630,17 +649,29 @@ async def draft(
         lines.extend(f"- {text}" for text in samples)
     data = await asyncio.wait_for(
         talk_coach.ask_for_messages(
-            SYSTEM,
-            SHAPE + "\nAsked:\n" + "\n".join(lines),
+            WORDING_SYSTEM if wording else SYSTEM,
+            (WORDING_SHAPE if wording else SHAPE) + "\nAsked:\n" + "\n".join(lines),
             messages=recent,
             other=other,
             about=about,
             key="someone_at_risk",
+            max_tokens=1200 + (len(about) if wording else 0),
         ),
         ANSWER_SECS,
     )
     if data is None:
-        return {"drafts": [], "safety": True, "missing": None, "quotes": {}, "dropped": []}
+        return {
+            "drafts": [], "safety": True, "missing": None, "as_it_is": False, "quotes": {}, "dropped": []
+        }
+
+    own, written = wording and own_words.is_message(about, data.get("wrote")), about
+    if own:
+        about = own_words.corrected(
+            written,
+            data.get("corrected"),
+            known=personal.words_in(" ".join([other, opening, *(m["text"] for m in recent)])),
+            low=personal.starts_low(recent),
+        )
 
     today = moments.today()
     material = [
@@ -658,6 +689,7 @@ async def draft(
         return personal.telling_words(_ANY_HOLIDAY.sub(" ", text), other)
 
     seen = [words_of(line) for line in not_this.splitlines()]
+    offered = [about, *not_this.splitlines()]
 
     def drop(why: str) -> None:
         dropped.append(why)
@@ -684,6 +716,12 @@ async def draft(
     def fresh(shown: dict[str, Any]) -> Optional[dict[str, Any]]:
         """Not one that is offered already, or that the reader wants others than."""
         said = words_of(shown["text"])
+        if own:
+            # All of them keep what the reader wrote, so only one much the same is.
+            if any(own_words.same(shown["text"], text) for text in offered):
+                return drop("same")
+            offered.append(shown["text"])
+            return shown
         if any(_alike(said, before) for before in seen):
             return drop("same")
         seen.append(said)
@@ -698,6 +736,8 @@ async def draft(
             if link.search(made["text"]) and not link.search(about):
                 return "link", None
         text = made["text"]
+        if own and not own_words.keeps(text, about, other):
+            return "left out", None
         if not _given(text, opening, greeting):
             if greetings.says(text, greeting) or (
                 greeting is greetings.NEW_YEAR and _MERRY.search(text)
@@ -772,6 +812,9 @@ async def draft(
         }
 
     drafts = talk_coach._many(data, "drafts", one, MAX_DRAFTS)
+    if own and about != written and about not in not_this:
+        yours = {"text": about, "why": own_words.LABEL, "reply_to": None, "cites": [], "around": []}
+        drafts = [yours, *drafts][:MAX_DRAFTS]
     quotes = {
         **chat_analysis._around_quotes(drafts, by_id),
         **{
@@ -787,7 +830,8 @@ async def draft(
     return {
         "drafts": drafts,
         "safety": False,
-        "missing": None if drafts else MISSING,
+        "missing": None if drafts or own else MISSING,
+        "as_it_is": own and not drafts and not not_this.strip(),
         "quotes": quotes,
         "dropped": dropped,
     }

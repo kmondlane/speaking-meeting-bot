@@ -727,7 +727,8 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
             parts.append("you both write")
         if unresolved:
             parts.append("one thing is still open")
-        elif not unsure:
+        # Nor while their last message waits, however short a time.
+        elif not unsure and not (e.current and e.waiting_since):
             parts.append("nothing is left hanging")
         lead = _sentence(parts) or "Nothing stands out either way."
     return Standing(status, lead, reasons + notes, drift, basis, signs)

@@ -16,6 +16,9 @@ Diadi makes by itself from a kept chat are part of the read
   and cites it. When what they want to say is general and the chat gives
   nothing to make it specific, Diadi says so and asks, rather than writing
   something that would fit anyone (core/personal.py).
+  When they have written the message already, the first is that message with
+  its mistakes put right and nothing left out, and the others keep what they
+  wrote (core/own_words.py).
 - tone(): how a message they wrote might land, with one suggested change
   (core/talk_coach.py's check, for a message).
 - marks: what the person did with a suggestion (copied it, opened WhatsApp,
@@ -35,6 +38,8 @@ without it, it works from the person's own words alone.
 from __future__ import annotations
 
 import time
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -46,6 +51,7 @@ from core import (
     keep_rules,
     mending,
     moments,
+    own_words,
     personal,
     slang,
     talk_coach,
@@ -109,8 +115,8 @@ DRAFT_SHAPE = (
     '  "vague": true when what the reader wants to say names no particular thing, '
     "person, plan or event, otherwise false,\n"
     '  "drafts": up to 2 of {"text": the message, "why": 2 to 5 plain words on how this '
-    'one differs from the other (like "Shorter" or "Suggests a day"), not a summary of '
-    'it, "uses": the ids (like "m12" or "k3") of the messages and things to keep in mind '
+    'one differs from the other (like "Shorter" or "Warmer"), true of its own words and not '
+    'a summary of them, "uses": the ids (like "m12" or "k3") of the messages and things to keep in mind '
     "it draws on, an empty list when it only uses the reader's own words, \"reply_to\": "
     'the id (like "m12") of the one message from the other person that this directly '
     "answers, or null when it answers none or no messages are given, \"until\": "
@@ -124,6 +130,29 @@ DRAFT_SHAPE = (
     "goal for that talk in the reader's words (under 15 words)} or null,\n"
     '  "safety": true or false.\n'
 )
+
+# The same where the reader has typed something that may be the message itself.
+_INTRO = (
+    "says what they want to say; you put it in a short message they could "
+    "send.\n"
+)
+_LENGTH = "Under 60 words.\n"
+WORDING_SYSTEM = DRAFT_SYSTEM.replace(
+    _INTRO,
+    "has begun to say it, or has written the message already; you help them word "
+    "it.\n",
+).replace(
+    _LENGTH,
+    "Under 60 words, unless their own message is longer.\n" + own_words.PROMPT_RULES,
+)
+WORDING_SHAPE = DRAFT_SHAPE.replace('  "vague"', own_words.SHAPE + '  "vague"', 1)
+STARTED = (
+    "The reader started from something Diadi suggested, and may have changed it since. It says "
+    "what their words are about. It is no wording to copy, and where the two differ the "
+    'reader is right: what it calls to be done ("I\'ll do it") may be done by now.'
+)
+# How much of what the reader has seen already goes along, so others are others.
+SEEN_CHARS = 3000
 
 # Asked when there is nothing to write from and the model didn't ask.
 MISSING = "What do you have in mind: a plan, a place, something you talked about?"
@@ -149,14 +178,37 @@ def _stamp(message: dict[str, Any]) -> str:
     return f"{moments.local(moments.when(message['sent_at'])):%a %Y-%m-%d %H:%M}"
 
 
+@dataclass(frozen=True)
+class Started:
+    """A suggestion of Diadi's the reader started from: why it was made, and
+    the ids of the messages it rests on. What their words are about, never what
+    they are to say."""
+
+    reason: str = ""
+    cites: tuple[str, ...] = ()
+
+
+# As many of the messages the suggestions rest on go along with them.
+MAX_STARTED = 12
+
+
+def _rests_on(came_from: Sequence[Started], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Their messages, of those kept, oldest first."""
+    cites = {c for one in came_from for c in one.cites}
+    return [m for m in messages if m["message_id"] in cites][-MAX_STARTED:]
+
+
 async def draft(
     *,
-    about: str,
+    about: str = "",
+    message: str = "",
+    not_these: Optional[list[str]] = None,
     other: str,
     context: str = "",
     messages: Optional[list[dict[str, Any]]] = None,
     facts: Optional[list[dict[str, Any]]] = None,
     reply_to: Optional[str] = None,
+    came_from: Sequence[Started] = (),
 ) -> dict[str, Any]:
     """Up to two messages saying what the reader wants to say. With their
     kept chat, the latest messages are read for voice and for what the message
@@ -168,20 +220,50 @@ async def draft(
     mentions, and says which messages that is ("cites"). When none does, there
     are no drafts, and "missing" asks the reader for the detail instead.
 
+    `message` is what is in the message box, and `about` then what it is about,
+    if they said. It can be a note, which goes the same way, or the message
+    itself (own_words.is_message). Then the first is theirs, corrected, unless
+    there is nothing to correct; every other has to keep what they wrote, and
+    what they say in it is so without a message to show it. "as_it_is" says that
+    nothing was left to offer. `not_these` are those they have seen and want
+    others than.
+
+    `came_from` are the suggestions they started from, and may have changed
+    since. They say what their words are about.
+
     `reply_to` is the message of theirs the reader is already answering:
     then every draft answers that one. Otherwise the model says which one a
     draft answers, if any. Either way it comes back as the real message's id.
     Messages answered or cited are under "quotes"."""
     started = time.monotonic()
     messages, facts = messages or [], facts or []
-    about = about.strip()[:MAX_MESSAGE_CHARS]
+    rests = _rests_on(came_from, messages)
+    reasons = [" ".join(one.reason.split())[:300] for one in came_from if one.reason.strip()]
+    subject, written = about.strip()[:MAX_MESSAGE_CHARS], message.strip()[:MAX_MESSAGE_CHARS]
+    about = "\n".join(filter(None, [subject, written]))
+    # Asked about only when it may be the message: a few words are a note.
+    wording = own_words.may_be_message(written)
+    seen = [text.strip() for text in not_these or [] if text.strip()]
     lines = [
         f"The other person is {other}.",
         moments.today_line(),
     ]
     if context.strip():
         lines.append(f"How the reader describes the relationship: {context.strip()}")
-    lines.append(f"What the reader wants to say: {about}")
+    if wording:
+        if subject:
+            lines.append(f"What it is about: {subject}")
+        lines.append(f"What the reader typed in the message box: {written}")
+    else:
+        lines.append(f"What the reader wants to say: {about}")
+    if seen:
+        lines.append("The reader has seen these and wants others, worded in new ways:")
+        room = SEEN_CHARS
+        for text in reversed(seen):
+            room -= len(text)
+            if room < 0:
+                break
+            lines.append(f"- {' '.join(text.split())}")
     by_id = {m["message_id"]: m for m in messages}
     theirs = {m["message_id"]: m["text"] for m in messages if not m["from_me"]}
     answering = theirs.get(reply_to or "")
@@ -189,7 +271,17 @@ async def draft(
         said = " ".join(answering.split())[:300]
         lines.append(f"The reader is replying to this message from {other}: {said}")
     recent = chat_analysis._window(messages)
+    in_window = {m["message_id"] for m in recent}
+    # What is answered or started from can be older than the rest.
+    older = [
+        m
+        for m in messages
+        if m["message_id"] not in in_window and (m["message_id"] == reply_to or m in rests)
+    ]
     voice = personal.voice(recent, other)
+    if wording:
+        # Their own message has the length they want.
+        voice = "\n".join(x for x in voice.splitlines() if not x.startswith("- Length:"))
     if voice:
         lines.append(voice)
     ids: dict[str, str] = {}
@@ -209,16 +301,31 @@ async def draft(
             who = "Reader" if message["from_me"] else other
             text = " ".join(message["text"].split())[:300]
             lines.append(f"m{n} [{_stamp(message)}] {who}: {text}")
+    if reasons or rests:
+        lines.append(STARTED)
+        lines.extend(f"Why Diadi suggested it: {reason}" for reason in reasons)
+        numbers = {real: n for n, real in ids.items()}
+        near = [numbers[m["message_id"]] for m in rests if m["message_id"] in numbers]
+        if near:
+            lines.append(f"The messages it rests on: {', '.join(near)}")
+        for n, message in enumerate((m for m in rests if m["message_id"] not in numbers), start=1):
+            ids[f"s{n}"] = message["message_id"]
+            sources[f"s{n}"] = ([message["message_id"]], [message["text"]])
+            who = "Reader" if message["from_me"] else other
+            text = " ".join(message["text"].split())[:300]
+            lines.append(f"s{n} [{_stamp(message)}] {who}: {text}")
     data = await talk_coach.ask_for_messages(
-        DRAFT_SYSTEM,
-        DRAFT_SHAPE + "\nAsked:\n" + "\n".join(lines),
-        # The one being answered too, when it is older than the rest.
-        messages=[m for m in messages if m["message_id"] == reply_to and m not in recent]
-        + recent,
+        WORDING_SYSTEM if wording else DRAFT_SYSTEM,
+        (WORDING_SHAPE if wording else DRAFT_SHAPE) + "\nAsked:\n" + "\n".join(lines),
+        messages=older + recent,
         other=other,
         about=about,
+        # Room for theirs, and for two others as long.
+        max_tokens=1200 + (len(written) if wording else 0),
     )
-    at_risk = {"drafts": [], "live": None, "safety": True, "missing": None, "quotes": {}}
+    at_risk = {
+        "drafts": [], "live": None, "safety": True, "missing": None, "as_it_is": False, "quotes": {}
+    }
     if data is None:
         return at_risk
 
@@ -227,31 +334,57 @@ async def draft(
     # to say they don't, and a goal with no telling word in it does whatever
     # the model says: it isn't a matter for a call either. Answering a message,
     # or asking to talk something out, is already about something.
-    general = not answering and not personal.telling_words(about, other)
+    own = wording and own_words.is_message(written, data.get("wrote"))
+    general = not own and not answering and not personal.telling_words(about, other)
     if general:
         live = None
     needs_source = general or (
-        data.get("vague") is not False and not live and not answering
+        data.get("vague") is not False and not live and not answering and not own
     )
-    # The one being answered may be older than the rest.
-    said = [m for m in messages if m["message_id"] == reply_to and m not in recent] + recent
+    right = written
+    if own:
+        right = own_words.corrected(
+            written,
+            data.get("corrected"),
+            known=personal.words_in(" ".join([other, *(m["text"] for m in recent)])),
+            low=personal.starts_low(recent),
+        )
+        about = "\n".join(filter(None, [subject, right]))
+    # How they write here, with what they have just written.
+    style = [*recent, {"from_me": True, "text": right}] if own else recent
+    said = older + recent
     also = [context, *(f["text"] for f in facts)]
     numbered = {n: by_id[c] for n, c in ids.items()}
     too_late = False
 
     def basis(cites: list[str]) -> claims.Basis:
+        cites = [*cites, *(m["message_id"] for m in rests)]
         return claims.Basis(about, said, also, other, cites, numbered)
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": 700, "why": 80})
+        made = talk_coach._plain(item, {"text": max(700, 2 * len(written)), "why": 80})
         if not made:
             return None
+        if any(own_words.same(made["text"], text) for text in [*seen, *([right] if own else [])]):
+            return None
+        if own:
+            # One that asks for a talk instead of arguing it says less, and should.
+            lost = [] if live else own_words.left_out(made["text"], right, other)
+            if lost and (right != written or seen):
+                return None
+            if lost:
+                # With theirs as it was, this may be all there is to show.
+                said_not = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost]
+                return mending.Unsure(item, {"text": made["text"]}, said_not)
+            item = mending.vouched(item, made["text"], basis([]), right)
         uses = text_model.cited(item.get("uses"), sources)
         words = [word for u in uses for word in sources[u][1]]
         cites = list(dict.fromkeys(c for u in uses for c in sources[u][0]))[:8]
         if needs_source:
-            found = personal.sources_for(made["text"], cites, recent, other, words)
+            # What it was started from is something to name as well.
+            named_in = list(dict.fromkeys([*cites, *(m["message_id"] for m in rests)]))
+            found = personal.sources_for(made["text"], named_in, said, other, words)
             if found is None:
                 return None
             cites = found
@@ -275,7 +408,7 @@ async def draft(
         if text is None:
             return unsure
         made["cites"] = cites
-        made["text"] = personal.as_written(text, recent, other)
+        made["text"] = personal.as_written(text, style, other)
         made["around"] = chat_analysis.around(rests_on, messages)
         return made
 
@@ -292,8 +425,17 @@ async def draft(
     if held is None:
         return at_risk
     drafts, lost = held
+    if own and right != written and right not in seen:
+        # Theirs, so nothing here is held to the chat.
+        yours = {"text": right, "why": own_words.LABEL, "cites": [], "around": []}
+        drafts = [{**yours, "reply_to": reply_to if answering else None}, *drafts]
+    for made in drafts[1:] if own and right != written else drafts:
+        beside = [right] if own else [d["text"] for d in drafts]
+        made["why"] = own_words.true_label(made["why"], made["text"], beside)
     missing = None
-    if not drafts and lost:
+    if own:
+        lost = []
+    elif not drafts and lost:
         done = any(fault.kind == claims.DONE for unsure in lost for fault in unsure.faults)
         missing = UNSURE_DONE if done else UNSURE_DETAIL
     elif not drafts and too_late and not live:
@@ -316,6 +458,7 @@ async def draft(
         "live": live,
         "safety": False,
         "missing": missing,
+        "as_it_is": own and not drafts and not live and not seen,
         "unsure": not drafts and (bool(lost) or missing == MOMENT_OVER),
         "quotes": quotes,
     }
@@ -581,16 +724,48 @@ def _remember(key: str, found: dict[str, Any]) -> None:
     _ideas_kept[key] = (now, found)
 
 
+def kept_idea(partner_id: str, idea_id: str) -> Optional[dict[str, Any]]:
+    """One of the ideas made for someone lately, while it is still kept."""
+    for key, (_, found) in reversed(_ideas_kept.items()):
+        if key.startswith(partner_id + ":"):
+            for idea in found["ideas"]:
+                if idea["id"] == idea_id:
+                    return idea
+    return None
+
+
 def forget_ideas(partner_id: str) -> None:
     """Drop the ideas kept for someone, as when their chat is forgotten."""
     for key in [k for k in _ideas_kept if k.startswith(partner_id + ":")]:
         del _ideas_kept[key]
 
 
-async def tone(*, text: str, other: str) -> dict[str, Any]:
-    """How a message might land, in words, and one suggested change."""
+async def tone(
+    *,
+    text: str,
+    other: str,
+    about: str = "",
+    messages: Optional[list[dict[str, Any]]] = None,
+    reply_to: Optional[str] = None,
+    came_from: Sequence[Started] = (),
+) -> dict[str, Any]:
+    """How a message might land, in words, and one suggested change. The message
+    it answers and what it was started from go along, so that "I've sent it"
+    isn't called unclear when the other person knows what "it" is."""
+    messages = messages or []
+    lines = [f"What it is about: {about.strip()}"] if about.strip() else []
+    lines += [f"Why the reader is writing: {one.reason[:300]}" for one in came_from if one.reason]
+    shown = [m for m in messages if m["message_id"] == reply_to and not m["from_me"]]
+    shown += [m for m in _rests_on(came_from, messages) if m not in shown]
+    for message in sorted(shown, key=lambda m: m["sent_at"]):
+        who = "Reader" if message["from_me"] else other
+        said = " ".join(message["text"].split())[:300]
+        lines.append(f"Written before, [{_stamp(message)}] {who}: {said}")
     return await talk_coach.tone(
-        draft=text[:MAX_MESSAGE_CHARS], other=other, system=MESSAGE_TONE_SYSTEM
+        draft=text[:MAX_MESSAGE_CHARS],
+        other=other,
+        system=MESSAGE_TONE_SYSTEM,
+        before="\n".join(lines),
     )
 
 

@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sources, useStartTalkWithGoal } from "@/components/partners/analysis";
 import { useWriteContext } from "@/components/write/context";
 import { useKeepChange } from "@/components/write/changes";
-import { Drafts } from "@/components/write/drafts";
+import { Drafts, withMore } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { firstNameOf } from "@/components/write/suggestions";
 import { draftForOccasion } from "@/lib/api";
@@ -79,18 +79,21 @@ function keep(key: string, made: Promise<OccasionDrafts>) {
   made.then((result) => result.status !== "ready" && forget(), forget);
 }
 
-/** Others, asked for by pressing: opening theirs again shows the latest, or
- * those before when these came to nothing. */
+/** Others, asked for by pressing: opening theirs again shows these too, under
+ * those before. */
 function askAgain(key: string, ask: () => Promise<OccasionDrafts>): Promise<OccasionDrafts> {
   const before = firstAsks.get(key);
   const made = ask();
   keep(
     key,
     made.then(
-      (result) =>
-        result.status === "ready" && (result.drafts.length > 0 || result.held_back)
-          ? result
-          : (before ?? result),
+      async (result) => {
+        const earlier = await before?.catch(() => undefined);
+        if (result.status !== "ready" || (result.drafts.length === 0 && !result.held_back)) {
+          return earlier ?? result;
+        }
+        return earlier?.drafts.length && result.drafts.length ? withMore(earlier, result) : result;
+      },
       (error) => {
         if (before) return before;
         throw error;
@@ -170,6 +173,10 @@ export function HolidayComposer({
   const [handedOver, setHandedOver] = React.useState(false);
   // The messages to choose from, and the one picked as it went into the box.
   const [options, setOptions] = React.useState<OccasionDrafts | null>(null);
+  // Your own words that they are for, when you had written some.
+  const [wordedFrom, setWordedFrom] = React.useState<string | null>(null);
+  // Whether the ones on their way go under those there are.
+  const [adding, setAdding] = React.useState(false);
   const [filled, setFilled] = React.useState<Filled | null>(null);
   // Your own words, kept when one of them takes their place, to bring back.
   const [replaced, setReplaced] = React.useState<string | null>(null);
@@ -202,10 +209,11 @@ export function HolidayComposer({
           draftForOccasion(occasion.id, person.partner_id, { greeting: plainest }),
         );
       }
-      if (!untouched && words !== ANYWAY) {
+      if (yours && words !== ANYWAY) {
         return draftForOccasion(occasion.id, person.partner_id, {
           greeting: greetingNow,
-          about: words,
+          about: yours,
+          notThis: again ? upTo(MAX_MESSAGE, seen.current) : undefined,
         });
       }
       return askAgain(firstKey, () =>
@@ -216,9 +224,11 @@ export function HolidayComposer({
         }),
       );
     },
-    onSuccess: (made) => {
+    onSuccess: (made, words) => {
       if (made.drafts.length > 0) {
-        setOptions(made);
+        setOptions((before) => (adding && before ? withMore(before, made) : made));
+        if (words === OPENED || words === ANYWAY) setWordedFrom(null);
+        else if (!adding) setWordedFrom(asked.current);
         seen.current = [...made.drafts.map((item) => item.text), ...seen.current];
       } else if (made.held_back) {
         setOptions(null);
@@ -228,12 +238,14 @@ export function HolidayComposer({
       asking.current = false;
     },
   });
+  // Your own words as last asked about, if any.
+  const asked = React.useRef<string | null>(null);
   // Asked for once, by opening this.
-  const asked = React.useRef(false);
+  const opened = React.useRef(false);
   const { mutate } = draft;
   React.useEffect(() => {
-    if (asked.current) return;
-    asked.current = true;
+    if (opened.current) return;
+    opened.current = true;
     // What you began isn't talked over, but what you could choose from comes back.
     if (!bare(text) && !firstAsks.has(firstKey)) return;
     if (!text.trim()) write(greetingTo(plainest, person.name));
@@ -260,6 +272,11 @@ export function HolidayComposer({
   // Diadi's words as they came, so asking again asks for others.
   const untouched =
     bare(text) || filled?.text === text || !!options?.drafts.some((item) => worded(item.text) === text);
+  // What is in the box is what they were made for, or one of them.
+  const sameWords = !!options && !!wordedFrom && !bare(text) && (untouched || text === wordedFrom);
+  const again = !!options && (sameWords || untouched);
+  // Your own words to go on: those they were made for, or new ones.
+  const yours = sameWords ? wordedFrom : untouched ? null : text;
   const greet = (greeting: string) => {
     const next = withGreeting(text, greeting, occasion, person.name).slice(0, MAX_MESSAGE);
     if (filled?.text === text) setFilled({ ...filled, text: next });
@@ -317,7 +334,7 @@ export function HolidayComposer({
       <span role="status" className="sr-only">
         {!draft.isPending && options ? `${options.drafts.length} to choose from` : ""}
       </span>
-      {!draft.isPending && options && (
+      {(!draft.isPending || adding) && options && (
         <div
           role="group"
           aria-label={`Messages for ${first}`}
@@ -330,7 +347,7 @@ export function HolidayComposer({
               type="button"
               aria-pressed={filled?.draft.text === item.text}
               onClick={() => pick(item)}
-              className="block w-full rounded-2xl border border-border/60 p-4 text-left font-serif text-base leading-snug transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-pressed:border-primary aria-pressed:bg-primary/10"
+              className="block w-full whitespace-pre-line rounded-2xl border border-border/60 p-4 text-left font-serif text-base leading-snug transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 aria-pressed:border-primary aria-pressed:bg-primary/10"
             >
               {worded(item.text)}
             </button>
@@ -373,6 +390,8 @@ export function HolidayComposer({
         onClick={() => {
           if (asking.current) return;
           asking.current = true;
+          setAdding(again);
+          asked.current = yours;
           if (canInsist) setInsisted(true);
           draft.mutate(canInsist ? ANYWAY : text);
         }}
@@ -380,13 +399,19 @@ export function HolidayComposer({
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         {canInsist
           ? "Write some anyway"
-          : options && untouched
-            ? "Other messages"
+          : again
+            ? "More options"
             : "Help me word it"}
       </button>
       {quiet && (
         <p role="status" className="mt-3 text-sm text-muted-foreground">
-          {heldBack ? "Diadi held back on this one." : "Diadi has no message for this one."}
+          {heldBack
+            ? "Diadi held back on this one."
+            : result?.as_it_is
+              ? "Diadi would send yours as it is."
+              : options
+                ? "Diadi has no others for this one."
+                : "Diadi has no message for this one."}
         </p>
       )}
       {asksForMore && (

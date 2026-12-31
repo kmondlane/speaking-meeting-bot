@@ -1,0 +1,539 @@
+"""When the reader has already written the message, and asks for help wording it.
+
+Kris, 2026-12-31: a longer, warmer message with a few typos came back as three
+shorter and plainer ones. The model was only ever told that it was something
+to write about. So what is in the message box is now told apart from a note
+about what to say, and for a message of the reader's own:
+
+- the first option is that message with its mistakes put right (corrected()).
+  The model proposes the corrections; only what is one is taken over, word by
+  word, onto the reader's own text. Whatever the model dropped, added or said
+  its own way is left out, so nothing they wrote can go missing;
+- another way of saying it has to keep what they wrote (keeps()): every
+  feeling, and nearly every point;
+- what they say in it is theirs to say (says_too()), and never a claim that
+  a message in the chat has to show.
+
+Used by Write (core/message_drafts.py) and by a holiday's page
+(core/holiday_messages.py). The lists of words are mostly English; elsewhere
+the model's own answer does more of it.
+"""
+
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Any, Iterable, NamedTuple, Optional
+
+from core import claims, figures, personal
+from core.figures import folded
+
+MESSAGE, NOTE, UNKIND = "message", "note", "unkind"
+# Fewer words than this are something to build on, whatever they say.
+MIN_WORDS = 3
+# As many that speak of "you" are a message, whatever the model says.
+SURE_WORDS = 8
+
+LABEL = "Your words, corrected"
+
+PROMPT_RULES = (
+    "- The reader has typed something in the message box. First say in \"wrote\" what it is: "
+    '"message" when it is written to the other person, to be sent, finished or not; "note" when '
+    "it only says what the message should be about or do; \"unkind\" when it is a message meant "
+    "to attack, threaten, guilt, test or manage the other person.\n"
+    "- A message of the reader's is theirs, and it is no request for a shorter one. "
+    '"corrected" is that same message with only its spelling, grammar and punctuation put '
+    "right: every sentence, feeling, name and joke stays, in their words, their order and "
+    "their tone, at the same length. Add nothing, leave nothing out and smooth nothing over. "
+    "Slang, laughs and emoji stay as typed. With no mistakes in it, give it back as it is. "
+    "Give null for a note or an unkind message.\n"
+    "- For a message, the drafts are other ways to send that same message, never a new one: "
+    "each keeps every point, every feeling and every personal line in it, said in other "
+    'words, and is about as long unless it is the shorter one. A feeling like "I love you" or '
+    '"you\'re like family to me" is never left out, toned down or swapped for small talk. '
+    "What the reader says of themselves, of the other person or of the two of them is so: "
+    "keep it even if nothing in the chat shows it. How long they usually write doesn't matter "
+    "then, and a message is never too general.\n"
+    "- For a note, write the drafts as for any request. For an unkind message, write the "
+    "honest version of what they need to say.\n"
+    "- Never ask for a detail that the reader's words, what they started from or the chat "
+    "already gives. Where the message leaves one out that the other person may need, a draft "
+    "can say it.\n"
+)
+SHAPE = (
+    '  "wrote": "message", "note" or "unkind", as above,\n'
+    '  "corrected": the reader\'s own message, corrected as above, or null,\n'
+)
+
+
+# ---------------------------------------------------------------------------
+# A message, or a note about one
+# ---------------------------------------------------------------------------
+
+# Whoever writes "I" or "you" where a sentence starts is talking to them.
+_SPEAKS = re.compile(
+    r"(?:^|[.!?,;:\n]\s*|\b(?:and|but|so|yes|no|ok|okay|hey|hi|sorry|thanks|yeah|yep|nope|haha|lol)\s+)"
+    r"(?:i|we|you|u)(?:'?(?:m|ve|ll|d|re))?\s",
+    re.IGNORECASE,
+)
+_THANKS_THEM = re.compile(r"^\W*(?:thank you|thanks|thx|sorry|congrat\w*|love you|miss you)\b", re.IGNORECASE)
+_TO_THEM = re.compile(r"\b(?:you|u|ur|your|yours|yourself|you'?(?:re|ve|ll|d)|ya|y'?all)\b", re.IGNORECASE)
+# "Tell her I'm late", "something about the trip", "want to say sorry".
+_NOTES = re.compile(
+    r"^\W*(?:please |pls |maybe |can you |could you |help me )*(?:to )?(?:"
+    r"(?:tell|ask|let|remind|thank|wish|invite|congratulate|text|message|show|give) (?!me\b|us\b|you\b)\w+|"
+    r"say(?:ing)?|reply|respond|answer|write|apologi[sz]e|something|anything|a (?:message|note|reply|text|line)|"
+    r"about|how (?:to|do i)|what (?:to|do i|should i)|"
+    r"(?:i(?:'?d)? )?(?:want|need|would like|like|wanna) (?:to|2)\b|"
+    r"(?:that )?(?:he|she|they)\b)",
+    re.IGNORECASE,
+)
+
+
+# "I want to spend more time together" is a wish of theirs, or the message.
+_WANTS = re.compile(r"^\W*(?:i(?:'?d)? )?(?:want|need|would like|like|wanna) (?:to|2) (?!(?:say|tell|ask|thank|wish|apologi[sz]e|let)\b)", re.IGNORECASE)
+
+
+def reads_as(text: str) -> Optional[str]:
+    """MESSAGE or NOTE when the words themselves say so, or None."""
+    text = text.replace("\u2019", "'")
+    count = len(text.split())
+    to_them, note = bool(_TO_THEM.search(text)), bool(_NOTES.match(text))
+    if count < MIN_WORDS or (note and not to_them and not _WANTS.match(text)):
+        return NOTE
+    if note:
+        return None
+    if (to_them and count >= SURE_WORDS) or _SPEAKS.search(text) or _THANKS_THEM.match(text):
+        return MESSAGE
+    return None
+
+
+def may_be_message(text: str) -> bool:
+    """Whether to ask the model about it at all."""
+    return bool(text.strip()) and reads_as(text) != NOTE
+
+
+def is_message(text: str, wrote: Any) -> bool:
+    """Whether the reader has written the message: by the words themselves when
+    they are plain, else by the model's word. One it calls unkind isn't put
+    right for them to send."""
+    if wrote == UNKIND:
+        return False
+    return (reads_as(text) or wrote) == MESSAGE
+
+
+# ---------------------------------------------------------------------------
+# The same message, with its mistakes put right
+# ---------------------------------------------------------------------------
+
+_WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+# Little words that grammar adds or takes away. None that says no, nor whose.
+_SMALL = frozenset(
+    "a an the to of at in on for is are was were am be been being has have had do does did that with as "
+    "el la los las un una unos unas de del al en que y es son lo se por "
+    "o os as um uma do da dos das no na nos nas e ao "
+    "le les des du et est sont au aux "
+    "der die das den dem ein eine einen und ist sind zu "
+    "il gli i uno di che ed "
+    "het een en van te er".split()
+)
+# Never changed for one another: they turn what is said around.
+_NO = frozenset(
+    "not no never none nothing nobody nowhere neither nor without cannot cant dont wont didnt doesnt isnt arent "
+    "wasnt werent havent hasnt hadnt couldnt wouldnt shouldnt mustnt aint "
+    "nunca nada nadie ni sin nao nem sem jamais pas rien sans nicht nie kein keine nichts ohne "
+    "non mai niente senza niet nooit geen niets zonder".split()
+)
+_YES = frozenset(
+    "can could would should did does do is are was were has have had must will now know want went note".split()
+)
+_WHO = frozenset("i me my mine you he she him her his hers we us our they them".split())
+# Forms of one word, and words often typed for each other.
+_FORMS = [
+    frozenset(group.split())
+    for group in (
+        "see saw seen sees", "do does did done", "go goes went gone going", "run runs ran", "come comes came",
+        "eat ate eaten", "write wrote written", "take took taken", "give gave given", "break broke broken",
+        "bring brought", "buy bought", "begin began begun", "know knew known", "speak spoke spoken",
+        "drive drove driven", "fall fell fallen", "feel felt", "think thought", "get got gotten", "make made",
+        "have has had", "be is are was were been am", "teach taught", "catch caught", "good well", "less fewer",
+        "them those", "who whom", "this these", "that those", "a an",
+        "to too two", "of off", "the they", "then than", "your youre", "their there theyre", "were where",
+        "weather whether", "loose lose", "quite quiet", "here hear", "whose whos", "by buy bye", "passed past",
+        "piece peace", "new knew", "write right", "accept except", "affect effect", "advice advise", "alot lot",
+    )
+]
+# "Youve" without its mark, where no other word is spelled so. English.
+_UNMARKED = {
+    word.replace("'", ""): word
+    for word in (
+        "you've you're you'll you'd i've i'm can't don't won't doesn't didn't isn't aren't wasn't weren't haven't "
+        "hasn't hadn't couldn't wouldn't shouldn't that's what's there's they're they've we've he's she's "
+        "could've should've would've"
+    ).split()
+}
+# What the reader put between words and means: nothing takes it away.
+_PLAIN_GAP = re.compile(r"[\s.,:;]")
+
+
+class _Op(NamedTuple):
+    """Words `i` to `i2` of the reader's against `j` to `j2` of the model's."""
+
+    kind: str
+    i: int
+    i2: int
+    j: int
+    j2: int
+
+
+@lru_cache(maxsize=4096)
+def _key(word: str) -> str:
+    return re.sub(r"['\u2019]", "", folded(word))
+
+
+def _split(text: str) -> tuple[list[str], list[str]]:
+    """The words, and what stands before each and after the last."""
+    words, gaps, at = [], [], 0
+    for found in _WORD.finditer(text):
+        gaps.append(text[at : found.start()])
+        words.append(found[0])
+        at = found.end()
+    return words, [*gaps, text[at:]]
+
+
+def _apart(a: str, b: str, most: int) -> int:
+    """How many letters apart: one missing, added, wrong, or two swapped."""
+    if abs(len(a) - len(b)) > most:
+        return most + 1
+    before: list[int] = []
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        last, before, row = before, row, [i]
+        for j, y in enumerate(b, 1):
+            best = min(before[j] + 1, row[j - 1] + 1, before[j - 1] + (x != y))
+            if i > 1 and j > 1 and x == b[j - 2] and a[i - 2] == y:
+                best = min(best, last[j - 2] + 1)
+            row.append(best)
+    return row[-1]
+
+
+_COMMON = frozenset().union(*claims._COMMON_WORDS.values())
+_SAID_DEARLY = frozenset("love loved like liked miss missed hate need care proud sorry thank thanks".split())
+
+
+@lru_cache(maxsize=8192)
+def _mistyped(was: str, now: str) -> bool:
+    """Whether `now` is `was` spelled right, or in the form its sentence needs."""
+    a, b = _key(was), _key(now)
+    if a == b:
+        return True
+    if any(c.isdigit() for c in a + b) or (a in _WHO and b in _WHO):
+        return False
+    if any(a in group and b in group for group in _FORMS) or (a in _SMALL and b in _SMALL):
+        return (a in _NO) == (b in _NO)
+    # "We good", "I been": the little verb left out, never a "will" or a "would".
+    if a in _WHO and re.fullmatch(re.escape(a) + r"['\u2019](?:m|re|s|ve)", now, re.IGNORECASE):
+        return True
+    if a in _NO or (b in _NO and a in _YES) or a in _WHO or a in _SAID_DEARLY:
+        return False
+    if a in _COMMON or min(len(a), len(b)) < 2:
+        return False
+    short, long = sorted((a, b), key=len)
+    if len(short) >= 3 and long.startswith(short) and len(long) - len(short) <= 3:
+        return True
+    size = max(len(a), len(b))
+    most = 1 if size <= 4 else 2 if size <= 9 else 3
+    apart = _apart(a, b, most)
+    return apart == 1 or (apart <= most and a[0] == b[0])
+
+
+def _ops(was: list[str], now: list[str]) -> list[_Op]:
+    """The cheapest way from the reader's words to the model's."""
+    n, m = len(was), len(now)
+    a, b = [_key(w) for w in was], [_key(w) for w in now]
+    cost = [[0.0] * (m + 1) for _ in range(n + 1)]
+    step: list[list[str]] = [[""] * (m + 1) for _ in range(n + 1)]
+    for i in range(n, -1, -1):
+        for j in range(m, -1, -1):
+            if i == n and j == m:
+                continue
+            ways = []
+            if i < n and j < m:
+                if a[i] == b[j]:
+                    ways.append((cost[i + 1][j + 1], "same"))
+                elif _mistyped(was[i], now[j]):
+                    ways.append((cost[i + 1][j + 1] + 0.5, "same"))
+                if i + 1 < n and a[i] + a[i + 1] == b[j]:
+                    ways.append((cost[i + 2][j + 1] + 0.3, "joined"))
+                if j + 1 < m and a[i] == b[j] + b[j + 1]:
+                    ways.append((cost[i + 1][j + 2] + 0.3, "parted"))
+            if i < n:
+                ways.append((cost[i + 1][j] + 1, "gone"))
+            if j < m:
+                ways.append((cost[i][j + 1] + 1, "new"))
+            cost[i][j], step[i][j] = min(ways, key=lambda way: way[0])
+    out, i, j = [], 0, 0
+    size = {"same": (1, 1), "joined": (2, 1), "parted": (1, 2), "gone": (1, 0), "new": (0, 1)}
+    while i < n or j < m:
+        kind = step[i][j]
+        i2, j2 = i + size[kind][0], j + size[kind][1]
+        out.append(_Op(kind, i, i2, j, j2))
+        i, j = i2, j2
+    return out
+
+
+def _between(was: str, now: str) -> str:
+    """What goes between two words: the model's commas and stops, and never less
+    than the reader meant by theirs (an emoji, "!!", "...", a new line)."""
+    now = now.replace(";", ",")
+    if was == now:
+        return was
+    kept, given = _PLAIN_GAP.sub("", was), _PLAIN_GAP.sub("", now)
+    if (kept != given and not (kept == "" and given == "?")) or was.count(".") > 1 or now.count(".") > 1:
+        return was
+    space = "".join(re.findall(r"\s", was))
+    if "\n" in space:
+        return now.strip() + space
+    return re.sub(r"\s+", " ", now)
+
+
+def _named(words: list[str], gaps: list[str]) -> set[int]:
+    """Which words have a capital that no sentence gives them: likely names."""
+    return {
+        n
+        for n, word in enumerate(words)
+        if n and word[0].isupper() and _key(word)[:1] != "i" and not re.search(r"[.!?\n\u2026]", gaps[n])
+        and gaps[n].strip(" ,'\"") == ""
+    }
+
+
+def corrected(text: str, proposed: Any, known: Iterable[str] = (), low: bool = False) -> str:
+    """The reader's message with its mistakes put right, and nothing else done
+    to it. `proposed` is the model's: spelling, the form of a word, a little
+    word, commas and capitals are taken from it, onto the reader's own text.
+    `known`: the words of the chat, whose names are spelled right there. `low`:
+    they write to this person without capitals, which is no mistake."""
+    text = text.strip()
+    if not isinstance(proposed, str) or not proposed.strip():
+        return _marked(text)
+    was, gaps = _split(text)
+    now, theirs = _split(proposed.strip().replace("\u2019", "'") if "\u2019" not in text else proposed.strip())
+    ops = _ops(was, now)
+    held = sum(op.i2 - op.i for op in ops if op.kind in ("same", "joined", "parted"))
+    # Mostly its own words: a rewriting, with little in it to go by.
+    if not was or held < 0.6 * len(was):
+        return _marked(text)
+    # Little words are only taken from an answer that kept to the rest.
+    astray = sum(op.kind in ("gone", "new") and not _only_grammar(op, was, now) for op in ops)
+    faithful = astray <= max(2, 0.1 * len(was))
+    known = {_key(word) for word in known}
+    names = _named(was, gaps)
+    out: list[str] = []
+    # Whether what stands before the next word is the same place in both.
+    side_by_side = True
+    # What stood around a word taken away.
+    left_over: list[str] = []
+    n = 0
+    while n < len(ops):
+        op = ops[n]
+        if op.kind in ("gone", "new"):
+            end = n
+            while end < len(ops) and ops[end].kind in ("gone", "new"):
+                end += 1
+            run = ops[n:end]
+            if faithful and side_by_side and len(run) <= 2 and all(_only_grammar(o, was, now) for o in run):
+                for o in run:
+                    if o.kind == "gone":
+                        left_over.append(gaps[o.i])
+                    else:
+                        out += [_between(gaps[o.i], theirs[o.j]) if not left_over and o.i else theirs[o.j], now[o.j]]
+                        left_over.append(" ")
+            else:
+                for o in run:
+                    if o.kind == "gone":
+                        out += [gaps[o.i], was[o.i]]
+                side_by_side = False
+            n = end
+            continue
+        before = gaps[op.i]
+        if left_over:
+            # Around a word added or taken away, whichever says more.
+            before = max([*(g for g in left_over if g.strip()), before], key=lambda g: len(g.strip()))
+        between = _between(before, theirs[op.j]) if side_by_side else before
+        agrees = between.strip() == theirs[op.j].strip() and side_by_side
+        said, meant = was[op.i : op.i2], now[op.j : op.j2]
+        if op.i in names and op.kind == "same" and said[0].casefold() != meant[0].casefold():
+            # Someone's name is spelled as the reader spells it, unless the chat knows better.
+            if _key(meant[0]) not in known and not figures.days(meant[0]):
+                meant = said
+        if op.kind == "same" and not faithful and _key(said[0]) != _key(meant[0]) and _key(said[0]) in _SMALL:
+            meant = said
+        if op.kind == "same":
+            meant = [_cased(said[0], meant[0], low, agrees)]
+        out += [between, meant[0]]
+        if op.kind == "parted":
+            out += [theirs[op.j + 1] or " ", meant[1]]
+        side_by_side, left_over = True, []
+        n += 1
+    end = gaps[-1]
+    if side_by_side and not left_over:
+        after = _between(end, theirs[-1])
+        # Few end a message with a full stop, and none is missing.
+        end = after if end.strip() or after.strip() != "." else end
+    return _marked("".join(out) + end)
+
+
+def _only_grammar(op: _Op, was: list[str], now: list[str]) -> bool:
+    """A little word added or taken away, or one typed twice."""
+    if op.kind == "new":
+        return _key(now[op.j]) in _SMALL
+    word = _key(was[op.i])
+    return word in _SMALL or (op.i > 0 and word == _key(was[op.i - 1]))
+
+
+def _cased(said: str, meant: str, low: bool, agrees: bool) -> str:
+    """The corrected word with its capitals: the model's, but for someone who
+    writes without, for WORDS SAID LOUD, and where the two part ways."""
+    if _key(said) != _key(meant):
+        # Misspelled, and written low or loud.
+        if len(said) > 2 and said.isupper():
+            return meant.upper()
+        if low and said[0].islower():
+            return meant[0].lower() + meant[1:]
+        return meant
+    same_letters = said.casefold().replace("\u2019", "'") == meant.casefold().replace("\u2019", "'")
+    loud = (len(said) > 1 and said.isupper()) or (len(meant) > 3 and meant.isupper())
+    if same_letters and (low or loud or (not agrees and said != "i")):
+        return said
+    if low and said[0].islower():
+        return meant[0].lower() + meant[1:]
+    return meant.upper() if loud and said.isupper() else meant
+
+
+def _marked(text: str) -> str:
+    """English words left without their mark: "youve" is never right."""
+    if claims._language(text) != "en":
+        return text
+
+    def mark(found: re.Match[str]) -> str:
+        word = _UNMARKED.get(found[0].casefold())
+        if not word:
+            return found[0]
+        if found[0].isupper() and len(found[0]) > 2:
+            return word.upper()
+        return word[0].upper() + word[1:] if found[0][0].isupper() else word
+
+    return re.sub(r"(?<![\w'\u2019@#/.])[^\W\d_]+(?![\w'\u2019]|\.\w)", mark, text)
+
+
+# ---------------------------------------------------------------------------
+# Another way of saying it, that still says it
+# ---------------------------------------------------------------------------
+
+# What is felt, as a kind each: said in one way or another, but said.
+_FEELINGS = [
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"(?<!would )(?<!'d )(?<!d )\b(?:love|luv|adore|amo|adoro|te quiero|t'aime|liebe|ti voglio bene|hou van)\b(?! to\b)|\u2764|\U0001f970",
+        r"\b(?:thank\w*|thx|cheers|grateful|appreciat\w*|gracias|agradec\w*|obrigad\w*|merci|danke|dankbar|grazie|bedankt|dank)\b",
+        r"\b(?:sorry|apolog\w*|forgive|perd[o\u00f3]n\w*|lo siento|desculp\w*|d[e\u00e9]sol\w*|tut mir leid|entschuldig\w*|scusa\w*|spijt)\b",
+        r"\bmiss(?:ed|ing)? (?:you|u|ya|this|us|our|your)\b|\b(?:te extra\w+|te echo de menos|saudades?|me manques|vermiss\w*|mi manchi|mis je)\b",
+        r"\b(?:proud|orgullos\w*|orgulhos\w*|fi[e\u00e8]re?|stolz|orgoglios\w*|trots)\b",
+        r"\b(?:family|brother|sister|bestie|best friend|familia|fam[i\u00ed]lia|hermano|hermana|irm[a\u00e3]o?|famille|fr[e\u00e8]re|familie|famiglia|fratello)\b",
+    )
+]
+_POINTS = re.compile(r"[.!?,;:\n\u2026()]+|\s[-\u2013\u2014]\s|\s(?:and|but|because|so|y|e|et|und|en|pero|mas|mais|aber|ma|maar)\s", re.IGNORECASE)
+
+
+def _telling(text: str, name: str) -> set[str]:
+    words = personal.telling_words(text, name) - _COMMON
+    return {re.sub(r"ies$", "y", word) for word in words}
+
+
+def _feelings(text: str) -> set[int]:
+    text = text.replace("\u2019", "'")
+    return {n for n, feeling in enumerate(_FEELINGS) if feeling.search(text)}
+
+
+def left_out(text: str, written: str, name: str = "") -> list[str]:
+    """What another way of saying it doesn't say of what the reader wrote: any
+    feeling, and points once there are more than a few, a point being a stretch
+    between two commas or stops that says something of its own. Empty when it
+    says enough."""
+    parts = [part.strip() for part in _POINTS.split(written) if part.strip()]
+    unfelt = _feelings(written) - _feelings(text)
+    said = _telling(text, name)
+    points = [(part, words) for part in parts if (words := _telling(part, name))]
+    lost = [
+        part for part, words in points if not any(personal.same_word(a, b) for a in words for b in said)
+    ]
+    if len(points) - len(lost) >= (len(points) if len(points) <= 2 else 0.7 * len(points)):
+        lost = []
+    felt = [part for part in parts if _feelings(part) & unfelt]
+    if unfelt and not felt:
+        felt = [written]
+    return list(dict.fromkeys([*felt, *lost]))
+
+
+def keeps(text: str, written: str, name: str = "") -> bool:
+    """Whether another way of saying what the reader wrote still says it."""
+    return not left_out(text, written, name)
+
+
+def _flat(text: str) -> str:
+    return " ".join(_key(word) for word in _WORD.findall(text))
+
+
+def says_too(written: str, words: str) -> bool:
+    """Whether the reader's own message has these very words."""
+    words = _flat(words)
+    return bool(words) and f" {words} " in f" {_flat(written)} "
+
+
+def same(a: str, b: str) -> bool:
+    """Whether two messages are one, but for a word or two."""
+    if _flat(a) == _flat(b):
+        return True
+    one, other = set(_flat(a).split()), set(_flat(b).split())
+    return bool(one and other) and len(one & other) >= 0.9 * len(one | other)
+
+
+# ---------------------------------------------------------------------------
+# A label that is true
+# ---------------------------------------------------------------------------
+
+_SHORTER = re.compile(r"\b(?:short\w*|brief\w*|concise|quicker)\b", re.IGNORECASE)
+_LONGER = re.compile(r"\b(?:long|longer|fuller|more detail\w*)\b", re.IGNORECASE)
+_OF_A_DAY = re.compile(
+    r"\b(?:suggest\w*|propos\w*|offer\w*|names?|naming|gives?|sets?|adds?|picks?|mentions?|asks? for)\b.*\b(?:day|date|time)\b",
+    re.IGNORECASE,
+)
+_A_DAY = re.compile(r"\[|\b(?:today|tonight|tomorrow|weekend|this week|next (?:week|month))\b", re.IGNORECASE)
+_A_TIME = re.compile(r"\b(?:time|when|minutes?|hour|o'clock|noon|\d+ ?[ap]m)\b|\d:\d\d", re.IGNORECASE)
+_MENTIONS = re.compile(r"^\W*(?:mentions?|mentioning|names?|naming|brings? up|recalls?|adds?|refers? to)\b(.*)", re.IGNORECASE)
+
+
+def true_label(label: str, text: str, others: Iterable[str]) -> str:
+    """How an option is said to differ, or nothing when the option doesn't:
+    "Suggests a day" on one that names none."""
+    size, sizes = len(text.split()), [len(other.split()) for other in others if other != text]
+    if _SHORTER.search(label) and not any(size < 0.9 * other for other in sizes):
+        return ""
+    if _LONGER.search(label) and not any(size > 1.1 * other for other in sizes):
+        return ""
+    if _OF_A_DAY.search(label) and not (
+        _A_DAY.search(text)
+        or figures.days(text)
+        or (re.search(r"\btime\b", label, re.IGNORECASE) and _A_TIME.search(text))
+    ):
+        return ""
+    if re.search(r"\bquestion\b", label, re.IGNORECASE) and "?" not in text:
+        return ""
+    if re.search(r"\bemojis?\b", label, re.IGNORECASE) and not personal._EMOJI.search(text):
+        return ""
+    named = _MENTIONS.match(label)
+    if named and not _OF_A_DAY.search(label):
+        of = _telling(named[1], "")
+        if of and not any(personal.same_word(a, b) for a in of for b in _telling(text, "")):
+            return ""
+    return label
