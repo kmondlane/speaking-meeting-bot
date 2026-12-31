@@ -1964,7 +1964,8 @@ def made_up_feed(zone: str, people: int = 98) -> tuple[list[dict], dict[str, str
         elif kind == 2:
             add(who, "New from your chats", "insight", title=seen[who % len(seen)], at=ago(hours=8 + who))
         else:
-            add(who, "Later", "date", title=("Birthday", "Weekend away")[who // 4 % 2], date=day(9 + who // 2))
+            # Home lists dates up to 60 days ahead.
+            add(who, "Later", "date", title=("Birthday", "Weekend away")[who // 4 % 2], date=day(9 + who // 2 % 49))
     return items, area_of
 
 
