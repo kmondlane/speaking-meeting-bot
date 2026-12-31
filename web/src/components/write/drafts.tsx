@@ -39,6 +39,8 @@ function Option({
   onChanged?: (text: string, how: string) => void;
 }) {
   const [changing, setChanging] = React.useState(false);
+  const [changed, setChanged] = React.useState(false);
+  const button = React.useRef<HTMLDivElement>(null);
   const id = React.useId();
   const replyTo = replyTarget(item.reply_to, from.quotes);
   return (
@@ -49,7 +51,7 @@ function Option({
       </p>
       {item.why && <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{item.why}</p>}
       <Sources point={item} analysis={from} name={partner.name} />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div ref={button} className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => onUse(item.text, replyTo)} className={SOFT_ACTION}>
           <PenLine className="h-4 w-4" aria-hidden="true" />
           Use this
@@ -58,10 +60,16 @@ function Option({
           <ChangeButton
             open={changing}
             controls={id}
-            onClick={() => setChanging((open) => !open)}
+            onClick={() => {
+              setChanging((open) => !open);
+              setChanged(false);
+            }}
             className={OUTLINE_ACTION}
           />
         )}
+        <span role="status" className="sr-only">
+          {changed && "Changed. The new one is below."}
+        </span>
       </div>
       {onChanged && changing && (
         <ChangeLine
@@ -70,6 +78,9 @@ function Option({
           message={item.text}
           onChanged={(text, how) => {
             setChanging(false);
+            setChanged(true);
+            // The line it was asked in goes away: the keyboard stays here.
+            button.current?.querySelector<HTMLElement>("[aria-controls]")?.focus({ preventScroll: true });
             onChanged(text, how);
           }}
           onClose={() => setChanging(false)}

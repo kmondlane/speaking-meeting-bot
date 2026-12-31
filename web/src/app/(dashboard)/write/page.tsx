@@ -31,6 +31,7 @@ import {
   SuggestionsState,
   WRITE_ABOUT_KEY,
   YouSend,
+  callWarranted,
   firstNameOf,
   writePath,
 } from "@/components/write/suggestions";
@@ -304,11 +305,17 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [switchedOn, setOn] = React.useState<TopicOn[]>([]);
   // The same idea as a suggestion you put away.
   const [putAway, setPutAway] = React.useState<string[]>([]);
-  const topics = topicsFrom(partner.name, analysis?.status === "ready" ? analysis : undefined, ideasQuery.data).filter(
-    (topic) => !putAway.includes(topic.id),
-  );
+  // Where someone may be at risk, or Diadi was asked to stop, there are none:
+  // not those found before the chat was read again, nor any still switched on.
+  const none = analysis?.status === "ready" && (analysis.safety || analysis.muted || !analysis.drafts);
+  const topics = none
+    ? []
+    : topicsFrom(partner.name, analysis?.status === "ready" ? analysis : undefined, ideasQuery.data).filter(
+        // In a tense stretch, only ways to mend it or to talk.
+        (topic) => !putAway.includes(topic.id) && (!analysis?.heated || callWarranted(topic.kind)),
+      );
   // The chat may be read again meanwhile, and the same thing found anew.
-  const on = asFoundNow(switchedOn, topics);
+  const on = none ? [] : asFoundNow(switchedOn, topics);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   // Your own words when a suggestion takes their place, and the message before
   // each change you asked for: the last first to come back.
@@ -366,6 +373,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (next.trim()) return;
     // Emptied: what comes next is yours from the first word.
     setWrote(null);
+    setChanging(false);
     setOn(on.map((one) => ({ ...one, inBox: false })));
   };
   const keep = () => setBefore((all) => [...all, { text, typed, replyTo, gaps, wrote }].slice(-MAX_BEFORE));
@@ -405,8 +413,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     setWrote(last.wrote);
     box.current?.focus({ preventScroll: true });
   };
-  /** The message the way you asked, with the one before it a press away. */
-  const changed = (words: string) => {
+  /** The message the way you asked, with the one before it a press away. What
+   * you wrote while Diadi was at it stays instead. */
+  const changed = (words: string, _how: string, was: string) => {
+    if (box.current?.value.trim() !== was) return false;
     keep();
     fill(words);
     asAsked.current = words;

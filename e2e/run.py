@@ -2994,6 +2994,8 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(options).to_have_count(3, timeout=WAIT)
         await expect(options.nth(1)).to_contain_text(f"{both}. I'm free after 3")
         await expect(options.nth(1)).to_contain_text("Changed: mention I'm free after 3")
+        # The keyboard stays by the one that was changed.
+        await expect(options.first.get_by_role("button", name="Change it")).to_be_focused()
         await expect(message).to_have_value("Hope the new flat isnt too cold")
 
         # In the box: change after change, and back through them one by one.
@@ -3017,9 +3019,59 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.get_by_role("button", name="Bring my words back").click()
         await expect(message).to_have_value(mine)
         await expect(alice.get_by_test_id("write-replaced")).to_have_count(0)
-        # With nothing in the box there is nothing to change.
+        # What she writes while Diadi is at it is never written over.
+        hold = asyncio.Event()
+
+        async def later_on(route):
+            await hold.wait()
+            await route.continue_()
+
+        await alice.route("**/write/change", later_on)
+        try:
+            await box.fill("warmer")
+            await box.press("Enter")
+            await message.fill(f"{mine}. And candles")
+            hold.set()
+            await expect(alice.get_by_test_id("change-it")).to_contain_text("You wrote more meanwhile", timeout=WAIT)
+            await expect(message).to_have_value(f"{mine}. And candles")
+            await expect(box).to_have_value("warmer")
+        finally:
+            hold.set()
+            await alice.unroute("**/write/change")
+        # With nothing in the box there is nothing to change, and the first
+        # letters of what comes next go in the box.
         await message.fill("")
         await expect(change).to_be_disabled()
+        await message.press_sequentially("Hi Dana")
+        await expect(message).to_have_value("Hi Dana")
+        await expect(message).to_be_focused()
+
+    async def no_topics_where_someone_may_be_at_risk():
+        # A read that ends while the page is open can find that someone may be at
+        # risk. Then what was found before is no longer offered, nor sent along.
+        ids = await _dana_and_eli()
+        read = {"risk": False}
+
+        async def analysis(route):
+            answer = await route.fetch()
+            found = await answer.json()
+            if read["risk"]:
+                found |= {"safety": True, "suggestions": []}
+            await route.fulfill(response=answer, json={**found, "updating": not read["risk"]})
+
+        await alice.route("**/partners/*/analysis", analysis)
+        try:
+            await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
+            cake = alice.get_by_role("button", name="The lemon cake", exact=True)
+            await expect(cake).to_be_visible(timeout=60_000)
+            await cake.click()
+            await expect(alice.get_by_test_id("topic-on")).to_have_count(1)
+            read["risk"] = True
+            await expect(alice.get_by_test_id("suggestions-safety")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_test_id("topics")).to_have_count(0)
+            await expect(alice.get_by_role("button", name="Help me word it")).to_be_disabled()
+        finally:
+            await alice.unroute("**/partners/*/analysis")
 
     async def what_a_message_is_about_stays():
         # A read of the chat can end while Alice writes, and no longer find what
@@ -3902,6 +3954,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice's own words come back put right, and more are a press away", alice_has_her_own_words_put_right)
     await walk.step("Alice switches topics on, and says what to change", alice_picks_topics_and_says_what_to_change)
     await walk.step("What a message is about stays when the chat is read again", what_a_message_is_about_stays)
+    await walk.step("No topics where someone may be at risk", no_topics_where_someone_may_be_at_risk)
     await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
     await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)

@@ -48,18 +48,21 @@ export function ChangeLine({
   id: string;
   partnerId: string;
   message: string;
-  onChanged: (text: string, how: string) => void;
+  /** False when the message is no longer the one that was changed: it stays as it is. */
+  onChanged: (text: string, how: string, was: string) => boolean | void;
   onClose: () => void;
 }) {
   const [how, setHow] = React.useState("");
+  const [late, setLate] = React.useState(false);
   const line = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => line.current?.focus(), []);
   const change = useMutation({
     mutationFn: (ask: { message: string; how: string }) => changeMessage(partnerId, ask),
+    onMutate: () => setLate(false),
     onSuccess: (made, ask) => {
       if (made.status !== "ready" || !made.text || made.text === ask.message) return;
-      setHow((now) => (now.trim() === ask.how ? "" : now));
-      onChanged(made.text, ask.how);
+      if (onChanged(made.text, ask.how, ask.message) === false) setLate(true);
+      else setHow((now) => (now.trim() === ask.how ? "" : now));
     },
   });
   const made = change.data;
@@ -97,7 +100,8 @@ export function ChangeLine({
         </button>
       </form>
       <div role="status" className="text-sm text-muted-foreground">
-        {made?.status === "ready" && !same && !change.isPending && <span className="sr-only">Changed.</span>}
+        {made?.status === "ready" && !same && !late && !change.isPending && <span className="sr-only">Changed.</span>}
+        {late && <p className="mt-2">You wrote more meanwhile, so nothing was changed. Press Apply again.</p>}
         {same && <p className="mt-2">Diadi left it as it is. Try saying it another way.</p>}
         {made?.status === "no_model" && <p className="mt-2">{NO_MODEL}</p>}
         {made?.status === "failed" && <p className="mt-2">{FAILED}</p>}
