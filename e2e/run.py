@@ -2661,7 +2661,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
                  "at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
             )
             stamp = 2
-            new = alice.get_by_role("button", name="1 new", exact=True)
+            new = areas.get_by_role("link", name="Feed 1 new", exact=True)
             await expect(new).to_be_visible(timeout=WAIT * 3)
             assert await people() == was
             await shot("feed-new")

@@ -20,10 +20,13 @@ const PEEK_PX = 40;
 export function AreaRow({
   current,
   counts,
+  fresh,
   onPick,
 }: {
   current: AreaId | null;
   counts: Partial<Record<AreaId, number>>;
+  /** How much came to the one you are in since you opened it. A tap shows it. */
+  fresh: number;
   onPick: (area: AreaId | null) => void;
 }) {
   const row = React.useRef<HTMLElement>(null);
@@ -73,6 +76,11 @@ export function AreaRow({
                 {title}{" "}
                 {Boolean(count) && (
                   <span className={cn("tabular-nums", !here && "text-muted-foreground")}>{count}</span>
+                )}{" "}
+                {here && fresh > 0 && (
+                  <span className="-mr-1.5 rounded-full bg-card px-2 py-0.5 text-xs font-bold text-secondary">
+                    {fresh} new
+                  </span>
                 )}
               </Link>
             </li>

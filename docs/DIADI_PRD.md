@@ -433,7 +433,8 @@ one: the status of the pair, and anything both people see.
   It uses what Diadi already has and shows no score; each card says its area
 - Offer each area that has something in it, with how much, in a row that stays
   in reach. Only messages to answer and calls asked for are "waiting for you"
-- Keep the feed still while it is read: what comes since waits behind "1 new"
+- Keep the feed still while it is read: what comes since waits behind "1 new" on
+  the view you are in, and a tap there brings it in
 - Offer Write and Call from the "+" beside the title
 - Past calls are one link away ("All your calls"), not a section of their own
 

@@ -116,21 +116,7 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
       {!nothing && (
         // Stays at the top while you scroll, so another area is always a tap away.
         <div className="sticky top-0 z-30 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85">
-          <AreaRow current={area} counts={counts} onPick={pick} />
-          {came.length > 0 && (
-            <div className="pointer-events-none absolute inset-x-0 top-full flex justify-center pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  settle();
-                  toStart();
-                }}
-                className="pointer-events-auto min-h-11 rounded-full bg-secondary px-5 text-sm font-semibold text-secondary-foreground shadow-elevated hover:bg-secondary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {came.length} new
-              </button>
-            </div>
-          )}
+          <AreaRow current={area} counts={counts} fresh={came.length} onPick={pick} />
         </div>
       )}
       <div className="page-wide mx-auto w-full px-6 pt-2 md:px-10">
