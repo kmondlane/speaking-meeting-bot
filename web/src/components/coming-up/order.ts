@@ -1,16 +1,24 @@
 import { nextTime } from "@/components/partners/keep-in-mind";
 import type { ComingUpItem } from "@/lib/api/types";
 
-/** An item with its place in the list, worked out in the reader's own calendar. */
+/** The parts of Home beside the feed, each at its own address (/hub?area=later). */
+export const AREAS = [
+  { id: "today", title: "Today" },
+  { id: "waiting-for-you", title: "Waiting for you" },
+  { id: "next-7-days", title: "Next 7 days" },
+  { id: "new-from-your-chats", title: "New from your chats" },
+  { id: "worth-a-look", title: "Worth a look" },
+  { id: "later", title: "Later" },
+] as const;
+
+export type AreaId = (typeof AREAS)[number]["id"];
+
+/** An item with its area, worked out in the reader's own calendar. */
 export interface Placed {
   item: ComingUpItem;
+  area: AreaId;
   /** The day or time it happens. Null for what is waiting now. */
   when: Date | null;
-}
-
-export interface Section {
-  title: string;
-  items: Placed[];
 }
 
 /** Birthdays and plans further off than this don't need attention yet. */
@@ -25,67 +33,57 @@ export function daysBetween(from: Date, to: Date): number {
   return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86_400_000);
 }
 
-/** Someone is waiting on you: a message to answer, or a call they asked for.
- * A goal you meant to do, a quiet stretch and a new insight are not that. */
-function waitsOnYou({ type, kind }: ComingUpItem): boolean {
-  return type === "open_thread" && kind !== "goal";
+/** Which day-area a date or a call is in. DAYS_AHEAD in core/feed.py agrees. */
+function areaOfDay(when: Date, now: Date): AreaId {
+  const days = daysBetween(now, when);
+  return days <= 0 ? "today" : days <= 7 ? "next-7-days" : "later";
 }
 
-function time(iso?: string | null): number {
-  return iso ? new Date(iso).getTime() : 0;
-}
-
-/** A message about today, still unanswered, while today lasts. Home shows
- * these first, on their own, so they aren't missed. */
-export function isForToday(item: ComingUpItem, now: Date): boolean {
-  return Boolean(item.today && item.ends_at && new Date(item.ends_at) > now);
-}
-
-/** What is for today, newest first. */
-export function forToday(items: ComingUpItem[], now: Date): Placed[] {
-  return items
-    .filter((item) => isForToday(item, now))
-    .sort((a, b) => time(b.at) - time(a.at))
-    .map((item) => ({ item, when: null }));
-}
-
-/** The whole list: today, what's waiting and the days just ahead, then what's
- * new or worth a look, then what's further off. Messages about today aren't in
- * it: Home shows them above everything (forToday). One whose day is over is
- * left out until the next answer says what it is now. */
-export function inOrder(items: ComingUpItem[], now: Date): Section[] {
+/** Null for what isn't coming up any more, or not yet. */
+function place(item: ComingUpItem, now: Date): Placed | null {
   const today = startOfDay(now);
-  const dated: Placed[] = [];
-  const waiting: Placed[] = [];
-  for (const item of items) {
-    if (item.today) continue;
-    if (item.type === "date" && item.date) {
-      const when = nextTime({ date: item.date, yearly: item.yearly }, today);
-      if (when && daysBetween(today, when) <= DATES_AHEAD_DAYS) dated.push({ item, when });
-    } else if (item.type === "call") {
+  switch (item.type) {
+    case "date": {
+      const when = item.date ? nextTime({ date: item.date, yearly: item.yearly }, today) : null;
+      if (!when || daysBetween(today, when) > DATES_AHEAD_DAYS) return null;
+      return { item, area: areaOfDay(when, now), when };
+    }
+    case "call": {
       const when = item.stage === "live" ? now : new Date(item.at ?? NaN);
       // The time of a call that never happened isn't coming up any more.
-      if (when >= today) dated.push({ item, when });
-    } else if (item.type !== "date") {
-      waiting.push({ item, when: null });
+      return when >= today ? { item, area: areaOfDay(when, now), when } : null;
     }
+    case "insight":
+      return { item, area: "new-from-your-chats", when: null };
+    case "open_thread":
+      // A message about today is for today, while today lasts. Once it is over
+      // it's left out until the next answer says what it is now.
+      if (item.today) {
+        const lasts = item.ends_at && new Date(item.ends_at) > now;
+        return lasts ? { item, area: "today", when: null } : null;
+      }
+      // Someone is waiting on you: a message to answer, or a call they asked
+      // for. A goal you meant to act on is not that.
+      return { item, area: item.kind === "goal" ? "worth-a-look" : "waiting-for-you", when: null };
+    default:
+      return { item, area: "worth-a-look", when: null };
   }
-  const live = ({ item }: Placed) => Number(item.stage === "live");
-  dated.sort((a, b) => live(b) - live(a) || (a.when?.getTime() ?? 0) - (b.when?.getTime() ?? 0));
-  waiting.sort((a, b) => time(b.item.at) - time(a.item.at));
-  const insights = waiting.filter(({ item }) => item.type === "insight");
-  const others = waiting.filter(({ item }) => item.type !== "insight" && !waitsOnYou(item));
-  const within = (from: number, to: number) =>
-    dated.filter(({ when }) => {
-      const days = when ? daysBetween(today, when) : 0;
-      return days >= from && days <= to;
-    });
-  return [
-    { title: "Today", items: within(0, 0) },
-    { title: "Waiting for you", items: waiting.filter(({ item }) => waitsOnYou(item)) },
-    { title: "Next 7 days", items: within(1, 7) },
-    { title: "New from your chats", items: insights },
-    { title: "Worth a look", items: others },
-    { title: "Later", items: within(8, Infinity) },
-  ].filter((section) => section.items.length > 0);
+}
+
+/** The feed, in the order the server gave it (core/feed.py). An area is the
+ * part of the same list that belongs to it, in the same order. */
+export function inPlace(items: ComingUpItem[], now: Date): Placed[] {
+  return items.flatMap((item) => place(item, now) ?? []);
+}
+
+/**
+ * What stays the same card. Someone's unanswered message is one card, whichever
+ * of their messages it quotes; one that is suddenly about today is a new one,
+ * so it isn't missed further down. A tense exchange stays one when it goes
+ * quiet as well.
+ */
+export function keyOf({ item }: Placed): string {
+  if (item.kind === "message") return `${item.partner_id}:${item.today ? "today" : "message"}`;
+  if (item.type === "unsettled" || item.type === "drifting") return `${item.partner_id}:look`;
+  return `${item.partner_id}:${item.type}:${item.id}`;
 }
