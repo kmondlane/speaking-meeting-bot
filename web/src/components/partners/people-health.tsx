@@ -51,7 +51,7 @@ function rowsOf(circles: number): { width: string; size: string; name: string; m
     return {
       width: "w-1/3",
       size: three.size,
-      name: `text-[10px] leading-[13px] ${three.name}`,
+      name: `text-[10px] leading-[13px] tracking-[-0.04em] min-[360px]:tracking-[-0.02em] ${three.name}`,
       mix: `text-[10px] min-[360px]:text-[11px] ${three.mix}`,
     };
   }
@@ -447,7 +447,7 @@ export function PeopleHealth({
       <ul
         aria-label="Circles"
         className={cn(
-          "flex-wrap justify-center gap-y-3 px-2 pt-5 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
+          "flex-wrap justify-center gap-y-3 px-1 pt-5 min-[360px]:px-2 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
           open ? "hidden" : "flex",
         )}
       >
