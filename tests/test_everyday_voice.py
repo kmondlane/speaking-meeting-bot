@@ -347,6 +347,13 @@ def test_many_blank_lines_are_looked_through_at_once():
     assert time.perf_counter() - began < 5
 
 
+def test_a_long_message_is_looked_through_once_a_day_for_time_words():
+    began = time.perf_counter()
+    assert moments.ends("monday " * 5_000, NOW) and moments.ends("ok " * 5_000, NOW) is None
+    assert moments.today_ends("tonight " * 5_000, NOW, NOW)
+    assert time.perf_counter() - began < 2
+
+
 def test_what_comes_after_blank_lines_is_still_read():
     for blank in ("\n", "\n\n\n", " \n \n  ", ". ", "\r\n\r\n"):
         assert "sick" not in slang.without(f"Home now{blank}set was sick")

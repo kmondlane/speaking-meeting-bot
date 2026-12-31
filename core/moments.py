@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from functools import lru_cache, partial
 from typing import Any, Iterable, Optional
 
 import pytz
@@ -188,9 +189,12 @@ def ends(text: str, said_at: datetime) -> Optional[datetime]:
         day = last_day(text, _day_said(said_at))
         return _end_of(day) if day else None
     found: list[datetime] = []
+    # The text is looked through once for each day it may have been said on, not
+    # once for each offset: a long one took over a second.
+    last_from = lru_cache(partial(last_day, text))
     for offset in _OFFSETS:
         zone = timezone(offset)
-        day = last_day(text, said_at.astimezone(zone).date())
+        day = last_from(said_at.astimezone(zone).date())
         if day is None:
             return None
         found.append(datetime.combine(day + timedelta(days=1), time(), zone))
@@ -211,10 +215,11 @@ def today_ends(text: str, said_at: datetime, at: Optional[datetime] = None) -> O
         end = _end_of(day)
         return end if at < end else None
     found: list[datetime] = []
+    named_from = lru_cache(partial(days_named, text))
     for offset in _OFFSETS:
         zone = timezone(offset)
         day = at.astimezone(zone).date()
-        if day in days_named(text, said_at.astimezone(zone).date()):
+        if day in named_from(said_at.astimezone(zone).date()):
             found.append(datetime.combine(day + timedelta(days=1), time(), zone))
     return max(found).astimezone(timezone.utc) if found else None
 
