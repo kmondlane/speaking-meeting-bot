@@ -395,3 +395,32 @@ def test_a_long_laugh_doesnt_hold_up_a_read():
     began = time.perf_counter()
     chat_analysis._draft_rules({"suggestions": [draft], "safety": False}, window, "Ana")
     assert time.perf_counter() - began < 2
+
+
+def test_a_chat_of_very_long_messages_is_looked_through_quickly():
+    """One long message was quick; sixty of them held the server for up to 45
+    seconds. Checked is what a model is shown of each, and some more."""
+    for said in ("hope ", "a\n", "7/7 ", "I sent it. "):
+        long = "The boxes " + said * (10_000 // len(said))
+        messages = chat(*[("me" if n % 2 else "them", f"{long}{n}") for n in range(60)])
+        began = time.perf_counter()
+        window = chat_analysis._window(messages)
+        claims.Basis("", window, [], "Ana", [window[-1]["message_id"]])
+        holiday_messages._without_card(
+            "Wishing you a season filled with joy!", "Merry Christmas", window, "", []
+        )
+        assert time.perf_counter() - began < 4, said
+
+
+def test_what_is_checked_of_a_long_message_holds_all_a_model_is_shown():
+    for gap in (" " * 900, "\n" * 3_000, " \n\t" * 700):
+        (message,) = chat(("them", "one" + gap + "two " * 400))
+        (kept,) = chat_analysis._window([message])
+        shown = " ".join(message["text"].split())[: chat_analysis.MAX_MESSAGE_CHARS]
+        assert " ".join(kept["text"].split()).startswith(shown)
+        assert len(kept["text"]) <= chat_analysis.MAX_CHECKED_CHARS
+        # A line that ends is still seen to end, and the message kept is untouched.
+        assert ("\n" in kept["text"]) is ("\n" in gap)
+        assert len(message["text"]) > 2_000
+    (short,) = chat(("them", "one\n\n\n  two"))
+    assert chat_analysis._window([short]) == [short]

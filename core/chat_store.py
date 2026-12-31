@@ -256,7 +256,8 @@ def _opened(fernet: Any, rows: Any) -> list[dict[str, Any]]:
         except Exception:
             continue  # kept with another key
         media = chat_media.kind_of_text(text) if media is None else media or None
-        text = chat_media.plain(text, media)
+        # An export kept before there was a limit may hold a longer one.
+        text = chat_media.plain(text[: whatsapp_gateway.LONGEST], media)
         message = {
             "message_id": message_id,
             "from_me": bool(from_me),

@@ -235,7 +235,11 @@ async def all_of(
     which goes to `fix` (mend()) and through `one` once more. None when someone
     may be at risk."""
     items = [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
-    made = [one(item) for item in items]
+    made = []
+    for item in items:
+        made.append(one(item))
+        # Holding one to a long chat takes a while: others get their turn between.
+        await asyncio.sleep(0)
     wrong = [n for n, m in enumerate(made) if isinstance(m, Unsure)]
     enough = sum(m is not None and not isinstance(m, Unsure) for m in made) >= most
     if wrong and not enough:
