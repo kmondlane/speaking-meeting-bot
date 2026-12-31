@@ -1839,7 +1839,8 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     read is switched off. Never asks the model, and opens only the messages
     the dates and the insight cite, to check them. `unread` is a chat nobody
     has looked through for signs that someone is at risk; `read_until` the
-    newest message that was."""
+    newest message that was. `tense`: the read found a tense exchange that may
+    not be settled; only core/health.py says whether it counts."""
     if not analysis_enabled() or not chat_store.ready():
         return None
     from core import message_drafts
@@ -1852,6 +1853,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
         "safety": False,
         "unread": False,
         "read_until": None,
+        "tense": False,
         "muted": message_drafts.MUTED in await message_drafts.marks_for(partner_id),
     }
     stored = await _stored(partner_id)
@@ -1872,6 +1874,7 @@ async def for_coming_up(partner_id: str) -> Optional[dict[str, Any]]:
     out["read_until"] = stored["result"].get("read_until") or stored["analysed_at"]
     if out["safety"]:
         return out
+    out["tense"] = any(not point.get("settled") for point in kept["standing"]["tense"])
     if _too_early(await health.message_times(partner_id)) or await uncovered(partner_id):
         kept = _held_back(kept)
     cited = {c for point in kept["dates"] for c in point["cites"]}

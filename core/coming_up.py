@@ -10,16 +10,20 @@ an insight was seen.
   that person, never a number of days that fits everyone. Someone you write to daily drifts within days; a
   friend you hear from every other month doesn't for a season. Too little
   history and there is no rhythm, so nothing is said.
+- A tense exchange that isn't settled: the health model's own answer too, with
+  its status and its reason in the words the person's page has. Worked out only
+  where the kept read found one, since Home asks every minute. Beside a silence
+  it is said on that card; beside an unanswered message it has its own.
 - An unanswered message: the last message in the chat is theirs, isn't only a
   sign-off ("ok", a thumbs up), and has waited longer than you usually take.
 - For today: a message of theirs you haven't answered that asks something of
   you about today ("come round tonight at 8?", or "tomorrow" said yesterday).
   It can't wait for your usual reply time, so it shows straight away, even
   when they wrote again after it, and goes once you answer (write, react or
-  call) or the day is over, in your own calendar (core/moments.py). Home puts
-  it first. A missed party taught this (Kris, 2026-12-24).
+  call) or the day is over, in your own calendar (core/moments.py). The feed
+  puts it at the top (core/feed.py). A missed party taught this (Kris, 2026-12-24).
 
-Both claim something about now ("you haven't written"), so they are only made
+These claim something about now ("you haven't written"), so they are only made
 of a chat that Diadi is keeping current. A chat brought in from an export, or
 one whose phone hasn't answered for a while, stays silent: you may well have
 written since.
@@ -34,18 +38,20 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from core import (
     chat_analysis,
     chat_media,
     chat_reactions,
+    feed,
     health,
     keep_rules,
     moments,
     whatsapp_calls,
 )
 from core.health import is_sign_off, rhythm  # noqa: F401  (also used from here)
+from core.relationship_health import HealthResult
 
 # A message waits at least this long before it counts as unanswered.
 MIN_WAIT_HOURS = 1.0
@@ -59,7 +65,7 @@ TODAY_LOOKS_BACK = 20
 # A message about today asks something of you: a question, or an invitation
 # to you. Anything else about today waits as any message does, and so does
 # news that only names a plan ("had lunch with Sam today", "I'm coming home
-# tonight", "invited to a party tonight"): first on Home is no place for it.
+# tonight", "invited to a party tonight"): the top of Home is no place for it.
 _ASKS = re.compile(
     r"\?|¿|\b(?:come (?:over|round|around|by|along|out|with)|join (?:us|me)|fancy|"
     r"up for|(?:you|u) (?:want|wanna)|you in|are you (?:free|around)|invite you|"
@@ -79,6 +85,29 @@ def _drifting(moments: list[datetime], by: str, now: datetime) -> Optional[dict[
         "last_at": found["last_at"],
         "usual_days": found["usual_days"],
         "by": by,
+    }
+
+
+async def _unsettled(
+    row: dict[str, Any],
+    imported: dict[str, Any],
+    held: list[datetime],
+    calls: HealthResult,
+    now: datetime,
+) -> Optional[dict[str, Any]]:
+    """The status and the plain reason where a tense exchange isn't settled,
+    exactly as the person's page gives them, or None."""
+    evidence, _ = await health.gather(row, imported, calls, held, now)
+    found = health.assess(evidence, now)
+    if health.ring(found) != "tense":
+        return None
+    reason = next(r for r in found.reasons if r.signal == "tone" and r.tone == "concern")
+    cited = set(reason.cites)
+    return {
+        "status": found.status.value,
+        "status_label": found.label,
+        "reason": reason.message,
+        "at": max(m.at for m in evidence.tense if cited.issuperset(m.cites)).isoformat(),
     }
 
 
@@ -117,6 +146,8 @@ async def _unanswered(
         "at": sent.isoformat(),
         # A list read at a glance is no place for someone's health.
         "title": _quote(message, keep_rules.about_health(message["text"])),
+        # For its place in the feed; never said on the page.
+        "asks": feed.wants_answer(message["text"], sent, now),
     }
 
 
@@ -197,9 +228,12 @@ async def for_person(
     held: list[datetime],
     call_planned: bool,
     now: Optional[datetime] = None,
+    calls_show: Optional[Callable[[], Awaitable[HealthResult]]] = None,
 ) -> tuple[list[dict[str, Any]], bool]:
     """What there is with someone the owner added, from their kept chat and
-    the calls held. Also whether Diadi must recommend nothing here."""
+    the calls held. Also whether Diadi must recommend nothing here.
+    `calls_show`: what their finished calls show, for the status beside a tense
+    exchange. Without it nothing is said of one."""
     now = now or datetime.now(timezone.utc)
     partner_id = row["id"]
     if imported is None:
@@ -248,13 +282,34 @@ async def for_person(
         partner_id, times, reactions, last_call, now, read["read_until"]
     )
     waiting = waiting or await _unanswered(partner_id, times, reactions, last_call, now)
+    tense = None
+    if read["tense"] and calls_show and not call_planned:
+        tense = await _unsettled(row, imported, held, await calls_show(), now)
+    if not waiting and (not times or call_planned):
+        return out, False
+    calls = [chat_analysis._when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
+    written = [chat_analysis._when(m["sent_at"]) for m in times]
+    reacted = [chat_analysis._when(r["at"]) for r in reactions]
+    in_touch = [*written, *reacted, *calls, *held]
+    usual = rhythm(in_touch)
+    usual_days = usual.usual_days if usual else None
+    drift = None
     if waiting:
-        out.append({**waiting, "way": way, "suggestion_id": read["reply_id"]})
-    elif times and not call_planned:
-        calls = [chat_analysis._when(c["at"]) for c in await whatsapp_calls.calls_for(partner_id)]
-        written = [chat_analysis._when(m["sent_at"]) for m in times]
-        reacted = [chat_analysis._when(r["at"]) for r in reactions]
-        drift = _drifting([*written, *reacted, *calls, *held], "contact", now)
-        if drift:
-            out.append({**drift, "way": way})
+        out.append(
+            {
+                **waiting,
+                "way": way,
+                "suggestion_id": read["reply_id"],
+                "usual_days": usual_days,
+            }
+        )
+    else:
+        drift = _drifting(in_touch, "contact", now)
+    if drift:
+        # One card for the two of you: the silence, and what came before it.
+        out.append({**(tense or {}), **drift, "way": way})
+    elif tense:
+        out.append(
+            {**tense, "type": "unsettled", "id": "unsettled", "usual_days": usual_days, "way": way}
+        )
     return out, False

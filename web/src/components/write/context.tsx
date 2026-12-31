@@ -92,6 +92,8 @@ function comingUpLine(item: ComingUpItem, first: string): string | null {
       return item.last_at
         ? `Quieter than usual: last in touch ${day(item.last_at)}, when you're usually in touch every ${Math.round(item.usual_days ?? 0)} days.`
         : "Quieter than usual for you two.";
+    case "unsettled":
+      return null; // "How things stand" says it.
     case "insight":
       return item.title ? `New: ${item.title}` : null;
     case "open_thread":
