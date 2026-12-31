@@ -2720,6 +2720,34 @@ async def first_run(alice: Page, walk: Walk) -> None:
             assert await people() == [i["partner_name"] for i in listed]
             assert (await people())[1] == "Posy"
 
+            # Coming back after more than a minute away, she isn't in the middle
+            # of reading: what came is in its place without asking.
+            items.append(
+                {**items[1], "id": "message:rowan", "partner_id": "p_rowan", "partner_name": "Rowan",
+                 "title": "Shall we eat at 8 tonight?",
+                 "at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            )
+            stamp = 3
+            await expect(new).to_be_visible(timeout=WAIT * 3)
+            await alice.evaluate(
+                """() => {
+                    const away = (hidden) => {
+                        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+                        document.dispatchEvent(new Event('visibilitychange'));
+                    };
+                    away(true);
+                    const real = Date.now.bind(Date);
+                    Date.now = () => real() + 61_000;
+                    away(false);
+                }"""
+            )
+            await expect(new).to_have_count(0, timeout=WAIT)
+            await expect(cards).to_have_count(len(items))
+            assert await people() == [i["partner_name"] for i in listed]
+            assert (await people())[1] == "Rowan"
+            await alice.reload()
+            await expect(cards).to_have_count(len(items), timeout=WAIT)
+
             # "Got it" puts one away, and leads on to the next.
             await areas.get_by_role("link", name=re.compile("^New from your chats")).click()
             many = await cards.count()
