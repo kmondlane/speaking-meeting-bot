@@ -131,7 +131,7 @@ _SHORT_DAYS = {
     for name in names.split()
 }
 _SHORT_DAY_STANDS = re.compile(
-    rf"(?:^|[.!?,\n]\s*|\b(?:on|this|next|or|and|until|till|el|este|proximo|o|ou|y|e|na|no|for|about|how about) )"
+    rf"(?:^|[.!?,\n][^\S\n]*|\b(?:on|this|next|or|and|until|till|el|este|proximo|o|ou|y|e|na|no|for|about|how about) )"
     rf"(?P<day>{'|'.join(_SHORT_DAYS)})\b(?=\s*(?:[?!.,;)]|$|at \d|or |and |works?\b|night|morning|afternoon|eve|\d))"
 )
 _SHORT_DAY_NAMED = re.compile(
@@ -294,6 +294,9 @@ _CLOCK = re.compile(
 )
 _UNIT = re.compile(r" ?(?:am|pm|uhr|uur|o'clock|h)\b")
 _DIGITS = re.compile(r"\d+")
+# Digits of one number that are looked at: Python won't read one of thousands,
+# and nobody counts that high.
+LONGEST_NUMBER = 30
 _MONEY = re.compile(r"[$€£]\s?$|^\s?(?:[$€£]|euros?|eur|quid|pounds|dollars|reais|bucks)")
 
 
@@ -334,13 +337,18 @@ def numbers(text: str) -> list[Number]:
             money = bool(
                 _MONEY.search(low[: match.start()][-3:]) or _MONEY.search(low[match.end() :][:9])
             )
-            found.append(Number(int(match[0]), match.start(), match.end(), money=money))
+            found.append(Number(int(match[0][:LONGEST_NUMBER]), match.start(), match.end(), money=money))
     return sorted(found, key=lambda n: n.start)
 
 
 # ---------------------------------------------------------------------------
 # What is known
 # ---------------------------------------------------------------------------
+
+
+# How much of one text is looked through, in characters: more than any model is
+# shown of a message.
+LONGEST = 2_000
 
 
 @dataclass
@@ -361,6 +369,7 @@ class Known:
         """What `text` gives, said on that day (today, for the reader's own
         request). `late`: after midnight, when "tomorrow" may be today.
         `dates`: whether the days in it count, or only the numbers."""
+        text = text[:LONGEST]
         on = said or self.today
         named = days(text) if dates else []
         if dates:

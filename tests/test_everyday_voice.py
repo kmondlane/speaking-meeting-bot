@@ -15,6 +15,9 @@ import pytest
 
 from core import (
     chat_analysis,
+    claims,
+    figures,
+    greetings,
     holiday_messages,
     keep_rules,
     message_drafts,
@@ -323,6 +326,57 @@ def test_no_message_takes_long_to_look_through():
     assert time.perf_counter() - began < 2
     for text in ("haha sick!", "omg, yes sick", "yooo sick", "hahahaha, wow sick"):
         assert "sick" not in slang.without(text), text
+
+
+BLANKS = ("\n", " \n", "\n\n", " ", "\t", "\r\n", "\u2028")
+
+
+def test_many_blank_lines_are_looked_through_at_once():
+    """Each blank line of a long run used to start over on all that follow, so
+    a message of a few thousand of them held up the whole server."""
+    began = time.perf_counter()
+    for blank in BLANKS:
+        text = "ok" + blank * 4_000 + "ok"
+        assert not slang.about_health(text, "see you")
+        slang.without("ok" + blank * 900 + "ok")
+        holiday_messages._hard("see you", text)
+        cited = [{"message_id": "m1", "from_me": True, "text": text, "sent_at": NOW.isoformat()}]
+        holiday_messages._wrong_way_round("Thank you for the cake", cited)
+        greetings.says(text, greetings.CHRISTMAS)
+        figures.known([text], NOW.date())
+    assert time.perf_counter() - began < 5
+
+
+def test_what_comes_after_blank_lines_is_still_read():
+    for blank in ("\n", "\n\n\n", " \n \n  ", ". ", "\r\n\r\n"):
+        assert "sick" not in slang.without(f"Home now{blank}set was sick")
+        assert "sick" in slang.without(f"Home now{blank}mum was sick")
+        assert holiday_messages._GAVE.search(f"Home now{blank}baked a cake")
+        assert holiday_messages._CREDITS.search(f"Home now{blank}you saved the day")
+        assert (figures.WEEKDAY, 5) in figures.known([f"Home now{blank}sat works"], NOW.date()).named
+        assert greetings.says(f"Home now{blank}merry Christmas!", greetings.CHRISTMAS)
+        if not blank.strip():
+            # Somebody else's words, quoted.
+            quoted = f"Home now\n{blank}> merry Christmas!\nthanks"
+            assert not greetings.says(quoted, greetings.CHRISTMAS)
+
+
+def test_a_long_message_keeps_its_words_for_illness():
+    """No slang is taken out of one: its "sick" counts, and what is found in it
+    anywhere still holds a message back."""
+    long = "We walked along the river and talked. " * 60
+    assert slang.about_health(long + "That set was sick")
+    assert slang.about_health(long + "Mum is in hospital")
+    assert not slang.about_health(long)
+
+
+def test_a_number_of_thousands_of_digits_is_read():
+    """Python won't turn one into a number, and the read failed on it."""
+    long = "7" * 5_000
+    assert figures.numbers(long)[0].value == int("7" * figures.LONGEST_NUMBER)
+    assert figures.known([f"{long} and 12 of us"], NOW.date()).counts
+    window = chat(*[("me", "ok")] * 8, ("them", f"call {long}"))
+    claims.Basis("", window, [], "Ana", [window[-1]["message_id"]])
 
 
 def test_a_long_laugh_doesnt_hold_up_a_read():
