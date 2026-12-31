@@ -230,6 +230,14 @@ FastAPI Server (app/main.py:7014)
 │       mending.hold(); measure a change to the lists on
 │       tests/data/true_messages*.json, good messages stopped included. Write
 │       holds a message back until its gaps are filled (web/src/lib/gaps.ts)
+├── The reader's own message (core/own_words.py)
+│   └── Help me word it, on Write and on a holiday's page: a message they have
+│       written comes back first with only its mistakes put right, worked out on
+│       their text word by word, so a model can't drop or add a line. Others must
+│       keep every feeling and nearly every point (left_out), and what they say
+│       in it needs nothing in the chat to show it (mending.vouched). Notes about
+│       what to say go the older way. The suggestions they started from go along
+│       by id (Started): what it is about, never wording
 ├── A suggestion's moment (core/moments.py)
 │   └── every suggested message, idea and draft is shown only while its moment
 │       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the

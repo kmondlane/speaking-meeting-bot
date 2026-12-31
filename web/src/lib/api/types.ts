@@ -1078,6 +1078,20 @@ export interface MessageSuggestion {
 
 export type DismissWhy = "wrong" | "not_now" | "not_diadis_business";
 
+/** A suggestion a message was started from, and is still about after changes to it. */
+export interface StartedFrom {
+  id: string;
+  cites: string[];
+}
+
+/** What a message goes with: what it is about, the message of theirs it
+ * answers, and the suggestions it was started from. */
+export interface MessageAbout {
+  about?: string;
+  reply_to?: string | null;
+  started_from?: StartedFrom[];
+}
+
 /** Messages saying what you asked to say. Nothing is kept. */
 export interface MessageDrafts {
   /** "help": your words or the chat show someone may be at risk. */
@@ -1088,6 +1102,8 @@ export interface MessageDrafts {
   missing?: string | null;
   /** What was drafted said something nothing shows, or was for a day gone by, and `missing` asks about it. */
   unsure?: boolean;
+  /** You had written the message, and nothing in it needed putting right. */
+  as_it_is?: boolean;
   /** The messages the drafts answer or were made from, by id. */
   quotes: Record<string, CitedMessage>;
   /** Set when this goes better out loud: the drafts then ask for a talk. */

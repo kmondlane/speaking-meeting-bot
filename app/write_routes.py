@@ -6,7 +6,8 @@ the partner doesn't exist. Diadi never sends anything: you copy the message
 and send it from your own WhatsApp.
 
 - POST /partners/{id}/write/draft: say what you want to say, get up to two
-  messages in your voice. Reads your kept chat with them, if you brought it
+  messages in your voice, or write the message, and get it back with its
+  mistakes put right and up to two other ways of saying it. Reads your kept chat with them, if you brought it
   in, for how you write and what the message can be about, with what there
   is to keep in mind from it (never your own notes). Nothing is kept.
 - POST /partners/{id}/write/check: how a message you wrote might land.
@@ -53,6 +54,7 @@ from app.diadi_models import (
     DraftAsk,
     DraftChangeAsk,
     DraftChanges,
+    MessageAbout,
     MessageCheckAsk,
     MessageDrafts,
     SuggestionMark,
@@ -90,6 +92,25 @@ async def _kept_chat(row: dict) -> Optional[list]:
     return messages or None
 
 
+async def _started(row: dict, body: MessageAbout) -> list[message_drafts.Started]:
+    """The suggestions the message was started from. Why each was made comes
+    from the kept read, or from the ideas made lately, never from the page. One
+    that a newer read has put away still has its messages."""
+    if not body.started_from:
+        return []
+    read = await chat_analysis.kept_result(row["id"]) or {}
+    made = {s["id"]: s for s in read.get("suggestions") or []}
+    out = []
+    for one in body.started_from:
+        found = made.get(one.id) or message_drafts.kept_idea(row["id"], one.id)
+        if found:
+            reason = found.get("reason") or f"{found['title']}. {found['why']}"
+            out.append(message_drafts.Started(reason, tuple(found["cites"])))
+        else:
+            out.append(message_drafts.Started(cites=tuple(one.cites)))
+    return out
+
+
 @router.post("/partners/{partner_id}/write/draft", response_model=MessageDrafts)
 async def draft_message(partner_id: str, body: DraftAsk, client_request: Request):
     """Put what you want to say into a message you could send."""
@@ -103,6 +124,8 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         try:
             result = await message_drafts.draft(
                 about=body.about,
+                message=body.message,
+                not_these=body.not_these,
                 other=row["name"],
                 context=chat_analysis.own_words(
                     row.get("relationship_context"), row.get("relationship_by")
@@ -110,6 +133,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
                 messages=messages,
                 facts=await chat_analysis.facts_for(row["id"], messages) if messages else [],
                 reply_to=body.reply_to,
+                came_from=await _started(row, body) if messages else [],
             )
         except Exception as exc:
             logger.warning(f"[WRITE] Drafting failed: {type(exc).__name__}")
@@ -123,6 +147,7 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         live=result["live"],
         missing=result["missing"],
         unsure=result["unsure"],
+        as_it_is=result["as_it_is"],
         quotes=result["quotes"],
     )
 
@@ -137,7 +162,15 @@ async def check_message(partner_id: str, body: MessageCheckAsk, client_request: 
         if not talk_coach.model_available():
             return ToneCheck(status="no_model")
         try:
-            result = await message_drafts.tone(text=body.text, other=row["name"])
+            messages = await _kept_chat(row)
+            result = await message_drafts.tone(
+                text=body.text,
+                other=row["name"],
+                about=body.about,
+                messages=messages,
+                reply_to=body.reply_to,
+                came_from=await _started(row, body) if messages else [],
+            )
         except Exception as exc:
             logger.warning(f"[WRITE] Checking a message failed: {type(exc).__name__}")
             return ToneCheck(status="failed")

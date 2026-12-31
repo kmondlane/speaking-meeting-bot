@@ -8,6 +8,7 @@ import json
 import re
 import time
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
@@ -357,6 +358,89 @@ def test_a_draft_says_which_message_it_answers(client, phone, model, writer):
     assert [d["reply_to"] for d in body["drafts"]] == [None, None]
 
 
+def test_what_a_message_was_started_from_is_looked_up_and_never_taken_from_the_page(
+    client, phone, model, writer
+):
+    ana = _ana(client)
+    first, *_ = _ready(client, ana)["suggestions"]
+    path = f"/partners/{ana}/write/draft"
+    writer.answer |= {
+        "wrote": "message", "corrected": "Still on, I got it",
+        "drafts": [{"text": "Still on for Sunday, I've got the cake", "why": "Says what", "uses": ["m6"]}],
+    }
+
+    def asked(url=path, **body):
+        made = client.post(url, json=body)
+        assert made.status_code == 200, made.text
+        return made.json(), writer.calls[-1]["messages"][1]["content"]
+
+    # Picked, then rewritten: why it was made and what it rests on go along.
+    body, prompt = asked(
+        message="still on i got it",
+        started_from=[{"id": first["id"], "cites": ["a1"], "reason": "Tell her she is late"}],
+    )
+    assert [d["text"] for d in body["drafts"]] == ["Still on, I got it", "Still on for Sunday, I've got the cake"]
+    assert "Why Diadi suggested it: Ana asked on Monday if Sunday is still on, and about the cake." in prompt
+    assert "The messages it rests on: m5, m6" in prompt and "Tell her she is late" not in prompt
+    # One that is no longer there still has its messages, and only real ones.
+    _, prompt = asked(message="still on i got it", started_from=[{"id": "gone", "cites": ["a3", "zzz"]}])
+    assert "The messages it rests on: m3\n" in prompt + "\n" and "Why Diadi suggested it" not in prompt
+    # The old words put back, or none picked: nothing goes along.
+    _, prompt = asked(message="still on i got it")
+    assert "The reader started from something" not in prompt and "rests on" not in prompt
+    # How it might land knows it too.
+    writer.answer = {"clarity": {"level": "strong", "note": "Clear."}}
+    _, prompt = asked(
+        f"/partners/{ana}/write/check", text="still on i got it", reply_to="a6",
+        started_from=[{"id": first["id"], "cites": []}],
+    )
+    assert "Why the reader is writing: Ana asked on Monday" in prompt
+    assert "Ana: Can you bring the cake?" in prompt and "Ana: Are we still on for Sunday?" in prompt
+    assert client.post(path, json={"about": " ", "message": ""}).status_code == 422
+
+
+def test_a_suggestion_from_another_chat_gives_nothing(client, phone, model, writer):
+    """Not from someone else's account, nor from another chat of the same person."""
+    ana = _ana(client)
+    first, *_ = _ready(client, ana)["suggestions"]
+    writer.answer = {"safety": False, "ideas": [{
+        "kind": "reply", "title": "The cake", "opener": "I'll bring the cake", "why": "Ana asked for it.", "uses": ["m6"],
+    }]}
+    (idea,) = client.post(f"/partners/{ana}/write/ideas").json()["ideas"]
+    writer.answer = {"wrote": "message", "corrected": "Got it, we're good", "drafts": [], "safety": False}
+    theirs = [{"id": one["id"], "cites": ["a5", "a6"]} for one in (first, idea)]
+    stranger = _another_browser(client)
+    _sign_in(stranger, "someone-else@example.com")
+    for browser in (client, stranger):
+        bob = browser.post("/partners", json={"name": "Bob", "relationship_context": "My neighbour"}).json()["id"]
+        # With a chat of their own, so that what was started from is looked up.
+        kept = [{"message_id": "b1", "from_me": False, "sent_at": "2026-12-15T19:00:00+00:00", "text": "Hi there"}]
+        with mock.patch("app.write_routes._kept_chat", new=mock.AsyncMock(return_value=kept)):
+            for path, body in (("draft", {"message": "got it we good"}), ("check", {"text": "got it we good"})):
+                made = browser.post(f"/partners/{bob}/write/{path}", json=body | {"started_from": theirs})
+                assert made.status_code == 200, made.text
+                prompt = writer.calls[-1]["messages"][1]["content"]
+                assert "cake" not in prompt and "Sunday" not in prompt and "Why" not in prompt.split("Asked:")[-1]
+    assert stranger.post(f"/partners/{ana}/write/draft", json={"message": "hi", "started_from": theirs}).status_code == 404
+
+
+def test_an_idea_a_message_was_started_from_is_looked_up_too(client, phone, model, writer):
+    ana = _ana(client)
+    _ready(client, ana)
+    writer.answer = {"safety": False, "ideas": [{
+        "kind": "reply", "title": "The cake", "opener": "I'll bring the cake", "why": "Ana asked for it.", "uses": ["m6"],
+    }]}
+    (idea,) = client.post(f"/partners/{ana}/write/ideas").json()["ideas"]
+    writer.answer = {"wrote": "message", "corrected": "Got it, we're good", "drafts": [], "safety": False}
+    body = client.post(
+        f"/partners/{ana}/write/draft",
+        json={"message": "got it we good", "started_from": [{"id": idea["id"], "cites": idea["cites"]}]},
+    ).json()
+    assert [d["text"] for d in body["drafts"]] == ["Got it, we're good"] and body["missing"] is None
+    prompt = writer.calls[-1]["messages"][1]["content"]
+    assert "Why Diadi suggested it: The cake. Ana asked for it." in prompt and "rests on: m6" in prompt
+
+
 def test_a_draft_for_someone_added_by_hand_uses_only_your_words(client, writer):
     added = client.post("/partners", json={"name": "Carol", "relationship_context": "My neighbour"})
     assert added.status_code == 201, added.text
@@ -385,7 +469,7 @@ def test_no_draft_when_someone_may_be_at_risk(client, writer):
     writer.answer = {"drafts": [{"text": "x", "why": "y"}], "live": None, "safety": True}
     body = client.post(f"/partners/{carol}/write/draft", json={"about": "I'm scared of her"}).json()
     assert body == {"status": "help", "uses_chat": False, "drafts": [], "live": None,
-                    "missing": None, "unsure": False, "quotes": {}}
+                    "missing": None, "unsure": False, "as_it_is": False, "quotes": {}}
 
 
 def test_a_message_can_be_checked_before_sending(client, writer):

@@ -39,7 +39,7 @@ import {
   writePath,
 } from "@/components/write/suggestions";
 import { Changes, isGemma, modelName, useKeepChange, type Wrote } from "@/components/write/changes";
-import { Drafts, FAILED, NO_MODEL } from "@/components/write/drafts";
+import { Drafts, FAILED, NO_MODEL, withMore } from "@/components/write/drafts";
 import { OUTLINE_ACTION, SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
 import { ReplyQuote, replyTarget, withQuote, type ReplyTarget } from "@/components/write/reply";
 import {
@@ -61,11 +61,14 @@ import {
 import type {
   ChatAnalysis,
   ChatGlance,
+  MessageAbout,
+  MessageDrafts,
   MessageSuggestion,
   PartnerDetail,
   PartnerSummary,
   ToneLevel,
   ToneLevelWord,
+  WriteIdea,
 } from "@/lib/api/types";
 
 const MAX_MESSAGE = 1500;
@@ -277,11 +280,15 @@ function FromATalk({ partner }: { partner: PartnerDetail }) {
 interface Replaced {
   text: string;
   from: MessageSuggestion | null;
+  idea: WriteIdea | null;
   replyTo: ReplyTarget | null;
   about: string;
   gaps: string[];
   wrote: Wrote | null;
 }
+
+/** What was in the box, and what it went with, when Diadi was asked to word it. */
+type Ask = MessageAbout & { message: string; more?: boolean };
 
 function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestionId: string | null }) {
   const first = firstNameOf(partner.name);
@@ -298,6 +305,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [text, setText] = React.useState("");
   // The suggestion the message started from, so copying it can be counted.
   const [from, setFrom] = React.useState<MessageSuggestion | null>(null);
+  // Or the thing you could say. Either stays with the message while you change it.
+  const [idea, setIdea] = React.useState<WriteIdea | null>(null);
   const [copied, setCopied] = React.useState<"yes" | "failed" | null>(null);
   // Your own words, kept when a suggestion takes their place, to bring back.
   const [replaced, setReplaced] = React.useState<Replaced | null>(null);
@@ -316,10 +325,30 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [quoting, setQuoting] = React.useState(true);
   // What it's about, when you came from a goal or a next step.
   const [about, setAbout] = React.useState("");
+  // What Diadi wrote to choose from, and what it was asked for.
+  const [offered, setOffered] = React.useState<{ ask: Ask; made: MessageDrafts } | null>(null);
   const draft = useMutation({
-    mutationFn: (words: string) => draftMessage(partner.id, words, replyTo?.message_id),
+    mutationFn: ({ more, ...ask }: Ask) =>
+      draftMessage(partner.id, {
+        ...ask,
+        not_these: more ? offered?.made.drafts.map((item) => item.text).slice(-30) : [],
+      }),
+    onMutate: ({ more }) => {
+      if (!more) setOffered(null);
+    },
+    onSuccess: (made, ask) => {
+      if (made.status === "help") setOffered(null);
+      else if (made.status === "ready") {
+        setOffered((before) =>
+          ask.more && before ? { ...before, made: withMore(before.made, made) } : { ask, made },
+        );
+      }
+    },
   });
-  const check = useMutation({ mutationFn: (message: string) => checkMessage(partner.id, message) });
+  const check = useMutation({
+    mutationFn: ({ text: message, ...about }: MessageAbout & { text: string }) =>
+      checkMessage(partner.id, message, about),
+  });
 
   const put = (next: string) => {
     setText(next);
@@ -333,15 +362,27 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     // Emptied: what comes next is yours from the first word.
     if (!next.trim()) setWrote(null);
   };
-  const use = (words: string, suggestion: MessageSuggestion | null, to: ReplyTarget | null) => {
-    if (typed && text.trim() && text !== words) setReplaced({ text, from, replyTo, about, gaps, wrote });
+  /** Puts words in the box. `start` is what they were started from; without it
+   * they are another way to say what is there, and still about the same. */
+  const use = (
+    words: string,
+    to: ReplyTarget | null,
+    start?: { suggestion?: MessageSuggestion; idea?: WriteIdea },
+  ) => {
+    if (typed && text.trim() && text !== words) setReplaced({ text, from, idea, replyTo, about, gaps, wrote });
     put(words);
     // Brackets you typed yourself, and had back in a draft, are still yours.
     const yours = typed ? gapsIn(text).filter((gap) => !gaps.includes(gap)) : [];
     setGaps(gapsIn(words).filter((gap) => !yours.includes(gap)));
     setTyped(false);
-    setWrote({ text: words, readBy: suggestion && analysis?.read_by });
-    setFrom(suggestion);
+    setWrote({ text: words, readBy: start?.suggestion && analysis?.read_by });
+    if (start) {
+      setFrom(start.suggestion ?? null);
+      setIdea(start.idea ?? null);
+      if (start.idea) setAbout(start.idea.title);
+      // What an idea was about goes with it.
+      else if (idea) setAbout("");
+    }
     setReplyTo(to);
     box.current?.focus({ preventScroll: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -354,8 +395,9 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
     if (!replaced) return;
     edit(replaced.text);
     // Changes made to the suggestion are your words too: they wait in turn.
-    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, replyTo, about, gaps, wrote } : null);
+    setReplaced(typed && text.trim() && text !== replaced.text ? { text, from, idea, replyTo, about, gaps, wrote } : null);
     setFrom(replaced.from);
+    setIdea(replaced.idea);
     setReplyTo(replaced.replyTo);
     setAbout(replaced.about);
     setGaps(replaced.gaps);
@@ -437,7 +479,25 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   // is another way to get in touch. Only with their number; the server says
   // nothing where someone may be at risk or suggestions are muted.
   const ring = number ? (context?.ring ?? null) : null;
-  const words = [about, text.trim()].filter(Boolean).join("\n").slice(0, MAX_MESSAGE);
+  const start = from ?? idea;
+  const goesWith: MessageAbout = {
+    about,
+    reply_to: replyTo?.message_id ?? null,
+    started_from: start ? [{ id: start.id, cites: start.cites }] : [],
+  };
+  // Still what Diadi was asked about, or one of its own: then others are wanted.
+  const asked = offered?.ask;
+  const sameAgain =
+    Boolean(offered?.made.drafts.length) &&
+    asked?.about === about &&
+    (offered?.made.drafts.some((item) => item.text === text) ||
+      (asked?.message === text.trim() &&
+        asked.reply_to === goesWith.reply_to &&
+        asked.started_from?.[0]?.id === start?.id));
+  const word = () =>
+    draft.mutate(
+      sameAgain && asked ? { ...asked, more: true } : { ...goesWith, message: text.trim(), more: false },
+    );
 
   // The message comes first. The suggestion it started from stays with it,
   // above the box; the others, or all of them, are below to start from.
@@ -450,7 +510,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
       analysis={ready}
       suggestions={others}
       title={picked ? "Or start from" : "Diadi suggests"}
-      onUse={use}
+      onUse={(words, suggestion, to) => use(words, to, { suggestion })}
       onCall={startTalk}
     />
   );
@@ -478,7 +538,13 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           </Label>
         </h2>
         <div className="mt-4 space-y-4 empty:hidden">
-          {ready && suggestions.length === 0 && <NoIdeas partner={partner} analysis={ready} />}
+          {ready && suggestions.length === 0 && (
+            <NoIdeas
+              partner={partner}
+              analysis={ready}
+              others={ideasQuery.isLoading || Boolean(ideasQuery.data?.ideas.length)}
+            />
+          )}
           {ready?.heated && suggestions.length > 0 && (
             <p className="rounded-2xl bg-muted/60 px-4 py-3 text-sm" data-testid="suggestions-heated">
               Your last messages with {first} are tense. Working that out by text tends to make it
@@ -493,7 +559,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                   <button
                     type="button"
                     onClick={() =>
-                      use(picked.draft, picked, replyTarget(picked.reply_to, ready.quotes))
+                      use(picked.draft, replyTarget(picked.reply_to, ready.quotes), { suggestion: picked })
                     }
                     className={SOFT_ACTION}
                   >
@@ -502,7 +568,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
                   </button>
                 )}
                 <PlanCall suggestion={picked} onCall={startTalk} />
-                <Dismiss partnerId={partner.id} suggestion={picked} />
+                <Dismiss partnerId={partner.id} suggestion={picked} onDismissed={() => setFrom(null)} />
               </div>
             </div>
           )}
@@ -515,7 +581,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             </span>
             <button
               type="button"
-              onClick={() => setAbout("")}
+              onClick={() => {
+                setAbout("");
+                setIdea(null);
+              }}
               aria-label="It's about something else"
               className="-my-1 -mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
@@ -565,8 +634,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
           <button
             type="button"
             className={SOFT_ACTION}
-            disabled={!words || draft.isPending}
-            onClick={() => draft.mutate(words)}
+            disabled={(empty && !about) || draft.isPending}
+            onClick={word}
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {draft.isPending ? "Finding the words…" : "Help me word it"}
@@ -575,7 +644,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             type="button"
             className={SOFT_ACTION}
             disabled={empty || check.isPending}
-            onClick={() => check.mutate(text)}
+            onClick={() => check.mutate({ ...goesWith, text })}
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {check.isPending ? "Checking…" : "How might this land?"}
@@ -620,8 +689,10 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         <Drafts
           partner={partner}
           draft={draft}
+          offered={offered?.made ?? null}
+          onMore={sameAgain ? word : undefined}
           keptChanges={Boolean(context?.trying)}
-          onUse={(words, to) => use(words, null, to)}
+          onUse={use}
           onCall={startTalk}
         />
         {replyTo && (
@@ -732,10 +803,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
             partner={partner}
             ideas={ideasQuery.data}
             loading={ideasQuery.isLoading && ideasQuery.fetchStatus !== "idle"}
-            onUse={(opener, idea, to) => {
-              use(opener, null, to);
-              setAbout(idea.title);
-            }}
+            onUse={(opener, picked, to) => use(opener, to, { idea: picked })}
           />
           <Changes partnerId={partner.id} trying={Boolean(context?.trying)} />
         </div>
@@ -747,6 +815,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
         loading={contextQuery.isLoading}
         onAbout={(goal) => {
           setAbout(goal);
+          setIdea(null);
           box.current?.focus({ preventScroll: true });
         }}
       />
@@ -781,9 +850,19 @@ function Level({ label, level }: { label: string; level: ToneLevel | null }) {
   );
 }
 
-/** Why there is nothing to start from, when there is a reason to give. */
-function NoIdeas({ partner, analysis }: { partner: PartnerDetail; analysis: ChatAnalysis }) {
+/** Why there is nothing to start from, when there is a reason to give. With
+ * things you could say further down (`others`), there is something. */
+function NoIdeas({
+  partner,
+  analysis,
+  others,
+}: {
+  partner: PartnerDetail;
+  analysis: ChatAnalysis;
+  others: boolean;
+}) {
   if (analysis.drafts && !analysis.safety && !analysis.muted && !analysis.wrote_since) {
+    if (others) return null;
     return (
       <p className="text-sm text-muted-foreground" data-testid="suggestions-none">
         Diadi has nothing specific to suggest from your chat with {firstNameOf(partner.name)} right
