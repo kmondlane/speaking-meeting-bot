@@ -39,6 +39,8 @@ DONE, DAY, NAME, NUMBER = "done", "day", "name", "number"
 LEFT_OUT = "left out"
 # Said to Diadi, and not for the other person.
 TOLD_TO_YOU = "told to you"
+# A yes of the reader's made a no, or a no a yes.
+TURNED = "turned"
 
 
 @dataclass(frozen=True)
@@ -1502,6 +1504,7 @@ def why(fault: Fault) -> str:
         DAY: f'"{fault.words}": nobody named this day',
         NAME: f'"{fault.words}": nobody named this person or place',
         NUMBER: f'"{fault.words}": nobody gave this number',
+        TURNED: f'"{fault.words}": the reader has this the other way round, and it stays as they have it',
         TOLD_TO_YOU: f'"{fault.words}" is what the reader asked you to do: do it, and don\'t say it',
         LEFT_OUT: f'it leaves out "{fault.words}", which the reader wants in it: say it too, however long that makes it',
     }[fault.kind]

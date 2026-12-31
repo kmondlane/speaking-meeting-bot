@@ -59,7 +59,9 @@ from core import (
 )
 from utils import text_model
 
-MAX_MESSAGE_CHARS = 1500
+# More than fits the box (1500), for what a correction adds to a full one.
+MAX_MESSAGE_CHARS = 2000
+MAX_OPTION_CHARS = 1500
 MUTED = "*"
 ACTIONS = ("copied", "opened", "dismissed")
 # Why a suggestion was dismissed, in one tap.
@@ -209,6 +211,11 @@ def _together(came_from: Sequence[Started]) -> list[Started]:
     plans and good news, nor the other way round: it goes by itself."""
     hard = [one for one in came_from if one.alone]
     return hard[:1] or list(came_from)
+
+
+def option_chars(written: str) -> int:
+    """How long an option may be, for a message of theirs that long."""
+    return max(700, min(MAX_OPTION_CHARS, 2 * len(written)))
 
 
 def _rests_on(came_from: Sequence[Started], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -382,8 +389,8 @@ async def draft(
         messages=older + recent,
         other=other,
         about=about,
-        # Room for theirs, and for two others as long.
-        max_tokens=1200 + (len(written) if wording else 0),
+        # Room for theirs, and for two others as long, in letters that take more too.
+        max_tokens=1200 + (len(written.encode()) if wording else 0),
     )
     at_risk = {
         "drafts": [], "live": None, "safety": True, "missing": None, "as_it_is": False, "quotes": {}
@@ -397,6 +404,7 @@ async def draft(
     # the model says: it isn't a matter for a call either. Answering a message,
     # or asking to talk something out, is already about something.
     own = wording and own_words.is_message(written, data.get("wrote"))
+    unsure_note = own and own_words.may_be_note(written, data.get("wrote"))
     general = not own and not answering and not personal.telling_words(about, other)
     if general:
         live = None
@@ -425,8 +433,9 @@ async def draft(
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": max(700, 2 * len(written))})
-        if not made:
+        made = talk_coach._plain(item, {"text": option_chars(written)})
+        # One that runs on is cut in the middle of what it says.
+        if not made or (wording and len(made["text"]) == option_chars(written)):
             return None
         # A message isn't lost for want of a label.
         made["why"] = talk_coach._clean(item.get("why"), 80) or ""
@@ -434,12 +443,15 @@ async def draft(
             return None
         if own:
             # One that asks for a talk instead of arguing it says less, and should.
-            lost = [] if live else own_words.left_out(made["text"], right, other)
-            if lost and (seen or (right != written and not to_cover)):
+            free = live or unsure_note
+            lost = [] if free else own_words.left_out(made["text"], right, other)
+            # Nor is a day, a name, a number or a link of theirs, or a "not".
+            turned = [] if free else [a for a in own_words.altered(made["text"], right, name=other) if a.sure]
+            if (lost or turned) and (seen or (right != written and not to_cover)):
                 return None
-            if lost:
+            if lost or turned:
                 # With theirs as it was, this may be all there is to show.
-                said_not = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost]
+                said_not = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost] + _faults(turned)
                 return mending.Unsure(item, {"text": made["text"]}, said_not)
             item = mending.vouched(item, made["text"], basis([]), right)
         uses = text_model.cited(item.get("uses"), sources)
@@ -496,16 +508,16 @@ async def draft(
     if held is None:
         return at_risk
     drafts, lost = held
+    others = list(drafts)
     if own and right != written and right not in seen:
         # Theirs, so nothing here is held to the chat.
         yours = {"text": right, "why": own_words.LABEL, "cites": [], "around": []}
         yours["reply_to"] = reply_to if answering else None
         # What takes up the topics they switched on comes before what doesn't.
         drafts = [*drafts, yours] if to_cover else [yours, *drafts]
-    for made in drafts:
-        if made["why"] != own_words.LABEL:
-            beside = [right] if own else [d["text"] for d in drafts]
-            made["why"] = own_words.true_label(made["why"], made["text"], beside)
+    for made in others:
+        beside = [right] if own else [d["text"] for d in others]
+        made["why"] = own_words.true_label(made["why"], made["text"], beside)
     missing = None
     if own:
         lost = []
@@ -822,6 +834,8 @@ CHANGE_SYSTEM = (
     "- Change only what they ask for. Every other word stays exactly as it is: the same "
     "sentences, order, slang, emoji, language and mistakes. When what they ask is about how "
     'all of it sounds ("warmer", "shorter"), keep every point, feeling and personal line.\n'
+    '- A link, a number, a time, a day, a name or a "not" in the message stays exactly as it '
+    'is, unless that is what they ask you to change ("make it Saturday").\n'
     "- What they ask is said to you, not to the other person. Never quote it, answer it or "
     'mention it in the message: for "mention I\'m free after 3" the message says "I\'m free '
     'after 3" in the reader\'s voice.\n'
@@ -860,6 +874,10 @@ _LESS = re.compile(
 )
 
 
+def _faults(altered: list[own_words.Altered]) -> list[claims.Fault]:
+    return [claims.Fault(claims.TURNED if a.turned else claims.LEFT_OUT, a.words, 0, 0) for a in altered]
+
+
 async def change(
     *,
     message: str,
@@ -872,7 +890,8 @@ async def change(
     when it can't be done honestly. `how` is said to Diadi: a fact in it counts
     as given, and it never shows in the message. Held as a draft is: nothing
     said to be done, no day, name or number that nobody gave. What they wrote
-    and didn't ask to lose is asked for once more when it is gone."""
+    and didn't ask to lose, a link, a day, a name, a number or a "not" too, is
+    asked for once more when it is gone. Without it the change isn't shown."""
     started = time.monotonic()
     message, how = message.strip()[:MAX_MESSAGE_CHARS], " ".join(how.split())[:MAX_CHANGE_CHARS]
     recent = chat_analysis._window(messages or [])[-CHANGE_LOOKS_BACK:]
@@ -894,7 +913,7 @@ async def change(
         messages=recent,
         other=other,
         about=asked,
-        max_tokens=1200 + len(message),
+        max_tokens=1200 + len(message.encode()),
     )
     at_risk = {"text": None, "safety": True}
     if data is None:
@@ -902,6 +921,7 @@ async def change(
     basis = claims.Basis(asked, recent, [context], other, (), ids)
     style = [*recent, {"from_me": True, "text": asked}]
     tried = 0
+    so_far: list[str] = []
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal tried
@@ -909,25 +929,30 @@ async def change(
         if not isinstance(text, str) or not text.strip() or chat_analysis._SCORE_RE.search(text):
             return None
         text = text.strip()
-        if len(text) > MAX_MESSAGE_CHARS or (slang.about_health(text) and not slang.about_health(asked)):
+        if len(text) > max(MAX_OPTION_CHARS, len(message)) or (slang.about_health(text) and not slang.about_health(asked)):
             return None
         tried += 1
         # What was said to Diadi, said to them.
-        if own_words.says_too(text, how) and not own_words.says_too(message, how) and len(how.split()) > 2:
+        if own_words.repeats(text, how) and not own_words.repeats(message, how) and len(how.split()) > 2:
             if own_words.is_order(how):
                 return None if tried > 1 else mending.Unsure(
                     item, {"text": text}, [claims.Fault(claims.TOLD_TO_YOU, how, 0, 0)]
                 )
-        lost = [] if tried > 1 or _LESS.search(how) else own_words.left_out(text, message, other)
-        if lost:
-            faults = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost]
-            return mending.Unsure(item, {"text": text}, faults)
+        altered = own_words.altered(text, message, how, other)
+        if tried > 1 and any(a.sure for a in altered):
+            return None
+        lost = [] if _LESS.search(how) else own_words.left_out_unasked(text, message, how, other)
         item = mending.vouched(item, text, basis, asked)
         held, unsure = mending.hold(item, "text", basis, {"text": text})
+        if lost or (altered and tried == 1):
+            if held and not lost and not any(a.sure for a in altered):
+                # Nothing wrong for certain: better than no change at all.
+                so_far.append(held)
+            faults = [claims.Fault(claims.LEFT_OUT, words, 0, 0) for words in lost] + _faults(altered)
+            return mending.Unsure(item, {"text": text}, faults)
         if held is None:
             return unsure
-        # Only where it would leave their own words as they are.
-        return {"text": personal.in_voice(held, style) if personal.in_voice(message, style) == message else held}
+        return {"text": held}
 
     async def fix(wrong: list[mending.Unsure]) -> Any:
         return await mending.mend(
@@ -942,7 +967,11 @@ async def change(
     if held is None:
         return at_risk
     made, _ = held
-    return {"text": made[0]["text"] if made else None, "safety": False}
+    text = next(iter([*(m["text"] for m in made), *so_far]), None)
+    if text and personal.in_voice(message, style) == message:
+        # Only where it would leave their own words as they are.
+        text = personal.in_voice(text, style)
+    return {"text": text, "safety": False}
 
 
 async def tone(

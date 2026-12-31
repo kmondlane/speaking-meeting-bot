@@ -9,7 +9,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import greetings, health, holiday_messages, message_drafts, moments, own_words, personal, talk_coach
+from core import (
+    claims,
+    greetings,
+    health,
+    holiday_messages,
+    mending,
+    message_drafts,
+    moments,
+    own_words,
+    personal,
+    talk_coach,
+)
 
 NOW = datetime(2026, 12, 10, 17, tzinfo=timezone.utc)
 
@@ -151,9 +162,69 @@ def test_a_name_is_spelled_as_the_chat_has_it_and_small_letters_are_a_habit():
     assert own_words.corrected("so sorry i didnt ring", "So sorry I didn't ring.", low=True) == "so sorry i didn't ring"
 
 
-def test_a_long_message_takes_no_time():
+@pytest.mark.parametrize(
+    "typed, proposed, right",
+    [
+        # Not a letter of a link, an address, a @name or a file, nor a figure's marks.
+        ("its on www.lakehuose.com/recieve?id=Ab1 now", "It's on www.lakehouse.com/receive?id=ab1 now",
+         "It's on www.lakehuose.com/recieve?id=Ab1 now"),
+        ("im @jhonny_b, write to jon.smiht@example.com", "I'm @johnny_b, write to jon.smith@example.com",
+         "I'm @jhonny_b, write to jon.smiht@example.com"),
+        ("look at https://example.com/dont-panic", "Look at https://example.com/don't-panic", "Look at https://example.com/dont-panic"),
+        ("its 10.5 km and I owe you 1,500", "It's 10,5 km and I owe you 1.500", "It's 10.5 km and I owe you 1,500"),
+        # Nor another day, time or amount.
+        ("see you on Tuesday then", "See you on Thursday then", "See you on Tuesday then"),
+        ("see you at 8 pm then", "See you at 8 am then", "See you at 8 pm then"),
+        ("I need two tickets for it", "I need to tickets for it", "I need two tickets for it"),
+        # Nor a no, in whatever language it is a little word in another of.
+        ("there is no problem with us", "There is problem with us", "There is no problem with us"),
+        ("I have time for you this week", "I have no time for you this week", "I have time for you this week"),
+        ("did we ever fight about it?", "Did we never fight about it?", "Did we ever fight about it?"),
+        ("it is now here with me", "It is nowhere with me", "It is now here with me"),
+        ("\u6211\u4e0d\u53bb\u4e86 \u771f\u7684 \u7231\u4f60", "\u6211\u53bb\u4e86 \u771f\u7684 \u6068\u4f60",
+         "\u6211\u4e0d\u53bb\u4e86 \u771f\u7684 \u7231\u4f60"),
+        # Nor who it is about, or when.
+        ("he's late again as usual", "She's late again as usual", "he's late again as usual"),
+        ("my son is doing well now", "My is doing well now", "My son is doing well now"),
+        ("I have to go to the lake", "I had to go to the lake", "I have to go to the lake"),
+        ("I love you.", "I love you?", "I love you."),
+        # Names, where a capital says nothing or there is none.
+        ("Zara is coming too", "Sara is coming too", "Zara is coming too"),
+        ("dinner with zara tonight?", "Dinner with Sara tonight?", "Dinner with Zara tonight?"),
+        ("I love you, see you at home", "love you, see you at home", "I love you, see you at home"),
+        ("Te quiero mucho, hermano", "Quiero mucho, hermano", "Te quiero mucho, hermano"),
+        # An emoji is there once.
+        ("cant wait \U0001f602 see you there", "Can't wait to \U0001f602 see you there", "Can't wait \U0001f602 see you there"),
+        # A list stays one.
+        ("first thing\n- milk\n- bred\n\nlove u", "First thing:\n- milk\n- bread\n\nLove you",
+         "First thing:\n- milk\n- bread\n\nLove u"),
+    ],
+)
+def test_what_is_so_stays_as_they_wrote_it(typed, proposed, right):
+    assert own_words.corrected(typed, proposed) == right
+
+
+def test_a_name_in_the_chat_is_never_put_right():
+    assert own_words.corrected("Jon says hi", "John says hi", known={"jon"}) == "Jon says hi"
+
+
+@pytest.mark.parametrize(
+    "typed, proposed",
+    [
+        ((WRITTEN + " ") * 7, (RIGHT + " ") * 7),
+        # An answer that ran on, words with nothing in common, and one endless word.
+        (" ".join(f"{n:03}ab" for n in range(300)), " ".join(f"{n:03}cd" for n in range(3000))),
+        (" ".join("abcdefgh"[n % 8] * 3 + "xyz"[n % 3] for n in range(400)), " ".join("hgfedcba"[n % 7] * 4 for n in range(400))),
+        ("ha" * 750, "ah" * 750),
+        ("a" * 700 + " " + "b" * 700, "a" * 699 + "c " + "b" * 699 + "c"),
+        ("a." * 750, "a@" * 750),
+    ],
+    ids=["usual", "ran on", "nothing in common", "a laugh", "two endless words", "dots"],
+)
+def test_a_long_message_takes_no_time(typed, proposed):
     began = datetime.now()
-    own_words.corrected((WRITTEN + " ") * 6, (RIGHT + " ") * 6)
+    own_words.corrected(typed, proposed)
+    own_words.left_out(proposed[:1500], typed, "Juno")
     assert (datetime.now() - began).total_seconds() < 2
 
 
@@ -289,6 +360,43 @@ def test_what_they_say_themselves_needs_nothing_to_show_it(monkeypatch):
     # What the model adds of its own is still held to what was said.
     Model(monkeypatch, wrote="message", corrected=typed, drafts=[option(other + " I've paid the vet too.")])
     assert "vet" not in str(ask(typed)["drafts"])
+
+
+@pytest.mark.parametrize(
+    "typed, made_up",
+    [
+        ("I still need to have the car fixed by Friday", "the car fixed"),
+        ("Has your mum arrived safely? Tell me", "arrived safely"),
+        ("If she sold the car I would cry", "she sold the car"),
+        ("I havent booked the table yet, sorry", "booked the table"),
+    ],
+)
+def test_what_they_ask_wish_or_deny_isnt_said_to_be_so(typed, made_up):
+    item = {"text": f"All good, {made_up}", "says_done": made_up, "shown_by": None}
+    basis = claims.Basis(typed, [], [], "Juno")
+    assert mending.vouched(item, item["text"], basis, typed) == item
+
+
+def test_a_message_that_may_be_a_note_gives_both(monkeypatch):
+    typed = "I feel bad that I didnt remember her birthday"
+    Model(monkeypatch, wrote="note", drafts=[option("So sorry I forgot your birthday!", "Says sorry")])
+    assert [d["text"] for d in ask(typed)["drafts"]] == [
+        "I feel bad that I didn't remember her birthday", "So sorry I forgot your birthday!"
+    ]
+
+
+def test_labels_are_checked_when_only_others_are_shown(monkeypatch):
+    Model(monkeypatch, wrote="message", corrected=RIGHT, drafts=[option(WARMER, "Suggests a day")])
+    assert [d["why"] for d in ask(WRITTEN, not_these=[RIGHT])["drafts"]] == [""]
+
+
+def test_a_full_box_loses_nothing_and_an_option_that_runs_on_isnt_shown(monkeypatch):
+    typed = ("Youve been a rock and I love you for it. " * 40)[:1500]
+    Model(monkeypatch, wrote="message", corrected=None, drafts=[option("You've been a rock and I love you for it. " * 90)])
+    (only,) = ask(typed)["drafts"]
+    assert only["text"].count("You've been a rock") == typed.count("Youve been a rock") and len(only["text"]) > 1500
+    again = ask(only["text"])
+    assert again["drafts"] == [] and again["as_it_is"]
 
 
 def test_someone_at_risk_stops_everything_and_an_unkind_message_isnt_polished(monkeypatch):
@@ -503,7 +611,7 @@ def test_what_they_ask_never_shows_and_what_they_wrote_isnt_lost(monkeypatch):
     assert changed("See you Friday", "mention I'm free after 3")["text"] is None
     assert "is what the reader asked you to do" in model.asked[1]["messages"][1]["content"]
     model = Model(monkeypatch, drafts=[{"text": "Happy birthday, Juno!"}])
-    changed(RIGHT, "make it warmer")
+    assert changed(RIGHT, "make it warmer")["text"] is None
     assert 'leaves out "honestly like a sister to me"' in model.asked[1]["messages"][1]["content"]
     # Shorter is what they asked for.
     model = Model(monkeypatch, drafts=[{"text": "Happy birthday, Juno! Love you."}])
@@ -517,3 +625,70 @@ def test_a_change_adds_nothing_nobody_said(monkeypatch):
     assert changed("See you soon", "say Friday at 7 at Marcello's")["text"] == "See you Friday at 7 at Marcello's"
     Model(monkeypatch, drafts=[{"text": "x"}], safety=True)
     assert changed("See you soon", "tell her what happens if she leaves") == {"text": None, "safety": True}
+
+
+CANT = "I can't come on Friday, sorry"
+MEET = "Meet at 7pm at Luigi's with Sam"
+LINKED_TO = "Here it is: https://example.org/a-b?x=1"
+
+
+@pytest.mark.parametrize("message, how, turned_into", [
+    (CANT, "warmer", "I'm so sorry, I can come on Friday"),
+    (CANT, "warmer", "I'm so sorry, I can't come on Saturday"),
+    # Free on Saturday is something to add, and moves nothing.
+    (CANT, "mention I'm free Saturday", "I can't come on Saturday, sorry"),
+    ("I can come on Friday", "warmer", "I can't come on Friday, so sorry"),
+    (MEET, "more excited", "So excited to meet at 8pm at Luigi's with Sam"),
+    (MEET, "more excited", "So excited for Luigi's at 7pm"),
+    (LINKED_TO, "friendlier", "Here you go! https://example.org/a-b"),
+    ("No puedo ir el viernes", "m\u00e1s cari\u00f1oso", "Lo siento mucho, puedo ir el viernes"),
+])
+def test_a_change_leaves_what_is_so_unless_they_ask_for_it(monkeypatch, message, how, turned_into):
+    model = Model(monkeypatch, drafts=[{"text": turned_into}])
+    assert changed(message, how) == {"text": None, "safety": False}
+    # Asked for once more, with what was wrong.
+    assert len(model.asked) == 2
+
+
+@pytest.mark.parametrize("message, how, after", [
+    (CANT, "make it Saturday", "I can't come on Saturday, sorry"),
+    (CANT, "warmer", "I'm so sorry, I can't come on Friday"),
+    (CANT, "say I can come after all", "I can come on Friday after all"),
+    (CANT, "drop the day", "I can't come, sorry"),
+    ("I can come on Friday", "decline politely", "Sorry, I can't come on Friday"),
+    ("See you Friday", "warmer", "Can't wait to see you Friday"),
+    (MEET, "make it 8pm", "Meet at 8pm at Luigi's with Sam"),
+    (MEET, "change Sam to Priya", "Meet at 7pm at Luigi's with Priya"),
+    (LINKED_TO, "remove the link", "Here it is"),
+    (LINKED_TO, "friendlier", "Here you go! https://example.org/a-b?x=1"),
+])
+def test_what_they_ask_to_change_changes(monkeypatch, message, how, after):
+    model = Model(monkeypatch, drafts=[{"text": after}])
+    assert changed(message, how)["text"] == after and len(model.asked) == 1
+
+
+def test_a_message_for_topics_keeps_what_is_so_in_theirs(monkeypatch):
+    typed = "I can't come on Friday, love you"
+    turned = "I can come on Friday, love you. How are the bulbs?"
+    kept = "I can't come on Friday, love you. How are the bulbs?"
+    Model(monkeypatch, wrote="message", corrected=typed, drafts=[option(turned), option(kept)])
+    assert [d["text"] for d in ask(typed, messages=BOARD, came_from=[BULBS])["drafts"]] == [kept]
+
+
+# --- a few words are a message too --------------------------------------------
+
+
+@pytest.mark.parametrize("words", ["love you", "Love you \u2764\ufe0f", "miss you Juno", "thanks", "Sorry!", "good luck", "te amo"])
+def test_a_short_message_gets_a_wording_and_no_question(monkeypatch, words):
+    for wrote in ("message", "note"):
+        Model(monkeypatch, wrote=wrote, vague=True, corrected=words, missing="What for?", drafts=[option(f"{words}, always")])
+        made = ask(words)
+        assert [d["text"].casefold() for d in made["drafts"]] == [f"{words}, always".casefold()] and made["missing"] is None
+        Model(monkeypatch, wrote=wrote, vague=True, corrected=words, missing="What for?")
+        made = ask(words)
+        assert made["as_it_is"] and made["missing"] is None
+
+
+@pytest.mark.parametrize("words", ["lemon cake", "birthday", "tell him", "thank her", "Sunday plans"])
+def test_a_few_words_that_name_a_subject_are_still_a_note(words):
+    assert own_words.reads_as(words) == own_words.NOTE

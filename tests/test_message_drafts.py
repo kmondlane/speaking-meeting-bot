@@ -8,6 +8,7 @@ import json
 import re
 import time
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
@@ -396,6 +397,31 @@ def test_what_a_message_was_started_from_is_looked_up_and_never_taken_from_the_p
     assert "Why the reader is writing: Ana asked on Monday" in prompt
     assert "Ana: Can you bring the cake?" in prompt and "Ana: Are we still on for Sunday?" in prompt
     assert client.post(path, json={"about": " ", "message": ""}).status_code == 422
+
+
+def test_a_suggestion_from_another_chat_gives_nothing(client, phone, model, writer):
+    """Not from someone else's account, nor from another chat of the same person."""
+    ana = _ana(client)
+    first, *_ = _ready(client, ana)["suggestions"]
+    writer.answer = {"safety": False, "ideas": [{
+        "kind": "reply", "title": "The cake", "opener": "I'll bring the cake", "why": "Ana asked for it.", "uses": ["m6"],
+    }]}
+    (idea,) = client.post(f"/partners/{ana}/write/ideas").json()["ideas"]
+    writer.answer = {"wrote": "message", "corrected": "Got it, we're good", "drafts": [], "safety": False}
+    theirs = [{"id": one["id"], "cites": ["a5", "a6"]} for one in (first, idea)]
+    stranger = _another_browser(client)
+    _sign_in(stranger, "someone-else@example.com")
+    for browser in (client, stranger):
+        bob = browser.post("/partners", json={"name": "Bob", "relationship_context": "My neighbour"}).json()["id"]
+        # With a chat of their own, so that what was started from is looked up.
+        kept = [{"message_id": "b1", "from_me": False, "sent_at": "2026-12-15T19:00:00+00:00", "text": "Hi there"}]
+        with mock.patch("app.write_routes._kept_chat", new=mock.AsyncMock(return_value=kept)):
+            for path, body in (("draft", {"message": "got it we good"}), ("check", {"text": "got it we good"})):
+                made = browser.post(f"/partners/{bob}/write/{path}", json=body | {"started_from": theirs})
+                assert made.status_code == 200, made.text
+                prompt = writer.calls[-1]["messages"][1]["content"]
+                assert "cake" not in prompt and "Sunday" not in prompt and "Why" not in prompt.split("Asked:")[-1]
+    assert stranger.post(f"/partners/{ana}/write/draft", json={"message": "hi", "started_from": theirs}).status_code == 404
 
 
 def test_an_idea_a_message_was_started_from_is_looked_up_too(client, phone, model, writer):
