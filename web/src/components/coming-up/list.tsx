@@ -83,9 +83,10 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
     if ((root.current?.getBoundingClientRect().top ?? 0) < 0) root.current?.scrollIntoView();
     heading.current?.focus({ preventScroll: true });
   }, []);
-  // After a tap only: with Back, the browser returns to where you were.
+  // After a tap only: with Back, the browser returns to where you were. Before
+  // the new view is painted, so it never shows from the middle first.
   const picked = React.useRef(false);
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!picked.current) return;
     picked.current = false;
     toStart();
