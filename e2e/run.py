@@ -3820,6 +3820,10 @@ async def desktop(pw, server: Server, report: Report) -> None:
         for label, check in (
             ("People's circles share their rows at every size", people_page.shares_out_the_circles),
             ("A bunch says its name and number when asked", people_page.names_a_bunch),
+            ("A bunch's name can be read whole at every size", people_page.names_stay_in_view),
+            ("The cursor and the keyboard each name their bunch",
+             lambda b, web, _: people_page.cursor_and_keyboard_together(b, web)),
+            ("A long status leaves room for the name beside it", people_page.leaves_room_for_names),
             ("A tap picks a bunch and a hold only names it",
              lambda b, web, out: people_page.taps_and_holds(b, web, out, "chromium")),
             ("People stays quick on a slow phone", lambda b, web, _: people_page.stays_quick(b, web)),

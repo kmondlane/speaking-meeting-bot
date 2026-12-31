@@ -28,6 +28,7 @@ WORDS = {
     "needs_care": "Needs care",
     "strained": "Strained",
     "too_early": "Too early to tell",
+    "not_shown": "No status",
 }
 EVERY = {"flourishing": 4, "steady": 28, "needs_care": 30, "strained": 1, "too_early": 36}
 #: How many circles each row holds, below a tablet, on one, and on a laptop.
@@ -221,6 +222,128 @@ async def names_a_bunch(browser: Browser, web: str, out: Path) -> None:
         ]
         assert names == ["Steady, 2", "Too early to tell, 1"], names
         assert "no status" in (await health.get_by_role("list", name="Circles").inner_text()).lower()
+    finally:
+        await context.close()
+
+
+#: What one circle may hold: the fewer the bunches, the nearer the card's edge.
+MIXES = [
+    {"flourishing": 3, "steady": 29, "needs_care": 31, "too_early": 35, "not_shown": 1},
+    EVERY,
+    {"steady": 9, "needs_care": 12, "too_early": 104},
+    {"flourishing": 1, "needs_care": 2, "strained": 3},
+    {"needs_care": 1, "too_early": 1},
+    {"too_early": 6},
+]
+
+
+async def names_stay_in_view(browser: Browser, web: str, out: Path) -> None:
+    """Each bunch's name can be read whole, whichever statuses there are."""
+    context = await browser.new_context(device_scale_factor=2, ignore_https_errors=True)
+    page = await context.new_page()
+    wrong = []
+    try:
+        for mix in MIXES:
+            await page.set_viewport_size({"width": 390, "height": 844})
+            health = await _shown(page, web, made_up(1 if len(mix) < 4 else 4, mix))
+            offered = [status for status in mix if status != "not_shown"]
+            statuses = health.get_by_role("group", name="Filter by status")
+            await expect(statuses.get_by_role("button")).to_have_count(len(offered))
+            for width in (320, 360, 390, 430, 768, 1024, 1280):
+                await page.set_viewport_size({"width": width, "height": 900})
+                await page.wait_for_timeout(60)
+                for i, status in enumerate(offered):
+                    bunch = statuses.get_by_role("button").nth(i)
+                    await bunch.hover()
+                    said = f"{WORDS[status]}, {mix[status]}"
+                    await expect(statuses).to_have_text(said)
+                    card = await health.bounding_box()
+                    name = await bunch.locator("> span").bounding_box()
+                    past = max(
+                        card["x"] - name["x"],
+                        name["x"] + name["width"] - card["x"] - card["width"],
+                        name["y"] + name["height"] - card["y"] - card["height"],
+                    )
+                    if past > -4:
+                        wrong.append(f'{len(offered)} bunches at {width}: "{said}" is {past:.0f}px past the edge')
+                if width in (360, 1280) and len(offered) in (3, 4):
+                    await _picture(page, out, f"people-names-{'-'.join(offered)}-{width}")
+        assert not wrong, "\n".join(wrong)
+    finally:
+        await context.close()
+
+
+async def cursor_and_keyboard_together(browser: Browser, web: str) -> None:
+    """The cursor passing by doesn't take the name from the bunch the keyboard is on."""
+    context = await browser.new_context(
+        viewport={"width": 1280, "height": 800}, ignore_https_errors=True
+    )
+    page = await context.new_page()
+    try:
+        health = await _shown(page, web, made_up(4, EVERY))
+        statuses = health.get_by_role("group", name="Filter by status")
+        bunches = statuses.get_by_role("button")
+        # From one picked with the mouse to another, and off again: the one
+        # under the cursor keeps its name throughout.
+        await bunches.nth(2).click()
+        await bunches.nth(4).click()
+        await expect(bunches.nth(4)).to_have_attribute("aria-pressed", "true")
+        await bunches.nth(4).click()
+        await expect(bunches.nth(4)).to_have_attribute("aria-pressed", "false")
+        await expect(statuses).to_have_text("Too early to tell, 36")
+        await page.mouse.move(5, 5)
+        await expect(statuses).to_have_text("")
+        await page.keyboard.press("Shift+Tab")
+        await expect(statuses).to_have_text("Strained, 1")
+        await bunches.nth(1).hover()
+        await expect(statuses).to_have_text("Steady, 28")
+        await page.mouse.move(5, 5)
+        await expect(statuses).to_have_text("Strained, 1")
+    finally:
+        await context.close()
+
+
+async def leaves_room_for_names(browser: Browser, web: str, out: Path) -> None:
+    """In the list, a long status goes under someone's name instead of over it."""
+    context = await browser.new_context(device_scale_factor=2, ignore_https_errors=True)
+    page = await context.new_page()
+    wrong = []
+    try:
+        answer = made_up(2, {status: 2 for status in EVERY})
+        for i, person in enumerate(answer["partners"]):
+            if person["health"]["status"] != "too_early":
+                person["health"]["trend"] = ("stable", "improving", "declining")[i % 3]
+        await page.set_viewport_size({"width": 390, "height": 844})
+        await _shown(page, web, answer)
+        for width in (320, 360, 390, 430, 768, 1024, 1280):
+            await page.set_viewport_size({"width": width, "height": 844})
+            await page.wait_for_timeout(60)
+            found = await page.evaluate(
+                """() => {
+                  const wrong = [];
+                  if (document.documentElement.scrollWidth > innerWidth) wrong.push('scrolls sideways');
+                  for (const card of document.querySelectorAll('[data-testid^=person-]')) {
+                    const link = card.querySelector('a');
+                    const name = link.querySelector('.truncate');
+                    const badge = link.lastElementChild.getBoundingClientRect();
+                    if (name.scrollWidth > name.clientWidth) {
+                      wrong.push(`${name.textContent} has ${name.clientWidth}px of ${name.scrollWidth}px`);
+                    }
+                    if (badge.right > link.getBoundingClientRect().right + 1) {
+                      wrong.push(`${link.lastElementChild.textContent} runs out of the card`);
+                    }
+                  }
+                  return wrong;
+                }"""
+            )
+            wrong += [f"{width}: {what}" for what in found]
+            if width in (360, 1280):
+                await page.get_by_test_id("person-Juniper").scroll_into_view_if_needed()
+                await page.locator('[data-testid^="person-"]').first.evaluate(
+                    "(e) => e.scrollIntoView({ block: 'start' })"
+                )
+                await _picture(page, out, f"people-list-{width}")
+        assert not wrong, "\n".join(wrong)
     finally:
         await context.close()
 
