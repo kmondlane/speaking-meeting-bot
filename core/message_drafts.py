@@ -327,8 +327,8 @@ async def draft(
         messages=older + recent,
         other=other,
         about=about,
-        # Room for theirs, and for two others as long.
-        max_tokens=1200 + (len(written) if wording else 0),
+        # Room for theirs, and for two others as long, in letters that take more too.
+        max_tokens=1200 + (len(written.encode()) if wording else 0),
     )
     at_risk = {
         "drafts": [], "live": None, "safety": True, "missing": None, "as_it_is": False, "quotes": {}

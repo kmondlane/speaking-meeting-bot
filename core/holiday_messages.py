@@ -655,7 +655,7 @@ async def draft(
             other=other,
             about=about,
             key="someone_at_risk",
-            max_tokens=1200 + (len(about) if wording else 0),
+            max_tokens=1200 + (len(about.encode()) if wording else 0),
         ),
         ANSWER_SECS,
     )
