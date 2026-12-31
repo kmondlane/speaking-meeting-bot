@@ -13,7 +13,7 @@ import pytest
 
 from datetime import datetime, timezone
 
-from core import chat_analysis, moments, talk_coach
+from core import chat_analysis, message_drafts, moments, talk_coach
 from core.whatsapp_gateway import ChatMessage
 from tests.test_chat_analysis import _ready, few_messages_will_do
 from tests.test_diadi_flow import (  # noqa: F401  (fixtures)
@@ -413,6 +413,44 @@ def test_an_idea_a_message_was_started_from_is_looked_up_too(client, phone, mode
     assert [d["text"] for d in body["drafts"]] == ["Got it, we're good"] and body["missing"] is None
     prompt = writer.calls[-1]["messages"][1]["content"]
     assert "Why Diadi suggested it: The cake. Ana asked for it." in prompt and "rests on: m6" in prompt
+
+
+def test_topics_switched_on_are_enough_to_write_from(client, phone, model, writer, monkeypatch):
+    ana = _ana(client)
+    _ready(client, ana)
+    path = f"/partners/{ana}/write/draft"
+    writer.answer = {"safety": False, "ideas": [{
+        "kind": "reply", "title": "The cake", "opener": "I'll bring the cake", "why": "Ana asked for it.", "uses": ["m6"],
+    }]}
+    (idea,) = client.post(f"/partners/{ana}/write/ideas").json()["ideas"]
+    writer.answer = {"vague": False, "drafts": [{"text": "I'll bring the cake", "why": "", "uses": ["m6"]}], "safety": False}
+    ask = {"started_from": [{"id": idea["id"], "cites": idea["cites"], "in_box": False}]}
+    body = client.post(path, json=ask).json()
+    assert body["status"] == "ready" and [d["text"] for d in body["drafts"]] == ["I'll bring the cake"]
+    assert message_drafts.TOPICS in writer.calls[-1]["messages"][1]["content"]
+    # Someone who may be at risk is offered nothing, whatever a page left open asks.
+    asked = len(writer.calls)
+
+    async def at_risk(partner_id):
+        return {"safety": True}
+
+    monkeypatch.setattr(chat_analysis, "kept_result", at_risk)
+    body = client.post(path, json=ask).json()
+    assert body["status"] == "failed" and body["drafts"] == [] and len(writer.calls) == asked
+
+
+def test_a_message_is_changed_the_way_you_ask(client, writer):
+    carol = client.post("/partners", json={"name": "Carol"}).json()["id"]
+    path = f"/partners/{carol}/write/change"
+    writer.answer = {"drafts": [{"text": "See you Friday, I'm free after 3"}], "safety": False}
+    ask = {"message": "See you Friday", "how": "mention I'm free after 3"}
+    assert client.post(path, json=ask).json() == {"status": "ready", "text": "See you Friday, I'm free after 3"}
+    writer.answer = {"drafts": [], "safety": False}
+    assert client.post(path, json=ask).json() == {"status": "unchanged", "text": None}
+    writer.answer = {"drafts": [{"text": "x"}], "safety": True}
+    assert client.post(path, json=ask).json() == {"status": "help", "text": None}
+    assert client.post(path, json={"message": "", "how": "warmer"}).status_code == 422
+    assert client.post("/partners/p_nobody/write/change", json=ask).status_code == 404
 
 
 def test_a_draft_for_someone_added_by_hand_uses_only_your_words(client, writer):

@@ -248,6 +248,42 @@ def _own_words(user: str):
     return None
 
 
+def _on_topics(user: str):
+    """What the model answers with two topics switched on: one message for both."""
+    if not ("switched on these topics" in user and "lemon" in user and "Sunday" in user):
+        return None
+    base = {"wrote": "message", "vague": False, "live": None, "missing": None, "safety": False}
+
+    def way(text, why):
+        return {"text": text, "why": why, "uses": []}
+
+    if "Hope the new flat isnt too cold" in user:
+        return base | {
+            "corrected": "Hope the new flat isn't too cold",
+            "drafts": [
+                way("Hope the new flat isn't too cold. Lemon cake it is, and see you Sunday at 11", "Takes up both"),
+            ],
+        }
+    return base | {
+        "wrote": "note",
+        "drafts": [
+            way("Lemon cake it is, I'll bake it. See you Sunday at 11", "Plain"),
+            way("Can't wait for Sunday at 11, and for lemon cake", "Livelier"),
+        ],
+    }
+
+
+def _changed(user: str) -> str:
+    """The message, changed the way the reader asks: only that."""
+    text = re.search(r"^The message: (.*?)\nWhat the reader asks", user, re.DOTALL | re.MULTILINE).group(1)
+    how = user.split("asks you to change in it: ", 1)[1]
+    if "free after 3" in how:
+        return f"{text}. I'm free after 3"
+    if "warmer" in how:
+        return text.replace("See you Sunday", "Can't wait to see you Sunday")
+    return text
+
+
 class _Coach:
     """Stands in for the model helping someone get ready for a talk."""
 
@@ -255,10 +291,13 @@ class _Coach:
         if no_risk := _no_risk(kwargs):
             return no_risk
         system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
+        if "You change one WhatsApp message" in system:
+            content = json.dumps({"drafts": [{"text": _changed(user)}], "safety": False})
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         if "write a WhatsApp message" in system:
             # Drafting what someone wants to say (core/message_drafts.py).
             hard = "wrong" in user.lower()
-            if own := _own_words(user):
+            if own := _on_topics(user) or _own_words(user):
                 message = SimpleNamespace(content=json.dumps(own))
                 return SimpleNamespace(choices=[SimpleNamespace(message=message)])
             if re.search(r"(?:wants to say|message box): Spend more time", user):
@@ -310,9 +349,10 @@ class _Coach:
             content = json.dumps(answer)
             return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
         if "what to say next" in system:
-            # Things to say while writing (core/message_drafts.py, ideas). One
-            # rests on the chat; one names a place nobody wrote, and must never show.
+            # Things to say while writing (core/message_drafts.py, ideas). Two
+            # rest on the chat; one names a place nobody wrote, and must never show.
             lemon = [line.split(" ", 1)[0] for line in user.splitlines() if "Lemon" in line and line[:1] == "m"]
+            sunday = [line.split(" ", 1)[0] for line in user.splitlines() if "11 on Sunday" in line and line[:1] == "m"]
             answer = {
                 "ideas": [
                     {
@@ -328,6 +368,13 @@ class _Coach:
                         "opener": "Fancy lemon cake at Nando's?",
                         "why": "You two settled on lemon.",
                         "uses": lemon,
+                    },
+                    {
+                        "kind": "reach_out",
+                        "title": "Sunday at 11",
+                        "opener": "Looking forward to Sunday!",
+                        "why": "You're meeting on Sunday at 11.",
+                        "uses": sunday,
                     },
                 ],
                 "safety": False,

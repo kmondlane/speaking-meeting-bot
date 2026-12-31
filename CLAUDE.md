@@ -237,7 +237,11 @@ FastAPI Server (app/main.py:7014)
 │       keep every feeling and nearly every point (left_out), and what they say
 │       in it needs nothing in the chat to show it (mending.vouched). Notes about
 │       what to say go the older way. The suggestions they started from go along
-│       by id (Started): what it is about, never wording
+│       by id (Started): what it is about, never wording. Topics switched on
+│       (web/src/components/write/topics.tsx) go the same way: every draft takes
+│       up all of them, and one to mend or to ask to talk goes by itself. "Change
+│       it" (message_drafts.change) edits the message the way they say: what they
+│       say is for Diadi, never in the message and never kept
 ├── A suggestion's moment (core/moments.py)
 │   └── every suggested message, idea and draft is shown only while its moment
 │       lasts ("tonight", "tomorrow", a weekday, the model's "until"), by the

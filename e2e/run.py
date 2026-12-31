@@ -2752,12 +2752,14 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(alice.get_by_role("heading", name="Write to Dana")).to_be_visible(timeout=WAIT)
         message = alice.locator("#your-message")
         await expect(message).to_have_value("Yes, still on for Sunday! We'll bring the kids.", timeout=WAIT)
-        # One section: what Diadi suggests is in with the message, and the
+        # One section: what Diadi found is a topic there, switched on, and the
         # words it started from aren't shown a second time.
         section = alice.get_by_role("region", name="Your message")
-        await expect(section.get_by_test_id("suggestion")).to_have_count(1)
-        await expect(alice.get_by_test_id("suggestion")).to_have_count(1)
-        await expect(section.get_by_test_id("suggestion")).not_to_contain_text("We'll bring the kids")
+        topics = section.get_by_test_id("topics")
+        await expect(topics.get_by_test_id("topic").first).to_have_attribute("aria-pressed", "true")
+        await expect(topics.get_by_test_id("topic-on")).to_have_count(1)
+        await expect(topics.get_by_test_id("topic-on")).to_contain_text("Dana asked if Sunday is still on")
+        await expect(topics).not_to_contain_text("We'll bring the kids")
         # Beside the message, what helps: how things stand and why, the last
         # messages and what's waiting. Only Alice sees it.
         beside = alice.get_by_test_id("write-context")
@@ -2766,13 +2768,11 @@ async def first_run(alice: Page, walk: Walk) -> None:
             "Are we still on for 11 on Sunday?", timeout=WAIT
         )
         await expect(beside).to_contain_text("Only you see this. Dana never does.")
-        # And things she could say, each from messages it cites; one that names
-        # a place nobody wrote never shows.
-        said = alice.get_by_test_id("write-ideas")
-        await expect(said.get_by_test_id("write-idea")).to_have_count(1, timeout=WAIT)
-        await expect(said).to_contain_text("The lemon cake")
-        await expect(said).not_to_contain_text("Nando")
-        await expect(said.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
+        # And things she could say, each a topic from messages it cites; one
+        # that names a place nobody wrote never shows. Dana's question is one
+        # topic, though the suggestion and an idea are both about it.
+        await expect(topics.get_by_test_id("topic")).to_have_text(["Sunday at 11", "The lemon cake"], timeout=WAIT)
+        await expect(topics.get_by_role("button", name=re.compile("From [0-9]+ message"))).to_be_visible()
         await message.fill("Yes, still on for Sunday! See you at 11.")
         # Diadi never sends: the button opens Alice's own WhatsApp at her chat
         # with Dana, with the text in the message box.
@@ -2885,9 +2885,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
         message = alice.locator("#your-message")
         drafts = alice.get_by_test_id("drafts")
         options = drafts.get_by_test_id("draft")
-        idea = alice.get_by_test_id("write-idea").filter(has_text="The lemon cake")
+        idea = alice.get_by_role("button", name="The lemon cake", exact=True)
         await expect(idea).to_be_visible(timeout=60_000)
-        # There are things to say below, so nothing says that there are none.
+        # There are things to say, so nothing says that there are none.
         await expect(alice.get_by_test_id("suggestions-none")).to_have_count(0)
         await message.fill(OWN_WORDS)
         help_me = alice.get_by_role("button", name="Help me word it")
@@ -2916,7 +2916,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(message).to_have_value(OWN_WORDS)
 
         # What a message was started from stays with it when the words change.
-        await idea.get_by_role("button", name="Start from this").click()
+        await message.fill("")
+        await idea.click()
+        await alice.get_by_role("button", name="Start from this").click()
+        await expect(message).to_have_value("Lemon cake it is, I'll bake it.")
         await message.fill("I baked it we good")
         async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
             await help_me.click()
@@ -2927,13 +2930,94 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await expect(drafts.get_by_test_id("draft-missing")).to_have_count(0)
         for size in ((1280, 800), (390, 844)):
             await _look(alice, walk, "started-from", size)
-        # Taken off, it no longer goes along; her words still get a wording.
-        await alice.get_by_role("button", name="It's about something else").click()
+        # Switched off, it no longer goes along; her words still get a wording.
+        await idea.click()
+        await expect(message).to_have_value("I baked it we good")
         async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
             await help_me.click()
         assert (await sent.value).post_data_json["started_from"] == []
         await expect(options).to_have_count(1, timeout=WAIT)
         await expect(options.first).to_contain_text("I baked it, we're good")
+
+    async def alice_picks_topics_and_says_what_to_change():
+        # What Diadi found is switched on and off beside the message, one or
+        # several, and never touches what Alice wrote. Then she says what to
+        # change in it.
+        ids = await _dana_and_eli()
+        await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
+        message = alice.locator("#your-message")
+        drafts = alice.get_by_test_id("drafts")
+        options = drafts.get_by_test_id("draft")
+        help_me = alice.get_by_role("button", name="Help me word it")
+        cake = alice.get_by_role("button", name="The lemon cake", exact=True)
+        sunday = alice.get_by_role("button", name="Sunday at 11", exact=True)
+        on = alice.get_by_test_id("topic-on")
+        await expect(cake).to_be_visible(timeout=60_000)
+        await expect(help_me).to_be_disabled()
+        # From the keyboard too.
+        await cake.focus()
+        await alice.keyboard.press("Space")
+        await expect(cake).to_have_attribute("aria-pressed", "true")
+        await expect(on).to_contain_text("You two settled on lemon.")
+        for size in ((1280, 800), (390, 844)):
+            await _look(alice, walk, "one-topic", size)
+        await sunday.click()
+        await expect(on).to_have_count(2)
+        # Nothing typed: one message for both.
+        async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
+            await help_me.click()
+        assert [t["in_box"] for t in (await sent.value).post_data_json["started_from"]] == [False, False]
+        await expect(options.first).to_contain_text("See you Sunday at 11", timeout=WAIT)
+        await expect(options.first).to_contain_text("Lemon cake it is")
+        # Typed words stay as they are when a topic goes on or off, and are in
+        # the message that takes up both.
+        await message.fill("Hope the new flat isnt too cold")
+        await sunday.click()
+        await expect(on).to_have_count(1)
+        await sunday.click()
+        await expect(message).to_have_value("Hope the new flat isnt too cold")
+        await help_me.click()
+        both = "Hope the new flat isn't too cold. Lemon cake it is, and see you Sunday at 11"
+        await expect(options.first).to_contain_text(both, timeout=WAIT)
+        await expect(options.nth(1)).to_contain_text("Your words, corrected")
+        for size in ((1280, 800), (390, 844), (320, 640)):
+            await _look(alice, walk, "two-topics", size)
+
+        # One of those offered, changed the way she says, goes under it.
+        await options.first.get_by_role("button", name="Change it").click()
+        line = options.first.get_by_label("What should change?")
+        await expect(line).to_be_focused()
+        await line.fill("mention I'm free after 3")
+        await line.press("Enter")
+        await expect(options).to_have_count(3, timeout=WAIT)
+        await expect(options.nth(1)).to_contain_text(f"{both}. I'm free after 3")
+        await expect(options.nth(1)).to_contain_text("Changed: mention I'm free after 3")
+        await expect(message).to_have_value("Hope the new flat isnt too cold")
+
+        # In the box: change after change, and back through them one by one.
+        mine = "See you Sunday, I'll bring the lemon cake"
+        later = f"{mine}. I'm free after 3"
+        await message.fill(mine)
+        change = alice.get_by_role("button", name="Change it").first
+        await change.click()
+        box = alice.get_by_test_id("change-it").get_by_label("What should change?")
+        await box.fill("mention I'm free after 3")
+        await box.press("Enter")
+        await expect(message).to_have_value(later, timeout=WAIT)
+        await expect(box).to_have_value("")
+        await box.fill("warmer")
+        await alice.get_by_role("button", name="Apply").click()
+        await expect(message).to_have_value(later.replace("See you", "Can't wait to see you"), timeout=WAIT)
+        for size in ((1280, 800), (390, 844), (320, 640)):
+            await _look(alice, walk, "change-it", size)
+        await alice.get_by_role("button", name="Put it back").click()
+        await expect(message).to_have_value(later)
+        await alice.get_by_role("button", name="Bring my words back").click()
+        await expect(message).to_have_value(mine)
+        await expect(alice.get_by_test_id("write-replaced")).to_have_count(0)
+        # With nothing in the box there is nothing to change.
+        await message.fill("")
+        await expect(change).to_be_disabled()
 
     async def _dana_and_eli() -> dict:
         listed = await alice.evaluate(
@@ -3777,6 +3861,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Alice's own words come back put right, and more are a press away", alice_has_her_own_words_put_right)
+    await walk.step("Alice switches topics on, and says what to change", alice_picks_topics_and_says_what_to_change)
     await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
     await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)

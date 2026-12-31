@@ -490,6 +490,19 @@ def says_too(written: str, words: str) -> bool:
     return bool(words) and f" {words} " in f" {_flat(written)} "
 
 
+# "Mention I'm free after 3", "make it warmer": how one tells Diadi, not them.
+_ORDERS = re.compile(
+    r"^\W*(?:please |pls |can you |could you )*(?:mention|say|add|make|tell|ask|include|write|put|change|sound|be|use|"
+    r"remove|drop|cut|shorten|swap|replace|fix|turn|rewrite|keep|start|end|open|close|thank|apologi[sz]e|invite)\b",
+    re.IGNORECASE,
+)
+
+
+def is_order(how: str) -> bool:
+    """Whether what the reader asks begins as an order to Diadi."""
+    return bool(_ORDERS.match(how))
+
+
 def same(a: str, b: str) -> bool:
     """Whether two messages are one, but for a word or two."""
     if _flat(a) == _flat(b):

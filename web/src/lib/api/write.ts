@@ -8,6 +8,7 @@ import type {
   DraftChange,
   DraftChanges,
   MessageAbout,
+  MessageChanged,
   MessageDrafts,
   SuggestionKind,
   ToneCheck,
@@ -30,6 +31,14 @@ export function draftMessage(
     method: "POST",
     body: ask,
   });
+}
+
+/** The message, changed the way you ask and no more. Nothing is kept. */
+export function changeMessage(
+  partnerId: string,
+  ask: { message: string; how: string },
+): Promise<MessageChanged> {
+  return apiRequest<MessageChanged>(partnerPath(partnerId, "write/change"), { method: "POST", body: ask });
 }
 
 /** How a message you wrote might land. Nothing is kept. */

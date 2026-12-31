@@ -428,3 +428,92 @@ def test_nothing_is_said_to_be_settled_while_their_message_waits():
 def test_small_letters_are_counted_from_enough_of_their_messages():
     low = chat(*[("me", text) for text in ("ok", "on my way", "yes", "no rush", "see you")])
     assert personal.starts_low(low) and not personal.starts_low(low[:3]) and not personal.starts_low(CHAT)
+
+
+# --- topics switched on -------------------------------------------------------
+
+LIST = message_drafts.Started("You said you should link the pantry list to the calendar.", ("x9",), in_box=False)
+BULBS = message_drafts.Started("You said all the bulbs came.", ("x4",), in_box=False)
+MENDING = message_drafts.Started("You two argued about the garage.", ("x3",), in_box=False, alone=True)
+BOTH = "I should still link the pantry list to the calendar. And how are the bulbs doing?"
+ONE = "I should still link the pantry list to the calendar"
+
+
+def test_one_message_takes_up_every_topic_that_is_on(monkeypatch):
+    model = Model(monkeypatch, vague=True, drafts=[
+        option(ONE, uses=["m9"]), option(BOTH, uses=["m4", "m9"], reply_to="m4"),
+    ])
+    made = ask("", messages=BOARD, came_from=[LIST, BULBS])
+    assert BOTH in [d["text"] for d in made["drafts"]]
+    # Several things in one: it answers no one message.
+    assert all(d["reply_to"] is None for d in made["drafts"]) and made["missing"] is None
+    asked = model.asked[0]["messages"][1]["content"]
+    assert message_drafts.TOPICS in asked and message_drafts.STARTED not in asked
+    assert "You said all the bulbs came.\nThe messages it rests on: m4" in asked
+    # What left one of them out was asked to take it up too.
+    assert 'leaves out "You said all the bulbs came."' in model.asked[1]["messages"][1]["content"]
+    assert ONE not in [d["text"] for d in made["drafts"]]
+
+
+def test_what_they_typed_is_kept_with_the_topics_and_theirs_comes_last(monkeypatch):
+    typed = "Hope the flat isnt too cold, love you"
+    right = "Hope the flat isn't too cold, love you"
+    both = "Hope the flat isn't too cold. How are the bulbs? Love you"
+    Model(monkeypatch, wrote="message", corrected=right, drafts=[option("How are the bulbs?"), option(both)])
+    made = ask(typed, messages=BOARD, came_from=[BULBS])
+    assert [d["text"] for d in made["drafts"]] == [both, right]
+    # One their words are about already asks for nothing more.
+    typed = "Glad the bulbs came, love you"
+    Model(monkeypatch, wrote="message", corrected=typed, drafts=[option("So glad all the bulbs came. Love you!")])
+    assert len(ask(typed, messages=BOARD, came_from=[BULBS])["drafts"]) == 1
+
+
+def test_a_hard_subject_gets_a_message_of_its_own(monkeypatch):
+    model = Model(monkeypatch, drafts=[option("I'm sorry about the bulbs. Can we talk?", uses=["m3"])])
+    ask("", messages=BOARD, came_from=[LIST, MENDING, BULBS])
+    asked = model.asked[0]["messages"][1]["content"]
+    assert "argued about the garage" in asked and "Why Diadi suggested it: You said all" not in asked and "pantry list to the calendar." not in asked
+
+
+def test_topics_stop_nothing_that_someone_at_risk_does(monkeypatch):
+    Model(monkeypatch, drafts=[option(BOTH)], safety=True)
+    made = ask("", messages=BOARD, came_from=[LIST, BULBS])
+    assert made["safety"] and made["drafts"] == []
+
+
+# --- changed the way they ask -------------------------------------------------
+
+
+def changed(message, how, messages=CHAT):
+    return asyncio.run(message_drafts.change(message=message, how=how, other="Juno", messages=messages))
+
+
+def test_a_message_is_changed_the_way_they_ask(monkeypatch):
+    after = "See you Friday, I'm free after 3 😀"
+    model = Model(monkeypatch, drafts=[{"text": after}])
+    assert changed("See you Friday 😀", "mention I'm free after 3") == {"text": after, "safety": False}
+    system, asked = (m["content"] for m in model.asked[0]["messages"])
+    assert "Every other word stays exactly as it is" in system and "said to you, not to the other person" in system
+    assert "The message: See you Friday 😀\nWhat the reader asks you to change in it: mention I'm free after 3" in asked
+    assert len(model.asked) == 1
+
+
+def test_what_they_ask_never_shows_and_what_they_wrote_isnt_lost(monkeypatch):
+    model = Model(monkeypatch, drafts=[{"text": "See you Friday. Mention I'm free after 3."}])
+    assert changed("See you Friday", "mention I'm free after 3")["text"] is None
+    assert "is what the reader asked you to do" in model.asked[1]["messages"][1]["content"]
+    model = Model(monkeypatch, drafts=[{"text": "Happy birthday, Juno!"}])
+    changed(RIGHT, "make it warmer")
+    assert 'leaves out "honestly like a sister to me"' in model.asked[1]["messages"][1]["content"]
+    # Shorter is what they asked for.
+    model = Model(monkeypatch, drafts=[{"text": "Happy birthday, Juno! Love you."}])
+    assert changed(RIGHT, "much shorter")["text"] == "Happy birthday, Juno! Love you." and len(model.asked) == 1
+
+
+def test_a_change_adds_nothing_nobody_said(monkeypatch):
+    Model(monkeypatch, drafts=[{"text": "See you Friday at 7 at Marcello's"}])
+    assert "Marcello" not in str(changed("See you soon", "sound keener"))
+    Model(monkeypatch, drafts=[{"text": "See you Friday at 7 at Marcello's"}])
+    assert changed("See you soon", "say Friday at 7 at Marcello's")["text"] == "See you Friday at 7 at Marcello's"
+    Model(monkeypatch, drafts=[{"text": "x"}], safety=True)
+    assert changed("See you soon", "tell her what happens if she leaves") == {"text": None, "safety": True}

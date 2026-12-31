@@ -344,9 +344,10 @@ person win. What follows from that is built:
   with "Write it" and "Call instead".
 - **Home's action is the message** when there is one ("Reply to Dana"),
   and people with something to answer come first.
-- **The Write screen** (`/write`): pick someone; see what Diadi suggests;
-  or say what you want to say and get a draft; check how a message might
-  land; then copy it or open WhatsApp with it written. Works for people
+- **The Write screen** (`/write`): pick someone; switch on one or more of
+  the topics Diadi found, or say what you want to say, and get a draft; say
+  what to change in it; check how a message might land; then copy it or open
+  WhatsApp with it written. Works for people
   added by hand too, from the person's own words alone.
 - **Diadi never sends.** WhatsApp opens at your chat with them, with the
   text written, and you press send. Their number is in that one link (Kris,

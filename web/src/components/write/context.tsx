@@ -3,21 +3,18 @@
 import * as React from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, ChevronDown, Lock, PenLine, Target } from "lucide-react";
+import { CalendarDays, ChevronDown, Lock, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HealthBadge, HealthReasons, canDispute } from "@/components/partners";
 import { Sources } from "@/components/partners/analysis";
-import { KindTag, firstNameOf } from "@/components/write/suggestions";
-import { ReplyQuote, replyTarget, type ReplyTarget } from "@/components/write/reply";
-import { SOFT_ACTION, TEXT_ACTION } from "@/components/write/styles";
+import { firstNameOf } from "@/components/write/suggestions";
+import { TEXT_ACTION } from "@/components/write/styles";
 import { getWriteContext, getWriteIdeas, listPartnerNotes } from "@/lib/api";
 import type {
   ChatAnalysis,
   ComingUpItem,
   PartnerDetail,
   WriteContext,
-  WriteIdea,
-  WriteIdeas,
 } from "@/lib/api/types";
 
 /** What the panel and the ideas are fetched under, so new messages refresh them
@@ -57,69 +54,6 @@ function dayOf(date: string): string {
     day: "numeric",
     month: "short",
   });
-}
-
-// ---------------------------------------------------------------------------
-// Things you could say
-// ---------------------------------------------------------------------------
-
-/** A few things to bring up, from the chat, each with a first line in your own
- * words there and the messages it comes from. Says nothing where there is
- * nothing to say: the suggestions' own states explain a muted or at-risk chat. */
-export function WriteIdeasList({
-  partner,
-  ideas,
-  loading,
-  onUse,
-}: {
-  partner: PartnerDetail;
-  ideas?: WriteIdeas;
-  loading: boolean;
-  onUse: (opener: string, idea: WriteIdea, replyTo: ReplyTarget | null) => void;
-}) {
-  const first = firstNameOf(partner.name);
-  if (loading) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span aria-hidden="true" className="h-2 w-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none" />
-        Diadi is looking for things you could say to {first}…
-      </p>
-    );
-  }
-  if (!ideas || ideas.status !== "ready" || ideas.ideas.length === 0) return null;
-  return (
-    <div className="space-y-3" data-testid="write-ideas">
-      <h3 className="font-sans text-sm font-semibold text-muted-foreground">Things you could say</h3>
-      <ul aria-label="Things you could say" className="space-y-3">
-        {ideas.ideas.map((idea) => {
-          const replyTo = replyTarget(idea.reply_to, ideas.quotes);
-          return (
-            <li key={idea.id} data-testid="write-idea" className="rounded-2xl border border-border/60 p-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <KindTag kind={idea.kind} />
-                <h4 className="font-serif text-lg font-semibold">{idea.title}</h4>
-              </div>
-              <p className="mt-1 text-sm leading-relaxed">{idea.why}</p>
-              <Sources point={idea} analysis={ideas} name={partner.name} />
-              <blockquote className="mt-2 rounded-2xl rounded-tl-md bg-muted/60 px-4 py-3 font-serif text-base leading-snug">
-                {replyTo && <ReplyQuote to={replyTo} name={partner.name} className="mb-2" />}
-                {idea.opener}
-              </blockquote>
-              <button type="button" onClick={() => onUse(idea.opener, idea, replyTo)} className={cn(SOFT_ACTION, "mt-3")}>
-                <PenLine className="h-4 w-4" aria-hidden="true" />
-                Start from this
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {ideas.heated && (
-        <p className="text-xs text-muted-foreground">
-          Your last messages are tense, so these only mend things or ask for a time to talk.
-        </p>
-      )}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
