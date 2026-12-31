@@ -184,7 +184,7 @@ FastAPI Server (app/main.py:7014)
 │       reasons are only noted; a marked insight goes everywhere. Never where
 │       someone may be at risk, and no mark may touch that handling: once a
 │       read says so it stands, whatever later reads say, until the owner clears
-│       it (chat_analysis.clear_at_risk, "Nobody is at risk here")
+│       it (chat_analysis.clear_at_risk, "Clear this: nobody is at risk")
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,

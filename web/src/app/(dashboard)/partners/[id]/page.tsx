@@ -174,9 +174,6 @@ function Standing({ partner }: { partner: PartnerDetail }) {
             {partner.health.reason}
           </p>
         )}
-        {partner.health.private && partner.health.status === "not_shown" && (
-          <ClearAtRisk partnerId={partner.id} name={partner.name} />
-        )}
         {canDispute(partner.health) && (
           <NoteNotRight
             partnerId={partner.id}
@@ -192,6 +189,10 @@ function Standing({ partner }: { partner: PartnerDetail }) {
           partnerId={canDispute(partner.health) ? partner.id : undefined}
           setAside={partner.health.set_aside}
         />
+        {/* Under the reason: above it, it would read as Diadi's own word. */}
+        {partner.health.private && partner.health.status === "not_shown" && (
+          <ClearAtRisk partnerId={partner.id} name={partner.name} />
+        )}
         {contact && (
           <p className="text-sm text-muted-foreground" data-testid="last-contact">
             Last contact: {since(contact.at)} ({contact.by})

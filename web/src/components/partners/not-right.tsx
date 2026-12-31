@@ -98,6 +98,8 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
   const opener = React.useRef<HTMLButtonElement>(null);
   const keep = React.useRef<HTMLButtonElement>(null);
   const asked = React.useRef(false);
+  // From the press itself: a second one can come before the button is off.
+  const sending = React.useRef(false);
   // The button pressed is gone each time, so the keyboard moves on with it.
   React.useEffect(() => {
     if (asking) keep.current?.focus();
@@ -106,7 +108,12 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
   }, [asking]);
   const clear = useMutation({
     mutationFn: () => clearAtRisk(partnerId),
+    // Only what was pressed is sent: a second go could clear what a newer read says.
+    retry: false,
     onSuccess: () => refreshStatuses(queryClient),
+    onSettled: () => {
+      sending.current = false;
+    },
   });
   if (!asking) {
     return (
@@ -117,7 +124,7 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
         onClick={() => setAsking(true)}
         className={NOT_RIGHT_BUTTON}
       >
-        Nobody is at risk here
+        Clear this: nobody is at risk
       </button>
     );
   }
@@ -131,7 +138,11 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
         <button
           type="button"
           disabled={clear.isPending}
-          onClick={() => clear.mutate()}
+          onClick={() => {
+            if (sending.current) return;
+            sending.current = true;
+            clear.mutate();
+          }}
           className={NOT_RIGHT_BUTTON}
         >
           Yes, nobody is at risk

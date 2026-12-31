@@ -3579,6 +3579,10 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.goto(f"{WEB}/partners/{dana}")
             await expect(opener).to_be_visible(timeout=WAIT)
             await expect(card).to_contain_text("suggests nothing here")
+            await expect(opener).to_have_text("Clear this: nobody is at risk")
+            # Under the reason, or it reads as Diadi saying that nobody is.
+            reason = card.get_by_text("someone may not be safe").first
+            assert (await reason.bounding_box())["y"] < (await opener.bounding_box())["y"]
 
             sizes = [(320, 640), (390, 844)] + ([(1280, 800)] if walk.name == "desktop" else [])
             for width, height in sizes:
