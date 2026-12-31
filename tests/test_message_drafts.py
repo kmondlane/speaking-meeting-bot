@@ -426,7 +426,7 @@ def test_topics_switched_on_are_enough_to_write_from(client, phone, model, write
     writer.answer = {"vague": False, "drafts": [{"text": "I'll bring the cake", "why": "", "uses": ["m6"]}], "safety": False}
     ask = {"started_from": [{"id": idea["id"], "cites": idea["cites"], "in_box": False}]}
     body = client.post(path, json=ask).json()
-    assert body["status"] == "ready" and [d["text"] for d in body["drafts"]] == ["I'll bring the cake"]
+    assert body["status"] == "ready" and [d["text"] for d in body["drafts"]] == ["I'll bring the cake"], body
     assert message_drafts.TOPICS in writer.calls[-1]["messages"][1]["content"]
     # Someone who may be at risk is offered nothing, whatever a page left open asks.
     asked = len(writer.calls)

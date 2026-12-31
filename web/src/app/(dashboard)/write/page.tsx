@@ -314,6 +314,8 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const [changing, setChanging] = React.useState(false);
   // Whether what's in the box is yours, or a suggestion as Diadi wrote it.
   const [typed, setTyped] = React.useState(false);
+  // The message as the last change you asked for left it: yours to have back too.
+  const asAsked = React.useRef("");
   const box = React.useRef<HTMLTextAreaElement>(null);
   // The gaps ("[day]") in what Diadi wrote: with one still in the message, it
   // can't be copied or opened in WhatsApp. Brackets of your own are yours.
@@ -377,7 +379,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   /** Puts words in the box. They are what `topic` starts with, or another way
    * to say what is there. */
   const use = (words: string, to: ReplyTarget | null, topic?: Topic) => {
-    if (typed && text.trim() && text !== words) keep();
+    if ((typed || text === asAsked.current) && text.trim() && text !== words) keep();
     fill(words, topic?.suggestion && analysis?.read_by);
     if (topic) setOn((were) => were.map((one) => (one.topic.id === topic.id ? { ...one, inBox: true } : one)));
     setReplyTo(to);
@@ -405,6 +407,7 @@ function Composer({ partner, suggestionId }: { partner: PartnerDetail; suggestio
   const changed = (words: string) => {
     keep();
     fill(words);
+    asAsked.current = words;
   };
   /** Switches a topic. What it answers comes along; your words stay. */
   const toggle = (topic: Topic) => {

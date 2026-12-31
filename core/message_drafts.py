@@ -425,9 +425,11 @@ async def draft(
 
     def one(item: Any) -> dict[str, Any] | mending.Unsure | None:
         nonlocal too_late
-        made = talk_coach._plain(item, {"text": max(700, 2 * len(written)), "why": 80})
+        made = talk_coach._plain(item, {"text": max(700, 2 * len(written))})
         if not made:
             return None
+        # A message isn't lost for want of a label.
+        made["why"] = talk_coach._clean(item.get("why"), 80) or ""
         if any(own_words.same(made["text"], text) for text in [*seen, *([right] if own else [])]):
             return None
         if own:
