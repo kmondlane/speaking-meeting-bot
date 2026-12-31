@@ -9,7 +9,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import greetings, health, holiday_messages, message_drafts, moments, own_words, personal, talk_coach
+from core import (
+    claims,
+    greetings,
+    health,
+    holiday_messages,
+    mending,
+    message_drafts,
+    moments,
+    own_words,
+    personal,
+    talk_coach,
+)
 
 NOW = datetime(2026, 12, 10, 17, tzinfo=timezone.utc)
 
@@ -289,6 +300,21 @@ def test_what_they_say_themselves_needs_nothing_to_show_it(monkeypatch):
     # What the model adds of its own is still held to what was said.
     Model(monkeypatch, wrote="message", corrected=typed, drafts=[option(other + " I've paid the vet too.")])
     assert "vet" not in str(ask(typed)["drafts"])
+
+
+@pytest.mark.parametrize(
+    "typed, made_up",
+    [
+        ("I still need to have the car fixed by Friday", "the car fixed"),
+        ("Has your mum arrived safely? Tell me", "arrived safely"),
+        ("If she sold the car I would cry", "she sold the car"),
+        ("I havent booked the table yet, sorry", "booked the table"),
+    ],
+)
+def test_what_they_ask_wish_or_deny_isnt_said_to_be_so(typed, made_up):
+    item = {"text": f"All good, {made_up}", "says_done": made_up, "shown_by": None}
+    basis = claims.Basis(typed, [], [], "Juno")
+    assert mending.vouched(item, item["text"], basis, typed) == item
 
 
 def test_someone_at_risk_stops_everything_and_an_unkind_message_isnt_polished(monkeypatch):

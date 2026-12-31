@@ -485,9 +485,12 @@ def _flat(text: str) -> str:
 
 
 def says_too(written: str, words: str) -> bool:
-    """Whether the reader's own message has these very words."""
-    words = _flat(words)
-    return bool(words) and f" {words} " in f" {_flat(written)} "
+    """Whether the reader's own message says these very words to be so, and
+    nowhere asks, wishes, promises or denies them: "if she sold the car"."""
+    words = f" {_flat(words)} "
+    so = sum(words in f" {_flat(part)} " for part in claims._so(written, asked=False))
+    said = sum(words in f" {_flat(written[a:b])} " for a, b, *_ in claims._clauses(written))
+    return bool(words.strip()) and 0 < said == so
 
 
 def same(a: str, b: str) -> bool:
