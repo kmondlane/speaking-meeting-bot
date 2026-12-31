@@ -10,7 +10,8 @@ const AWAY_MS = 60_000;
  * Keeps the feed still while you read it. Home asks again every minute, and
  * live sync more often; the cards you have stay where they are, with their
  * newest words, and one that is done goes. What came since waits (`fresh`)
- * until you ask for it with `settle`, or come back to the page.
+ * until you ask for it with `settle`, or come back to the page. Only a card
+ * that says someone may not be safe doesn't wait: it goes on top at once.
  *
  * The order is taken from the first answer since the page opened, not from
  * what was kept of the last visit.
@@ -44,9 +45,11 @@ export function useSteady(ranked: Placed[], answeredAt: number, refetch: () => u
     if (order === null) return { shown: ranked, fresh: [], settle };
     const byKey = new Map(ranked.map((placed) => [keyOf(placed), placed]));
     const known = new Set(order);
+    const came = ranked.filter((placed) => !known.has(keyOf(placed)));
+    const urgent = ({ item }: Placed) => item.type === "safety";
     return {
-      shown: order.flatMap((key) => byKey.get(key) ?? []),
-      fresh: ranked.filter((placed) => !known.has(keyOf(placed))),
+      shown: [...came.filter(urgent), ...order.flatMap((key) => byKey.get(key) ?? [])],
+      fresh: came.filter((placed) => !urgent(placed)),
       settle,
     };
   }, [ranked, order, settle]);

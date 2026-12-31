@@ -89,7 +89,7 @@ def test_no_status_from_a_chat_diadi_cannot_check(
     assert bool(read["insight"]) is checked and bool(read["moments"]) is checked
     assert (status["reason"] == health.UNCOVERED) is not checked
     if not checked:
-        assert (status["status"], status["label"]) == ("too_early", "No status")
+        assert (status["status"], status["label"]) == ("too_early", "Can't check yet")
         glance = client.get("/chats/glances").json()["people"][0]
         assert glance["insight"] is None and glance["next_step"] is None
 
@@ -117,7 +117,7 @@ def test_someone_at_risk_is_handled_as_in_any_chat(client, phone, reader):
     _ready(client, ana)
     status, read = _seen(client, ana)
     assert read["safety"] is True
-    assert (status["status"], status["label"]) == ("not_shown", "No status")
+    assert (status["status"], status["label"]) == ("not_shown", "Needs a look")
     assert "safe" in status["reason"]
 
 

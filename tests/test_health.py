@@ -220,7 +220,7 @@ def test_too_early_only_when_there_is_barely_any_chat():
 
 def test_no_status_when_someone_may_be_at_risk():
     found = health.assess(_good(safety=True, tense=[_tense(3), _tense(2)]), NOW)
-    assert found.status is None and found.label == "No status"
+    assert found.status is None and found.label == "Needs a look"
     assert found.drifting is None and len(found.reasons) == 1
 
 

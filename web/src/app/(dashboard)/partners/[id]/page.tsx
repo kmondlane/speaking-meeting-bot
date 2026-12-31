@@ -31,6 +31,7 @@ import {
 import {
   AnalysisInsightCard,
   AnalysisState,
+  RaisedBy,
   UndoInsight,
   usePartnerAnalysis,
 } from "@/components/partners/analysis";
@@ -191,7 +192,10 @@ function Standing({ partner }: { partner: PartnerDetail }) {
         />
         {/* Under the reason: above it, it would read as Diadi's own word. */}
         {partner.health.private && partner.health.status === "not_shown" && (
-          <ClearAtRisk partnerId={partner.id} name={partner.name} />
+          <>
+            <RaisedBy partner={partner} />
+            <ClearAtRisk partnerId={partner.id} name={partner.name} />
+          </>
         )}
         {contact && (
           <p className="text-sm text-muted-foreground" data-testid="last-contact">

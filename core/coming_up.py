@@ -28,9 +28,10 @@ of a chat that Diadi is keeping current. A chat brought in from an export, or
 one whose phone hasn't answered for a while, stays silent: you may well have
 written since.
 
-Where the read shows someone may be at risk Diadi recommends nothing, nor
-before a chat has been read, and
-where suggestions are turned off for a person it doesn't nudge about writing
+Where the read shows someone may be at risk Diadi recommends nothing: they get
+one card on Home, above everything, that only opens their page
+(app/coming_up_routes.py). Nothing is recommended before a chat has been read
+either, and where suggestions are turned off for a person it doesn't nudge about writing
 to them, as everywhere else.
 """
 

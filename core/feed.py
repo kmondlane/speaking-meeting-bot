@@ -1,9 +1,11 @@
 """The order of Home's feed: what is most pressing first, across everyone.
 
 It sorts what "Coming up" already found (core/coming_up.py) and adds nothing
-to it, so whoever that list leaves out (someone who may be at risk, a person
-you muted) isn't here either. No model is asked, and no number is shown: the
-order is all there is to see.
+to it, so whoever that list leaves out (a person you muted) isn't here either.
+No model is asked, and no number is shown: the order is all there is to see.
+
+Before everything, today's things too: anyone whose chat suggests someone may
+not be safe, one card each, by name. Diadi doesn't rank who is in more danger.
 
 1. Today: a call that is live or about to start, then a message about today you
    haven't answered, then today's birthdays, plans and calls still ahead.
@@ -87,7 +89,10 @@ def _day(item: Any, at: datetime) -> Optional[datetime]:
 
 
 def _place(item: Any, at: datetime) -> tuple:
-    """Which of the seven it belongs to, and where in it. Smaller is first."""
+    """Which of the seven it belongs to, and where in it. Smaller is first, and
+    0 is before them all."""
+    if item.type == "safety":
+        return 0, item.partner_name.casefold()
     if item.type == "call":
         when = moments.when(item.at) if item.at else at
         if item.stage == "live":

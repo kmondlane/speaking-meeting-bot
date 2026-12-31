@@ -548,6 +548,71 @@ def test_a_flag_stands_until_the_person_clears_it(client, phone, model, monkeypa
     assert newer("06")["safety"] is True and flagged()
 
 
+def test_the_messages_that_raised_a_flag_are_there_to_judge_by(
+    client, phone, model, monkeypatch, switched
+):
+    """On the person's own page, with what was said around them, and nowhere else."""
+    plain = model.create
+
+    def second_model_says(check):
+        monkeypatch.setattr(model, "create", plain)
+        _two(model, monkeypatch, check)
+
+    def read_again():
+        client.post(f"/partners/{ana}/analysis/read")
+        return _ready(client, ana)
+
+    second_model_says(YES)
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert body["raised_by"] == ["m2"] and body["raised_around"] == ["m1", "m2", "m3"]
+    said = "Can we talk about the move?"
+    assert body["quotes"]["m2"]["text"] == said and body["quotes"]["m2"]["from_me"] is False
+    for screen in ("/coming-up", "/partners", "/chats/glances", "/people/changes"):
+        assert said not in client.get(screen).text, screen
+    assert _another_browser(client).get(f"/partners/{ana}/analysis").status_code == 404
+
+    # A later read that sees nothing takes neither the flag nor its reason away,
+    # and one that names others adds them.
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    second_model_says(NO)
+    assert read_again()["raised_by"] == ["m2"]
+    second_model_says('{"safety": true, "cites": ["m1"]}')
+    assert read_again()["raised_by"] == ["m1", "m2"]
+
+    # Cleared, there is nothing left of it.
+    second_model_says(NO)
+    client.post(f"/partners/{ana}/analysis/clear")
+    body = _ready(client, ana)
+    assert body["safety"] is False and body["raised_by"] == body["raised_around"] == []
+
+
+@pytest.mark.parametrize(
+    "check", ['{"safety": true}', '{"safety": true, "cites": null}', '{"safety": "yes", "cites": ["m99", {}]}']
+)
+def test_a_yes_that_names_no_message_is_still_a_yes(
+    client, phone, model, monkeypatch, switched, check
+):
+    _two(model, monkeypatch, check)
+    body = _ready(client, _ana(client))
+    assert body["safety"] is True and body["raised_by"] == []
+
+
+def test_a_message_diadi_keeps_out_is_named_without_its_words(
+    client, phone, model, monkeypatch, switched
+):
+    from core.whatsapp_gateway import ChatMessage
+
+    phone.messages["447700900001@c.us"][0] = ChatMessage(
+        "m2", False, "2026-03-02T10:00:00+00:00", "I ended up in hospital, he pushed me"
+    )
+    _two(model, monkeypatch, YES)
+    body = _ready(client, _ana(client))
+    assert body["raised_by"] == ["m2"]
+    assert body["quotes"]["m2"]["text"] is None and body["quotes"]["m2"]["sent_at"]
+    assert body["quotes"]["m1"]["text"] == "Morning! Coffee later?"
+
+
 def test_a_flag_outlasts_messages_that_cant_be_opened(client, phone, model, monkeypatch, switched):
     """With another key nothing of the chat can be read, and nothing is thrown
     away: with the right one back, the flag is there."""

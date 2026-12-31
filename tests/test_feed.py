@@ -74,6 +74,18 @@ def test_the_seven_parts_come_in_order():
     ) == ["Juniper", "Marlow", "Sorrel", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian"]
 
 
+def test_where_someone_may_not_be_safe_comes_before_everything():
+    """Today's things too. Several of them go by name: Diadi doesn't rank who
+    is in more danger."""
+    assert _order(
+        _call("Juniper", stage="live", minutes=-10),
+        _today("Marlow", hours=1),
+        _item("wren", "safety", id="safety"),
+        _item("Odette", "safety", id="safety"),
+        _unsettled("Caspian", "strained", hours=1),
+    ) == ["Odette", "wren", "Juniper", "Marlow", "Caspian"]
+
+
 def test_a_call_about_to_start_comes_before_a_message_about_today():
     assert _order(
         _today("Marlow", minutes=5),

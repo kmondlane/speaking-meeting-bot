@@ -18,7 +18,7 @@ first; calls are rare and add evidence when they happen. The code is
 
 Home's "Worth a look" also lists a tense exchange that isn't settled, with
 this status and that reason (`core/coming_up.py`), above who it has only been
-quiet with. Not for someone who may be at risk, by the chat or by what Diadi
+quiet with. Not for someone who may be at risk (below), by the chat or by what Diadi
 heard on a call, nor while suggestions are muted, a call is planned or the chat
 isn't kept up to date. Other signs that mean Needs care have no card there.
 
@@ -48,8 +48,40 @@ Signs that mean **Needs care**:
 - two plans fell through and none happened
 - a concern from your calls
 
-Where the chat suggests someone may not be safe, Diadi gives **no status**
-and suggests nothing, as it already does for messages and insights.
+## When someone may not be safe
+
+Where the chat suggests someone may not be safe, Diadi gives **no status** and
+suggests nothing, as it already does for messages and insights. That isn't
+nothing to see: it comes first (Kris, 2026-12-31).
+
+- **"Needs a look"** stands where the status would. It may be the reader or the
+  other person who isn't safe, and the other person may be the danger, so the
+  words fit either, blame nobody and say little to someone glancing at the
+  screen. A solid dark green, never red.
+- **On People** they come before Strained, and the line at the top names them
+  first. The card offers only their page.
+- **On Home** they have one card, above today's things too (`core/feed.py`). It
+  offers only their page: no Write, no Call and no words to send. Several of
+  them go by name, since Diadi doesn't rank who is in more danger. One that
+  comes while Home is open goes on top at once. Turning suggestions off for
+  someone doesn't turn this off.
+- **On their page**, under the reason, are the messages that raised it with the
+  ones around them, folded until opened. They are the ones the second model
+  names in its answer (`raised_by`, kept encrypted with the read, at most 12).
+  One that touches on health or anything else Diadi keeps out of what it shows
+  is there without its words: who wrote and when. A mark from before these were
+  kept, or that only the reading model made, says that they weren't kept; the
+  next read that says it again fills them in, if the second model names any.
+- **"Clear this: nobody is at risk"** is there as before, and puts them back in
+  the usual order.
+- **Nowhere else.** The cards are made for `GET /coming-up` alone
+  (`app/coming_up_routes.py`), so the weekly note, which goes by email, and
+  Write never have them. Nothing goes to a call, a notification or a page the
+  other person sees.
+
+A concern heard on a call is handled on that call and changes none of this.
+
+## Good signs, and a phone call
 
 Good signs are listed under any status, after the concerns, and decide
 nothing. One of them, "You disagreed, then sorted it out.", is a tense
@@ -213,7 +245,7 @@ with the chat. Nobody at Diadi has a screen for them.
 
 The filters cover seven languages: English, and the commonest words in
 Spanish, Portuguese, French, German, Italian and Dutch. When most of a chat is
-in another, Diadi gives no status and says why, and holds back the insight,
+in another, Diadi gives no status ("Can't check yet") and says why, and holds back the insight,
 summary, next steps, goal, moments and the guess at who they are to each
 other, as for a chat below the bar. The
 at-risk handling is as for any chat.

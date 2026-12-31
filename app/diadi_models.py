@@ -1761,7 +1761,10 @@ class ComingUpItem(BaseModel):
       A message asking something of you about today has today and ends_at,
       and is listed straight away. usual_days and asks give a message its
       place in the feed (core/feed.py)
-    - insight: something new Diadi noticed in your chat (title)"""
+    - insight: something new Diadi noticed in your chat (title)
+    - safety: the chat suggests someone may not be safe (status_label). Nothing
+      about what was said, and no suggestion: their page has it. Only in
+      GET /coming-up"""
 
     id: str
     type: str
@@ -2163,6 +2166,14 @@ class ChatAnalysis(BaseModel):
     heated: bool = Field(False, description="The last exchange is an argument still going")
     safety: bool = Field(
         False, description="The chat shows someone may be at risk: Diadi suggests nothing"
+    )
+    raised_by: List[str] = Field(
+        default_factory=list,
+        description="With `safety`: ids of the messages that raised it, in `quotes`. "
+        "Empty when the read didn't keep which they were",
+    )
+    raised_around: List[str] = Field(
+        default_factory=list, description="`raised_by` with the messages around them, oldest first"
     )
     wrote_since: bool = Field(
         False, description="You've written since the read, so its suggestions are put away"

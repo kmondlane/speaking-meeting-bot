@@ -138,6 +138,33 @@ export function Sources({
   );
 }
 
+/**
+ * Where someone may not be safe: the messages that raised it, with what was
+ * said around them, so you can judge for yourself. Folded, since this page may
+ * be open where someone else can see it.
+ */
+export function RaisedBy({ partner }: { partner: Pick<PartnerDetail, "id" | "name" | "source"> }) {
+  const analysis = usePartnerAnalysis(partner).data;
+  if (analysis?.status !== "ready" || !analysis.safety) return null;
+  const cites = analysis.raised_by ?? [];
+  if (cites.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="raised-by-unknown">
+        Diadi didn&apos;t keep which messages raised this, so it can&apos;t show them.
+      </p>
+    );
+  }
+  return (
+    <div data-testid="raised-by">
+      <Sources
+        point={{ cites, around: analysis.raised_around }}
+        analysis={analysis}
+        name={partner.name}
+      />
+    </div>
+  );
+}
+
 /** The line every read carries: who sees it. */
 export function OnlyYou({ analysis }: { analysis?: ChatAnalysis }) {
   return (

@@ -259,7 +259,8 @@ export interface CheckInResponse {
   checked_in: boolean;
 }
 
-/** "not_shown": Diadi gives no status, because someone may be at risk. */
+/** "not_shown": Diadi gives no status, because someone may be at risk. Its label
+ * is "Needs a look", and it comes before every status. */
 export type HealthStatus =
   | "flourishing"
   | "steady"
@@ -822,7 +823,8 @@ export interface GoalList {
 /** One thing that needs your attention with someone. Only you see it. */
 export interface ComingUpItem {
   id: string;
-  type: "date" | "call" | "unsettled" | "drifting" | "open_thread" | "insight";
+  /** "safety": someone in that chat may not be safe. It only leads to their page. */
+  type: "date" | "call" | "unsettled" | "drifting" | "open_thread" | "insight" | "safety";
   /** For an open thread: their message, a call they asked for, or your goal. */
   kind?: "message" | "request" | "goal" | null;
   partner_id: string;
@@ -1013,6 +1015,11 @@ export interface ChatAnalysis {
   heated: boolean;
   /** The chat shows someone may be at risk: Diadi suggests nothing. */
   safety: boolean;
+  /** With `safety`: the messages that raised it, in `quotes`. Empty when the
+   * read didn't keep which they were. */
+  raised_by?: string[];
+  /** Those with the messages around them, oldest first. */
+  raised_around?: string[];
   /** You've written since the read, so its suggestions are put away. */
   wrote_since: boolean;
   /** You asked Diadi not to suggest messages for this person. */
