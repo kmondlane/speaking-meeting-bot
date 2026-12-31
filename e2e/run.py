@@ -68,6 +68,15 @@ PHONE_ALICE = f"alice-phone-{RUN}@example.com"
 CHAT_KEY = base64.urlsafe_b64encode(os.urandom(32)).decode()
 WAIT = 15_000
 PIPECAT_TOKEN = "standin-pipecat-token"
+# As in e2e/standin_server.py, which answers for the model.
+OWN_WORDS = (
+    "Happy New Year, Dana! Youve been like a sister to me this year. I love you and cant wait "
+    "for the lake. singing in the car and geting lost."
+)
+OWN_RIGHT = (
+    "Happy New Year, Dana! You've been like a sister to me this year. I love you and can't wait "
+    "for the lake, singing in the car and getting lost."
+)
 MODE = os.environ.get("E2E_ENV", "development")
 IMAGE = os.environ.get("E2E_BACKEND_IMAGE", "")
 INBOX_PORT = os.environ.get("E2E_INBOX_PORT", "7015")
@@ -1971,6 +1980,22 @@ async def _midshot(page: Page, walk: Walk, label: str) -> None:
     )
 
 
+async def _look(page: Page, walk: Walk, label: str, size: tuple[int, int]) -> None:
+    """A picture of a page at a size, in the log too. Everyone in it is made up."""
+    before = page.viewport_size
+    await page.set_viewport_size({"width": size[0], "height": size[1]})
+    try:
+        await _midshot(page, walk, f"{label}-{size[0]}")
+        assert await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), label
+        if os.environ.get("E2E_LOG_SHOTS"):
+            jpg = await page.screenshot(type="jpeg", quality=60, full_page=True)
+            print(f"=====SHOT {walk.name}-{walk.n:02d}-{label}-{size[0]}.jpg", flush=True)
+            print(base64.b64encode(jpg).decode(), flush=True)
+            print("=====END", flush=True)
+    finally:
+        await page.set_viewport_size(before)
+
+
 async def not_the_owner(browser, size: dict, walk: Walk) -> None:
     """Someone who can't link WhatsApp: the welcome leads with adding a
     person by hand, and offers no WhatsApp button that goes nowhere."""
@@ -3077,6 +3102,64 @@ async def first_run(alice: Page, walk: Walk) -> None:
         await alice.goto(f"{WEB}/partners/{dana_id}")
         await expect(alice.get_by_test_id("next-with")).to_have_count(0, timeout=60_000)
 
+    async def alice_has_her_own_words_put_right():
+        # A message Alice has written comes back with its mistakes put right and
+        # nothing left out, others keep what she wrote, and more are a press away.
+        ids = await _dana_and_eli()
+        await alice.goto(f"{WEB}/write?partner={ids['Dana']}")
+        message = alice.locator("#your-message")
+        drafts = alice.get_by_test_id("drafts")
+        options = drafts.get_by_test_id("draft")
+        idea = alice.get_by_test_id("write-idea").filter(has_text="The lemon cake")
+        await expect(idea).to_be_visible(timeout=60_000)
+        # There are things to say below, so nothing says that there are none.
+        await expect(alice.get_by_test_id("suggestions-none")).to_have_count(0)
+        await message.fill(OWN_WORDS)
+        help_me = alice.get_by_role("button", name="Help me word it")
+        await help_me.click()
+        await expect(options).to_have_count(2, timeout=WAIT)
+        await expect(options.first).to_contain_text(OWN_RIGHT)
+        await expect(options.first).to_contain_text("Your words, corrected")
+        await expect(options.nth(1)).to_contain_text("I love you")
+        await expect(options.nth(1)).not_to_contain_text("Suggests a day")
+        for size in ((1280, 800), (390, 844)):
+            await _look(alice, walk, "own-words", size)
+        # Others go under these, which stay.
+        await drafts.get_by_role("button", name="More options").click()
+        await expect(options).to_have_count(3, timeout=WAIT)
+        await expect(options.first).to_contain_text(OWN_RIGHT)
+        await expect(options.nth(2)).to_be_in_viewport()
+        # The same button for the same words asks for more too: there are none.
+        await help_me.click()
+        await expect(drafts).to_contain_text("Diadi has no others for this one.", timeout=WAIT)
+        await expect(options).to_have_count(3)
+        await _look(alice, walk, "own-words-more", (390, 844))
+        await options.first.get_by_role("button", name="Use this").click()
+        await expect(message).to_have_value(OWN_RIGHT)
+        await expect(options).to_have_count(3)
+        await alice.get_by_role("button", name="Bring my words back").click()
+        await expect(message).to_have_value(OWN_WORDS)
+
+        # What a message was started from stays with it when the words change.
+        await idea.get_by_role("button", name="Start from this").click()
+        await message.fill("I baked it we good")
+        async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
+            await help_me.click()
+        assert len((await sent.value).post_data_json["started_from"]) == 1
+        await expect(options).to_have_count(2, timeout=WAIT)
+        await expect(options.first).to_contain_text("I baked it, we're good")
+        await expect(options.nth(1)).to_contain_text("I baked the lemon cake")
+        await expect(drafts.get_by_test_id("draft-missing")).to_have_count(0)
+        for size in ((1280, 800), (390, 844)):
+            await _look(alice, walk, "started-from", size)
+        # Taken off, it no longer goes along; her words still get a wording.
+        await alice.get_by_role("button", name="It's about something else").click()
+        async with alice.expect_request(lambda r: r.url.endswith("/write/draft")) as sent:
+            await help_me.click()
+        assert (await sent.value).post_data_json["started_from"] == []
+        await expect(options).to_have_count(1, timeout=WAIT)
+        await expect(options.first).to_contain_text("I baked it, we're good")
+
     async def _dana_and_eli() -> dict:
         listed = await alice.evaluate(
             "async () => (await (await fetch('/api/partners', {credentials: 'include'})).json()).partners"
@@ -3318,7 +3401,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         )
         await walk._shoot("holiday-options")
         # Others are asked for only when she asks, and hers stays in the box.
-        await dana.get_by_role("button", name="Other messages").dblclick()
+        await dana.get_by_role("button", name="More options").dblclick()
         await expect(options).to_contain_text("Same bench by the lake", timeout=WAIT)
         await expect(message).to_have_value(f"Happy holidays {cake}")
         await options.get_by_role("button", name="Same bench").click()
@@ -3919,6 +4002,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
     await walk.step("Home opens on a feed, most pressing first, with each area a tap away", home_opens_on_the_feed)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
+    await walk.step("Alice's own words come back put right, and more are a press away", alice_has_her_own_words_put_right)
     await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)
     await walk.step("Gemma is for Dana alone, until she is taken off the list", gemma_is_for_dana_alone)
     await walk.step("Around Christmas, Alice sees who she has wished well and writes to them", wishes_people_a_merry_christmas)

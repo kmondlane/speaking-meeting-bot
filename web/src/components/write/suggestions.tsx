@@ -109,9 +109,11 @@ const WHYS: { why: DismissWhy; label: string }[] = [
 export function Dismiss({
   partnerId,
   suggestion,
+  onDismissed,
 }: {
   partnerId: string;
   suggestion: MessageSuggestion;
+  onDismissed?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = React.useState(false);
@@ -119,6 +121,7 @@ export function Dismiss({
     mutationFn: (why: DismissWhy) =>
       markSuggestion(partnerId, suggestion.id, { action: "dismissed", why, kind: suggestion.kind }),
     onSuccess: () => {
+      onDismissed?.();
       queryClient.invalidateQueries({ queryKey: ["analysis", partnerId] });
       queryClient.invalidateQueries({ queryKey: ["chat-glances"] });
     },

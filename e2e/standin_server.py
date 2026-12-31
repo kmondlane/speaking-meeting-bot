@@ -43,6 +43,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sys
 import threading
 import urllib.error
@@ -101,7 +102,6 @@ class _ChatRead:
 
     async def create(self, **kwargs):
         import asyncio
-        import re
         from datetime import datetime
 
         # A real model takes seconds; STANDIN_READ_DELAY shows the loading
@@ -193,6 +193,61 @@ class _ChatRead:
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
 
+# A message of the reader's own, as typed and as it should come back.
+OWN_WORDS = (
+    "Happy New Year, Dana! Youve been like a sister to me this year. I love you and cant wait "
+    "for the lake. singing in the car and geting lost."
+)
+OWN_RIGHT = (
+    "Happy New Year, Dana! You've been like a sister to me this year. I love you and can't wait "
+    "for the lake, singing in the car and getting lost."
+)
+
+
+def _own_words(user: str):
+    """What the model answers for a message the reader wrote themselves."""
+
+    def way(text, why):
+        return {"text": text, "why": why, "uses": []}
+
+    base = {"wrote": "message", "vague": False, "live": None, "missing": None, "safety": False}
+    if "geting lost" in user:
+        if "has seen these" in user:
+            return base | {
+                "corrected": OWN_RIGHT,
+                "drafts": [
+                    way(
+                        "Dana, happy New Year! What a year of you being a sister to me. I love you. "
+                        "Next stop the lake, singing all the way in the car and getting lost.",
+                        "Livelier",
+                    )
+                ],
+            }
+        return base | {
+            "corrected": OWN_RIGHT,
+            "drafts": [
+                # Shorter and plainer, with what mattered gone: it must never show.
+                way("Happy New Year, Dana! Can't wait for the lake!", "Shorter"),
+                # With a label that isn't true.
+                way(
+                    "Happy New Year, lovely Dana! You really have been a sister to me this year, and I "
+                    "love you. Roll on the lake, the singing in the car and getting lost together!",
+                    "Suggests a day",
+                ),
+            ],
+        }
+    if "I baked it we good" in user:
+        # Without what it was started from, all this one can do is ask.
+        known = "The messages it rests on" in user
+        return base | {
+            "vague": not known,
+            "corrected": "I baked it, we're good",
+            "missing": None if known else "What did you bake?",
+            "drafts": [way("I baked the lemon cake, we're all good!", "Says what")] if known else [],
+        }
+    return None
+
+
 class _Coach:
     """Stands in for the model helping someone get ready for a talk."""
 
@@ -203,7 +258,10 @@ class _Coach:
         if "write a WhatsApp message" in system:
             # Drafting what someone wants to say (core/message_drafts.py).
             hard = "wrong" in user.lower()
-            if "wants to say: Spend more time" in user:
+            if own := _own_words(user):
+                message = SimpleNamespace(content=json.dumps(own))
+                return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+            if re.search(r"(?:wants to say|message box): Spend more time", user):
                 # What a model that missed the rule might say to a goal that
                 # fits anyone: it must never show.
                 answer = {
