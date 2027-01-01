@@ -28,7 +28,7 @@ WORDS = {
     "needs_care": "Needs care",
     "strained": "Strained",
     "too_early": "Too early to tell",
-    "not_shown": "No status",
+    "not_shown": "Needs a look",
 }
 EVERY = {"flourishing": 4, "steady": 28, "needs_care": 30, "strained": 1, "too_early": 36}
 #: How many circles each row holds, below a tablet, on one, and on a laptop.
@@ -221,15 +221,16 @@ async def names_a_bunch(browser: Browser, web: str, out: Path) -> None:
         await expect(bunches.nth(4)).to_have_attribute("aria-pressed", "true")
         # A chat Diadi can't check says so in words, and is in no bunch.
         unsure = made_up(2, {"steady": 3, "too_early": 2})
-        unsure["partners"][-1]["health"]["label"] = "No status"
-        unsure["partners"][0]["health"].update(status="not_shown", label="No status")
+        unsure["partners"][-1]["health"]["label"] = "Can't check yet"
+        unsure["partners"][0]["health"].update(status="not_shown", label="Needs a look")
         health = await _shown(page, web, unsure)
         names = [
             await b.get_attribute("aria-label")
             for b in await health.get_by_role("group", name="Filter by status").get_by_role("button").all()
         ]
         assert names == ["Steady, 2", "Too early to tell, 1"], names
-        assert "no status" in (await health.get_by_role("list", name="Circles").inner_text()).lower()
+        circles = (await health.get_by_role("list", name="Circles").inner_text()).lower()
+        assert "needs a look" in circles and "can't check yet" in circles, circles
     finally:
         await context.close()
 
