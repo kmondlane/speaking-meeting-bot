@@ -177,7 +177,8 @@ def test_muted_means_nothing_for_today_either(in_zone, phone, reader):
 def test_nothing_for_today_when_someone_may_be_at_risk(in_zone, phone, reader):
     reader.extra = {"safety": True}
     _ana(in_zone, phone, _next_day_replier(INVITE))
-    assert _items(in_zone) == []
+    # Only that they need a look, with none of their words.
+    assert [(i["type"], i["title"]) for i in _items(in_zone)] == [("safety", None)]
 
 
 @pytest.mark.parametrize(
