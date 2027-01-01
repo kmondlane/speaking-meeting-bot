@@ -67,6 +67,8 @@ REMINDERS_TOKEN = "standin-reminders-token"
 PHONE_ALICE = f"alice-phone-{RUN}@example.com"
 CHAT_KEY = base64.urlsafe_b64encode(os.urandom(32)).decode()
 WAIT = 15_000
+# Longer than the walk through Home's feed takes, by a good margin.
+FEED_WALK_SECONDS = 300
 PIPECAT_TOKEN = "standin-pipecat-token"
 # As in e2e/standin_server.py, which answers for the model.
 OWN_WORDS = (
@@ -1894,6 +1896,16 @@ async def open_person(page: Page, name: str) -> None:
     await page.get_by_test_id(f"person-{name}").get_by_role("link").first.click()
 
 
+async def clear_of_midnight(zone: str) -> None:
+    """Waits for the new day when it is minutes off. What made_up_feed makes is
+    for the day it was made on, so a walk over midnight would lose "today"."""
+    now = datetime.datetime.now(pytz.timezone(zone))
+    left = 86_400 - (now.hour * 3600 + now.minute * 60 + now.second)
+    if left <= FEED_WALK_SECONDS:
+        print(f"waiting {left}s for the new day", flush=True)
+        await asyncio.sleep(left + 2)
+
+
 def made_up_feed(zone: str, people: int = 98) -> tuple[list[dict], dict[str, str]]:
     """What needs attention from that many made-up people, as GET /coming-up
     finds it, and the area of Home each belongs to."""
@@ -2588,6 +2600,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
         # A long list from many made-up people, put in order by the server's own
         # core/feed.py. Home opens on all of it, and each area is a tap away.
         zone = await alice.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+        await clear_of_midnight(zone)
         items, area_of = made_up_feed(zone)
         stamp = 1
         listed: list[dict] = []
@@ -2746,6 +2759,25 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(cards).to_have_count(len(items))
             assert await people() == [i["partner_name"] for i in listed]
             assert (await people())[1] == "Rowan"
+
+            # The day changes with Home open and in view: what was for today goes,
+            # and the new day's order comes without asking.
+            items.append(
+                {**items[2], "id": "message:hazel", "partner_id": "p_hazel", "partner_name": "Hazel"}
+            )
+            stamp = 4
+            await expect(new).to_be_visible(timeout=WAIT * 3)
+            await alice.evaluate(
+                "() => { const real = Date.now.bind(Date); Date.now = () => real() + 86_400_000; }"
+            )
+            stamp = 5
+            start = datetime.datetime.now(pytz.timezone(zone)).date().isoformat()
+            still = [
+                i["partner_name"] for i in listed if not i.get("today") and i.get("date") != start
+            ]
+            await expect(cards).to_have_count(len(still), timeout=WAIT * 5)
+            await expect(new).to_have_count(0)
+            assert "Hazel" in still and await people() == still
             await alice.reload()
             await expect(cards).to_have_count(len(items), timeout=WAIT)
 

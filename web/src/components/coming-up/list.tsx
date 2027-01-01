@@ -10,7 +10,7 @@ import { listComingUp, markInsightSeen, parseError } from "@/lib/api";
 import type { ComingUp, ComingUpItem } from "@/lib/api/types";
 import { areaPath, AreaRow } from "./areas";
 import { ComingUpCard } from "./item";
-import { AREAS, inPlace, keyOf, type AreaId, type Placed } from "./order";
+import { AREAS, inPlace, keyOf, startOfDay, type AreaId, type Placed } from "./order";
 import { useSteady } from "./use-steady";
 
 const KEY = ["coming-up"];
@@ -64,7 +64,12 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
     );
     return { now: at, ranked: inPlace(items, at) };
   }, [data, dataUpdatedAt, minute, shownAbove]);
-  const { shown, fresh, settle } = useSteady(ranked, dataUpdatedAt, refetch);
+  const { shown, fresh, settle } = useSteady(
+    ranked,
+    dataUpdatedAt,
+    startOfDay(now).getTime(),
+    refetch,
+  );
 
   const here = (placed: Placed) => !area || placed.area === area;
   const kept = shown.filter(here);
