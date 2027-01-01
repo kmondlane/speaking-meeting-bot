@@ -1015,11 +1015,14 @@ export interface ChatAnalysis {
   heated: boolean;
   /** The chat shows someone may be at risk: Diadi suggests nothing. */
   safety: boolean;
-  /** With `safety`: the messages that raised it, in `quotes`. Empty when
+  /** With `safety`: the messages that raised it. Empty when
    * Diadi can't say which they were. */
   raised_by?: string[];
   /** Those with the messages around them, oldest first. */
   raised_around?: string[];
+  /** What they say, whole, also where it touches on health or anything else Diadi
+   * keeps out elsewhere. For their own page alone: show it nowhere else. */
+  raised_quotes?: Record<string, CitedMessage>;
   /** You've written since the read, so its suggestions are put away. */
   wrote_since: boolean;
   /** You asked Diadi not to suggest messages for this person. */

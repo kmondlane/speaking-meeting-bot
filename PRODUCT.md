@@ -125,7 +125,9 @@ been mapped (strategy, 1.3).
   rests on. From too little, it says there isn't enough.
 - What was said, not what someone feels: no labels, diagnoses or guessed
   feelings. Nothing about health, sexuality, religion, politics, crime,
-  immigration or money trouble, and nothing told in confidence.
+  immigration or money trouble, and nothing told in confidence. One exception:
+  the messages that suggest someone may not be safe are shown as written, on that
+  person's own page, to the reader alone.
 - Who sees what is fixed (PRD, 8.3). What Diadi makes of a chat is seen only
   by the person who brought it in. The other person sees only what both
   agreed to: the call, its summary, agreements, follow-ups, and the status of

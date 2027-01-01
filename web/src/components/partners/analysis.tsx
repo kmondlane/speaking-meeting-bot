@@ -128,7 +128,7 @@ export function Sources({
               {q.text === null ? (
                 <span className="block italic">A message Diadi doesn&apos;t repeat here</span>
               ) : (
-                <span className="block">&ldquo;{q.text}&rdquo;</span>
+                <span className="block whitespace-pre-line [overflow-wrap:anywhere]">&ldquo;{q.text}&rdquo;</span>
               )}
             </li>
           ))}
@@ -140,8 +140,9 @@ export function Sources({
 
 /**
  * Where someone may not be safe: the messages that raised it, with what was
- * said around them, so you can judge for yourself. Folded, since this page may
- * be open where someone else can see it.
+ * said around them, so you can judge for yourself. Whole and as written, also
+ * about health, which Diadi repeats nowhere else. Folded, since this page may be
+ * open where someone else can see it.
  */
 export function RaisedBy({ partner }: { partner: Pick<PartnerDetail, "id" | "name" | "source"> }) {
   const analysis = usePartnerAnalysis(partner).data;
@@ -160,7 +161,7 @@ export function RaisedBy({ partner }: { partner: Pick<PartnerDetail, "id" | "nam
     <div data-testid="raised-by">
       <Sources
         point={{ cites, around: analysis.raised_around }}
-        analysis={analysis}
+        analysis={{ quotes: analysis.raised_quotes ?? {} }}
         name={partner.name}
       />
     </div>

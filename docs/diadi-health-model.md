@@ -68,8 +68,11 @@ nothing to see: it comes first (Kris, 2026-12-31).
 - **On their page**, under the reason, are the messages that raised it with the
   ones around them, folded until opened. They are the ones the second model
   names in its answer (`raised_by`, kept encrypted with the read, at most 12).
-  One that touches on health or anything else Diadi keeps out of what it shows
-  is there without its words: who wrote and when. A mark that only the reading
+  They are shown whole and as written, also where they touch on health or
+  anything else `core/keep_rules.py` keeps out of what Diadi shows. This is the
+  one exception to that filter (Kris, 2026-12-31): what someone wrote is often
+  the sign itself, and nobody can judge it unseen. Only here (`raised_quotes`),
+  and Diadi adds nothing of its own about it. A mark that only the reading
   model made has none, and the page says that it can't tell which they were. A
   mark from before these were kept is read once more, by itself and only once
   (`chat_analysis._unexplained`), so that it can say.

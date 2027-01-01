@@ -2169,11 +2169,16 @@ class ChatAnalysis(BaseModel):
     )
     raised_by: List[str] = Field(
         default_factory=list,
-        description="With `safety`: ids of the messages that raised it, in `quotes`. "
+        description="With `safety`: ids of the messages that raised it, in `raised_quotes`. "
         "Empty when Diadi can't say which they were",
     )
     raised_around: List[str] = Field(
         default_factory=list, description="`raised_by` with the messages around them, oldest first"
+    )
+    raised_quotes: Dict[str, CitedMessage] = Field(
+        default_factory=dict,
+        description="Those messages whole, also about health or anything else Diadi "
+        "keeps out elsewhere. For this person's page alone",
     )
     wrote_since: bool = Field(
         False, description="You've written since the read, so its suggestions are put away"

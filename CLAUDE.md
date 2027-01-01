@@ -189,7 +189,9 @@ FastAPI Server (app/main.py:7014)
 │   └── no status, nudge or suggested message, and first of all on Home and
 │       People as "Needs a look". The card is only in GET /coming-up: never put it
 │       in coming_up_items' list, which the weekly email and Write use. The messages
-│       behind it (chat_analysis._raised) are for that person's own page alone
+│       behind it (chat_analysis._raised) are for that person's own page alone: whole,
+│       also about health, the one place core/keep_rules.py doesn't hold. Keep them
+│       in raised_quotes, out of quotes, and never in a log
 ├── Statuses stay current (core/people_changes.py, GET /people/changes)
 │   └── a cheap mark of what statuses rest on; web/src/hooks/use-people-changes.ts
 │       polls it from the dashboard layout and refetches partners, glances,

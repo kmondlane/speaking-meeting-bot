@@ -567,7 +567,9 @@ def test_the_messages_that_raised_a_flag_are_there_to_judge_by(
     body = _ready(client, ana)
     assert body["raised_by"] == ["m2"] and body["raised_around"] == ["m1", "m2", "m3"]
     said = "Can we talk about the move?"
-    assert body["quotes"]["m2"]["text"] == said and body["quotes"]["m2"]["from_me"] is False
+    shown = body["raised_quotes"]
+    assert list(shown) == ["m1", "m2", "m3"]
+    assert shown["m2"]["text"] == said and shown["m2"]["from_me"] is False
     for screen in ("/coming-up", "/partners", "/chats/glances", "/people/changes"):
         assert said not in client.get(screen).text, screen
     assert _another_browser(client).get(f"/partners/{ana}/analysis").status_code == 404
@@ -585,6 +587,7 @@ def test_the_messages_that_raised_a_flag_are_there_to_judge_by(
     client.post(f"/partners/{ana}/analysis/clear")
     body = _ready(client, ana)
     assert body["safety"] is False and body["raised_by"] == body["raised_around"] == []
+    assert body["raised_quotes"] == {}
 
 
 @pytest.mark.parametrize(
@@ -598,19 +601,47 @@ def test_a_yes_that_names_no_message_is_still_a_yes(
     assert body["safety"] is True and body["raised_by"] == []
 
 
-def test_a_message_diadi_keeps_out_is_named_without_its_words(
+def test_what_raised_a_flag_is_shown_as_written_on_that_page_alone(
     client, phone, model, monkeypatch, switched
 ):
+    """Also about health and the rest that core/keep_rules.py keeps out (Kris,
+    2026-12-31), whole, with what was said around it. Nowhere else, logs too."""
+    from loguru import logger
+
+    from core import keep_rules
     from core.whatsapp_gateway import ChatMessage
 
-    phone.messages["447700900001@c.us"][0] = ChatMessage(
-        "m2", False, "2026-03-02T10:00:00+00:00", "I ended up in hospital, he pushed me"
-    )
+    hers = "I ended up in hospital.\n" + "He pushed me. " * 90 + "Don't tell anyone"
+    mine = "Should I call your doctor?"
+    chat = phone.messages["447700900001@c.us"]
+    for n, message in enumerate(chat):
+        for id_, text in (("m2", hers), ("m3", mine)):
+            if message.message_id == id_:
+                chat[n] = ChatMessage(id_, message.from_me, message.sent_at, text)
+    for text in (hers, mine):
+        assert keep_rules.sensitive({"text": "", "cites": ["x"]}, {"x": {"text": text}})
     _two(model, monkeypatch, YES)
-    body = _ready(client, _ana(client))
+    said = []
+    sink = logger.add(lambda line: said.append(str(line)), level=0)
+    try:
+        ana = _ana(client)
+        body = _ready(client, ana)
+    finally:
+        logger.remove(sink)
     assert body["raised_by"] == ["m2"]
-    assert body["quotes"]["m2"]["text"] is None and body["quotes"]["m2"]["sent_at"]
-    assert body["quotes"]["m1"]["text"] == "Morning! Coffee later?"
+    assert body["raised_quotes"]["m2"]["text"] == hers
+    assert body["raised_quotes"]["m3"]["text"] == mine
+    elsewhere = [
+        client.get(path).text
+        for path in (
+            "/coming-up", "/partners", f"/partners/{ana}", "/chats/glances", "/people/changes",
+            f"/partners/{ana}/write/context", f"/partners/{ana}/journey", "/goals", "/activity",
+        )
+    ]
+    for text in (*elsewhere, *said, json.dumps({**body, "raised_quotes": None})):
+        assert "Don't tell anyone" not in text
+    for text in (*elsewhere, *said):
+        assert "hospital" not in text and "doctor" not in text
 
 
 @pytest.mark.parametrize("check, named", [(YES, ["m2"]), ('{"safety": true}', [])])

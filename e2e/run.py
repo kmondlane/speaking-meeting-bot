@@ -3995,7 +3995,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
                 # A read begun before that message came names the one before it.
                 for _ in range(30):
                     now = await analysis()
-                    if any("scared" in (now["quotes"][c]["text"] or "") for c in now["raised_by"]):
+                    if any("scared" in now["raised_quotes"][c]["text"] for c in now["raised_by"]):
                         break
                     await read_once_more(True)
             finally:

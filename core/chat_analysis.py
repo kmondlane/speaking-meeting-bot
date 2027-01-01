@@ -1657,7 +1657,9 @@ async def read(
     foreign = await uncovered(partner_id)
     if early or foreign:
         shown = _held_back(shown)
-    shown["raised_by"], shown["raised_around"], raised_quotes = _raised(shown, messages, by_id)
+    shown["raised_by"], shown["raised_around"], shown["raised_quotes"] = _raised(
+        shown, messages, by_id
+    )
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -1667,11 +1669,7 @@ async def read(
         "analysed_at": stored["analysed_at"],
         "result": shown,
         # What is cited is shown as before; the messages around it after.
-        "quotes": {
-            **_around_quotes(shown["suggestions"], by_id),
-            **_quotes(shown, by_id),
-            **raised_quotes,
-        },
+        "quotes": {**_around_quotes(shown["suggestions"], by_id), **_quotes(shown, by_id)},
     }
 
 
@@ -2250,22 +2248,14 @@ def _raised(
 ) -> tuple[list[str], list[str], dict[str, dict[str, Any]]]:
     """Where someone may be at risk: the messages that raised it, those with the
     ones around them, and what each says, so the person can judge for
-    themselves. For their own page alone. Every one that raised it is there, as
-    long as the model saw it, but one that touches on health or anything else
-    kept out of what Diadi shows (core/keep_rules.py) comes without its words:
-    who wrote and when, to look up in the chat itself. None from a read that
-    didn't keep which they were."""
+    themselves. For their own page alone, and apart from `quotes` so that nothing
+    else can show them. Whole and as they were written, also when they touch on
+    health or anything else core/keep_rules.py keeps out everywhere else: the
+    one place that isn't held to it (Kris, 2026-12-31, "Show the words"). None
+    from a read that didn't keep which they were."""
     cites = [c for c in kept.get("raised_by") or [] if c in by_id] if kept["safety"] else []
     stretch = around(cites, messages, most=len(cites) * (2 * AROUND + 1))
-    quotes = {}
-    for c in stretch:
-        cited = c in cites
-        quote = _quotes_of([c], by_id, MAX_MESSAGE_CHARS if cited else 240)[c]
-        # As far as it is shown, and some: a few very long ones would hold up
-        # the whole server.
-        if keep_rules.sensitive({"text": "", "cites": [c]}, {c: _shortened(by_id[c])}):
-            quote["text"] = None
-        quotes[c] = quote
+    quotes = _quotes_of(stretch, by_id, whatsapp_gateway.LONGEST)
     return [c for c in stretch if c in cites], stretch, quotes
 
 

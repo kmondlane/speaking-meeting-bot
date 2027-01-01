@@ -32,6 +32,10 @@ Checked here on the read's answer (core/chat_analysis.py):
 - What the read found on how things stand (core/health.py) is held to the
   same lists: a moment or a plan that touches any of them is not evidence.
 
+Not held to it: the messages that suggest someone may not be safe, shown as they
+were written on that person's own page and nowhere else (chat_analysis._raised;
+Kris, 2026-12-31). Diadi says nothing of its own about them.
+
 These lists too are English with a few words in the same languages, and
 likewise back up the prompt. The ones for labels and feelings are English:
 they check the model's own sentences, which are.

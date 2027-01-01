@@ -242,7 +242,10 @@ default next step. Diadi suggests a call only when one is needed (5.3).
   with the message it rests on. For being considerate, never for winning
 - What Diadi says there keeps to what was said: no labels, no guessed feelings,
   nothing about health, sexuality, religion, politics, crime, immigration or
-  money trouble, and nothing told in confidence (`core/keep_rules.py`)
+  money trouble, and nothing told in confidence (`core/keep_rules.py`).
+  One exception, on that person's page alone: where the chat suggests someone may
+  not be safe, the messages that raised it are shown as they were written, folded
+  until opened (`docs/diadi-health-model.md`, "When someone may not be safe")
 - Links you save about them, next to your notes. Private, encrypted, and never
   opened or read by Diadi
 
