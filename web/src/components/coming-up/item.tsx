@@ -6,6 +6,7 @@ import {
   Activity,
   CalendarClock,
   CalendarHeart,
+  Eye,
   Flag,
   HeartHandshake,
   Lightbulb,
@@ -77,6 +78,14 @@ interface Words {
 function wordsFor({ item, when }: Placed, now: Date): Words {
   const first = firstNameOf(item.partner_name);
   switch (item.type) {
+    case "safety":
+      // Says little to someone else glancing at the screen: their page has the rest.
+      return {
+        icon: Eye,
+        when: item.status_label ?? "",
+        title: `Something in your chat with ${first} is worth reading yourself`,
+        detail: `${first}'s page says why.`,
+      };
     case "call":
       return {
         icon: item.stage === "live" ? Radio : CalendarClock,
@@ -165,9 +174,20 @@ interface Action {
  * Where an item leads. Writing comes first, since most things only need a
  * message; a call comes first when the read says this one needs it (as
  * components/partners/write-or-call.tsx). A planned call leads to that call.
+ * Where someone may not be safe, only their page: nothing to write or plan.
  */
 function actionsFor(item: ComingUpItem, now: Date): Action[] {
   const first = firstNameOf(item.partner_name);
+  if (item.type === "safety") {
+    return [
+      {
+        key: "page",
+        href: `/partners/${encodeURIComponent(item.partner_id)}`,
+        label: "See why",
+        name: `See why ${first} needs a look`,
+      },
+    ];
+  }
   const about =
     item.type === "date" || item.kind === "goal" ? (item.title ?? null) : null;
   const write: Action = {
@@ -225,8 +245,11 @@ export function ComingUpCard({
   const actions = actionsFor(item, now);
   const Icon = words.icon;
   // "For today" and "New from your chat" say it already.
-  const said = item.type === "insight" || item.today || words.when === area;
+  // Nor is a safety card one of an area's things: it comes before them all.
+  const said =
+    item.type === "insight" || item.type === "safety" || item.today || words.when === area;
   const soon =
+    item.type === "safety" ||
     Boolean(item.today) ||
     item.stage === "live" ||
     (placed.when !== null && startOfDay(placed.when) <= startOfDay(now));
@@ -247,7 +270,7 @@ export function ComingUpCard({
       data-testid={item.today ? "coming-up-today" : `coming-up-${item.type}`}
       className={cn(
         "rounded-[24px] bg-card p-5 shadow-card sm:flex sm:items-center sm:gap-5",
-        item.today && "ring-2 ring-primary/40",
+        (item.today || item.type === "safety") && "ring-2 ring-primary/40",
       )}
     >
       <div className="flex min-w-0 flex-1 gap-4">

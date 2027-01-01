@@ -18,15 +18,16 @@ import { callWarranted, suggestionAction, writePath } from "@/components/write/s
 import type { ChatGlance, HealthStatus, PartnerSummary } from "@/lib/api/types";
 import { SearchBar } from "./search-bar";
 
-/** Pairs that need care come first, then people with something to answer;
- * otherwise the order the list came in. */
+/** Where someone may not be safe comes before all else, then pairs that need
+ * care, then people with something to answer; otherwise the order the list
+ * came in. */
 const ATTENTION: Record<HealthStatus, number> = {
-  strained: 0,
-  needs_care: 1,
-  flourishing: 2,
-  steady: 2,
-  too_early: 2,
-  not_shown: 2,
+  not_shown: 0,
+  strained: 1,
+  needs_care: 2,
+  flourishing: 3,
+  steady: 3,
+  too_early: 3,
 };
 
 export function byAttention(
@@ -219,7 +220,13 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        {notes > 0 ? (
+        {partner.health.status === "not_shown" ? (
+          // As on Home: only their page, with nothing suggested.
+          <Link href={page} aria-label={`See why ${partner.name} needs a look`} className={cta}>
+            See why
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
+        ) : notes > 0 ? (
           <Link href={page} className={cta}>
             Read {notes} new {notes === 1 ? "note" : "notes"}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />

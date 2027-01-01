@@ -10,19 +10,22 @@ import { useRingBreeze } from "./ring-breeze";
 import { spot, wreath, type Shape } from "./wreath";
 
 const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
-export const STATUS_WORDS: Record<HealthStatus, string> = {
+/** What someone is counted under: their status, or a chat Diadi can't check. */
+type Standing = HealthStatus | "unchecked";
+export const STATUS_WORDS: Record<Standing, string> = {
   flourishing: "Flourishing",
   steady: "Steady",
   needs_care: "Needs care",
   strained: "Strained",
   too_early: "Too early to tell",
-  not_shown: "No status",
+  not_shown: "Needs a look",
+  unchecked: "Can't check yet",
 };
 
-/** The status to group someone under. A chat Diadi can't check comes as
- * "too early" but says "No status", and isn't early days. */
-function statusOf({ health }: PartnerSummary): HealthStatus {
-  return health.label === STATUS_WORDS.not_shown ? "not_shown" : health.status;
+/** What to count someone under. A chat Diadi can't check comes as "too early"
+ * with words of its own (core/health.py), and isn't early days. */
+function statusOf({ health }: PartnerSummary): Standing {
+  return health.label === STATUS_WORDS.unchecked ? "unchecked" : health.status;
 }
 
 /**
@@ -148,8 +151,9 @@ function mixOf(people: PartnerSummary[]): string[] {
   if (people.length === 0) return ["No one yet"];
   const only = people.length === 1 ? people[0] : undefined;
   if (only) return [STATUS_WORDS[statusOf(only)]];
-  // Someone with no status is counted too, so a circle is never left blank.
-  return [...STATUSES, "not_shown" as const].map((status) => ({
+  // Who needs a look comes first. A chat Diadi can't check is counted too, so
+  // a circle is never left blank.
+  return (["not_shown", ...STATUSES, "unchecked"] as const).map((status) => ({
     status,
     count: people.filter((p) => statusOf(p) === status).length,
   }))
@@ -181,9 +185,10 @@ function naming(people: PartnerSummary[]): string {
   return people.map((p) => p.name).join(" and ");
 }
 
-/** Who to look at first: "Dev is strained. Ben needs care." */
+/** Who to look at first: "Ana needs a look. Dev is strained. Ben needs care." */
 function headline(partners: PartnerSummary[]): string[] {
   const having = (status: HealthStatus) => partners.filter((p) => statusOf(p) === status);
+  const look = having("not_shown");
   const strained = having("strained");
   const care = having("needs_care");
   const flourishing = having("flourishing");
@@ -191,6 +196,9 @@ function headline(partners: PartnerSummary[]): string[] {
   const early = having("too_early");
   const everyone = partners.length > 2 ? "everyone" : naming(partners);
   const sentences: string[] = [];
+  if (look.length > 0) {
+    sentences.push(`${naming(look)} ${look.length === 1 ? "needs" : "need"} a look.`);
+  }
   if (strained.length > 0) {
     sentences.push(`${naming(strained)} ${strained.length === 1 ? "is" : "are"} strained.`);
   }

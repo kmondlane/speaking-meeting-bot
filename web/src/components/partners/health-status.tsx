@@ -20,7 +20,8 @@ const STATUS_STYLES: Record<HealthStatus, { dot: string; chip: string }> = {
   needs_care: { dot: "bg-status-warning", chip: "bg-status-warning/10 text-status-warning" },
   strained: { dot: "bg-status-error", chip: "bg-status-error/10 text-status-error" },
   too_early: { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground" },
-  not_shown: { dot: "bg-muted-foreground", chip: "bg-muted text-muted-foreground" },
+  // First of all, and calm: it stands out by being solid, never by being red.
+  not_shown: { dot: "bg-secondary-foreground", chip: "bg-secondary text-secondary-foreground" },
 };
 
 const TREND_TEXT: Record<HealthTrend, string> = {

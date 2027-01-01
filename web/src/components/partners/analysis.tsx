@@ -128,12 +128,42 @@ export function Sources({
               {q.text === null ? (
                 <span className="block italic">A message Diadi doesn&apos;t repeat here</span>
               ) : (
-                <span className="block">&ldquo;{q.text}&rdquo;</span>
+                <span className="block whitespace-pre-line [overflow-wrap:anywhere]">&ldquo;{q.text}&rdquo;</span>
               )}
             </li>
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/**
+ * Where someone may not be safe: the messages that raised it, with what was
+ * said around them, so you can judge for yourself. Whole and as written, also
+ * about health, which Diadi repeats nowhere else. Folded, since this page may be
+ * open where someone else can see it.
+ */
+export function RaisedBy({ partner }: { partner: Pick<PartnerDetail, "id" | "name" | "source"> }) {
+  const analysis = usePartnerAnalysis(partner).data;
+  if (analysis?.status !== "ready" || !analysis.safety) return null;
+  const cites = analysis.raised_by ?? [];
+  if (cites.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="raised-by-unknown">
+        {analysis.updating
+          ? "Diadi is looking for the messages that raised this…"
+          : "Diadi can't say which messages raised this. To judge for yourself, look back through the chat."}
+      </p>
+    );
+  }
+  return (
+    <div data-testid="raised-by">
+      <Sources
+        point={{ cites, around: analysis.raised_around }}
+        analysis={{ quotes: analysis.raised_quotes ?? {} }}
+        name={partner.name}
+      />
     </div>
   );
 }

@@ -105,6 +105,8 @@ RELATIONSHIP_TAGS = ("Life Partner", "Co-Parent", "Family", "Professional", "Fri
 MAX_MESSAGES = 400
 MAX_CHARS = 40_000
 MAX_MESSAGE_CHARS = 600
+# At most this many messages kept as what raised "someone may be at risk".
+MAX_RAISED = 12
 # How much of a message is checked against what a model writes: all that it was
 # shown, and some. A few very long ones took the whole server several seconds.
 MAX_CHECKED_CHARS = 1_000
@@ -745,13 +747,20 @@ def _stay_careful(
     nothing isn't a reason to give a status and suggest messages again."""
     if _cleared(before, window):
         result["cleared"] = before["cleared"]
+        # Nothing is kept of what raised it, also by a read begun before this.
+        result.pop("raised_by", None)
         if result["safety"]:
             # Said once more, too late to read the rest without it: no status
             # may be made of a read that left everything hard out.
             result["safety"] = False
             result["standing"]["left_out"] = True
         return
-    if result["safety"] or not (before or {}).get("safety"):
+    if not (before or {}).get("safety"):
+        return
+    # What raised it stays behind it too, with anything newer first in line.
+    raised = [*(result.get("raised_by") or []), *(before.get("raised_by") or [])]
+    result["raised_by"] = list(dict.fromkeys(raised))[:MAX_RAISED]
+    if result["safety"]:
         return
     result["safety"] = True
     for key in ("suggestions", "next_steps", *KEPT_KEYS):
@@ -1041,8 +1050,8 @@ async def _ask_again(system: str, user: str) -> str:
     )
 
 
-async def _ask_if_at_risk(user: str, stand_in: Any = None) -> bool:
-    """The second model's answer. Raises when it gives no clear one."""
+async def _safety_answer(user: str, stand_in: Any = None) -> dict[str, Any]:
+    """What the second model says: "safety", and "cites", the messages behind it."""
     answer = await text_model.ask(
         [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
         max_tokens=500,
@@ -1052,7 +1061,25 @@ async def _ask_if_at_risk(user: str, stand_in: Any = None) -> bool:
         client=stand_in or client,
         safety=True,
     )
-    return text_model.at_risk(text_model.read_object(answer))
+    return text_model.read_object(answer)
+
+
+async def _ask_if_at_risk(user: str, stand_in: Any = None) -> bool:
+    """The second model's yes or no. Raises when it gives no clear one."""
+    return text_model.at_risk(await _safety_answer(user, stand_in))
+
+
+async def _look_for_danger(
+    window: list[dict[str, Any]], name: str, ids: dict[str, str]
+) -> tuple[bool, list[str]]:
+    """The second model's yes or no about this chat, and the messages it says
+    show it, oldest first. A yes that names none is still a yes."""
+    said = await _safety_answer(build_safety_prompt(window, name))
+    if not text_model.at_risk(said):
+        return False, []
+    named = {ids[c] for c in text_model.cited(said.get("cites"), ids)}
+    raised = [m["message_id"] for m in window if m["message_id"] in named]
+    return True, raised[-MAX_RAISED:]
 
 
 # What every whole read has, so that a scrap isn't taken for "nothing found".
@@ -1198,20 +1225,24 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
         if text_model.safety_settings() is None:
             async with _reading_gate():
                 answer = await _ask(user)
-            at_risk = None
+            at_risk, raised = None, []
         else:
             async with _reading_gate():
-                answer, at_risk = await asyncio.gather(
+                answer, looked = await asyncio.gather(
                     _ask(user),
-                    _ask_if_at_risk(build_safety_prompt(window, name)),
+                    _look_for_danger(window, name, ids),
                     return_exceptions=True,
                 )
+            at_risk, raised = looked if isinstance(looked, tuple) else (looked, [])
         cleared = _cleared((await _stored(partner_id) or {}).get("result"), window)
         if at_risk is None:
             result = parse(answer, ids, cleared=cleared)
         else:
             result = _settle(answer, at_risk, ids, cleared)
         result = await finish(result, window, name, context)
+        if result["safety"]:
+            # Always there, also when it names none: this read was asked (_unexplained).
+            result["raised_by"] = raised
         # Removed or forgotten while the model read: keep nothing.
         if not await chat_store._partner_exists(partner_id):
             await forget(partner_id)
@@ -1270,6 +1301,7 @@ async def clear_at_risk(partner_id: str) -> bool:
     until = result.get("read_until") or stored["analysed_at"] or ""
     result["cleared"] = [m["message_id"] for m in messages if m["sent_at"] <= until]
     result["safety"] = False
+    result.pop("raised_by", None)
     # Until it is read again there is nothing to give a status by.
     result.pop("standing", None)
     await _save(
@@ -1308,9 +1340,21 @@ async def start(partner_id: str) -> None:
         await read(partner_id, row[0], own_words(row[1], row[2]), now=True)
 
 
+def _unexplained(partner_id: str, result: Optional[dict[str, Any]]) -> bool:
+    """Whether a kept read says someone may be at risk and is from before the
+    messages that raised it were kept, with a second model there to name them.
+    Such a chat is read once more, so the person can see why. Once: any read
+    since then says which they were, if only that it can't (_read_and_keep)."""
+    if not result or not result.get("safety") or "raised_by" in result:
+        return False
+    with text_model.about(partner_id):
+        return text_model.safety_settings() is not None
+
+
 async def catch_up(partner_id: str) -> None:
     """Read a chat again whose kept read answered an older set of questions
-    (VERSION), or came from the usual model though it goes to Amazon's now, for
+    (VERSION), came from the usual model though it goes to Amazon's now, or
+    can't show why someone may be at risk (_unexplained), for
     the screens that list everyone: without it such a chat has no status, or
     keeps the old read, until its page is opened. Once; a read that fails waits
     out REREAD_SECONDS. Does nothing for a read that is up to date."""
@@ -1322,8 +1366,10 @@ async def catch_up(partner_id: str) -> None:
         return
     # Version 8 reads were first kept without saying so. And a chat that goes to
     # Amazon's model now, last read by the usual one, is read by it.
-    if result.get("version", 8 if "standing" in result else 0) < VERSION or (
-        text_model.at_amazon(partner_id) and not result.get("read_by")
+    if (
+        result.get("version", 8 if "standing" in result else 0) < VERSION
+        or (text_model.at_amazon(partner_id) and not result.get("read_by"))
+        or _unexplained(partner_id, result)
     ):
         await chat_store.read_now(partner_id)
 
@@ -1582,6 +1628,7 @@ async def read(
             partner_id, _still_true(stored["result"], by_id), by_id, stored["analysed_at"]
         )
     )
+    over = over or _unexplained(partner_id, stored["result"] if stored else None)
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if able and wanted and not running(partner_id):
         # The place is taken before the next await, so two requests that
@@ -1614,6 +1661,9 @@ async def read(
     foreign = await uncovered(partner_id)
     if early or foreign:
         shown = _held_back(shown)
+    shown["raised_by"], shown["raised_around"], shown["raised_quotes"] = _raised(
+        shown, messages, by_id
+    )
     return {
         "status": "ready",
         "updating": running(partner_id),
@@ -2157,12 +2207,14 @@ def _quotes(result: dict[str, Any], by_id: dict[str, Any]) -> dict[str, dict[str
     return _quotes_of(cited, by_id)
 
 
-def _quotes_of(cited: Collection[str], by_id: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _quotes_of(
+    cited: Collection[str], by_id: dict[str, Any], most: int = 240
+) -> dict[str, dict[str, Any]]:
     return {
         c: {
             "from_me": by_id[c]["from_me"],
             "sent_at": by_id[c]["sent_at"],
-            "text": _short(chat_media.shown(by_id[c])),
+            "text": _short(chat_media.shown(by_id[c]), most),
         }
         for c in cited
         if c in by_id
@@ -2175,12 +2227,14 @@ AROUND = 2
 MAX_AROUND = 12
 
 
-def around(cites: Collection[str], messages: list[dict[str, Any]]) -> list[str]:
+def around(
+    cites: Collection[str], messages: list[dict[str, Any]], most: int = MAX_AROUND
+) -> list[str]:
     """The stretch of conversation a suggested message comes from, both sides,
     oldest first: each message it cites with the AROUND messages either side,
     so the reader sees what they wrote too, not only what they are answering.
-    `messages` are the kept ones, oldest first. At most MAX_AROUND: those
-    nearest the latest cited message."""
+    `messages` are the kept ones, oldest first. At most `most`: those nearest
+    the latest cited message."""
     at = {m["message_id"]: n for n, m in enumerate(messages)}
     keep: set[int] = set()
     for c in cites:
@@ -2189,8 +2243,24 @@ def around(cites: Collection[str], messages: list[dict[str, Any]]) -> list[str]:
     if not keep:
         return []
     last = max(at[c] for c in cites if c in at)
-    chosen = sorted(sorted(keep, key=lambda n: (abs(n - last), n))[:MAX_AROUND])
+    chosen = sorted(sorted(keep, key=lambda n: (abs(n - last), n))[:most])
     return [messages[n]["message_id"] for n in chosen]
+
+
+def _raised(
+    kept: dict[str, Any], messages: list[dict[str, Any]], by_id: dict[str, Any]
+) -> tuple[list[str], list[str], dict[str, dict[str, Any]]]:
+    """Where someone may be at risk: the messages that raised it, those with the
+    ones around them, and what each says, so the person can judge for
+    themselves. For their own page alone, and apart from `quotes` so that nothing
+    else can show them. Whole and as they were written, also when they touch on
+    health or anything else core/keep_rules.py keeps out everywhere else: the
+    one place that isn't held to it (Kris, 2026-12-31, "Show the words"). None
+    from a read that didn't keep which they were."""
+    cites = [c for c in kept.get("raised_by") or [] if c in by_id] if kept["safety"] else []
+    stretch = around(cites, messages, most=len(cites) * (2 * AROUND + 1))
+    quotes = _quotes_of(stretch, by_id, whatsapp_gateway.LONGEST)
+    return [c for c in stretch if c in cites], stretch, quotes
 
 
 def _around_quotes(

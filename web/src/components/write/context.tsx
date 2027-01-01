@@ -94,6 +94,8 @@ function comingUpLine(item: ComingUpItem, first: string): string | null {
         : "Quieter than usual for you two.";
     case "unsettled":
       return null; // "How things stand" says it.
+    case "safety":
+      return null; // Only Home has this one, and nothing is suggested here.
     case "insight":
       return item.title ? `New: ${item.title}` : null;
     case "open_thread":

@@ -141,10 +141,12 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
 
   const nothing = ranked.length === 0;
   const since = kept.length > 0 ? came.length : 0;
+  const look = inView.filter(({ item }) => item.type === "safety").length;
   return (
     <div ref={root}>
       {/* Said aloud too, since nothing else on the page moves. */}
       <p role="status" className="sr-only">
+        {look > 0 && `${look} ${look === 1 ? "person needs" : "people need"} a look. `}
         {since > 0 && `${since} new`}
       </p>
       {!nothing && (
