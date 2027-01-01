@@ -163,6 +163,12 @@ jobs:
           E2E_OUT: e2e-out
         run: E2E_LOG_SHOTS=1 poetry run python e2e/run.py
 
+      - name: Stay signed in, on two addresses and two devices
+        if: success() || failure()
+        env:
+          E2E_OUT: e2e-out/signed-in
+        run: E2E_LOG_SHOTS=1 poetry run python e2e/signed_in.py
+
       - name: Keep the screenshots, report and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -200,6 +206,23 @@ jobs:
           docker run -d --name diadi-web --network host -e PORT=3000 diadi-web:e2e
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/hub && break; sleep 1; done
           curl -sf -o /dev/null http://localhost:3000/hub
+
+      - name: Check the web container keeps to one address
+        # As the live site is told its address when it starts (web/src/proxy.ts).
+        # No backend is running yet: a browser with a cookie then stays put.
+        run: |
+          docker run -d --name diadi-web-one --network host -e PORT=3200 \
+            -e DIADI_APP_URL=https://diadi.example.com diadi-web:e2e
+          at() { curl -s -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' "$@"; }
+          for i in $(seq 60); do [ "$(at http://localhost:3200/hub)" != "000 " ] && break; sleep 1; done
+          want() { [ "$2" = "$1" ] || { echo "wanted '$1', got '$2'"; docker logs diadi-web-one; exit 1; }; }
+          want "307 https://diadi.example.com/invite/abc?x=1" "$(at 'http://localhost:3200/invite/abc?x=1')"
+          want "200 " "$(at -H 'Host: diadi.example.com' http://localhost:3200/hub)"
+          want "200 " "$(at -H 'X-Forwarded-Host: diadi.example.com' http://localhost:3200/hub)"
+          want "200 " "$(at -H 'Cookie: diadi_session=made-up' http://localhost:3200/hub)"
+          want "200 " "$(at http://localhost:3200/voices/alfie.mp3)"
+          case "$(at http://localhost:3200/api/health)" in 307*) echo "/api was moved"; exit 1;; esac
+          docker rm -f diadi-web-one
 
       - name: Put HTTPS in front of the web container
         # Cloud Run serves the site over HTTPS and forwards plain HTTP to the
@@ -256,6 +279,15 @@ jobs:
           # The same outside check people run after a real deploy
           # (docs/diadi-deploy.md); the web container forwards /api here.
           python3 scripts/diadi_smoke.py http://localhost:3000 http://localhost:7014
+          # A browser with a cookie but nothing of its own at another address
+          # moves to the one address. The web container asks itself first.
+          docker run -d --name diadi-web-one --network host -e PORT=3200 \
+            -e DIADI_APP_URL=https://diadi.example.com diadi-web:e2e
+          for i in $(seq 60); do curl -s -o /dev/null http://localhost:3200/hub && break; sleep 1; done
+          WENT=$(curl -s -o /dev/null --max-time 20 -w '%{http_code} %{redirect_url}' \
+            -H 'Cookie: diadi_session=made-up' http://localhost:3200/hub)
+          [ "$WENT" = "307 https://diadi.example.com/hub" ] || { echo "got '$WENT'"; docker logs diadi-web-one; exit 1; }
+          docker rm -f diadi-web-one
           docker logs diadi-api-check 2>&1 | grep -i "production" | head -20 || true
           docker rm -f diadi-api-check
 

@@ -257,5 +257,25 @@ jobs:
             --region ${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} \
             --update-env-vars="CORS_ALLOW_ORIGINS=$FRONTEND_URL,DIADI_APP_URL=${DIADI_APP_URL:-$FRONTEND_URL}"
+
+          # One address: the web app sends every other name of its own there
+          # (web/src/proxy.ts), so it is the one in the emails above.
+          HOME_URL="${DIADI_APP_URL:-$FRONTEND_URL}"
+          HOME_URL="${HOME_URL%/}"
+          gcloud run services update ${{ env.FRONTEND_SERVICE }} \
+            --region ${{ env.REGION }} \
+            --project=${{ env.PROJECT_ID }} \
+            --update-env-vars="DIADI_APP_URL=$HOME_URL"
+          # That address must answer itself. If it sends people on, they would
+          # go in circles: take the setting off again and say so.
+          CODE=$(curl -s -o /dev/null --max-time 60 --retry 3 -w '%{http_code}' "$HOME_URL/hub" || true)
+          if [ "$CODE" != "200" ]; then
+            gcloud run services update ${{ env.FRONTEND_SERVICE }} \
+              --region ${{ env.REGION }} \
+              --project=${{ env.PROJECT_ID }} \
+              --remove-env-vars="DIADI_APP_URL"
+            echo "::error::$HOME_URL answered $CODE, so the web app stays on every address; see docs/diadi-sign-in.md"
+            exit 1
+          fi
           echo "Backend:  ${{ needs.deploy-backend.outputs.backend_url }}"
           echo "Frontend: $FRONTEND_URL"

@@ -8,6 +8,8 @@
  * MeetingBaas key lives on the server; the browser never sends one.
  */
 
+import { SIGNED_OUT_EVENT, SIGNED_OUT_HEADER } from "@/lib/signed-out";
+
 const DEFAULT_API_URL = "http://localhost:7014";
 
 /** Base URL of the backend, without a trailing slash. */
@@ -113,6 +115,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (err instanceof DOMException && err.name === "AbortError") throw err;
     throw new ApiError("Can't reach the Diadi server. Check your connection and try again.", 0, err);
   }
+
+  if (response.headers.has(SIGNED_OUT_HEADER)) window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
 
   const text = await response.text();
   let body: unknown = undefined;

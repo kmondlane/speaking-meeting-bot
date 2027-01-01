@@ -15,8 +15,9 @@ from datetime import datetime
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.diadi_access import role_of
 from app.diadi_models import TalkStatus
-from core import pause_prompt, stage
+from core import pause_prompt, sessions, stage
 from core.talk_store import (
     TALK_EVENTS,
     broadcast_talk_event,
@@ -195,34 +196,26 @@ async def _handle_pipecat_event_payload(payload_text: str, client_id: str) -> bo
     return True
 
 
-async def _follower(websocket: WebSocket, talk) -> str | None:
+async def _follower(websocket: WebSocket, talk) -> tuple[str | None, str | None]:
     """Who is following: the "creator" (this browser, or their account on any
     device), the "invitee" (invite link, or the account they keep the talk on),
-    or None for anyone else."""
+    or None for anyone else. With it, the browser session that lets them in;
+    None when it is the invite link."""
     from app.middleware import COOKIE_NAME
 
     invite_token = websocket.query_params.get("invite_token")
     if invite_token and talk.invite_token and hmac.compare_digest(
         invite_token.encode(), talk.invite_token.encode()
     ):
-        return "invitee"
-    session_id = websocket.cookies.get(COOKIE_NAME)
-    if not session_id:
-        return None
-    if session_id == talk.owner_session_id:
-        return "creator"
+        return "invitee", None
     try:
-        from core.database import get_user_session
-
-        session = await get_user_session(session_id)
+        session = (await sessions.find(websocket.cookies.get(COOKIE_NAME))).session
     except Exception:
-        return None
-    account_id = session.get("account_id") if session else None
-    if account_id and account_id == talk.owner_account_id:
-        return "creator"
-    if account_id and account_id == talk.invitee_account_id:
-        return "invitee"
-    return None
+        return None, None
+    if not session:
+        return None, None
+    role = role_of(talk, session["id"], session["account_id"])
+    return role, session["id"] if role else None
 
 
 def _origin_allowed(origin) -> bool:
@@ -285,7 +278,7 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
 
     # Only the talk's creator or its partner may follow a talk. Talks made
     # without a session have no owner to check.
-    role = await _follower(websocket, talk)
+    role, session_id = await _follower(websocket, talk)
     if talk.owner_session_id is not None and role is None:
         await websocket.close(code=4003, reason="Not part of this call")
         return
@@ -300,6 +293,8 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
     # Register this connection for talk events
     invitee = role == "invitee"
     register_event_connection(talk_id, websocket, invitee=invitee)
+    # Signing this device out closes the page's connection too.
+    sessions.follow(session_id, websocket)
     logger.info(
         f"Talk events WebSocket connected for talk {talk_id}. "
         f"Total connections: {len(TALK_EVENTS.get(talk_id, []))}"
@@ -417,6 +412,7 @@ async def talk_events_websocket(websocket: WebSocket, talk_id: str):
     finally:
         # Unregister connection
         unregister_event_connection(talk_id, websocket)
+        sessions.unfollow(session_id, websocket)
         remaining = len(TALK_EVENTS.get(talk_id, []))
         logger.info(
             f"Talk events WebSocket cleaned up for talk {talk_id}. "

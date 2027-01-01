@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Disc, Lock, LogOut, Mail, Trash2 } from "lucide-react";
-import { SignInForm, WhatsAppIntegration, devPath } from "@/components/account";
+import { ConfirmItsYou, Devices, SignInForm, WhatsAppIntegration, devPath } from "@/components/account";
 import { FacilitatorRole } from "@/components/account/facilitator-role";
 import { SoFar } from "@/components/account/so-far";
 import { WeeklyNote } from "@/components/account/weekly-note";
@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { parseError } from "@/lib/api";
+import { ApiError, parseError } from "@/lib/api";
 import {
   changeEmail,
   deleteAccount,
@@ -28,8 +28,8 @@ import {
  * Settings, the one page for you and your account, after the Stitch "User HQ"
  * screens (user_hq_profile_1, _2). /settings and /you redirect here.
  *
- * Left out of the designs: Security (sign-in is by emailed link, so there's
- * no password to manage), Global privacy filters and Default tones (Diadi
+ * Left out of the designs: Security beyond Devices (sign-in is by emailed
+ * link, so there's no password to manage), Global privacy filters and Default tones (Diadi
  * has neither), Data export (not built yet), pronouns, a bio, scores and a
  * journal.
  */
@@ -58,7 +58,7 @@ function Settings() {
           <section aria-label="Account" className="space-y-3">
             <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">Account</h2>
             {isLoading || !data ? null : data.signed_in ? (
-              <SignedIn email={data.email ?? ""} name={data.name ?? ""} />
+              <SignedIn email={data.email ?? ""} name={data.name ?? ""} recent={data.recent ?? false} />
             ) : (
               <Card>
                 <CardHeader>
@@ -78,6 +78,7 @@ function Settings() {
               </Card>
             )}
           </section>
+          {data?.signed_in && <Devices />}
           {data && <WhatsAppIntegration signedIn={data.signed_in} />}
           <SoFar />
         </div>
@@ -114,7 +115,7 @@ function Settings() {
       </div>
 
       {/* Deleting stays last, apart from everything else. */}
-      {data?.signed_in && <DeleteAccount />}
+      {data?.signed_in && <DeleteAccount email={data.email ?? ""} recent={data.recent ?? false} />}
     </div>
   );
 }
@@ -153,7 +154,18 @@ function useLeaving() {
   };
 }
 
-function SignedIn({ email, name }: { email: string; name: string }) {
+/** The server wants a link opened just now (it has been a while since this page
+ * loaded): look again, and the page asks for one. */
+function useAskAgain() {
+  const queryClient = useQueryClient();
+  return (error: unknown) => {
+    if (error instanceof ApiError && error.status === 403) {
+      queryClient.invalidateQueries({ queryKey: ["account"] });
+    }
+  };
+}
+
+function SignedIn({ email, name, recent }: { email: string; name: string; recent: boolean }) {
   const queryClient = useQueryClient();
   const [newName, setNewName] = React.useState(name);
   const rename = useMutation({
@@ -190,7 +202,7 @@ function SignedIn({ email, name }: { email: string; name: string }) {
           </div>
           {rename.isSuccess && <p className="text-sm text-muted-foreground">Saved.</p>}
         </form>
-        <ChangeEmail current={email} />
+        <ChangeEmail current={email} recent={recent} />
         <Button variant="outline" disabled={leave.isPending} onClick={() => leave.mutate()}>
           <LogOut className="mr-1 h-4 w-4" aria-hidden="true" />
           Sign out of this device
@@ -205,10 +217,16 @@ function SignedIn({ email, name }: { email: string; name: string }) {
   );
 }
 
-function DeleteAccount() {
+function DeleteAccount({ email, recent }: { email: string; recent: boolean }) {
   const [confirming, setConfirming] = React.useState(false);
   const afterLeaving = useLeaving();
-  const remove = useMutation({ mutationFn: deleteAccount, onSuccess: afterLeaving });
+  const askAgain = useAskAgain();
+  const remove = useMutation({
+    mutationFn: deleteAccount,
+    onSuccess: afterLeaving,
+    onError: askAgain,
+    retry: false,
+  });
   // Nothing is said about recordings, or deleted, until Diadi knows which it will ask for.
   const recordings = useQuery({
     queryKey: ["account-recordings"],
@@ -249,6 +267,8 @@ function DeleteAccount() {
             <Trash2 className="mr-1 h-4 w-4" aria-hidden="true" />
             Delete my account
           </Button>
+        ) : !recent ? (
+          <ConfirmItsYou email={email} />
         ) : (
           <div className="space-y-2">
             <p>
@@ -273,7 +293,7 @@ function DeleteAccount() {
             </div>
           </div>
         )}
-        {remove.isError && (
+        {remove.isError && recent && (
           <p role="alert" className="text-status-error">
             {parseError(remove.error).message}
           </p>
@@ -287,10 +307,15 @@ function DeleteAccount() {
  * ChangeEmail sends a confirmation link to the new address. Nothing changes
  * until that link is opened, and the old address gets a note when it does.
  */
-function ChangeEmail({ current }: { current: string }) {
+function ChangeEmail({ current, recent }: { current: string; recent: boolean }) {
   const [open, setOpen] = React.useState(false);
   const [email, setEmail] = React.useState("");
-  const change = useMutation({ mutationFn: () => changeEmail(email.trim()) });
+  const askAgain = useAskAgain();
+  const change = useMutation({
+    mutationFn: () => changeEmail(email.trim()),
+    onError: askAgain,
+    retry: false,
+  });
 
   if (!open) {
     return (
@@ -321,6 +346,7 @@ function ChangeEmail({ current }: { current: string }) {
       </div>
     );
   }
+  if (!recent) return <ConfirmItsYou email={current} />;
   return (
     <form
       className="space-y-2"

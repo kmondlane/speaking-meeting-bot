@@ -1,23 +1,23 @@
-"""Middleware for anonymous user sessions and request logging.
+"""Middleware for browser sessions and request logging.
 
-Sets a browser cookie to identify returning visitors without requiring login.
-Each visitor gets a unique session token stored in SQLite.
+Every visitor's browser gets a session cookie, signed in or not. What the
+cookie is, how long it lasts and what ends it: core/sessions.py.
 """
 
 import time
-import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.responses import JSONResponse
 
-from core.database import create_user_session, get_user_session, touch_user_session
+from core import sessions
 from core.diadi_env import cookie_samesite, is_development
 from meetingbaas_pipecat.utils.logger import logger
 
 COOKIE_NAME = "diadi_session"
-COOKIE_MAX_AGE = 60 * 60 * 24 * 365  # 1 year
 COOKIE_PATH = "/"
 COOKIE_HTTPONLY = True
 
@@ -31,6 +31,23 @@ COOKIE_SECURE = not _is_dev
 COOKIE_SAMESITE = cookie_samesite()
 if COOKIE_SAMESITE == "none" and not COOKIE_SECURE:
     COOKIE_SAMESITE = "lax"
+
+# Set on the answer to a browser whose sign-in ended without its doing (signed
+# out from another device, or past a limit), so the page asks for a new one.
+SIGNED_OUT_HEADER = "X-Diadi-Signed-Out"
+
+
+def set_session_cookie(response: Response, token: str, lasts: timedelta) -> None:
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=int(lasts.total_seconds()),
+        path=COOKIE_PATH,
+        httponly=COOKIE_HTTPONLY,
+        samesite=COOKIE_SAMESITE,
+        secure=COOKIE_SECURE,
+    )
+
 
 # Paths that skip session handling
 SKIP_PATHS = frozenset({
@@ -127,8 +144,35 @@ def needs_touch(last_seen_at: Optional[str], now: datetime) -> bool:
     return now - seen >= TOUCH_INTERVAL
 
 
+def sent_by_another_site(request: Request) -> bool:
+    """A page of some other site sending a form or a call here. Browsers say so
+    themselves (Sec-Fetch-Site), and only Diadi's own pages change anything.
+    Links from elsewhere (GET) are fine. With SameSite=None the web app itself
+    is on another site, and the CORS list decides.
+
+    Older browsers don't say. There an Origin that isn't Diadi's tells, when no
+    cookie came along: SameSite keeps it back on a call from elsewhere, while
+    Diadi's own pages have one before they change anything."""
+    if COOKIE_SAMESITE == "none" or request.method in ("GET", "HEAD"):
+        return False
+    said = request.headers.get("sec-fetch-site")
+    if said:
+        return said == "cross-site"
+    origin = request.headers.get("origin")
+    return bool(origin) and COOKIE_NAME not in request.cookies and not _is_diadis(origin, request)
+
+
+def _is_diadis(origin: str, request: Request) -> bool:
+    """Whether an Origin is the address this request was sent to, or one the
+    web app is known by."""
+    from app.diadi_websockets import _origin_allowed
+
+    asked = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
+    return urlsplit(origin).netloc in asked or _origin_allowed(origin)
+
+
 class AnonymousSessionMiddleware(BaseHTTPMiddleware):
-    """Middleware that assigns an anonymous session cookie to every visitor."""
+    """Middleware that finds, or starts, the session of every visitor's browser."""
 
     async def dispatch(
         self, request: Request, call_next: RequestResponseEndpoint
@@ -147,30 +191,31 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
         if request.headers.get("upgrade", "").lower() == "websocket":
             return await call_next(request)
 
-        session_id = request.cookies.get(COOKIE_NAME)
-        needs_cookie = False
-        account_id = None
+        # Before any session is looked up or started.
+        if sent_by_another_site(request):
+            return JSONResponse({"detail": "Open Diadi to do this"}, status_code=403)
 
-        if session_id:
-            # Validate the session exists in DB
-            existing = await get_user_session(session_id)
-            if existing:
-                # Valid session: refresh last_seen, at most every few minutes
-                if needs_touch(existing.get("last_seen_at"), datetime.now(timezone.utc)):
-                    await touch_user_session(session_id)
-                account_id = existing.get("account_id")
-            else:
-                # Cookie references a deleted/invalid session — create new
-                session_id = str(uuid.uuid4())
-                await create_user_session(session_id)
-                needs_cookie = True
-                logger.debug(f"Replaced invalid session cookie with {session_id}")
+        cookie = request.cookies.get(COOKIE_NAME)
+        user_agent = request.headers.get("user-agent")
+        found = await sessions.find(cookie)
+        session = found.session
+        account_id = None
+        # A cookie to hand out with the answer, and for how long.
+        token, lasts = None, sessions.ANONYMOUS_COOKIE
+
+        if session:
+            session_id = session["id"]
+            account_id = session["account_id"]
+            # Used: refresh last_seen, at most every few minutes
+            if needs_touch(session["last_seen_at"], datetime.now(timezone.utc)):
+                await sessions.touch(session_id)
+            token = await sessions.move(session, cookie, user_agent)
+            lasts = sessions.cookie_age(session)
         else:
-            # No cookie — first visit
-            session_id = str(uuid.uuid4())
-            await create_user_session(session_id)
-            needs_cookie = True
-            logger.debug(f"Created new anonymous session {session_id}")
+            # A first visit, or a cookie that opens nothing any more.
+            session_id, token = await sessions.start()
+            if found.just_now:
+                token = None
 
         # Attach to request state so routes can access it. account_id is set
         # once this browser has signed in with an email link.
@@ -179,21 +224,20 @@ class AnonymousSessionMiddleware(BaseHTTPMiddleware):
 
         response = await call_next(request)
 
-        # A route that set its own session (signing in or out) wins.
+        # A route that set its own session (signing in or out) wins, and so
+        # does one that did while this request was still being answered.
         route_set_session = any(
             value.startswith(f"{COOKIE_NAME}=")
             for value in response.headers.getlist("set-cookie")
         )
-        if needs_cookie and not route_set_session:
-            response.set_cookie(
-                key=COOKIE_NAME,
-                value=session_id,
-                max_age=COOKIE_MAX_AGE,
-                path=COOKIE_PATH,
-                httponly=COOKIE_HTTPONLY,
-                samesite=COOKIE_SAMESITE,
-                secure=COOKIE_SECURE,
-            )
+        if token and session and not route_set_session:
+            now_is = await sessions.by_id(session_id)
+            if now_is and now_is["ended_at"]:
+                token = None
+        if token and not route_set_session:
+            set_session_cookie(response, token, lasts)
+        if found.ended in sessions.NOT_BY_THIS_BROWSER:
+            response.headers[SIGNED_OUT_HEADER] = "1"
 
         return response
 

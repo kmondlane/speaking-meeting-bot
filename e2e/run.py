@@ -2011,7 +2011,6 @@ async def not_the_owner(browser, size: dict, walk: Walk) -> None:
 
     async def welcome_leads_with_add_someone():
         await page.goto(f"{WEB}/")
-        await page.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(page.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(page, f"guest-{RUN}@example.com", "Gail")
         await page.wait_for_url("**/hub", timeout=WAIT)
@@ -4109,8 +4108,6 @@ async def desktop(pw, server: Server, report: Report) -> None:
 
     async def alice_signs_in():
         await alice.goto(f"{WEB}/")
-        await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await alice.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(alice.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(alice, alice_email, "Alice")
         await alice.wait_for_url("**/hub", timeout=WAIT)
@@ -4266,8 +4263,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
         async def alice_deletes():
             await alice.get_by_role("button", name="Delete my account").click()
             await alice.get_by_role("button", name="Delete everything").click()
-            await alice.wait_for_url("**/hub", timeout=WAIT)
-            await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+            await expect(alice.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
             await bob.goto(f"{WEB}/invite/{state['token']}")
             await expect(bob.get_by_role("heading", name="Invalid Invitation")).to_be_visible(timeout=WAIT)
 
@@ -4276,10 +4272,7 @@ async def desktop(pw, server: Server, report: Report) -> None:
             await expect(bob.get_by_text(f"Signed in as {bob_email}")).to_be_visible(timeout=WAIT)
             await bob.get_by_role("button", name="Delete my account").click()
             await bob.get_by_role("button", name="Delete everything").click()
-            await bob.wait_for_url("**/hub", timeout=WAIT)
-            await expect(bob.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible(
-                timeout=WAIT
-            )
+            await expect(bob.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
 
         await walk.step("Bob keeps the talk on an account from his invite page", bob_keeps)
         await walk.step("Bob's private note moves to his account with the talk", prep_moves_with_bob)
@@ -4323,8 +4316,6 @@ async def phone(pw, report: Report) -> None:
 
     async def signs_in():
         await member.goto(f"{WEB}/")
-        await expect(member.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
-        await member.get_by_role("link", name="Sign in to keep this on any device").click()
         await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
         await sign_in_from(member, PHONE_ALICE, "Alice")
         await member.wait_for_url("**/hub", timeout=WAIT)
@@ -4343,14 +4334,14 @@ async def phone(pw, report: Report) -> None:
             member.get_by_text("Recordings and transcripts of calls you started will be deleted")
         ).to_be_visible()
         await member.get_by_role("button", name="Delete everything").click()
-        await member.wait_for_url("**/hub", timeout=WAIT)
-        await expect(member.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible(
-            timeout=WAIT
-        )
+        await expect(member.get_by_role("heading", name="Sign in to Diadi")).to_be_visible(timeout=WAIT)
 
     async def nav():
+        # This pass has no account, which is asked for first.
         await alice.goto(f"{WEB}/hub")
+        await alice.get_by_role("link", name="Continue without an account").click()
         await expect(alice.get_by_role("heading", name="Welcome to Diadi")).to_be_visible(timeout=WAIT)
+        await expect(alice.get_by_role("link", name="Sign in to keep this on any device")).to_be_visible()
         await expect(alice.get_by_role("link", name="Home")).to_be_visible()
         await expect(alice.get_by_role("link", name="People", exact=True)).to_be_visible()
         await expect(alice.get_by_role("link", name="Account")).to_be_visible()
