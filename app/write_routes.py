@@ -115,17 +115,15 @@ async def _started(row: dict, body: MessageAbout) -> list[message_drafts.Started
 async def draft_message(partner_id: str, body: DraftAsk, client_request: Request):
     """Put what you want to say into a message you could send."""
     row = await my_partner_row(partner_id, client_request)
+    # What the model is shown here can be too short to hold what the read found.
+    if (await chat_analysis.kept_result(row["id"]) or {}).get("safety"):
+        return MessageDrafts(status="help", uses_chat=True)
     limit(client_request, "message_draft", 40, "Diadi has drafted a lot just now. Try again in an hour.")
     limit_model_calls(row["id"])
     with text_model.about(row["id"]):
         if not talk_coach.model_available():
             return MessageDrafts(status="no_model")
         messages = await _kept_chat(row)
-        # What the model is shown here can be too short to hold what the read found.
-        # Looked up also when drafts may not read the chat.
-        read = await chat_analysis.kept_result(row["id"])
-        if read and read.get("safety"):
-            return MessageDrafts(status="help", uses_chat=bool(messages))
         try:
             result = await message_drafts.draft(
                 about=body.about,
