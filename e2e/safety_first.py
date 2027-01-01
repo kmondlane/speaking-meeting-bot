@@ -95,6 +95,17 @@ async def _picture(page: Page, out: Path, label: str) -> None:
         print("=====END", flush=True)
 
 
+async def _signed_in(page: Page) -> None:
+    """As anyone with people is, so the page isn't left for the sign-in page."""
+
+    async def someone(route):
+        await route.fulfill(json={
+            "signed_in": True, "name": "Alma", "email": "alma@example.com", "sign_in_available": True,
+        })
+
+    await page.route("**/api/auth/me", someone)
+
+
 async def comes_first(browser: Browser, web: str, out: Path, readable) -> None:
     """With one, several and nobody: the order, the words, the keyboard and the size."""
     context = await browser.new_context(device_scale_factor=2, ignore_https_errors=True)
@@ -114,6 +125,7 @@ async def comes_first(browser: Browser, web: str, out: Path, readable) -> None:
     async def glances(route):
         await route.fulfill(json={"people": []})
 
+    await _signed_in(page)
     await page.route("**/api/partners", partners)
     await page.route("**/api/coming-up", coming_up)
     await page.route("**/api/people/changes", changes)
@@ -247,6 +259,7 @@ async def comes_while_reading(browser: Browser, web: str, out: Path) -> None:
     async def changes(route):
         await route.fulfill(json={"stamp": f"made-up-{stamp['now']}"})
 
+    await _signed_in(page)
     await page.route("**/api/partners", partners)
     await page.route("**/api/coming-up", coming_up)
     await page.route("**/api/people/changes", changes)
