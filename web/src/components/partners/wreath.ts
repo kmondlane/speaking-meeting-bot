@@ -40,8 +40,8 @@ export interface Sprig {
   middle: number;
 }
 
-type Point = [x: number, y: number, heading: number];
-type Random = (index: number) => number;
+export type Point = [x: number, y: number, heading: number];
+export type Random = (index: number) => number;
 
 /** Each status's own paper. Home's graph is cut from the same. */
 export const INK: Record<HealthStatus, string> = {
@@ -53,23 +53,23 @@ export const INK: Record<HealthStatus, string> = {
   not_shown: "#5F7F4E",
 };
 /** Veins are cut through to whatever the wreath lies on. */
-const PAPER = "var(--wreath-paper, #E1E9DA)";
-const TWIG = "#4B4A38";
+export const PAPER = "var(--wreath-paper, #E1E9DA)";
+export const TWIG = "#4B4A38";
 
 const CENTRE = 100;
 const RING = 72;
 /** Bare twig between two people, in degrees. */
 const GAP = 8;
 
-const rad = (degrees: number) => (degrees * Math.PI) / 180;
+export const rad = (degrees: number) => (degrees * Math.PI) / 180;
 const n1 = (value: number) => value.toFixed(1);
 
-function step(x: number, y: number, heading: number, length: number): [number, number] {
+export function step(x: number, y: number, heading: number, length: number): [number, number] {
   return [x + length * Math.cos(rad(heading)), y + length * Math.sin(rad(heading))];
 }
 
 /** A person's own numbers, from their id, so their leaves stay theirs. */
-function seeded(seed: string): Random {
+export function seeded(seed: string): Random {
   let h = 2166137079;
   for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return (index) => {
@@ -91,7 +91,7 @@ export function spot(degrees: number, radius: number): { left: string; top: stri
  * A curve that starts at a point and turns by `bend` degrees on its way.
  * `late` is how much of the turn waits for the far end: 1 starts straight.
  */
-function spine(
+export function spine(
   x: number,
   y: number,
   heading: number,
@@ -112,7 +112,7 @@ function spine(
 }
 
 /** The outline around a curve, `half(t)` wide on each side of it. */
-function around(middle: Point[], half: (t: number) => number): string {
+export function around(middle: Point[], half: (t: number) => number): string {
   const last = middle.length - 1;
   const side = (sign: number) =>
     middle.map(([x, y, g], i) => step(x, y, g + 90 * sign, half(i / last)));
@@ -127,7 +127,7 @@ function around(middle: Point[], half: (t: number) => number): string {
  * A solid leaf with its midrib, and its veins when it's big enough, cut out.
  * A curled one shows the veins on the outside of the curl only.
  */
-function leaf(
+export function leaf(
   [x, y, heading]: Point,
   bend: number,
   length: number,
@@ -163,7 +163,7 @@ function leaf(
 }
 
 /** A closed bud: pale petals held by two green sepals. */
-function bud(
+export function bud(
   [x, y, heading]: Point,
   length: number,
   random: Random,
@@ -376,41 +376,4 @@ export function wreath(
       middle: (from + to) / 2,
     };
   });
-}
-
-/** One leaf or bud on its own, for the status filter. Drawn in a 40 by 40 box. */
-export function statusMark(status: HealthStatus): Shape[] {
-  const still: Random = () => 0.5;
-  if (status === "not_shown") return [];
-  if (status === "flourishing") {
-    return [
-      { d: around(spine(15, 38, -82, 12, 15), () => 0.9), fill: TWIG },
-      ...leaf([15.5, 35, -18], -24, 15, 4, INK.steady, 0),
-      ...flower(20, 15, 13.5, -90),
-    ];
-  }
-  if (status === "steady") {
-    return [
-      { d: around(spine(13, 37, -82, 10, 8), () => 0.9), fill: TWIG },
-      ...leaf([14, 30, -72], 28, 29, 8.2, INK.steady, 4),
-    ];
-  }
-  if (status === "needs_care") {
-    const stem = spine(7, 37, -86, 62, 23);
-    return [
-      { d: around(stem, () => 0.9), fill: TWIG },
-      ...leaf([...stem[stem.length - 1]!.slice(0, 2), -2] as unknown as Point, 72, 25, 6.4, INK.needs_care, 4),
-    ];
-  }
-  if (status === "strained") {
-    const stem = spine(17, 37, -100, 16, 12);
-    return [
-      { d: around(stem, () => 0.9), fill: TWIG },
-      ...leaf([...stem[stem.length - 1]!.slice(0, 2), -100] as unknown as Point, 258, 41, 5.2, INK.strained, 5, true),
-    ];
-  }
-  return [
-    { d: around(spine(19, 37, -84, 6, 8), () => 0.9), fill: TWIG },
-    ...bud([20, 29, -82], 25, still, true),
-  ];
 }

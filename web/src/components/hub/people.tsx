@@ -159,7 +159,7 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
     >
       <Link
         href={page}
-        className="flex items-center gap-4 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         <PartnerAvatar
           partnerId={partner.id}
@@ -167,7 +167,8 @@ function PersonCard({ partner, glance }: { partner: PartnerSummary; glance?: Cha
           hasPhoto={partner.has_photo}
           className="h-14 w-14 shrink-0 text-xl shadow-card ring-2 ring-card"
         />
-        <span className="min-w-0 flex-1">
+        {/* A long status goes under the name on a phone, not over it. */}
+        <span className="min-w-24 flex-1">
           <span className="block truncate font-serif text-xl font-semibold">{partner.name}</span>
           {partner.tags[0] && (
             <span className="mt-0.5 block truncate text-sm text-muted-foreground">

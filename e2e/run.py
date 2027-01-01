@@ -47,6 +47,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import people_page  # beside this file
 import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -4119,6 +4120,19 @@ async def desktop(pw, server: Server, report: Report) -> None:
     try:
         await walk.step("Alice signs in with an emailed link", alice_signs_in, True)
         await first_run(alice, walk)
+        shots = OUT / "people"
+        for label, check in (
+            ("People's circles share their rows at every size", people_page.shares_out_the_circles),
+            ("A bunch says its name and number when asked", people_page.names_a_bunch),
+            ("A bunch's name can be read whole at every size", people_page.names_stay_in_view),
+            ("The cursor and the keyboard each name their bunch",
+             lambda b, web, _: people_page.cursor_and_keyboard_together(b, web)),
+            ("A long status leaves room for the name beside it", people_page.leaves_room_for_names),
+            ("A tap picks a bunch and a hold only names it",
+             lambda b, web, out: people_page.taps_and_holds(b, web, out, "chromium")),
+            ("People stays quick on a slow phone", lambda b, web, _: people_page.stays_quick(b, web)),
+        ):
+            await walk.step(label, lambda check=check: check(browser, WEB, shots))
         await make_talk(alice, walk, state)
         await invite_and_start(alice, bob, walk, state, bot)
         await spoken_nudge(alice, bob, walk, state, bot)
@@ -4382,6 +4396,10 @@ async def phone(pw, report: Report) -> None:
 
     try:
         await walk.step("The phone layout shows the bottom navigation", nav, True)
+        await walk.step(
+            "On an iPhone a tap picks a bunch of people and a hold only names it",
+            lambda: people_page.taps_and_holds(browser, WEB, OUT / "people", "iphone"),
+        )
         # This one keeps the sound, so deleting the call is what asks
         # MeetingBaas to delete it.
         await make_talk(alice, walk, state, anonymous=True, sound=True)

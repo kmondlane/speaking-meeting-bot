@@ -4,9 +4,10 @@ import * as React from "react";
 import { ChevronLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { HealthStatus, PartnerSummary } from "@/lib/api/types";
+import { bunch, BUNCH } from "./bunch";
 import { RELATIONSHIP_TAGS } from "./relationship";
 import { useRingBreeze } from "./ring-breeze";
-import { spot, statusMark, wreath, type Shape } from "./wreath";
+import { spot, wreath, type Shape } from "./wreath";
 
 const STATUSES: HealthStatus[] = ["flourishing", "steady", "needs_care", "strained", "too_early"];
 export const STATUS_WORDS: Record<HealthStatus, string> = {
@@ -22,6 +23,55 @@ export const STATUS_WORDS: Record<HealthStatus, string> = {
  * "too early" but says "No status", and isn't early days. */
 function statusOf({ health }: PartnerSummary): HealthStatus {
   return health.label === STATUS_WORDS.not_shown ? "not_shown" : health.status;
+}
+
+/**
+ * How many circles sit side by side on a phone and a tablet, by how many
+ * there are, so none is left alone in a row: four are two and two, five are
+ * three and two. From a laptop up they're all in one row. Two to a row have
+ * room to be bigger, so on the narrowest phones five and six sit that way
+ * too, where a third would run its words into the next.
+ */
+function rowsOf(circles: number): { width: string; size: string; name: string; mix: string } {
+  const big = "max-w-[176px] md:max-w-[190px]";
+  const two = {
+    size: big,
+    name: "text-[13px] leading-4 min-[380px]:text-sm min-[380px]:leading-[18px]",
+    mix: "text-xs",
+  };
+  const three = {
+    size: "max-w-[176px] min-[380px]:max-w-[150px] md:max-w-[190px]",
+    name: "min-[380px]:text-[11.5px] min-[380px]:leading-[15px] md:text-[13px] md:leading-4",
+    mix: "min-[380px]:text-xs",
+  };
+  const small = "min-[360px]:text-[10px] min-[360px]:leading-[13px]";
+  if (circles === 1) return { width: "w-full", ...two };
+  if (circles === 2) return { width: "w-1/2", ...two };
+  if (circles === 3) {
+    return {
+      width: "w-1/3",
+      size: three.size,
+      name: `text-[10px] leading-[13px] tracking-[-0.04em] min-[360px]:tracking-[-0.02em] ${three.name}`,
+      mix: `text-[10px] min-[360px]:text-[11px] ${three.mix}`,
+    };
+  }
+  if (circles === 4) {
+    return { width: "w-1/2 md:w-1/4", ...two, name: `${two.name} md:text-xs md:leading-4` };
+  }
+  if (circles === 5) {
+    return {
+      width: "w-1/2 min-[360px]:w-1/3",
+      size: three.size,
+      name: `text-[13px] leading-4 ${small} ${three.name}`,
+      mix: `text-xs min-[360px]:text-[11px] ${three.mix}`,
+    };
+  }
+  return {
+    width: "w-1/2 min-[380px]:w-1/3",
+    size: three.size,
+    name: `text-[13px] leading-4 ${three.name}`,
+    mix: "text-xs",
+  };
 }
 
 /** People with no relationship type yet, or only one in your own words. */
@@ -317,6 +367,7 @@ export function PeopleHealth({
     [status],
   );
   const inScope = open ? open.people : partners;
+  const rows = rowsOf(circles.length);
 
   // The leaves bend as the cursor or a finger goes through a circle, as on
   // Home. The buttons they're in stay put, so a click lands where it was aimed.
@@ -359,7 +410,7 @@ export function PeopleHealth({
           </h2>
         </div>
         <Statuses
-          className="hidden lg:mt-3 lg:flex lg:flex-wrap"
+          className="hidden lg:mt-3 lg:flex"
           people={inScope}
           status={status}
           onPick={(next) => onFilter({ ...filter, status: next })}
@@ -396,7 +447,7 @@ export function PeopleHealth({
       <ul
         aria-label="Circles"
         className={cn(
-          "flex-wrap justify-center gap-y-3 px-2 pt-5 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
+          "flex-wrap justify-center gap-y-3 px-1 pt-5 min-[360px]:px-2 [touch-action:pan-y_pinch-zoom] lg:flex lg:flex-nowrap lg:gap-2 lg:px-5 lg:pb-5",
           open ? "hidden" : "flex",
         )}
       >
@@ -405,9 +456,7 @@ export function PeopleHealth({
           const faded = (circle !== null && !on) || (status !== null && !people.some(found));
           const body = (
             <>
-              <span
-                className="mx-auto block w-full max-w-[150px] p-0.5 lg:max-w-[190px] lg:p-1.5"
-              >
+              <span className={cn("mx-auto block w-full p-0.5 lg:max-w-[190px] lg:p-1.5", rows.size)}>
                 <Wreath
                   people={people}
                   found={faded ? nobody : found}
@@ -415,11 +464,12 @@ export function PeopleHealth({
                 >
                   <span
                     className={cn(
-                      "flex flex-col items-center whitespace-nowrap text-[11px] font-bold leading-[14px] tracking-[-0.02em] min-[380px]:text-[11.5px] min-[380px]:leading-[15px] xl:font-serif xl:font-semibold xl:tracking-normal",
+                      "flex flex-col items-center whitespace-nowrap font-bold tracking-[-0.02em] xl:font-serif xl:font-semibold xl:tracking-normal",
+                      rows.name,
                       // Six names have less room each than five.
                       circles.length > 5
-                        ? "xl:text-[15px] xl:leading-5"
-                        : "lg:text-[13px] xl:text-lg xl:leading-tight",
+                        ? "lg:text-[11.5px] lg:leading-[15px] xl:text-[15px] xl:leading-5"
+                        : "lg:text-[13px] lg:leading-[15px] xl:text-lg xl:leading-tight",
                       faded && "text-[#566052]",
                       "underline decoration-[#2C5640]/50 decoration-1 underline-offset-4",
                     )}
@@ -428,13 +478,18 @@ export function PeopleHealth({
                   </span>
                 </Wreath>
               </span>
-              <span className="mt-3 block w-full text-balance px-1 text-center text-xs leading-4 text-[#4A5148] lg:text-sm lg:leading-5">
+              <span
+                className={cn(
+                  "mt-3 block w-full text-balance text-center leading-4 text-[#4A5148] min-[380px]:px-1 lg:text-sm lg:leading-5",
+                  rows.mix,
+                )}
+              >
                 <Mix people={people} />
               </span>
             </>
           );
           return (
-            <li key={name} className="w-1/3 min-w-0 lg:w-auto lg:flex-1 lg:basis-0">
+            <li key={name} className={cn("min-w-0 lg:w-auto lg:flex-1 lg:basis-0", rows.width)}>
               <button
                 ref={(element) => {
                   tiles.current[name] = element;
@@ -459,7 +514,7 @@ export function PeopleHealth({
       </ul>
 
       <Statuses
-        className="flex flex-wrap justify-center gap-1.5 px-3 pb-4 pt-4 lg:hidden"
+        className="flex justify-center gap-1 px-3 pt-4 lg:hidden"
         people={inScope}
         status={status}
         onPick={(next) => onFilter({ ...filter, status: next })}
@@ -470,10 +525,15 @@ export function PeopleHealth({
 
 const nobody = () => false;
 
+/** Holding a finger this long says what a bunch is, without picking it. */
+const HOLD_MS = 400;
+
 /**
- * The statuses someone has, each with its leaf, flower or bud and how many
- * people have it. One nobody has isn't offered, unless it's the one picked:
- * then it stays, to be let go of.
+ * The statuses someone has, each a bunch of its own plant that is as big as
+ * the number of people in it. Its name and number show for the one under the
+ * cursor or reached with the keyboard, for one held on a phone, and otherwise
+ * for the one picked. A status nobody has isn't offered, unless it's the one
+ * picked: then it stays, to be let go of.
  */
 function Statuses({
   people,
@@ -486,40 +546,110 @@ function Statuses({
   onPick: (status: HealthStatus | null) => void;
   className?: string;
 }) {
+  // Apart, so that moving the cursor away doesn't take the name from the one
+  // the keyboard is on, nor a click elsewhere from the one under the cursor.
+  const [near, setNear] = React.useState<HealthStatus | null>(null);
+  const [focused, setFocused] = React.useState<HealthStatus | null>(null);
+  const hold = React.useRef<{ timer?: number; held: boolean }>({ held: false });
+  React.useEffect(() => {
+    const { current } = hold;
+    return () => window.clearTimeout(current.timer);
+  }, []);
   const offered = STATUSES.map((value) => ({
     value,
-    count: people.filter((p) => p.health.status === value).length,
+    // Counted as the list under it is: a chat Diadi can't check isn't early days.
+    count: people.filter((p) => statusOf(p) === value).length,
   })).filter(({ value, count }) => count > 0 || status === value);
   if (offered.length === 0) return null;
+  const named = [near, focused].find((it) => offered.some(({ value }) => value === it)) ?? status;
+  const leave = () => {
+    window.clearTimeout(hold.current.timer);
+    setNear(null);
+  };
   return (
-    <div role="group" aria-label="Filter by status" className={cn("lg:gap-2", className)}>
-      {offered.map(({ value, count }) => {
+    // The room under the bunches is for the name, so nothing moves for it.
+    <div role="group" aria-label="Filter by status" className={cn("pb-8 lg:gap-2 lg:pb-7", className)}>
+      {offered.map(({ value, count }, i) => {
         const on = status === value;
+        // With three or more, a long name is wider than the room beside it.
+        const crowded = offered.length > 2;
         return (
           <button
             key={value}
             type="button"
             aria-pressed={on}
-            onClick={() => onPick(on ? null : value)}
+            aria-label={`${STATUS_WORDS[value]}, ${count}`}
+            onPointerEnter={(event) => {
+              if (event.pointerType !== "touch") setNear(value);
+            }}
+            onPointerDown={(event) => {
+              window.clearTimeout(hold.current.timer);
+              hold.current.held = false;
+              if (event.pointerType !== "touch") return;
+              hold.current.timer = window.setTimeout(() => {
+                hold.current.held = true;
+                setNear(value);
+              }, HOLD_MS);
+            }}
+            onPointerUp={(event) => {
+              if (event.pointerType === "touch") leave();
+            }}
+            onPointerLeave={leave}
+            onPointerCancel={leave}
+            onContextMenu={(event) => {
+              if (hold.current.held) event.preventDefault();
+            }}
+            onFocus={(event) => {
+              if (event.target.matches(":focus-visible")) setFocused(value);
+            }}
+            onBlur={() => setFocused(null)}
+            onClick={(event) => {
+              // Letting go after a hold isn't a tap. A key press has no detail.
+              if (hold.current.held && event.detail > 0) return;
+              onPick(on ? null : value);
+            }}
             className={cn(
-              "grid min-h-12 w-[calc((100%-0.75rem)/3)] grid-cols-2 content-start items-center gap-x-1.5 gap-y-0.5 rounded-[14px] border-[1.5px] px-0.5 py-1.5 text-center text-xs font-semibold leading-[17px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:flex lg:w-auto lg:gap-2 lg:whitespace-nowrap lg:py-1 lg:pl-2 lg:pr-3 lg:text-sm",
-              on ? "border-[#2C5640] bg-card" : "border-[#2C5640]/25 bg-white/40 hover:bg-white/70",
+              "relative min-h-11 min-w-0 max-w-[104px] flex-1 touch-manipulation select-none rounded-[18px] border-[1.5px] px-0.5 py-1.5 transition-colors duration-200 [-webkit-touch-callout:none] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none lg:w-[104px] lg:flex-none lg:px-1.5",
+              on ? "border-[#2C5640] bg-card" : "border-transparent [@media(hover:hover)]:hover:bg-white/40",
             )}
+            style={on ? ({ "--wreath-paper": "hsl(var(--card))" } as React.CSSProperties) : undefined}
           >
             <svg
-              viewBox="0 0 40 40"
+              viewBox={`0 0 ${BUNCH.width} ${BUNCH.height}`}
               aria-hidden="true"
-              className="h-8 w-8 shrink-0 justify-self-end overflow-visible lg:h-9 lg:w-9"
+              className={cn("block h-auto w-full overflow-visible", count === 0 && "opacity-40")}
             >
-              <Paths shapes={statusMark(value)} />
+              <Bunch status={value} people={Math.max(1, count)} />
             </svg>
-            <span className="col-span-2 row-start-2 text-balance lg:[text-wrap:nowrap]">
-              {STATUS_WORDS[value]}
-            </span>{" "}
-            <span className="justify-self-start text-[15px] font-bold tabular-nums lg:-ml-0.5 lg:text-sm">{count}</span>
+            {named === value && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "pointer-events-none absolute top-full mt-1 whitespace-nowrap text-[13px] font-semibold leading-5 lg:text-sm lg:leading-5",
+                  // At either end it stays inside the card.
+                  crowded && i === 0
+                    ? "left-0"
+                    : crowded && i === offered.length - 1
+                      ? "right-0"
+                      : "left-1/2 -translate-x-1/2",
+                )}
+              >
+                {STATUS_WORDS[value]}, <span className="tabular-nums">{count}</span>
+              </span>
+            )}
           </button>
         );
       })}
     </div>
   );
 }
+
+const Bunch = React.memo(function Bunch({
+  status,
+  people,
+}: {
+  status: HealthStatus;
+  people: number;
+}) {
+  return <Paths shapes={bunch(status, people)} />;
+});
