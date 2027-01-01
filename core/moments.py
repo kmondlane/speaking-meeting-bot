@@ -111,7 +111,12 @@ _SAME_DAY = re.compile(
     re.IGNORECASE,
 )
 _NEXT_DAY = re.compile(
-    r"\b(?:tomorrow|tmrw|tmr|mañana|amanhã|demain|morgen|domani)\b", re.IGNORECASE
+    r"\b(?:tomorrow|tmrw|tmr|amanhã|demain|domani|"
+    # Also "morning": "por la mañana", "esta mañana", "guten Morgen", "heute Morgen".
+    r"(?<!\bla )(?<!\besta )(?<!\bcada )(?<!\bbuena )mañana|"
+    r"(?<!\bguten )(?<!\bgoede )(?<!\bgoeie )(?<!\bam )(?<!\bjeden )(?<!\bdiesen )(?<!\bheute )(?<!\belke )"
+    r"(?<!\bde )morgen)\b",
+    re.IGNORECASE,
 )
 _WEEKEND = re.compile(r"\b(?:this|the) weekend\b", re.IGNORECASE)
 _WEEKDAY = re.compile(

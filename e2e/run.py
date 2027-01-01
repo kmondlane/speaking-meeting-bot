@@ -2759,6 +2759,25 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await expect(cards).to_have_count(len(items))
             assert await people() == [i["partner_name"] for i in listed]
             assert (await people())[1] == "Rowan"
+
+            # The day changes with Home open and in view: what was for today goes,
+            # and the new day's order comes without asking.
+            items.append(
+                {**items[2], "id": "message:hazel", "partner_id": "p_hazel", "partner_name": "Hazel"}
+            )
+            stamp = 4
+            await expect(new).to_be_visible(timeout=WAIT * 3)
+            await alice.evaluate(
+                "() => { const real = Date.now.bind(Date); Date.now = () => real() + 86_400_000; }"
+            )
+            stamp = 5
+            start = datetime.datetime.now(pytz.timezone(zone)).date().isoformat()
+            still = [
+                i["partner_name"] for i in listed if not i.get("today") and i.get("date") != start
+            ]
+            await expect(cards).to_have_count(len(still), timeout=WAIT * 5)
+            await expect(new).to_have_count(0)
+            assert "Hazel" in still and await people() == still
             await alice.reload()
             await expect(cards).to_have_count(len(items), timeout=WAIT)
 

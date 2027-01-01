@@ -11,10 +11,10 @@ order is all there is to see.
    waiting for an answer, and under them these would be missed.
 3. Someone waiting for your answer: a call they asked for, then a message that
    still wants an answer now (wants_answer: a day it names isn't over, or it
-   asked something in the past week), then the rest. Within each, the people
-   you're in touch with most often first. Then whoever has waited longest, so
-   nobody slips by within the week; among the rest the newest, as an answer
-   there matters less the longer it has been.
+   asked something lately), then the rest. Within each, the people you're in
+   touch with most often first. Then whoever has waited longest, so nobody
+   slips by while an answer is still in time; among the rest the newest, as an
+   answer there matters less the longer it has been.
 4. Dates and calls in the rest of the next 7 days, soonest first.
 5. People worth a look: where a tense exchange isn't settled, Strained before
    Needs care (core/health.py), then where it's been quiet for longer than is
@@ -56,23 +56,33 @@ _OFTEN = (1.5, 7, 45)
 # A question with no day in it presses for this long. After that the moment for
 # it has mostly gone, and it would stay above everyone who wrote since.
 ASK_FRESH = timedelta(days=7)
-# A word of two letters and a question mark ("Hm?", "Eh?") reacts, and asks
-# nothing. Longer ones may ("Why?"), and so may a question mark alone.
-_REACTION = re.compile(r"\W*[a-z]{1,2}\W*", re.IGNORECASE | re.ASCII)
+# One whose day is over, for this long after it was asked. "How did it go
+# today?" is still a question the next morning, and last night's "coming
+# tonight?" still worth a word.
+ASK_LATE = timedelta(days=2)
+_ASKS = re.compile(r"[?\u00bf\uff1f\u061f]")  # ? and ¿, and the Chinese and Arabic ones
+# A sound with a question mark ("Hm?", "Eh?") reacts, and asks nothing. Short
+# words may ask ("So?", "¿Qué?"), and so may a question mark alone.
+_REACTION = re.compile(r"[\W\d_]*(?:h+m+|m+h*m+|[aeou]+h+|h+u+h+|u+m+)[\W\d_]*", re.IGNORECASE)
 _LINK = re.compile(r"https?://\S+", re.IGNORECASE)
 
 
 def wants_answer(text: str, sent: datetime, at: datetime) -> bool:
-    """Whether a message still wants an answer now. One that names a day does
-    until the last of them is over, question or not ("dinner on Friday
-    then?"), counted from the day it was sent. Any other does for a week, if
-    it asks something."""
+    """Whether a message still wants an answer now.
+
+    One that names a day does until the last of them is over, question or not
+    ("dinner on Friday then"), counted from the day it was sent. So does a
+    question, for a week after it was asked when it names no day, and for two
+    when the day it names is over. Days are read as in core/moments.py: a
+    weekday in English only, and no dates in numbers, so a question about one
+    of those has its week."""
     words = _LINK.sub(" ", text)
-    days = moments.days_named(words, moments.local(sent).date())
-    if days:
-        return max(days) >= moments.local(at).date()
-    asks = ("?" in words or "¿" in words) and not _REACTION.fullmatch(words)
-    return asks and at - sent <= ASK_FRESH
+    last = moments.last_day(words, moments.local(sent).date())
+    if last and last >= moments.local(at).date():
+        return True
+    if not _ASKS.search(words) or _REACTION.fullmatch(words):
+        return False
+    return at - sent <= (ASK_LATE if last else ASK_FRESH)
 
 
 def _often(usual_days: Optional[float]) -> int:

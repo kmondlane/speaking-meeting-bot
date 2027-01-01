@@ -237,6 +237,8 @@ def test_the_same_list_always_comes_out_the_same():
         ("Lunch was lovely", False),
         ("Look at this https://example.com/a?b=c", False),
         ("Last Friday was fun", False),
+        ("今晚来吗？", True),
+        ("هل أنت بخير؟", True),
     ],
 )
 def test_what_asks_for_an_answer(text, asks):
@@ -254,6 +256,32 @@ def test_the_last_day_named_is_the_one_that_counts():
     sent = NOW - timedelta(days=2)  # a Tuesday
     assert feed.wants_answer("Tomorrow or Friday?", sent, NOW) is True
     assert feed.wants_answer("Tomorrow or Friday?", sent, NOW + timedelta(days=2)) is False
+    # A day gone by beside one ahead.
+    text = "Yesterday was lovely. Again on Saturday"
+    assert feed.wants_answer(text, sent, NOW) is True
+    assert feed.wants_answer(text, sent, NOW + timedelta(days=3)) is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "How did your interview go today?",
+        "I can't make it tomorrow. Can we find another day?",
+        "Long day today! When are you coming to visit?",
+        "¿Cenamos esta noche?",
+    ],
+)
+def test_last_night_s_question_still_wants_an_answer_in_the_morning(text):
+    """Its day is over, and what it asks often isn't."""
+    for hours, asks in ((20, True), (47, True), (49, False), (24 * 20, False)):
+        assert feed.wants_answer(text, NOW - timedelta(hours=hours), NOW) is asks
+
+
+@pytest.mark.parametrize(
+    "text", ["Guten Morgen, hast du das Buch gefunden?", "¿Te va mejor por la mañana?"]
+)
+def test_morning_in_another_language_is_not_tomorrow(text):
+    assert feed.wants_answer(text, NOW - timedelta(days=4), NOW) is True
 
 
 def test_a_day_still_ahead_counts_however_long_ago_it_was_asked():
@@ -269,7 +297,7 @@ def test_a_question_without_a_day_is_fresh_for_a_week():
 def test_the_day_is_the_readers_when_it_was_sent_and_now():
     # Asked at 9 PM on Wednesday in New York, already Thursday in UTC.
     sent = datetime(2026, 6, 11, 1, 0, tzinfo=timezone.utc)
-    text = "Can you call the plumber tomorrow?"
+    text = "The plumber comes tomorrow"
     late = datetime(2026, 6, 12, 3, 0, tzinfo=timezone.utc)  # Thursday, 11 PM there
     assert feed.wants_answer(text, sent, late) is True
     assert feed.wants_answer(text, sent, late + timedelta(hours=2)) is False
@@ -277,6 +305,15 @@ def test_the_day_is_the_readers_when_it_was_sent_and_now():
     assert feed.wants_answer(text, sent, late + timedelta(hours=2)) is True
 
 
-@pytest.mark.parametrize("text, asks", [("Hm?", False), ("eh??", False), ("Why?", True), ("r u ok?", True), ("??", True)])
+@pytest.mark.parametrize(
+    "text, asks",
+    [
+        *((sound, False) for sound in ("Hm?", "Hmmm?", "eh??", "Huh?", "Oh? 😅", "¿eh?")),
+        *(
+            (short, True)
+            for short in ("Why?", "So?", "r u ok?", "??", "¿Qué?", "Sí?", "Où?", "Ты идёшь в IT?")
+        ),
+    ],
+)
 def test_a_reaction_is_not_a_question(text, asks):
     assert feed.wants_answer(text, NOW - timedelta(hours=3), NOW) is asks

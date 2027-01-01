@@ -430,13 +430,17 @@ one: the status of the pair, and anything both people see.
 - Open on a feed of what is coming up, most pressing first (5.2). The order is
   in core/feed.py: what is for today, tomorrow's dates and calls, who is waiting
   for you, the rest of the next 7 days, who is worth a look, what is new from
-  your chats, what is further off. Worth a look starts with a tense exchange that
-  isn't settled, Strained before Needs care, then who it has been quiet with.
+  your chats, what is further off. Waiting for you starts with a call they asked
+  for, then what still wants an answer now; an old question, or one about a day
+  gone by, comes after those, never out of the list. Worth a look starts with a
+  tense exchange that isn't settled, Strained before Needs care, then who it has
+  been quiet with.
   It uses what Diadi already has and shows no score; each card says its area
 - Offer each area that has something in it, with how much, in a row that stays
   in reach. Only messages to answer and calls asked for are "waiting for you"
 - Keep the feed still while it is read: what comes since waits behind "1 new" on
-  the view you are in, and a tap there brings it in
+  the view you are in, and a tap there brings it in. A new day, or a minute away,
+  puts it in order again
 - Offer Write and Call from the "+" beside the title
 - Past calls are one link away ("All your calls"), not a section of their own
 
