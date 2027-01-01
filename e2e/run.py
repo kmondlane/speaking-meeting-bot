@@ -4066,6 +4066,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.unroute(clearing, fails)
             assert (await analysis())["safety"] is True
 
+            # A newer message, read while the question was there: that one isn't
+            # cleared unseen. It says so, and the page shows what it shows now.
+            assert await read_once_more(True, "He just came home and he's furious") is True
+            await yes.click()
+            again = card.get_by_role("alert")
+            await expect(again).to_contain_text("read this chat again since you opened this", timeout=WAIT)
+            await expect(sure).to_have_count(0)
+            await expect(opener).to_be_focused()
+            assert (await analysis())["safety"] is True
+            await shot("at-risk-read-since")
+            await opener.click()
+            await expect(again).to_have_count(0)
+            await expect(yes).to_be_enabled()
+
             # Pressed twice, it is asked once, and the status comes back.
             await alice.route(clearing, slowly)
             if walk.name == "desktop":

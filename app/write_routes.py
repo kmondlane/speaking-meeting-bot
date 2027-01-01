@@ -121,6 +121,10 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
         if not talk_coach.model_available():
             return MessageDrafts(status="no_model")
         messages = await _kept_chat(row)
+        # What the model is shown here can be too short to hold what the read found.
+        read = await chat_analysis.kept_result(row["id"]) if messages else None
+        if read and read.get("safety"):
+            return MessageDrafts(status="help", uses_chat=True)
         try:
             result = await message_drafts.draft(
                 about=body.about,

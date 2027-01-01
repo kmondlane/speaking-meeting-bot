@@ -63,8 +63,11 @@ nothing to see: it comes first (Kris, 2026-12-31).
 - **On Home** they have one card, above today's things too (`core/feed.py`). It
   offers only their page: no Write, no Call and no words to send. Several of
   them go by name, since Diadi doesn't rank who is in more danger. One that
-  comes while Home is open goes on top at once. Turning suggestions off for
-  someone doesn't turn this off.
+  comes while Home is open goes on top at once, and each part of Home (Today,
+  Waiting for you) has them first too. Turning suggestions off for someone
+  doesn't turn this off. A page left open since before there was such a card
+  would take it for an unanswered message, so the server sends it only to a page
+  that says it can show one (`X-Diadi-Shows`).
 - **On their page**, under the reason, are the messages that raised it with the
   ones around them, folded until opened. They are the ones the second model
   names in its answer (`raised_by`, kept encrypted with the read, at most 12).
@@ -72,12 +75,18 @@ nothing to see: it comes first (Kris, 2026-12-31).
   anything else `core/keep_rules.py` keeps out of what Diadi shows. This is the
   one exception to that filter (Kris, 2026-12-31): what someone wrote is often
   the sign itself, and nobody can judge it unseen. Only here (`raised_quotes`),
-  and Diadi adds nothing of its own about it. A mark that only the reading
+  and Diadi adds nothing of its own: no focus, summary, moment or goal from the
+  same read, no guess at who the two are, and no draft in Write. Browsers are
+  told not to keep the answer. A mark that only the reading
   model made has none, and the page says that it can't tell which they were. A
   mark from before these were kept is read once more, by itself and only once
-  (`chat_analysis._unexplained`), so that it can say.
+  (`chat_analysis._unexplained`), so that it can say. When that read fails it is
+  tried three times in all.
 - **"Clear this: nobody is at risk"** is there as before, and puts them back in
-  the usual order.
+  the usual order. It is about what was on the page: when the chat was read
+  again since, it is refused and the page shows the newer read first, so
+  that one is never cleared unseen. A newer message makes Diadi look at
+  the whole chat again, and it may say it again about the same ones.
 - **Nowhere else.** The cards are made for `GET /coming-up` alone
   (`app/coming_up_routes.py`), so the weekly note, which goes by email, and
   Write never have them. Nothing goes to a call, a notification or a page the

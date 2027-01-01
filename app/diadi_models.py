@@ -2192,6 +2192,14 @@ class SuggestionMark(BaseModel):
     kind: Optional[str] = Field(None, max_length=32)
 
 
+class ClearAtRisk(BaseModel):
+    """Saying that nobody is at risk, about the read that was on the page."""
+
+    seen: Optional[str] = Field(
+        None, max_length=64, description="`analysed_at` of the read the page showed"
+    )
+
+
 class SuggestionsMuted(BaseModel):
     muted: bool
 

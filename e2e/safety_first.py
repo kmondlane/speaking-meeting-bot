@@ -189,6 +189,15 @@ async def comes_first(browser: Browser, web: str, out: Path, readable) -> None:
                 if width in (390, 1280):
                     await _picture(page, out, f"home-{label}-{width}")
 
+            # In one part of Home they are first too, and not counted as its own.
+            await page.set_viewport_size({"width": 390, "height": 844})
+            await page.goto(f"{web}/hub?area=today")
+            await expect(cards).to_have_count(1 + len(found), timeout=WAIT)
+            assert await names(cards) == [*sorted(found), "Juniper"]
+            await expect(
+                page.get_by_role("navigation", name="Feed and areas").get_by_role("link", name=re.compile("^Today"))
+            ).to_have_text(re.compile(r"^Today\s+1\s*$"))
+
             # People: before Strained, and before who has notes to read.
             await page.set_viewport_size({"width": 390, "height": 844})
             await page.goto(f"{web}/partners")

@@ -319,6 +319,16 @@ def test_a_draft_from_your_own_words_reads_your_chat_for_your_voice(client, phon
     assert "never to win" in writer.calls[0]["messages"][0]["content"].lower()
 
 
+def test_no_draft_where_the_chat_says_someone_may_be_at_risk(client, phone, model, writer):
+    """The messages a draft is made from can be too few to hold what the read found."""
+    model.safety = True
+    ana = _ana(client)
+    _ready(client, ana)
+    body = client.post(f"/partners/{ana}/write/draft", json={"about": "See you Sunday"}).json()
+    assert body["status"] == "help" and not body["drafts"]
+    assert writer.calls == []
+
+
 def test_a_draft_says_which_message_it_answers(client, phone, model, writer):
     ana = _ana(client)
     _ready(client, ana)

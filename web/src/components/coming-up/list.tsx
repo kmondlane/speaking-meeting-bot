@@ -66,7 +66,9 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
   }, [data, dataUpdatedAt, minute, shownAbove]);
   const { shown, fresh, settle } = useSteady(ranked, dataUpdatedAt, refetch);
 
-  const here = (placed: Placed) => !area || placed.area === area;
+  const belongs = (placed: Placed) => !area || placed.area === area;
+  // Who needs a look comes before all else, whichever part of Home you are in.
+  const here = (placed: Placed) => belongs(placed) || placed.item.type === "safety";
   const kept = shown.filter(here);
   const came = fresh.filter(here);
   // With nothing left to read, there is nothing to keep still for.
@@ -74,7 +76,7 @@ export function ComingUpList({ shownAbove }: { shownAbove?: string }) {
   const counts: Partial<Record<AreaId, number>> = {};
   for (const placed of ranked) counts[placed.area] = (counts[placed.area] ?? 0) + 1;
   // What came since you opened this one is counted once it shows.
-  if (area) counts[area] = inView.length;
+  if (area) counts[area] = inView.filter(belongs).length;
 
   const root = React.useRef<HTMLDivElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);

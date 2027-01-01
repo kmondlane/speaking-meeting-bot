@@ -188,7 +188,10 @@ FastAPI Server (app/main.py:7014)
 ├── Someone may not be safe (docs/diadi-health-model.md, "When someone may not be safe")
 │   └── no status, nudge or suggested message, and first of all on Home and
 │       People as "Needs a look". The card is only in GET /coming-up: never put it
-│       in coming_up_items' list, which the weekly email and Write use. The messages
+│       in coming_up_items' list, which the weekly email and Write use,
+│       and only for a page that sends X-Diadi-Shows: an older one would say "You
+│       haven't answered them". "Clear this" sends which read it answers; a newer one
+│       is never cleared unseen. The messages
 │       behind it (chat_analysis._raised) are for that person's own page alone: whole,
 │       also about health, the one place core/keep_rules.py doesn't hold. Keep them
 │       in raised_quotes, out of quotes, and never in a log

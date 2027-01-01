@@ -25,19 +25,25 @@ The legal question about analysing the other person's messages is open;
 DIADI_CHAT_IMPORT=off or DIADI_CHAT_ANALYSIS=off turns the read off.
 """
 
-from fastapi import APIRouter, HTTPException, Request
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Request, Response
 
 from app.diadi_access import me, stored_partners
 from app.diadi_models import (
     ChatAnalysis,
     ChatGlance,
     ChatGlances,
+    ClearAtRisk,
     JourneyPoint,
     PartnerJourney,
     PeopleChanges,
 )
 from core import chat_analysis, goal_proposals, people_changes, whatsapp_calls
 from core.rate_limit import enforce
+
+# The answer has the words of a chat in it: no browser or proxy keeps a copy.
+NOT_KEPT = {"Cache-Control": "no-store, private"}
 
 router = APIRouter(include_in_schema=False)
 
@@ -144,14 +150,16 @@ async def people_changes_now(client_request: Request):
 
 
 @router.get("/partners/{partner_id}/analysis", response_model=ChatAnalysis)
-async def partner_analysis(partner_id: str, client_request: Request):
+async def partner_analysis(partner_id: str, client_request: Request, response: Response):
     """What Diadi makes of your chat with this person. Only you see it."""
+    response.headers.update(NOT_KEPT)
     return await _analysis(await _mine(partner_id, client_request), client_request)
 
 
 @router.post("/partners/{partner_id}/analysis/read", response_model=ChatAnalysis)
-async def read_again(partner_id: str, client_request: Request):
+async def read_again(partner_id: str, client_request: Request, response: Response):
     """Read the chat again now, if it changed or the last read failed."""
+    response.headers.update(NOT_KEPT)
     row = await _mine(partner_id, client_request)
     session_id = getattr(client_request.state, "user_session_id", None)
     enforce(
@@ -164,11 +172,25 @@ async def read_again(partner_id: str, client_request: Request):
 
 
 @router.post("/partners/{partner_id}/analysis/clear", response_model=ChatAnalysis)
-async def clear_at_risk(partner_id: str, client_request: Request):
+async def clear_at_risk(
+    partner_id: str,
+    client_request: Request,
+    response: Response,
+    body: Optional[ClearAtRisk] = None,
+):
     """Nobody is at risk here: takes that away, until a newer message says
-    otherwise. Nothing else does. Does nothing when no read says so."""
+    otherwise. Nothing else does. Does nothing when no read says so, and refuses
+    when the chat was read again since the page showed it."""
+    response.headers.update(NOT_KEPT)
     row = await _mine(partner_id, client_request)
-    await chat_analysis.clear_at_risk(row["id"])
+    try:
+        await chat_analysis.clear_at_risk(row["id"], seen=body.seen if body else None)
+    except chat_analysis.ReadSince:
+        raise HTTPException(
+            status_code=409,
+            detail="Diadi has read this chat again since you opened this. "
+            "Look at what it shows now, then decide.",
+        ) from None
     return await _analysis(row, client_request)
 
 

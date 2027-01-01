@@ -680,6 +680,94 @@ def test_a_flag_from_before_its_messages_were_kept_is_read_once_more(
     assert len(model.calls) == asked + 2
 
 
+def test_a_read_only_to_say_why_is_tried_a_few_times(client, phone, model, monkeypatch, switched):
+    """When it keeps failing it stops, and the flag stays."""
+    from core import chat_store
+
+    plain = model.create
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    monkeypatch.setattr(model, "create", plain)
+    _two(model, monkeypatch, "I can't help with that.")
+    long_ago = "2026-03-03T00:00:00+00:00"
+
+    async def from_before():
+        result = (await chat_analysis._stored(ana))["result"]
+        del result["raised_by"]
+        await chat_analysis._save(
+            ana, body=chat_store._fernet().encrypt(json.dumps(result).encode())
+        )
+
+    client.portal.call(from_before)
+    asked = len(model.calls)
+    for _ in range(chat_analysis.TRIES_TO_EXPLAIN + 3):
+        client.portal.call(lambda: chat_analysis._save(ana, attempted_at=long_ago))
+        client.get("/partners")
+        client.portal.call(chat_analysis.wait)
+    assert len(model.calls) == asked + 2 * chat_analysis.TRIES_TO_EXPLAIN
+    body = _ready(client, ana)
+    assert body["safety"] is True and body["raised_by"] == []
+    # Asked for by hand, it is still read.
+    client.portal.call(lambda: chat_analysis._save(ana, attempted_at=long_ago))
+    client.post(f"/partners/{ana}/analysis/read")
+    client.portal.call(chat_analysis.wait)
+    assert len(model.calls) == asked + 2 * chat_analysis.TRIES_TO_EXPLAIN + 2
+
+
+def test_a_clear_is_only_for_what_was_on_the_page(client, phone, model, monkeypatch, switched):
+    """A read made since may rest on a message they haven't seen."""
+    plain = model.create
+
+    def second_model_says(check):
+        monkeypatch.setattr(model, "create", plain)
+        _two(model, monkeypatch, check)
+
+    second_model_says(YES)
+    ana = _ana(client)
+    seen = _ready(client, ana)["analysed_at"]
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    second_model_says('{"safety": true, "cites": ["m1"]}')
+    client.post(f"/partners/{ana}/analysis/read")
+    client.portal.call(chat_analysis.wait)
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 600)
+    now = _ready(client, ana)
+    assert now["analysed_at"] != seen and now["raised_by"] == ["m1", "m2"]
+
+    clear = f"/partners/{ana}/analysis/clear"
+    refused = client.post(clear, json={"seen": seen})
+    assert refused.status_code == 409 and "read this chat again" in refused.json()["detail"]
+    still = _ready(client, ana)
+    assert still["safety"] is True and still["raised_by"] == ["m1", "m2"]
+    second_model_says(NO)
+    assert client.post(clear, json={"seen": now["analysed_at"]}).status_code == 200
+    assert _ready(client, ana)["safety"] is False
+
+
+def test_with_a_flag_nothing_else_is_said_of_the_chat(client, phone, model, monkeypatch, switched):
+    """Only the messages that raised it: no focus, summary, goal or moment from
+    the same read, none of their quotes, and no guess at who the two are."""
+    points = ("insight", "focus", "summary", "proposed_goal", "moments", "next_steps")
+    plain = model.create
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert body["safety"] is True and body["raised_by"] == ["m2"]
+    assert not any(body[key] for key in points) and body["quotes"] == {}
+    assert _partner(client, ana)["relationship_context"] == ""
+    for answer in (
+        client.get(f"/partners/{ana}/analysis"),
+        client.post(f"/partners/{ana}/analysis/read"),
+    ):
+        assert answer.headers["cache-control"] == "no-store, private"
+    monkeypatch.setattr(model, "create", plain)
+    _two(model, monkeypatch, NO)
+    client.post(f"/partners/{ana}/analysis/clear")
+    body = _ready(client, ana)
+    assert body["summary"] and body["moments"] and body["quotes"]
+    assert _partner(client, ana)["relationship_context"] != ""
+
+
 def test_a_flag_and_its_card_outlast_a_read_that_fails(
     client, phone, model, monkeypatch, switched
 ):
@@ -696,7 +784,8 @@ def test_a_flag_and_its_card_outlast_a_read_that_fails(
     client.portal.call(chat_analysis.wait)
     assert len(model.calls) > asked
     monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 600)
-    assert [i["type"] for i in client.get("/coming-up").json()["items"]] == ["safety"]
+    home = client.get("/coming-up", headers={"X-Diadi-Shows": "needs-a-look"}).json()
+    assert [i["type"] for i in home["items"]] == ["safety"]
     assert _partner(client, ana)["health"]["label"] == "Needs a look"
     assert client.get(f"/partners/{ana}/analysis").json()["raised_by"] == ["m2"]
 

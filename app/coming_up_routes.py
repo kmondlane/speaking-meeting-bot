@@ -34,6 +34,9 @@ from core import chat_analysis, chat_store, coming_up, feed, goal_proposals, hea
 
 router = APIRouter(include_in_schema=False)
 
+# Sent by web/src/lib/api/coming-up.ts.
+SHOWS = "X-Diadi-Shows"
+
 _INSIGHT_ID = re.compile(r"[0-9a-f]{24}")
 # A goal you just set isn't one you haven't acted on.
 GOAL_RESTS = timedelta(days=3)
@@ -57,9 +60,15 @@ def _open_thread(goal: GoalItem, now: datetime) -> bool:
 @router.get("/coming-up", response_model=ComingUp)
 async def list_coming_up(client_request: Request):
     """Dates, calls, people you're drifting from, open threads and new
-    insights, in the order of the feed. Only you see them."""
+    insights, in the order of the feed. Only you see them.
+
+    Who needs a look is only for a page that says it can show that (SHOWS). One
+    left open since before there was such a card, or during a deploy, would take
+    it for an unanswered message, and offer to write to them."""
     items, at_risk = await coming_up_items(client_request)
-    return ComingUp(items=feed.in_order([*at_risk.values(), *items]))
+    if client_request.headers.get(SHOWS) == "needs-a-look":
+        items = [*at_risk.values(), *items]
+    return ComingUp(items=feed.in_order(items))
 
 
 async def coming_up_items(

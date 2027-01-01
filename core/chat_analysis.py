@@ -106,6 +106,10 @@ MAX_CHARS = 40_000
 MAX_MESSAGE_CHARS = 600
 # At most this many messages kept as what raised "someone may be at risk".
 MAX_RAISED = 12
+# A read made only to find them is tried this often before a page just says that
+# it can't tell. Counted here, so a restart gives it that many more.
+TRIES_TO_EXPLAIN = 3
+_tried_to_explain: dict[str, int] = {}
 # How much of a message is checked against what a model writes: all that it was
 # shown, and some. A few very long ones took the whole server several seconds.
 MAX_CHECKED_CHARS = 1_000
@@ -1166,6 +1170,7 @@ async def forget(partner_id: str) -> None:
 
     # Things to say made from this chat go too.
     message_drafts.forget_ideas(partner_id)
+    _tried_to_explain.pop(partner_id, None)
     for waiting in (_tasks, _later):
         task = waiting.pop(partner_id, None)
         if task is not None and task is not asyncio.current_task():
@@ -1264,7 +1269,8 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
             analysed_at=_now(),
         )
         guess = result.get("relationship")
-        if guess and not _too_early(messages) and not await uncovered(partner_id):
+        # Nor does Diadi describe the two of them where someone may be at risk.
+        if guess and not result["safety"] and not _too_early(messages) and not await uncovered(partner_id):
             # Fills in the relationship only where the person wrote nothing.
             await database.suggest_partner_relationship(
                 partner_id, guess["context"], [guess["tag"]] if guess["tag"] else [], _now()
@@ -1282,11 +1288,19 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
             _tasks.pop(partner_id, None)
 
 
-async def clear_at_risk(partner_id: str) -> bool:
+class ReadSince(Exception):
+    """The chat was read again after the read someone is answering."""
+
+
+async def clear_at_risk(partner_id: str, seen: Optional[str] = None) -> bool:
     """The person says nobody is at risk in this chat: the only thing that takes
     that away. It covers the messages the kept read rests on, so the same ones
     can't bring it back, and a newer one can. The chat is read again, since
-    nothing else was kept of it. False when nothing says so."""
+    nothing else was kept of it. False when nothing says so.
+
+    `seen`: when the read their page showed was made. Raises ReadSince when there
+    is a newer one: it may rest on a message they haven't seen, and a yes to the
+    one before isn't a yes to that."""
     messages = await chat_store.messages_for(partner_id)
     # After the messages, which take a while: a read finishing meanwhile counts.
     stored = await _stored(partner_id)
@@ -1294,6 +1308,8 @@ async def clear_at_risk(partner_id: str) -> bool:
     fernet = chat_store._fernet()
     if not result or not result.get("safety") or fernet is None:
         return False
+    if seen is not None and seen != stored["analysed_at"]:
+        raise ReadSince
     until = result.get("read_until") or stored["analysed_at"] or ""
     result["cleared"] = [m["message_id"] for m in messages if m["sent_at"] <= until]
     result["safety"] = False
@@ -1340,8 +1356,11 @@ def _unexplained(partner_id: str, result: Optional[dict[str, Any]]) -> bool:
     """Whether a kept read says someone may be at risk and is from before the
     messages that raised it were kept, with a second model there to name them.
     Such a chat is read once more, so the person can see why. Once: any read
-    since then says which they were, if only that it can't (_read_and_keep)."""
+    since then says which they were, if only that it can't (_read_and_keep).
+    One that fails is tried again, TRIES_TO_EXPLAIN times in all."""
     if not result or not result.get("safety") or "raised_by" in result:
+        return False
+    if _tried_to_explain.get(partner_id, 0) >= TRIES_TO_EXPLAIN:
         return False
     with text_model.about(partner_id):
         return text_model.safety_settings() is not None
@@ -1493,9 +1512,10 @@ async def uncovered(partner_id: str) -> bool:
 
 
 def _held_back(result: dict[str, Any]) -> dict[str, Any]:
-    """A read without what it says about the two, for a chat below the bar or
-    in a language Diadi can't check (uncovered): neither shown nor used. It
-    stays kept, and comes back once there is enough. Whether someone may be at risk is never held back."""
+    """A read without what it says about the two, for a chat below the bar, in a
+    language Diadi can't check (uncovered), or where someone may be at risk:
+    neither shown nor used. It stays kept, and comes back once there is enough, or
+    with the read after a clear. Whether someone may be at risk is never held back."""
     return {
         **result,
         **dict.fromkeys(("insight", "focus", "summary", "proposed_goal")),
@@ -1624,12 +1644,15 @@ async def read(
             partner_id, _still_true(stored["result"], by_id), by_id, stored["analysed_at"]
         )
     )
-    over = over or _unexplained(partner_id, stored["result"] if stored else None)
+    unexplained = _unexplained(partner_id, stored["result"] if stored else None)
+    over = over or unexplained
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if able and wanted and not running(partner_id):
         # The place is taken before the next await, so two requests that
         # arrive together (the import finishing, the progress page asking)
         # can't each start a read of the same chat.
+        if unexplained:
+            _tried_to_explain[partner_id] = _tried_to_explain.get(partner_id, 0) + 1
         _tasks[partner_id] = asyncio.create_task(_run(partner_id, name, context))
 
     result = stored["result"] if stored else None
@@ -1655,7 +1678,7 @@ async def read(
     shown.update(await _shown_keep(partner_id, shown, by_id))
     early = _too_early(messages)
     foreign = await uncovered(partner_id)
-    if early or foreign:
+    if early or foreign or shown["safety"]:
         shown = _held_back(shown)
     shown["raised_by"], shown["raised_around"], shown["raised_quotes"] = _raised(
         shown, messages, by_id

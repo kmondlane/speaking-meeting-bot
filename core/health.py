@@ -427,8 +427,9 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     name = e.name or "They"
     if e.safety:
         why = (
-            "Something in this chat suggests someone may not be safe. That could be either "
-            "of you, and Diadi can be wrong. It gives no status and suggests nothing here."
+            "Something in this chat suggests someone may not be safe. That could be you, "
+            f"{e.name or 'them'} or someone else, and Diadi can be wrong. It gives no status "
+            "and suggests nothing here."
         )
         return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
     if e.uncovered:

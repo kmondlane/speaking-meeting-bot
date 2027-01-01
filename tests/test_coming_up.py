@@ -91,7 +91,9 @@ def _ana(client, phone, messages) -> str:
 
 
 def _items(client, *types):
-    items = client.get("/coming-up").json()["items"]
+    # As the web app asks, which knows the card for who needs a look.
+    shows = {"X-Diadi-Shows": "needs-a-look"}
+    items = client.get("/coming-up", headers=shows).json()["items"]
     return [i for i in items if not types or i["type"] in types]
 
 
@@ -216,6 +218,9 @@ def test_nothing_is_recommended_when_someone_may_be_at_risk(client, phone, reade
         "can_write": True,
         "status_label": "Needs a look",
     }
+    # A page from before there was such a card doesn't say it can show one. It would
+    # say "You haven't answered Ana", so it gets none.
+    assert client.get("/coming-up").json()["items"] == []
     # Turning suggestions off isn't turning this off, and clearing it is.
     client.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
     assert [i["type"] for i in _items(client)] == ["safety"]
