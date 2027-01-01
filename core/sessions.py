@@ -57,6 +57,16 @@ _COLUMNS = (
     "id, created_at, last_seen_at, account_id, token_hash, ended_at, ended_why, browser, system"
 )
 
+# Whether a row of user_sessions has made anything that isn't an account's.
+_OWN = (
+    "EXISTS(SELECT 1 FROM talks WHERE owner_session_id = user_sessions.id "
+    "AND json_extract(data, '$.owner_account_id') IS NULL) "
+    "OR EXISTS(SELECT 1 FROM partners WHERE owner_session_id = user_sessions.id "
+    "AND owner_account_id IS NULL) "
+    "OR EXISTS(SELECT 1 FROM private_notes WHERE author = 'session:' || user_sessions.id) "
+    "OR EXISTS(SELECT 1 FROM talk_files WHERE author = 'session:' || user_sessions.id)"
+)
+
 # Sign-ins from before cookies were hashed that were just given a new cookie:
 # id -> (the new cookie, until when the old one still works).
 _moving: dict[str, tuple[str, datetime]] = {}
@@ -114,10 +124,9 @@ def cookie_age(session: dict, now: Optional[datetime] = None) -> timedelta:
 
 
 async def prepare(db) -> None:
-    """Run at every start. Columns this module needs are only added, never
-    rewritten: the version before this one still runs on the same file, though
-    it doesn't know the new cookies (docs/diadi-sign-in.md, "Sessions from
-    before")."""
+    """Columns this module needs. Only added, never rewritten: the version
+    before this one still runs on the same file, though it doesn't know the
+    new cookies (docs/diadi-sign-in.md, "Sessions from before")."""
     cursor = await db.execute("PRAGMA table_info(user_sessions)")
     columns = {row[1] for row in await cursor.fetchall()}
     for column in (
@@ -131,12 +140,18 @@ async def prepare(db) -> None:
     await db.execute(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_account ON user_sessions(account_id)"
     )
-    # A browser that signed in moved on to a new session, and its calls and
-    # people to the account. The session it came from opens them no longer.
-    # Nobody's calls hang on it: one without an account never owns an account's.
+
+
+async def end_left_behind(db) -> None:
+    """Run at every start, once every table is as this version knows it.
+
+    A browser that signed in moved on to a new session, and its calls and
+    people to the account. The session it came from opens them no longer,
+    unless it has something of its own too: a browser that never got the
+    answer to its sign-in goes on there, and has no other way to that."""
     await db.execute(
         "UPDATE user_sessions SET ended_at = ?, ended_why = ? "
-        "WHERE account_id IS NULL AND ended_at IS NULL AND id IN ("
+        f"WHERE account_id IS NULL AND ended_at IS NULL AND NOT ({_OWN}) AND id IN ("
         "SELECT owner_session_id FROM talks "
         "WHERE json_extract(data, '$.owner_account_id') IS NOT NULL "
         "UNION SELECT owner_session_id FROM partners WHERE owner_account_id IS NOT NULL "
@@ -196,8 +211,10 @@ async def find(cookie: Optional[str], now: Optional[datetime] = None) -> Found:
         # the browser that is being given its new cookie right now. That new
         # cookie starts with the id, so that it still opens its session when
         # the server has to go back to a copy from before the change (move).
+        # Its hash may also have been written between these two looks, by a
+        # request beside this one.
         session = await _one("id", cookie.partition(".")[0])
-        if session and session["token_hash"]:
+        if session and session["token_hash"] not in (None, _hash(cookie)):
             _token, until = _moving.get(cookie, ("", now))
             if until <= now:
                 return Found()
@@ -295,7 +312,7 @@ async def end(session_ids: Iterable[Optional[str]], why: str) -> int:
                 (session_id,),
             )
     await db.commit()
-    if why != EXPIRED:
+    if ended and why != EXPIRED:
         # Or a restart from an older copy would open it again.
         db_backup.soon()
     for session_id in {i for i in session_ids if i}:
@@ -360,15 +377,8 @@ async def has_its_own(session_id: Optional[str]) -> bool:
         return False
     from core.database import get_db
 
-    author = f"session:{session_id}"
     cursor = await get_db().execute(
-        "SELECT EXISTS(SELECT 1 FROM talks WHERE owner_session_id = ? "
-        "AND json_extract(data, '$.owner_account_id') IS NULL) "
-        "OR EXISTS(SELECT 1 FROM partners WHERE owner_session_id = ? "
-        "AND owner_account_id IS NULL) "
-        "OR EXISTS(SELECT 1 FROM private_notes WHERE author = ?) "
-        "OR EXISTS(SELECT 1 FROM talk_files WHERE author = ?)",
-        (session_id, session_id, author, author),
+        f"SELECT {_OWN} FROM user_sessions WHERE id = ?", (session_id,)
     )
     row = await cursor.fetchone()
     return bool(row and row[0])

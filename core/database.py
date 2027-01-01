@@ -383,6 +383,7 @@ async def init_db() -> None:
         if "requested_by_session" not in columns:
             await _db.execute("ALTER TABLE sign_in_tokens ADD COLUMN requested_by_session TEXT")
         await _give_private_prep_an_author(_db)
+        await sessions.end_left_behind(_db)
         # Recordings waiting since before the deployment was written down.
         cursor = await _db.execute("PRAGMA table_info(recording_deletions)")
         if "made_by" not in {row[1] for row in await cursor.fetchall()}:

@@ -62,8 +62,9 @@ old to send it, beside `SameSite`); a new session at sign-in and sign-out, with
 the old one ended on the server; idle and absolute limits enforced there; a
 list of devices, with sign-out for one or all others; a fresh link before
 critical changes; no session id in the logs. Signing in or out asks for a copy
-of the database within seconds (`core/db_backup.py`), so a restart doesn't undo
-it. Changing the account's email signs out
+of the database within seconds (`core/db_backup.py`), so a crash doesn't undo
+it. A deploy still can, for what was done in its last minute: the new server
+starts from its copy before the old one stops. Changing the account's email signs out
 every device but the one that asked, and the one the link was opened on if it
 is signed in to that account.
 
@@ -86,12 +87,12 @@ What was not, and why:
 Nobody who is within the two limits is signed out by the change. A browser
 signed in before it gets a new cookie on its first visit, and ten minutes later
 the old one opens nothing. One that never comes back stops at 30 days like any
-other, or at once with "Sign out everywhere else" in Settings, which shows it
+other, or at once with "Sign out everywhere else" in Settings, which lists it
 as an unknown device.
 
 A browser that signs in leaves the session its calls were made in, and that
 session ends. Every start also ends any that are still open though their calls
-or people belong to an account.
+or people belong to an account, unless they have some of their own too.
 
 A deploy starts the server a few times in a row, each time from a copy of the
 database that can be a minute old, so that first visit may be forgotten again.

@@ -260,6 +260,50 @@ def test_a_new_cookie_outlives_a_copy_from_before_it_was_given(client, many_link
     assert _me(_with_cookie(client, new))["signed_in"] is False
 
 
+def test_requests_side_by_side_after_a_restart_all_stay_signed_in(client, many_links):
+    """An open page asks several things at once. One of them writes the hash
+    again while another is between its two looks."""
+    _sign_in(client, "ana@example.com")
+    old = _from_before(client, account=_row(client, client)["account_id"])
+    first = _with_cookie(client, old)
+    _me(first)
+    new = first.cookies.get(COOKIE)
+
+    async def one(after):
+        for _ in range(after):
+            await asyncio.sleep(0)
+        found = await sessions.find(new)
+        if found.session:
+            await sessions.move(found.session, new)
+        return bool(found.session)
+
+    async def page():
+        return await asyncio.gather(*(one(n) for n in range(12)))
+
+    async def written_between():
+        """The same, with the other request's turn in the worst place."""
+        look, turns = sessions._one, []
+
+        async def slow(where, value):
+            row = await look(where, value)
+            if where == "token_hash" and not turns:
+                turns.append(1)
+                await sessions._keep_hash(old, new, None)
+            return row
+
+        sessions._one = slow
+        try:
+            return bool((await sessions.find(new)).session) and bool(turns)
+        finally:
+            sessions._one = look
+
+    for ask in (page, written_between):
+        _run(client, "UPDATE user_sessions SET token_hash = NULL WHERE id = ?", old)
+        sessions._moving.clear()
+        answers = client.portal.call(ask)
+        assert answers is True or all(answers)
+
+
 def test_a_browser_with_no_account_keeps_the_cookie_it_has(client):
     """It has no other way to its calls, so the version before must know it."""
     old = _from_before(client)
@@ -291,12 +335,12 @@ def test_an_id_never_opens_an_account(client, many_links):
     ) == [(0,)]
 
 
-def _started_before_signing_in_ended(client):
+def _started_before_signing_in_ended(client, browser):
     """Sign in with a call made first, then leave its session open, as the
     version before did. Returns the cookie from then, and the call."""
-    call = _create_talk(client)
-    cookie = client.cookies.get(COOKIE)
-    _sign_in(client, "ana@example.com")
+    call = _create_talk(browser)
+    cookie = browser.cookies.get(COOKIE)
+    _sign_in(browser, "ana@example.com")
     _run(client, "UPDATE user_sessions SET ended_at = NULL, ended_why = NULL WHERE id = ?", cookie)
     return cookie, call
 
@@ -304,13 +348,17 @@ def _started_before_signing_in_ended(client):
 def test_a_session_that_gave_its_calls_to_an_account_ends_at_the_next_start(client, many_links):
     from core.database import get_db
 
-    cookie, call = _started_before_signing_in_ended(client)
+    cookie, call = _started_before_signing_in_ended(client, client)
     guest = _another_browser(client)
     theirs = _create_talk(guest)
+    # This one never got the answer to its sign-in, and went on as it was.
+    before, _ = _started_before_signing_in_ended(client, _another_browser(client))
+    goes_on = _with_cookie(client, before)
+    later = _create_talk(goes_on)
     assert _with_cookie(client, cookie).get(f"/talks/{call}").status_code == 200
 
     async def start_again():
-        await sessions.prepare(get_db())
+        await sessions.end_left_behind(get_db())
         await get_db().commit()
 
     client.portal.call(start_again)
@@ -318,6 +366,7 @@ def test_a_session_that_gave_its_calls_to_an_account_ends_at_the_next_start(clie
     # The account keeps the call, and a browser without one keeps its own.
     assert client.get(f"/talks/{call}").status_code == 200
     assert guest.get(f"/talks/{theirs}").status_code == 200
+    assert goes_on.get(f"/talks/{later}").status_code == 200
 
 
 def test_signing_out_without_an_account_keeps_the_way_to_its_calls(client):
@@ -367,6 +416,9 @@ def test_an_older_browser_is_known_by_its_origin(client, monkeypatch, origin):
         refused = _another_browser(client).request(method, path, headers={"origin": origin})
         assert refused.status_code == 403
         assert "set-cookie" not in refused.headers
+    # With its cookie it is no call from elsewhere, whatever passed it on.
+    client.get("/auth/me")
+    assert client.post("/auth/sign-out", headers={"origin": origin}).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -538,8 +590,9 @@ def test_signing_out_asks_for_a_copy_of_the_database_right_away(client, many_lin
     laptop = _device(client, "ana@example.com", CHROME)
     _device(client, "ana@example.com", IPHONE)
     asked.clear()
-    laptop.post("/auth/devices/sign-out-others")
-    assert len(asked) == 1
+    for _ in range(2):  # the second time there is nobody left to sign out
+        laptop.post("/auth/devices/sign-out-others")
+        assert len(asked) == 1
     laptop.post("/auth/sign-out")
     assert len(asked) == 2
 

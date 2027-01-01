@@ -22,6 +22,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 from typing import Optional, Tuple
 
 from loguru import logger
@@ -108,16 +109,19 @@ class Backups:
         self._last: Optional[Tuple[float, ...]] = None
         self._task: Optional[asyncio.Task] = None
         self.wanted = asyncio.Event()
+        # Stopping may find a copy under way; the last one waits for it.
+        self._one_at_a_time = threading.Lock()
 
     def snapshot_if_changed(self) -> bool:
         if not os.path.exists(self.db_path):
             return False
-        current = _fingerprint(self.db_path)
-        if current == self._last:
-            return False
-        snapshot(self.db_path, self.copy_path)
-        self._last = current
-        return True
+        with self._one_at_a_time:
+            current = _fingerprint(self.db_path)
+            if current == self._last:
+                return False
+            snapshot(self.db_path, self.copy_path)
+            self._last = current
+            return True
 
     async def _loop(self) -> None:
         pause = min(SOON, self.interval)
