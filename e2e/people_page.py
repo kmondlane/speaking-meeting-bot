@@ -80,8 +80,16 @@ async def _shown(page: Page, web: str, answer: dict):
     async def fulfill(route):
         await route.fulfill(json=answer)
 
+    async def someone(route):
+        await route.fulfill(json={
+            "signed_in": True, "name": "Alma", "email": "alma@example.com", "sign_in_available": True,
+        })
+
     await page.unroute("**/api/partners")
     await page.route("**/api/partners", fulfill)
+    # Signed in, as anyone with people is, so the page isn't left for /sign-in.
+    await page.unroute("**/api/auth/me")
+    await page.route("**/api/auth/me", someone)
     await page.goto(f"{web}/partners")
     health = page.get_by_test_id("people-health")
     await expect(health).to_be_visible(timeout=20_000)
