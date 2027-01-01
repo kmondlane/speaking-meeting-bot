@@ -744,6 +744,8 @@ def _stay_careful(
     nothing isn't a reason to give a status and suggest messages again."""
     if _cleared(before, window):
         result["cleared"] = before["cleared"]
+        # Nothing is kept of what raised it, also by a read begun before this.
+        result.pop("raised_by", None)
         if result["safety"]:
             # Said once more, too late to read the rest without it: no status
             # may be made of a read that left everything hard out.
@@ -1233,9 +1235,10 @@ async def _read_and_keep(partner_id: str, name: str, context: str) -> None:
             result = parse(answer, ids, cleared=cleared)
         else:
             result = _settle(answer, at_risk, ids, cleared)
-        if result["safety"]:
-            result["raised_by"] = raised
         result = await finish(result, window, name, context)
+        if result["safety"]:
+            # Always there, also when it names none: this read was asked (_unexplained).
+            result["raised_by"] = raised
         # Removed or forgotten while the model read: keep nothing.
         if not await chat_store._partner_exists(partner_id):
             await forget(partner_id)
@@ -1333,9 +1336,21 @@ async def start(partner_id: str) -> None:
         await read(partner_id, row[0], own_words(row[1], row[2]), now=True)
 
 
+def _unexplained(partner_id: str, result: Optional[dict[str, Any]]) -> bool:
+    """Whether a kept read says someone may be at risk and is from before the
+    messages that raised it were kept, with a second model there to name them.
+    Such a chat is read once more, so the person can see why. Once: any read
+    since then says which they were, if only that it can't (_read_and_keep)."""
+    if not result or not result.get("safety") or "raised_by" in result:
+        return False
+    with text_model.about(partner_id):
+        return text_model.safety_settings() is not None
+
+
 async def catch_up(partner_id: str) -> None:
     """Read a chat again whose kept read answered an older set of questions
-    (VERSION), or came from the usual model though it goes to Amazon's now, for
+    (VERSION), came from the usual model though it goes to Amazon's now, or
+    can't show why someone may be at risk (_unexplained), for
     the screens that list everyone: without it such a chat has no status, or
     keeps the old read, until its page is opened. Once; a read that fails waits
     out REREAD_SECONDS. Does nothing for a read that is up to date."""
@@ -1347,8 +1362,10 @@ async def catch_up(partner_id: str) -> None:
         return
     # Version 8 reads were first kept without saying so. And a chat that goes to
     # Amazon's model now, last read by the usual one, is read by it.
-    if result.get("version", 8 if "standing" in result else 0) < VERSION or (
-        text_model.at_amazon(partner_id) and not result.get("read_by")
+    if (
+        result.get("version", 8 if "standing" in result else 0) < VERSION
+        or (text_model.at_amazon(partner_id) and not result.get("read_by"))
+        or _unexplained(partner_id, result)
     ):
         await chat_store.read_now(partner_id)
 
@@ -1607,6 +1624,7 @@ async def read(
             partner_id, _still_true(stored["result"], by_id), by_id, stored["analysed_at"]
         )
     )
+    over = over or _unexplained(partner_id, stored["result"] if stored else None)
     wanted = ((changed or over) and (again or now or not fresh)) or (again and not fresh)
     if able and wanted and not running(partner_id):
         # The place is taken before the next await, so two requests that
@@ -2243,7 +2261,9 @@ def _raised(
     for c in stretch:
         cited = c in cites
         quote = _quotes_of([c], by_id, MAX_MESSAGE_CHARS if cited else 240)[c]
-        if keep_rules.sensitive({"text": "", "cites": [c]}, by_id):
+        # As far as it is shown, and some: a few very long ones would hold up
+        # the whole server.
+        if keep_rules.sensitive({"text": "", "cites": [c]}, {c: _shortened(by_id[c])}):
             quote["text"] = None
         quotes[c] = quote
     return [c for c in stretch if c in cites], stretch, quotes

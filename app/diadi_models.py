@@ -2170,7 +2170,7 @@ class ChatAnalysis(BaseModel):
     raised_by: List[str] = Field(
         default_factory=list,
         description="With `safety`: ids of the messages that raised it, in `quotes`. "
-        "Empty when the read didn't keep which they were",
+        "Empty when Diadi can't say which they were",
     )
     raised_around: List[str] = Field(
         default_factory=list, description="`raised_by` with the messages around them, oldest first"

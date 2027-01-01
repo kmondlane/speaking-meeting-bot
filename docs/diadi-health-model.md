@@ -69,9 +69,10 @@ nothing to see: it comes first (Kris, 2026-12-31).
   ones around them, folded until opened. They are the ones the second model
   names in its answer (`raised_by`, kept encrypted with the read, at most 12).
   One that touches on health or anything else Diadi keeps out of what it shows
-  is there without its words: who wrote and when. A mark from before these were
-  kept, or that only the reading model made, says that they weren't kept; the
-  next read that says it again fills them in, if the second model names any.
+  is there without its words: who wrote and when. A mark that only the reading
+  model made has none, and the page says that it can't tell which they were. A
+  mark from before these were kept is read once more, by itself and only once
+  (`chat_analysis._unexplained`), so that it can say.
 - **"Clear this: nobody is at risk"** is there as before, and puts them back in
   the usual order.
 - **Nowhere else.** The cards are made for `GET /coming-up` alone

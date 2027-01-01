@@ -1015,8 +1015,8 @@ export interface ChatAnalysis {
   heated: boolean;
   /** The chat shows someone may be at risk: Diadi suggests nothing. */
   safety: boolean;
-  /** With `safety`: the messages that raised it, in `quotes`. Empty when the
-   * read didn't keep which they were. */
+  /** With `safety`: the messages that raised it, in `quotes`. Empty when
+   * Diadi can't say which they were. */
   raised_by?: string[];
   /** Those with the messages around them, oldest first. */
   raised_around?: string[];

@@ -150,7 +150,9 @@ export function RaisedBy({ partner }: { partner: Pick<PartnerDetail, "id" | "nam
   if (cites.length === 0) {
     return (
       <p className="text-sm text-muted-foreground" data-testid="raised-by-unknown">
-        Diadi didn&apos;t keep which messages raised this, so it can&apos;t show them.
+        {analysis.updating
+          ? "Diadi is looking for the messages that raised this…"
+          : "Diadi can't say which messages raised this. To judge for yourself, look back through the chat."}
       </p>
     );
   }
