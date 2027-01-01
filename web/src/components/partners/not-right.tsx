@@ -97,10 +97,13 @@ export function ClearAtRisk({
   partnerId,
   name,
   seen,
+  loading,
 }: {
   partnerId: string;
   name: string;
   seen: string | null;
+  /** The read isn't on the page yet, so there is nothing to answer. */
+  loading: boolean;
 }) {
   const queryClient = useQueryClient();
   const askedAbout = React.useRef<string | null>(null);
@@ -144,7 +147,10 @@ export function ClearAtRisk({
           ref={opener}
           type="button"
           data-testid="clear-at-risk"
+          disabled={loading}
           onClick={() => {
+            // Just refused, and the newer read isn't here yet.
+            if (sending.current) return;
             askedAbout.current = seen;
             clear.reset();
             setAsking(true);
@@ -181,7 +187,10 @@ export function ClearAtRisk({
           type="button"
           aria-describedby={question}
           disabled={clear.isPending}
-          onClick={() => setAsking(false)}
+          onClick={() => {
+            clear.reset();
+            setAsking(false);
+          }}
           className={NOT_RIGHT_BUTTON}
         >
           Keep it

@@ -571,7 +571,8 @@ def test_the_messages_that_raised_a_flag_are_there_to_judge_by(
     assert list(shown) == ["m1", "m2", "m3"]
     assert shown["m2"]["text"] == said and shown["m2"]["from_me"] is False
     for screen in ("/coming-up", "/partners", "/chats/glances", "/people/changes"):
-        assert said not in client.get(screen).text, screen
+        home = {"X-Diadi-Shows": "needs-a-look"}
+        assert said not in client.get(screen, headers=home).text, screen
     assert _another_browser(client).get(f"/partners/{ana}/analysis").status_code == 404
 
     # A later read that sees nothing takes neither the flag nor its reason away,
@@ -632,7 +633,7 @@ def test_what_raised_a_flag_is_shown_as_written_on_that_page_alone(
     assert body["raised_quotes"]["m2"]["text"] == hers
     assert body["raised_quotes"]["m3"]["text"] == mine
     elsewhere = [
-        client.get(path).text
+        client.get(path, headers={"X-Diadi-Shows": "needs-a-look"}).text
         for path in (
             "/coming-up", "/partners", f"/partners/{ana}", "/chats/glances", "/people/changes",
             f"/partners/{ana}/write/context", f"/partners/{ana}/journey", "/goals", "/activity",

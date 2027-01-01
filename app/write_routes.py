@@ -122,9 +122,10 @@ async def draft_message(partner_id: str, body: DraftAsk, client_request: Request
             return MessageDrafts(status="no_model")
         messages = await _kept_chat(row)
         # What the model is shown here can be too short to hold what the read found.
-        read = await chat_analysis.kept_result(row["id"]) if messages else None
+        # Looked up also when drafts may not read the chat.
+        read = await chat_analysis.kept_result(row["id"])
         if read and read.get("safety"):
-            return MessageDrafts(status="help", uses_chat=True)
+            return MessageDrafts(status="help", uses_chat=bool(messages))
         try:
             result = await message_drafts.draft(
                 about=body.about,

@@ -160,7 +160,7 @@ export default function PartnerPage() {
 /** How the two of you are doing, and why, with when you were last in touch. */
 function Standing({ partner }: { partner: PartnerDetail }) {
   const history = usePartnerHistory(partner).data;
-  const analysis = usePartnerAnalysis(partner).data;
+  const analysis = usePartnerAnalysis(partner);
   const contact = lastContact(partner.last_talk_at, history?.latest_at);
   return (
     <Card>
@@ -198,7 +198,8 @@ function Standing({ partner }: { partner: PartnerDetail }) {
             <ClearAtRisk
               partnerId={partner.id}
               name={partner.name}
-              seen={analysis?.analysed_at ?? null}
+              seen={analysis.data?.analysed_at ?? null}
+              loading={analysis.isLoading}
             />
           </>
         )}
