@@ -41,8 +41,16 @@ worst status. Picking a circle or a status narrows the list below.
 
 Someone tagged with two kinds is in both circles and counted once in the
 status filter. People with no tag, or only one in your own words, are under
-"Everyone else". The code is `web/src/components/partners/people-health.tsx`
-and `wreath.ts`.
+"Everyone else". On a phone the circles share their rows, so four are two and
+two, never three and one.
+
+The status filter is a tied bunch for each status: its plant says the status,
+and its size how many people. It is a stem each up to 40 people, and past that
+the stems grow by the square root. The name and number show on hover, by
+keyboard, while a finger holds the bunch and while it is picked; screen readers
+always have them. "No status" is never a bunch: it is only ever said in words.
+The code is `web/src/components/partners/people-health.tsx`, `wreath.ts` and
+`bunch.ts`; `e2e/people_page.py` looks it over at every size.
 
 ## Why not a percentage
 
