@@ -217,6 +217,11 @@ if [ "$DEPLOY_FRONTEND" = true ]; then
     --region "${REGION}" \
     --update-env-vars="CORS_ALLOW_ORIGINS=${FRONTEND_URL},DIADI_APP_URL=${DIADI_APP_URL:-$FRONTEND_URL}"
 
+  # One address: the web app sends its other names there (docs/diadi-sign-in.md).
+  gcloud run services update "${FRONTEND_SERVICE}" \
+    --region "${REGION}" --project="${PROJECT_ID}" \
+    --update-env-vars="DIADI_APP_URL=${DIADI_APP_URL:-$FRONTEND_URL}"
+
   echo ""
   echo "Frontend deployed: ${FRONTEND_URL}"
 fi

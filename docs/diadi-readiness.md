@@ -33,7 +33,8 @@ original author's machine or help.
 
 ## Left for a product decision
 
-- **Accounts are optional.** A first talk still works with no sign-in: the
+- **Accounts are optional.** Sign-in is asked for first, with a way on
+  without it. A first talk still works with no sign-in: the
   creator is their browser until they sign in, and the partner is their
   invite link until they keep the talk on an account.
 - **Tension from tone of voice.** Today's scoring reads words only.

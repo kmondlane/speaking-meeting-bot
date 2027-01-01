@@ -1212,6 +1212,17 @@ class AccountResponse(BaseModel):
     email_changed: bool = Field(
         False, description="This link confirmed a new email address for the account"
     )
+    recent: bool = Field(
+        False,
+        description=(
+            "This browser opened an emailed link just now, as deleting the account "
+            "or changing its email needs"
+        ),
+    )
+    keeps_here: bool = Field(
+        False,
+        description="Not signed in, but this browser has calls, people or notes of its own",
+    )
 
 
 class AccountRecordingsResponse(BaseModel):

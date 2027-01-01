@@ -14,7 +14,7 @@ Speaking Meeting Bot is an AI-powered meeting agent system that enables voice-in
 
 The project also includes a **Diadi** talk system for facilitated conversations with consent workflows, talk lifecycle management, and call summaries. "Talks" are the Diadi concept for facilitated conversations (previously called "sessions"). The word "session" is now reserved for user/browser sessions.
 
-Anonymous user sessions are tracked via `diadi_session` httpOnly cookies backed by SQLite (`core/database.py`). Each browser gets a unique session ID, and talks are linked to sessions via `owner_session_id`.
+Browser sessions, signed in or not, are `diadi_session` httpOnly cookies backed by SQLite (`core/sessions.py`, `docs/diadi-sign-in.md`). Signed in, the cookie is a secret and the database keeps only its hash; without an account the cookie is the row's id, which talks are linked to via `owner_session_id`. Never put a cookie's value or a session's id in a log or an answer, and look a cookie up only with `sessions.find()`: it applies the limits.
 
 The **web/** folder contains a Next.js frontend for the Diadi talk management UI.
 
@@ -97,7 +97,7 @@ Middleware uses `add_middleware()` in LIFO order — last added = outermost = ru
 Request → CORSMiddleware → AnonymousSessionMiddleware → ApiKeyMiddleware → Route
 ```
 - **CORSMiddleware** (outermost): Handles preflight OPTIONS, sets CORS headers. Requires explicit origins (not `"*"`) because `credentials: 'include'` sends cookies.
-- **AnonymousSessionMiddleware** (`app/middleware.py`): Sets/reads `diadi_session` cookie, creates DB session for new visitors. Skips OPTIONS, WebSocket upgrades, and `/health` paths.
+- **AnonymousSessionMiddleware** (`app/middleware.py`): Sets/reads `diadi_session` cookie, creates DB session for new visitors, and says `X-Diadi-Signed-Out` once when a sign-in has ended. Skips OPTIONS, WebSocket upgrades, and `/health` paths.
 - **ApiKeyMiddleware** (`app/main.py`): Requires `x-meeting-baas-api-key` header for `/bots/*` and `/personas/*` routes. Skips `/talks/*` (cookie-auth) and OPTIONS.
 
 All three must pass OPTIONS through untouched — otherwise CORS preflight fails.
@@ -365,7 +365,8 @@ web/src/
 - **snake_case ↔ camelCase**: Backend uses snake_case, frontend uses camelCase. Transformation happens in `live/page.tsx:transformTalk()` and API response types live in `lib/api/types.ts` (snake_case) vs `types/talk.ts` (camelCase).
 - **State management**: Zustand stores for talk state and interventions, React Query for API data fetching.
 - **Real-time events**: `use-talk-events` hook connects to `/talks/{id}/events` WebSocket, dispatches typed events to Zustand stores. The invited person's page follows with their invite token and shows the cards in the page (never over Pause or End); the server sends them only the call's state and the cards, without balance, tone or an intervention's names and numbers (`core/talk_store.py:invitee_view`).
-- **Anonymous sessions**: Browser cookie (`diadi_session`) identifies users. `apiFetch()` sends `credentials: 'include'` so the cookie is sent with every API request.
+- **One address**: `web/src/proxy.ts` sends pages opened on any other name to `DIADI_APP_URL`, never `/api`. Dashboard pages ask someone who isn't signed in to sign in, then come back (`components/account/sign-in-gate.tsx`), with a way on without an account.
+- **Sessions**: Browser cookie (`diadi_session`) identifies users. `apiFetch()` sends `credentials: 'include'` so the cookie is sent with every API request.
 - **Strict TypeScript**: `noUncheckedIndexedAccess`, `noUnusedLocals`, `noUnusedParameters` are all enabled.
 - **Path alias**: `@/*` maps to `./src/*` for all imports.
 
@@ -388,7 +389,7 @@ web/src/
 - `TALK_INTERVENTION_ENGINES` / `TALK_BALANCE_TRACKERS` - Runtime engines per talk
 
 **SQLite (persistent, via core/database.py):**
-- `user_sessions` table - Anonymous browser sessions (cookie → session ID)
+- `user_sessions` table - Browser sessions (hash of a signed-in cookie → session ID, account, device)
 - `talks` table - Talk data (JSON blob), linked to owner session via `owner_session_id`
 - `talk_summaries` table - Call summaries, encrypted with `DIADI_CHAT_KEY`
 - `call_recordings` table - a call's encrypted transcript copy and when to delete it

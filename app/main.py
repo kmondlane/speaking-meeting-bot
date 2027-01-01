@@ -16,6 +16,7 @@ from app.activity_routes import router as activity_router
 from app.coming_up_routes import router as coming_up_router
 from app.customer_webhooks import webhooks as customer_webhooks
 from app.diadi_auth import router as diadi_auth_router
+from app.device_routes import router as device_router
 from app.diadi_routes import router as diadi_router
 from app.diadi_prep_routes import router as diadi_prep_router
 from app.diadi_websockets import diadi_websocket_router
@@ -474,6 +475,7 @@ def create_app() -> FastAPI:
     app.include_router(diadi_router)
     app.include_router(diadi_prep_router)
     app.include_router(diadi_auth_router)
+    app.include_router(device_router)
     app.include_router(diadi_websocket_router)
     app.include_router(whatsapp_router)
     app.include_router(profile_router)

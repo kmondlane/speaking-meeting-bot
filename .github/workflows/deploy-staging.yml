@@ -149,7 +149,8 @@ jobs:
             --region "$REGION" --project="$PROJECT_ID" --platform managed \
             --allow-unauthenticated \
             --min-instances=0 --max-instances=1 \
-            --memory=512Mi --cpu=1 --timeout=3600
+            --memory=512Mi --cpu=1 --timeout=3600 \
+            --update-env-vars="DIADI_APP_URL=$FRONTEND_URL"
 
   smoke:
     name: Outside check
@@ -218,3 +219,6 @@ jobs:
           for i in $(seq 60); do curl -sf -o /dev/null http://localhost:3000/hub && break; sleep 1; done
       - name: Walk both people through Diadi
         run: E2E_OUT=e2e-out poetry run python e2e/run.py
+      - name: Stay signed in, on two addresses and two devices
+        if: success() || failure()
+        run: E2E_OUT=e2e-out/signed-in poetry run python e2e/signed_in.py

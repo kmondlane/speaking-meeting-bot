@@ -3,13 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { SignInForm } from "@/components/account";
 import { Button } from "@/components/ui/button";
 import { parseError } from "@/lib/api";
-import { previewSignInLink, safeNext, verifySignIn } from "@/lib/api/auth";
+import { getAccount, previewSignInLink, safeNext, verifySignIn } from "@/lib/api/auth";
 import type { LinkPreviewResponse } from "@/lib/api/types";
+import { setGoesWithoutAccount } from "@/lib/signed-out";
 
 /**
  * Sign in with an emailed link. Without ?token= this asks for an email
@@ -34,6 +35,22 @@ function SignIn() {
   const next = safeNext(params.get("next")) ?? undefined;
 
   if (token) return <Verify token={token} />;
+  return <Ask next={next} />;
+}
+
+function Ask({ next }: { next?: string }) {
+  const router = useRouter();
+  // The link may be opened in another tab: this one goes on too.
+  const { data } = useQuery({
+    queryKey: ["account"],
+    queryFn: getAccount,
+    refetchOnWindowFocus: "always",
+  });
+  const signedIn = data?.signed_in ?? false;
+  React.useEffect(() => {
+    if (signedIn) router.replace(next ?? "/hub");
+  }, [signedIn, next, router]);
+
   return (
     <>
       <div className="space-y-2">
@@ -43,6 +60,13 @@ function SignIn() {
         </p>
       </div>
       <SignInForm next={next} askName />
+      <Link
+        href={next ?? "/hub"}
+        onClick={() => setGoesWithoutAccount(true)}
+        className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline underline-offset-4"
+      >
+        Continue without an account
+      </Link>
     </>
   );
 }
@@ -64,6 +88,8 @@ function Verify({ token }: { token: string }) {
     setConfirming(true);
     verifySignIn(token)
       .then((account) => {
+        // Known at once, so the next page doesn't ask to sign in again.
+        queryClient.setQueryData(["account"], account);
         queryClient.invalidateQueries();
         if (account.email_changed) {
           if (account.signed_in) router.replace("/account?email=changed");
