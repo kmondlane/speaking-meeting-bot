@@ -343,7 +343,11 @@ async def rename(body: RenameRequest, client_request: Request):
 @router.post("/sign-out", response_model=AccountResponse)
 async def sign_out(client_request: Request, response: Response):
     """Sign this browser out, on the server too. Talks stay on the account for
-    next time."""
+    next time. Without an account there is nothing to sign out of, and the
+    cookie is the only way to this browser's calls, so it stays."""
+    _session_id, account_id = _me(client_request)
+    if not account_id:
+        return await _account_view(client_request)
     await _fresh_session(client_request, response, None, sessions.SIGNED_OUT)
     return await _account_view(client_request)
 

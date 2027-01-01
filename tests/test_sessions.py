@@ -291,6 +291,42 @@ def test_an_id_never_opens_an_account(client, many_links):
     ) == [(0,)]
 
 
+def _started_before_signing_in_ended(client):
+    """Sign in with a call made first, then leave its session open, as the
+    version before did. Returns the cookie from then, and the call."""
+    call = _create_talk(client)
+    cookie = client.cookies.get(COOKIE)
+    _sign_in(client, "ana@example.com")
+    _run(client, "UPDATE user_sessions SET ended_at = NULL, ended_why = NULL WHERE id = ?", cookie)
+    return cookie, call
+
+
+def test_a_session_that_gave_its_calls_to_an_account_ends_at_the_next_start(client, many_links):
+    from core.database import get_db
+
+    cookie, call = _started_before_signing_in_ended(client)
+    guest = _another_browser(client)
+    theirs = _create_talk(guest)
+    assert _with_cookie(client, cookie).get(f"/talks/{call}").status_code == 200
+
+    async def start_again():
+        await sessions.prepare(get_db())
+        await get_db().commit()
+
+    client.portal.call(start_again)
+    assert _with_cookie(client, cookie).get(f"/talks/{call}").status_code == 403
+    # The account keeps the call, and a browser without one keeps its own.
+    assert client.get(f"/talks/{call}").status_code == 200
+    assert guest.get(f"/talks/{theirs}").status_code == 200
+
+
+def test_signing_out_without_an_account_keeps_the_way_to_its_calls(client):
+    call = _create_talk(client)
+    answer = client.post("/auth/sign-out")
+    assert answer.status_code == 200 and "set-cookie" not in answer.headers
+    assert client.get(f"/talks/{call}").status_code == 200
+
+
 # --- other sites ---------------------------------------------------------------
 
 
@@ -321,6 +357,32 @@ def test_links_from_other_sites_and_diadis_own_pages_still_work(client, many_lin
     for own in ("same-origin", "same-site", "none"):
         renamed = client.patch("/auth/me", json={"name": "Ana"}, headers={"sec-fetch-site": own})
         assert renamed.status_code == 200
+
+
+@pytest.mark.parametrize("origin", ["https://elsewhere.example", "null"])
+def test_an_older_browser_is_known_by_its_origin(client, monkeypatch, origin):
+    """It sends no Sec-Fetch-Site, and leaves the cookie out (SameSite)."""
+    monkeypatch.setenv("DIADI_APP_URL", "https://diadi.example.com")
+    for method, path in (("POST", "/auth/sign-out"), ("POST", "/talks"), ("DELETE", "/auth/me")):
+        refused = _another_browser(client).request(method, path, headers={"origin": origin})
+        assert refused.status_code == 403
+        assert "set-cookie" not in refused.headers
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},  # not a browser's page
+        {"origin": "https://diadi.example.com"},
+        {"origin": "http://testserver"},
+        # Another name of the web app, as its /api passes it on.
+        {"origin": "https://second.example", "x-forwarded-host": "second.example"},
+    ],
+)
+def test_diadis_own_pages_work_in_an_older_browser(client, monkeypatch, headers):
+    monkeypatch.setenv("DIADI_APP_URL", "https://diadi.example.com")
+    browser = _another_browser(client)
+    assert browser.post("/auth/sign-out", headers={"host": "testserver", **headers}).status_code == 200
 
 
 def test_an_older_database_is_only_added_to_and_the_version_before_still_runs(
@@ -455,6 +517,31 @@ def test_sign_out_everywhere_else(client, many_links):
     assert len(left) == 1 and left[0]["this_device"]
     assert [_me(b)["signed_in"] for b in others] == [False] * 3
     assert _me(here)["signed_in"] is True
+
+
+def test_everywhere_else_includes_a_device_past_a_limit(client, many_links):
+    """It opens nothing here, but the version before knows no limits."""
+    laptop = _device(client, "ana@example.com", CHROME)
+    phone = _device(client, "ana@example.com", IPHONE)
+    gone = _row(client, phone)["id"]
+    _age(client, phone, last_seen_at=_ago(days=31))
+    laptop.post("/auth/devices/sign-out-others")
+    assert _run(client, "SELECT account_id, ended_why FROM user_sessions WHERE id = ?", gone) == [
+        (None, sessions.REVOKED)
+    ]
+
+
+def test_signing_out_asks_for_a_copy_of_the_database_right_away(client, many_links, monkeypatch):
+    """Or a restart from an older copy would let the device back in."""
+    asked = []
+    monkeypatch.setattr(sessions.db_backup, "soon", lambda: asked.append(1))
+    laptop = _device(client, "ana@example.com", CHROME)
+    _device(client, "ana@example.com", IPHONE)
+    asked.clear()
+    laptop.post("/auth/devices/sign-out-others")
+    assert len(asked) == 1
+    laptop.post("/auth/sign-out")
+    assert len(asked) == 2
 
 
 def test_devices_are_for_whoever_is_signed_in(client, many_links):

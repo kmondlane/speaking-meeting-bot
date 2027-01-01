@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
+from core import db_backup
 from meetingbaas_pipecat.utils.logger import logger
 
 IDLE_LIMIT = timedelta(days=30)
@@ -113,9 +114,10 @@ def cookie_age(session: dict, now: Optional[datetime] = None) -> timedelta:
 
 
 async def prepare(db) -> None:
-    """Columns this module needs. Only added, never rewritten: the version
-    before this one still runs on the same file, though it doesn't know the
-    new cookies (docs/diadi-sign-in.md, "Sessions from before")."""
+    """Run at every start. Columns this module needs are only added, never
+    rewritten: the version before this one still runs on the same file, though
+    it doesn't know the new cookies (docs/diadi-sign-in.md, "Sessions from
+    before")."""
     cursor = await db.execute("PRAGMA table_info(user_sessions)")
     columns = {row[1] for row in await cursor.fetchall()}
     for column in (
@@ -128,6 +130,18 @@ async def prepare(db) -> None:
     )
     await db.execute(
         "CREATE INDEX IF NOT EXISTS idx_user_sessions_account ON user_sessions(account_id)"
+    )
+    # A browser that signed in moved on to a new session, and its calls and
+    # people to the account. The session it came from opens them no longer.
+    # Nobody's calls hang on it: one without an account never owns an account's.
+    await db.execute(
+        "UPDATE user_sessions SET ended_at = ?, ended_why = ? "
+        "WHERE account_id IS NULL AND ended_at IS NULL AND id IN ("
+        "SELECT owner_session_id FROM talks "
+        "WHERE json_extract(data, '$.owner_account_id') IS NOT NULL "
+        "UNION SELECT owner_session_id FROM partners WHERE owner_account_id IS NOT NULL "
+        "UNION SELECT owner_session_id FROM partner_goals WHERE owner_account_id IS NOT NULL)",
+        (_now().isoformat(), REPLACED),
     )
 
 
@@ -281,6 +295,9 @@ async def end(session_ids: Iterable[Optional[str]], why: str) -> int:
                 (session_id,),
             )
     await db.commit()
+    if why != EXPIRED:
+        # Or a restart from an older copy would open it again.
+        db_backup.soon()
     for session_id in {i for i in session_ids if i}:
         await _close_followers(session_id)
     return ended
@@ -312,10 +329,16 @@ async def on_account(account_id: str) -> list[dict]:
 
 
 async def end_others(account_id: str, keep: Iterable[Optional[str]]) -> int:
-    """Sign an account out everywhere but the sessions kept."""
+    """Sign an account out everywhere but the sessions kept, those past a limit
+    that haven't been back since included."""
+    from core.database import get_db
+
     kept = set(keep)
+    cursor = await get_db().execute(
+        "SELECT id FROM user_sessions WHERE account_id = ? AND ended_at IS NULL", (account_id,)
+    )
     return await end(
-        [row["id"] for row in await on_account(account_id) if row["id"] not in kept], REVOKED
+        [row["id"] for row in await cursor.fetchall() if row["id"] not in kept], REVOKED
     )
 
 

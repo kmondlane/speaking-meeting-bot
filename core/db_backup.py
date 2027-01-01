@@ -8,7 +8,8 @@ locking). So the database stays on local disk and a copy is kept elsewhere:
   restored first.
 - While running, a consistent snapshot (SQLite's online backup) is copied
   out whenever the database has changed, every DIADI_DB_BACKUP_INTERVAL
-  seconds (default 60), and once more on shutdown.
+  seconds (default 60), and once more on shutdown. What must outlive a
+  restart, such as a device signed out, asks for one right away (soon()).
 
 Set DIADI_DB_BACKUP_PATH to a file on lasting storage (on Cloud Run, a Cloud
 Storage bucket mounted as a volume, see .github/workflows/deploy-gcp.yml).
@@ -84,6 +85,19 @@ def snapshot(db_path: str, copy_path: str) -> None:
             os.remove(local)
 
 
+# At least this long between copies asked for with soon(), in seconds.
+SOON = 5.0
+
+_running: Optional["Backups"] = None
+
+
+def soon() -> None:
+    """Copy the database out within seconds, not at the next interval. Nobody
+    waits for it, and without a copy to keep it does nothing."""
+    if _running:
+        _running.wanted.set()
+
+
 class Backups:
     """Copies the database out while the app runs."""
 
@@ -93,6 +107,7 @@ class Backups:
         self.interval = interval
         self._last: Optional[Tuple[float, ...]] = None
         self._task: Optional[asyncio.Task] = None
+        self.wanted = asyncio.Event()
 
     def snapshot_if_changed(self) -> bool:
         if not os.path.exists(self.db_path):
@@ -105,17 +120,29 @@ class Backups:
         return True
 
     async def _loop(self) -> None:
+        pause = min(SOON, self.interval)
         while True:
-            await asyncio.sleep(self.interval)
+            await asyncio.sleep(pause)
+            try:
+                await asyncio.wait_for(self.wanted.wait(), self.interval - pause)
+            except asyncio.TimeoutError:
+                pass
+            # Before the copy, so what is asked for meanwhile gets its own.
+            self.wanted.clear()
             try:
                 await asyncio.to_thread(self.snapshot_if_changed)
             except Exception as exc:
                 logger.error(f"[DIADI] Database backup failed: {exc}")
 
     def start(self) -> None:
+        global _running
+        _running = self
         self._task = asyncio.create_task(self._loop())
 
     async def stop(self) -> None:
+        global _running
+        if _running is self:
+            _running = None
         if self._task:
             self._task.cancel()
             try:

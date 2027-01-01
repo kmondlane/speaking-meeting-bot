@@ -7,6 +7,7 @@ cookie is, how long it lasts and what ends it: core/sessions.py.
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
@@ -147,12 +148,27 @@ def sent_by_another_site(request: Request) -> bool:
     """A page of some other site sending a form or a call here. Browsers say so
     themselves (Sec-Fetch-Site), and only Diadi's own pages change anything.
     Links from elsewhere (GET) are fine. With SameSite=None the web app itself
-    is on another site, and the CORS list decides."""
-    return (
-        COOKIE_SAMESITE != "none"
-        and request.method not in ("GET", "HEAD")
-        and request.headers.get("sec-fetch-site") == "cross-site"
-    )
+    is on another site, and the CORS list decides.
+
+    Older browsers don't say. There an Origin that isn't Diadi's tells, when no
+    cookie came along: SameSite keeps it back on a call from elsewhere, while
+    Diadi's own pages have one before they change anything."""
+    if COOKIE_SAMESITE == "none" or request.method in ("GET", "HEAD"):
+        return False
+    said = request.headers.get("sec-fetch-site")
+    if said:
+        return said == "cross-site"
+    origin = request.headers.get("origin")
+    return bool(origin) and COOKIE_NAME not in request.cookies and not _is_diadis(origin, request)
+
+
+def _is_diadis(origin: str, request: Request) -> bool:
+    """Whether an Origin is the address this request was sent to, or one the
+    web app is known by."""
+    from app.diadi_websockets import _origin_allowed
+
+    asked = {request.headers.get("host"), request.headers.get("x-forwarded-host")}
+    return urlsplit(origin).netloc in asked or _origin_allowed(origin)
 
 
 class AnonymousSessionMiddleware(BaseHTTPMiddleware):
