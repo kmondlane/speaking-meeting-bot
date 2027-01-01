@@ -114,15 +114,41 @@ def test_a_question_comes_before_the_rest_of_who_is_waiting():
 
 
 def test_then_who_you_are_closest_to_then_who_waited_longest():
+    def asked(name, usual_days=None, **ago):
+        return _wrote(name, usual_days=usual_days, asks=True, **ago)
+
     assert _order(
-        _wrote("Unknown", hours=600),
-        _wrote("Monthly", usual_days=30, hours=400),
-        _wrote("Daily", usual_days=1, hours=3),
-        _wrote("Weekly", usual_days=6, hours=20),
+        asked("Unknown", hours=150),
+        asked("Monthly", 30, hours=140),
+        asked("Daily", 1, hours=3),
+        asked("Weekly", 6, hours=20),
         # Two days or four, both are most weeks: the wait decides.
-        _wrote("Longer", usual_days=2, hours=90),
-        _wrote("Shorter", usual_days=4, hours=25),
+        asked("Longer", 2, hours=90),
+        asked("Shorter", 4, hours=25),
     ) == ["Daily", "Longer", "Shorter", "Weekly", "Monthly", "Unknown"]
+
+
+def test_what_wants_no_answer_now_comes_newest_first():
+    assert _order(
+        _wrote("Weeks", usual_days=2, days=20),
+        _wrote("Yesterday", usual_days=2, days=1),
+        _wrote("Days", usual_days=2, days=5),
+        _wrote("Closer", usual_days=1, days=25),
+    ) == ["Closer", "Yesterday", "Days", "Weeks"]
+
+
+def test_a_question_about_a_day_gone_by_does_not_outrank_a_fresh_one():
+    def wrote(name, text, **ago):
+        asks = feed.wants_answer(text, NOW - timedelta(**ago), NOW)
+        return _wrote(name, usual_days=1, asks=asks, **ago)
+
+    assert _order(
+        wrote("Gone", "Could you pick up the cake today?", days=20),
+        wrote("Over", "Are you free tomorrow morning?", days=3),
+        wrote("Old", "Did you ever find that book?", days=12),
+        wrote("Fresh", "What should I bring?", hours=4),
+        wrote("Ahead", "Shall we go on Saturday?", days=2),
+    ) == ["Ahead", "Fresh", "Over", "Old", "Gone"]
 
 
 def test_days_ahead_come_soonest_first_and_split_after_a_week():
@@ -217,7 +243,40 @@ def test_what_asks_for_an_answer(text, asks):
     assert feed.wants_answer(text, NOW - timedelta(hours=3), NOW) is asks
 
 
-def test_a_day_that_has_passed_asks_nothing_any_more():
+@pytest.mark.parametrize("mark", ["", "?"])
+def test_a_day_that_has_passed_asks_nothing_any_more(mark):
     sent = NOW - timedelta(days=5)
-    assert feed.wants_answer("Dinner tomorrow then", sent, sent) is True
-    assert feed.wants_answer("Dinner tomorrow then", sent, NOW) is False
+    assert feed.wants_answer("Dinner tomorrow then" + mark, sent, sent) is True
+    assert feed.wants_answer("Dinner tomorrow then" + mark, sent, NOW) is False
+
+
+def test_the_last_day_named_is_the_one_that_counts():
+    sent = NOW - timedelta(days=2)  # a Tuesday
+    assert feed.wants_answer("Tomorrow or Friday?", sent, NOW) is True
+    assert feed.wants_answer("Tomorrow or Friday?", sent, NOW + timedelta(days=2)) is False
+
+
+def test_a_day_still_ahead_counts_however_long_ago_it_was_asked():
+    sent = NOW - timedelta(days=8)  # Wednesday; "next Friday" may be the one after
+    assert feed.wants_answer("Are you coming next Friday?", sent, NOW) is True
+
+
+def test_a_question_without_a_day_is_fresh_for_a_week():
+    for days, fresh in ((6, True), (8, False)):
+        assert feed.wants_answer("What should I bring?", NOW - timedelta(days=days), NOW) is fresh
+
+
+def test_the_day_is_the_readers_when_it_was_sent_and_now():
+    # Asked at 9 PM on Wednesday in New York, already Thursday in UTC.
+    sent = datetime(2026, 6, 11, 1, 0, tzinfo=timezone.utc)
+    text = "Can you call the plumber tomorrow?"
+    late = datetime(2026, 6, 12, 3, 0, tzinfo=timezone.utc)  # Thursday, 11 PM there
+    assert feed.wants_answer(text, sent, late) is True
+    assert feed.wants_answer(text, sent, late + timedelta(hours=2)) is False
+    moments.set_zone("UTC")
+    assert feed.wants_answer(text, sent, late + timedelta(hours=2)) is True
+
+
+@pytest.mark.parametrize("text, asks", [("Hm?", False), ("eh??", False), ("Why?", True), ("r u ok?", True), ("??", True)])
+def test_a_reaction_is_not_a_question(text, asks):
+    assert feed.wants_answer(text, NOW - timedelta(hours=3), NOW) is asks

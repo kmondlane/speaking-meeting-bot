@@ -9,10 +9,12 @@ order is all there is to see.
    haven't answered, then today's birthdays, plans and calls still ahead.
 2. Tomorrow's dates and calls, soonest first. There can be dozens of people
    waiting for an answer, and under them these would be missed.
-3. Someone waiting for your answer: a call they asked for, then a message with
-   a question or a day still ahead in it, then the rest. Within each, the
-   people you're in touch with most often first, and then whoever has waited
-   longest.
+3. Someone waiting for your answer: a call they asked for, then a message that
+   still wants an answer now (wants_answer: a day it names isn't over, or it
+   asked something in the past week), then the rest. Within each, the people
+   you're in touch with most often first. Then whoever has waited longest, so
+   nobody slips by within the week; among the rest the newest, as an answer
+   there matters less the longer it has been.
 4. Dates and calls in the rest of the next 7 days, soonest first.
 5. People worth a look: where a tense exchange isn't settled, Strained before
    Needs care (core/health.py), then where it's been quiet for longer than is
@@ -51,17 +53,26 @@ _DAYS = (2, 4, 7)
 # most months, less. Finer than this, a day's difference between two friends
 # would count for more than who has been waiting.
 _OFTEN = (1.5, 7, 45)
+# A question with no day in it presses for this long. After that the moment for
+# it has mostly gone, and it would stay above everyone who wrote since.
+ASK_FRESH = timedelta(days=7)
+# A word of two letters and a question mark ("Hm?", "Eh?") reacts, and asks
+# nothing. Longer ones may ("Why?"), and so may a question mark alone.
+_REACTION = re.compile(r"\W*[a-z]{1,2}\W*", re.IGNORECASE | re.ASCII)
 _LINK = re.compile(r"https?://\S+", re.IGNORECASE)
 
 
 def wants_answer(text: str, sent: datetime, at: datetime) -> bool:
-    """Whether a message asks something, or speaks of a day that isn't over
-    ("dinner on Friday then")."""
+    """Whether a message still wants an answer now. One that names a day does
+    until the last of them is over, question or not ("dinner on Friday
+    then?"), counted from the day it was sent. Any other does for a week, if
+    it asks something."""
     words = _LINK.sub(" ", text)
-    if "?" in words or "¿" in words:
-        return True
-    today = moments.local(at).date()
-    return any(day >= today for day in moments.days_named(words, moments.local(sent).date()))
+    days = moments.days_named(words, moments.local(sent).date())
+    if days:
+        return max(days) >= moments.local(at).date()
+    asks = ("?" in words or "¿" in words) and not _REACTION.fullmatch(words)
+    return asks and at - sent <= ASK_FRESH
 
 
 def _often(usual_days: Optional[float]) -> int:
@@ -98,7 +109,8 @@ def _place(item: Any, at: datetime) -> tuple:
         return 1, 2, -_at(item.at)
     if item.type == "open_thread" and item.kind != "goal":
         asked = 0 if item.kind == "request" else 1 if item.asks else 2
-        return 3, asked, _often(item.usual_days), _at(item.at)
+        since = _at(item.at)
+        return 3, asked, _often(item.usual_days), since if asked < 2 else -since
     if item.type in ("date", "call"):
         when = _day(item, at)
         if when is None:

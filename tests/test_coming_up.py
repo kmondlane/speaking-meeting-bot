@@ -397,12 +397,21 @@ def test_the_status_is_only_worked_out_where_the_read_found_something_tense(
 # --- For the feed (core/feed.py) ----------------------------------------------
 
 
-def test_an_unanswered_message_says_what_places_it_in_the_feed(client, phone, reader):
-    chat = _chat([2] * 10, last_from_me=False, last_text="Are we on for Sunday?",
-                 since=timedelta(days=12))
-    _ana(client, phone, chat)
+@pytest.mark.parametrize(
+    "text, since, asks",
+    [
+        ("What should I bring?", timedelta(days=3), True),
+        # That Sunday is over: still unanswered, but not pressing any more.
+        ("Are we on for Sunday?", timedelta(days=12), False),
+    ],
+)
+def test_an_unanswered_message_says_what_places_it_in_the_feed(
+    client, phone, reader, text, since, asks
+):
+    _ana(client, phone, _chat([2] * 10, last_from_me=False, last_text=text, since=since))
     (item,) = _items(client, "open_thread")
-    assert item["asks"] is True and item["usual_days"] == 2
+    assert item["title"] == text
+    assert item["asks"] is asks and item["usual_days"] == 2
 
 
 def test_the_list_comes_in_the_order_of_the_feed(client, phone, reader):

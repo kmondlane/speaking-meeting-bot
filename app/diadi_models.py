@@ -1785,7 +1785,7 @@ class ComingUpItem(BaseModel):
     status: Optional[str] = Field(None, description="needs_care or strained: core/health.py")
     status_label: Optional[str] = None
     reason: Optional[str] = Field(None, description="The status's plain reason, never their words")
-    asks: bool = Field(False, description="Their message asks something, or names a day ahead")
+    asks: bool = Field(False, description="Their message still wants an answer now (core/feed.py)")
     today: bool = Field(False, description="Their message is about today, still unanswered")
     ends_at: Optional[str] = Field(None, description="When today is over for you")
 
