@@ -1797,8 +1797,8 @@ async def events(alice: Page, walk: Walk, state: dict) -> None:
         await alice.get_by_role("link", name="Home", exact=True).locator("visible=true").click()
         await alice.wait_for_url("**/hub", timeout=WAIT)
         await expect(alice.get_by_role("heading", name="Home", exact=True)).to_be_visible(timeout=WAIT)
-        later = alice.get_by_role("region", name="Later")
-        card = later.get_by_role("article", name=f"{NEXT_GOAL}, Bob")
+        feed = alice.get_by_role("region", name="Feed", exact=True)
+        card = feed.get_by_role("article", name=f"{NEXT_GOAL}, Bob")
         await expect(card.get_by_test_id("coming-up-when")).to_contain_text(re.compile(r"Jan 15|15 Jan"), timeout=WAIT)
         await expect(card.get_by_role("link", name="Open the call with Bob")).to_be_visible()
 
@@ -1892,6 +1892,90 @@ async def open_graph(page: Page, timeout: int = WAIT):
 async def open_person(page: Page, name: str) -> None:
     """From People, to someone's own page."""
     await page.get_by_test_id(f"person-{name}").get_by_role("link").first.click()
+
+
+def made_up_feed(zone: str, people: int = 98) -> tuple[list[dict], dict[str, str]]:
+    """What needs attention from that many made-up people, as GET /coming-up
+    finds it, and the area of Home each belongs to."""
+    first = ("Juniper", "Marlow", "Tamsin", "Orrin", "Wren", "Isolde", "Caspian",
+             "Linnea", "Bram", "Odette", "Fenn", "Sorrel", "Alder", "Maeve")
+    last = ("", " B.", " F.", " K.", " P.", " T.", " V.", *(f" {n}" for n in range(people // len(first))))
+    names = [f"{first[n % len(first)]}{last[n // len(first)]}" for n in range(people)]
+    now = datetime.datetime.now(datetime.timezone.utc)
+    today = now.astimezone(pytz.timezone(zone)).date()
+    midnight = pytz.timezone(zone).localize(
+        datetime.datetime.combine(today + datetime.timedelta(days=1), datetime.time())
+    )
+    items: list[dict] = []
+    area_of: dict[str, str] = {}
+
+    def add(who: int, area: str, type: str, **fields) -> None:
+        item = {
+            "id": f"{type}:{len(items)}", "type": type, "partner_id": f"p_{who}",
+            "partner_name": names[who], "has_photo": False, "can_write": True,
+            "yearly": False, "way": "message", **fields,
+        }
+        items.append(item)
+        area_of[item["id"]] = area
+
+    def ago(**kwargs) -> str:
+        return (now - datetime.timedelta(**kwargs)).isoformat()
+
+    def day(ahead: int) -> str:
+        return (today + datetime.timedelta(days=ahead)).isoformat()
+
+    def message(who: int, title: str, usual_days, asks: bool, **waited) -> None:
+        add(who, "Waiting for you", "open_thread", kind="message", title=title,
+            usual_days=usual_days, asks=asks, at=ago(**waited))
+
+    add(0, "Today", "call", title="Plan the garden together", stage="live",
+        talk_status="in_progress", at=ago(minutes=5), open_path="/talks/made-up")
+    add(1, "Today", "open_thread", kind="message", title="Board games at mine tonight at 8, can you make it?",
+        at=ago(minutes=20), today=True, asks=True, ends_at=midnight.isoformat())
+    message(2, "Are we still on for Saturday?", 1, True, hours=20)
+    add(4, "Waiting for you", "open_thread", kind="request", title="Sort out the summer", at=ago(days=1))
+    message(3, "Can you send me the address again?", 6, True, days=2)
+    message(5, "Loved the photos, thank you for sending them", 2, False, days=1)
+    add(6, "Today", "date", title="Birthday", date=day(0), yearly=True)
+    add(7, "Next 7 days", "date", title="Garden lunch", date=day(3))
+    add(8, "Next 7 days", "date", title="Moving day", date=day(6))
+    add(5, "Next 7 days", "date", title="Dinner with the neighbours", date=day(1))
+    add(9, "Worth a look", "drifting", usual_days=7, by="contact", at=ago(days=4), last_at=ago(days=25), way="call",
+        status="strained", status_label="Strained", reason="A tense exchange on 2 Dec wasn't settled in the chat.")
+    add(3, "Worth a look", "unsettled", usual_days=6, at=ago(days=8), status="needs_care",
+        status_label="Needs care", reason="A tense exchange on 21 Dec wasn't settled in the chat.")
+    add(10, "Worth a look", "drifting", usual_days=2, by="contact", at=ago(days=1), last_at=ago(days=9))
+    add(2, "Worth a look", "open_thread", kind="goal", title="Call more often on Sundays", at=ago(days=6),
+        open_path="/talks/new")
+    add(11, "New from your chats", "insight", title="You two plan things best in the morning.", at=ago(hours=6))
+    add(12, "Later", "date", title="Concert", date=day(12))
+    words = ("How did the interview go?", "The recipe worked, by the way", "Did you find your keys?",
+             "Thinking of getting a dog")
+    seen = ("They ask about your work more than they used to.", "You both keep coming back to the lake trip.",
+            "They thanked you for listening last week.")
+    for who in range(13, len(names)):
+        kind = who % 4
+        if kind == 0:
+            title = words[who // 4 % len(words)]
+            message(who, title, (1, 6, 30, None)[who // 4 % 4], title.endswith("?"), hours=30 + who)
+        elif kind == 1:
+            add(who, "Worth a look", "drifting", usual_days=3 + who % 30, by="contact",
+                at=ago(days=1 + who % 20), last_at=ago(days=40 + who))
+        elif kind == 2:
+            add(who, "New from your chats", "insight", title=seen[who % len(seen)], at=ago(hours=8 + who))
+        else:
+            # Home lists dates up to 60 days ahead.
+            add(who, "Later", "date", title=("Birthday", "Weekend away")[who // 4 % 2], date=day(9 + who // 2 % 49))
+    return items, area_of
+
+
+def feed_order(items: list[dict], zone: str) -> list[dict]:
+    """In the order the server gives them (core/feed.py)."""
+    from app.diadi_models import ComingUpItem
+    from core import feed, moments
+
+    moments.set_zone(zone)
+    return [item.model_dump() for item in feed.in_order(ComingUpItem(**item) for item in items)]
 
 
 async def _midshot(page: Page, walk: Walk, label: str) -> None:
@@ -2481,18 +2565,237 @@ async def first_run(alice: Page, walk: Walk) -> None:
 
         await alice.route("**/api/coming-up", set_list)
         await alice.reload()
+        needs = alice.get_by_role("region", name="Feed", exact=True)
+        await expect(needs).to_contain_text("See you at 11?", timeout=WAIT)
+        await expect(needs).to_contain_text("You plan Sundays together.")
+        await expect(graph.get_by_test_id("activity-small")).to_be_visible(timeout=WAIT)
+        assert (await graph.bounding_box())["y"] < (await needs.bounding_box())["y"]
+        areas = alice.get_by_role("navigation", name="Feed and areas")
+        await areas.get_by_role("link", name="Waiting for you 1", exact=True).click()
         waiting = alice.get_by_role("region", name="Waiting for you", exact=True)
-        await expect(waiting).to_contain_text("See you at 11?", timeout=WAIT)
+        await expect(waiting).to_contain_text("See you at 11?")
         await expect(waiting).not_to_contain_text("You plan Sundays together.")
+        await areas.get_by_role("link", name="New from your chats 1", exact=True).click()
         fresh = alice.get_by_role("region", name="New from your chats", exact=True)
         await expect(fresh).to_contain_text("You plan Sundays together.")
-        await expect(graph.get_by_test_id("activity-small")).to_be_visible(timeout=WAIT)
-        assert (await graph.bounding_box())["y"] < (await waiting.bounding_box())["y"]
         await alice.unroute("**/api/coming-up", set_list)
         # The wreaths moved to People; Coming up is here, and has no tab.
         await expect(alice.get_by_test_id("people-health")).to_have_count(0)
         await expect(alice.get_by_role("heading", name="Home", exact=True)).to_be_visible()
         await expect(alice.get_by_role("link", name="Coming up")).to_have_count(0)
+
+    async def home_opens_on_the_feed():
+        # A long list from many made-up people, put in order by the server's own
+        # core/feed.py. Home opens on all of it, and each area is a tap away.
+        zone = await alice.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
+        items, area_of = made_up_feed(zone)
+        stamp = 1
+        listed: list[dict] = []
+
+        async def set_list(route):
+            listed[:] = feed_order(items, zone)
+            await route.fulfill(json={"items": listed})
+
+        async def set_stamp(route):
+            await route.fulfill(json={"stamp": f"set-{stamp}"})
+
+        async def shot(label: str) -> None:
+            """What fits on the screen, as someone sees it without scrolling."""
+            await alice.wait_for_timeout(400)
+            await alice.screenshot(path=str(OUT / walk.name / f"{walk.n:02d}-mid-{label}.png"))
+            if os.environ.get("E2E_LOG_SHOTS"):
+                jpg = await alice.screenshot(type="jpeg", quality=82)
+                print(f"=====SHOT {walk.name}-{walk.n:02d}-{label}.jpg", flush=True)
+                print(base64.b64encode(jpg).decode(), flush=True)
+                print("=====END", flush=True)
+
+        areas = alice.get_by_role("navigation", name="Feed and areas")
+        feed = alice.get_by_role("region", name="Feed", exact=True)
+        cards = alice.locator("main article")
+
+        async def people() -> list[str]:
+            return await cards.evaluate_all(
+                "all => all.map((el) => el.getAttribute('aria-label').split(', ').pop())"
+            )
+
+        await alice.route("**/api/coming-up", set_list)
+        await alice.route("**/api/people/changes", set_stamp)
+        before = alice.viewport_size
+        try:
+            await alice.goto(f"{WEB}/hub")
+            await expect(cards).to_have_count(len(items), timeout=WAIT)
+            assert await people() == [i["partner_name"] for i in listed]
+            # Without scrolling: the row, and the start of the feed clear of the
+            # phone's bottom bar.
+            bar = alice.get_by_role("navigation", name="Bottom navigation")
+            floor = (await bar.bounding_box())["y"] if walk.name == "phone" else before["height"]
+            row, first = await areas.bounding_box(), await cards.first.bounding_box()
+            print(f"{walk.name}: row at {row['y']:.0f}, first card at {first['y']:.0f} of {floor:.0f}", flush=True)
+            assert await alice.evaluate("scrollY") == 0
+            assert row["y"] + row["height"] < floor and first["y"] + 80 < floor, (row, first, floor)
+            await shot("feed")
+
+            # Each card says its area, and each area has as many as the row says.
+            await expect(cards.filter(has_text="Are we still on for Saturday?")).to_contain_text("Waiting for you")
+            # Tomorrow's dinner comes before everyone who is waiting.
+            await expect(cards.nth(3)).to_contain_text("Tomorrow")
+            for title in ("Today", "Waiting for you", "Next 7 days", "New from your chats", "Worth a look", "Later"):
+                own = [i["partner_name"] for i in listed if area_of[i["id"]] == title]
+                await areas.get_by_role("link", name=f"{title} {len(own)}", exact=True).click()
+                await expect(alice.get_by_role("region", name=title, exact=True)).to_be_visible()
+                await expect(cards).to_have_count(len(own))
+                assert await people() == own, title
+
+            # From far down, the row is still there, and a tap leads to the start
+            # of the area, for the eye and for the keyboard.
+            await areas.get_by_role("link", name="Feed", exact=True).click()
+            await expect(cards).to_have_count(len(items))
+            await alice.evaluate("window.scrollTo(0, 4000)")
+            await alice.wait_for_function("Math.abs(scrollY - 4000) < 2")
+            assert abs((await areas.bounding_box())["y"]) < 2, await areas.bounding_box()
+            await shot("feed-far-down")
+            look = areas.get_by_role("link", name=re.compile("^Worth a look"))
+            if walk.name == "desktop":
+                await look.focus()
+                await alice.keyboard.press("Enter")
+            else:
+                await look.click()
+            await alice.wait_for_url("**/hub?area=worth-a-look", timeout=WAIT)
+            worth = alice.get_by_role("region", name="Worth a look", exact=True)
+            await expect(worth.get_by_role("heading", name="Worth a look", exact=True)).to_be_focused()
+            row, first = await areas.bounding_box(), await cards.first.bounding_box()
+            assert abs(row["y"]) < 2 and 0 <= first["y"] - row["height"] < 40, (row, first)
+            # A tense exchange not settled comes before who it's only been quiet with.
+            await expect(cards.nth(0)).to_contain_text("Strained")
+            await expect(cards.nth(0)).to_contain_text("The last time was")
+            await expect(cards.nth(1)).to_contain_text("Needs care")
+            await expect(cards.nth(2)).to_contain_text("Longer than usual")
+            await shot("area")
+
+            # Back is the feed where she left it. The address works by itself.
+            # More than once, as Safari found the place again only most times.
+            for left in (4000, 2500, 5200):
+                await alice.go_back()
+                await expect(feed).to_be_visible()
+                await expect(cards).to_have_count(len(items))
+                if left != 4000:
+                    await alice.evaluate("(y) => window.scrollTo(0, y)", left)
+                    await look.click()
+                    await expect(worth).to_be_visible()
+                    await alice.go_back()
+                    await expect(feed).to_be_visible()
+                await alice.wait_for_timeout(300)
+                at = await alice.evaluate("scrollY")
+                assert abs(at - left) < 60, f"back at {at}, not {left}"
+                await alice.go_forward()
+                await expect(worth).to_be_visible()
+            await expect(worth).to_be_visible()
+            await alice.reload()
+            await expect(worth).to_be_visible(timeout=WAIT)
+            await expect(areas.get_by_role("link", name=re.compile("^Worth a look"))).to_have_attribute(
+                "aria-current", "page"
+            )
+            await alice.set_viewport_size({"width": 320, "height": 640})
+            wide = await alice.evaluate("document.documentElement.scrollWidth - innerWidth")
+            assert wide <= 0, f"{wide}px too wide at 320"
+            await alice.set_viewport_size(before)
+
+            # Something comes while she reads: nothing moves until she asks.
+            await areas.get_by_role("link", name="Feed", exact=True).click()
+            await expect(cards).to_have_count(len(items))
+            was = await people()
+            items.append(
+                {**items[1], "id": "message:posy", "partner_id": "p_posy", "partner_name": "Posy",
+                 "title": "Film tonight at 7, are you in?",
+                 "at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            )
+            stamp = 2
+            new = areas.get_by_role("link", name="Feed 1 new", exact=True)
+            await expect(new).to_be_visible(timeout=WAIT * 3)
+            assert await people() == was
+            await expect(alice.get_by_role("status").filter(has_text="1 new")).to_have_count(1)
+            await shot("feed-new")
+            await new.click()
+            await expect(new).to_have_count(0)
+            await expect(cards).to_have_count(len(items))
+            assert await people() == [i["partner_name"] for i in listed]
+            assert (await people())[1] == "Posy"
+
+            # Coming back after more than a minute away, she isn't in the middle
+            # of reading: what came is in its place without asking.
+            items.append(
+                {**items[1], "id": "message:rowan", "partner_id": "p_rowan", "partner_name": "Rowan",
+                 "title": "Shall we eat at 8 tonight?",
+                 "at": datetime.datetime.now(datetime.timezone.utc).isoformat()}
+            )
+            stamp = 3
+            await expect(new).to_be_visible(timeout=WAIT * 3)
+            await alice.evaluate(
+                """() => {
+                    const away = (hidden) => {
+                        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+                        document.dispatchEvent(new Event('visibilitychange'));
+                    };
+                    away(true);
+                    const real = Date.now.bind(Date);
+                    Date.now = () => real() + 61_000;
+                    away(false);
+                }"""
+            )
+            await expect(new).to_have_count(0, timeout=WAIT)
+            await expect(cards).to_have_count(len(items))
+            assert await people() == [i["partner_name"] for i in listed]
+            assert (await people())[1] == "Rowan"
+            await alice.reload()
+            await expect(cards).to_have_count(len(items), timeout=WAIT)
+
+            # "Got it" puts one away, and leads on to the next.
+            await areas.get_by_role("link", name=re.compile("^New from your chats")).click()
+            many = sum(i["type"] == "insight" for i in items)
+            await expect(cards).to_have_count(many)
+            gone, after = (await people())[:2]
+            items[:] = [i for i in items if i["partner_name"] != gone or i["type"] != "insight"]
+            await cards.first.get_by_role("button", name="Got it").click()
+            await expect(cards).to_have_count(many - 1)
+            await expect(cards.first.get_by_role("link", name=f"Open {after}'s page")).to_be_focused()
+
+            # With five times as many people it is still quick.
+            items[:], area_of = made_up_feed(zone, 500)
+            started = time.monotonic()
+            await alice.goto(f"{WEB}/hub")
+            await expect(cards).to_have_count(len(items), timeout=WAIT * 2)
+            opened = time.monotonic() - started
+            tap = """async (title) => {
+                const row = document.querySelector('nav[aria-label="Feed and areas"]');
+                const link = [...row.querySelectorAll('a')].find((a) => a.textContent.startsWith(title));
+                const cards = () => document.querySelectorAll('main article').length;
+                const before = cards();
+                const frame = () => new Promise((done) => requestAnimationFrame(done));
+                const from = performance.now();
+                link.click();
+                while (cards() === before && performance.now() - from < 10000) await frame();
+                await frame();
+                return performance.now() - from;
+            }"""
+            to_area = await alice.evaluate(tap, "Later")
+            await expect(cards).to_have_count(sum(area == "Later" for area in area_of.values()))
+            to_feed = await alice.evaluate(tap, "Feed")
+            await expect(cards).to_have_count(len(items))
+            print(f"{walk.name}: {len(items)} cards from 500 people: opened in {opened:.1f}s, "
+                  f"a tap to an area {to_area:.0f}ms, back to the feed {to_feed:.0f}ms", flush=True)
+            assert to_area < 1500 and to_feed < 3000, (to_area, to_feed)
+
+            # An area with nothing left in it says so, and leads back.
+            items[:] = items[:3]
+            await alice.goto(f"{WEB}/hub?area=later")
+            await expect(alice.get_by_role("heading", name="Nothing here right now")).to_be_visible(timeout=WAIT)
+            await alice.get_by_role("button", name="Back to the feed").click()
+            await expect(cards).to_have_count(3)
+        finally:
+            await alice.set_viewport_size(before)
+            await alice.unroute("**/api/coming-up", set_list)
+            await alice.unroute("**/api/people/changes", set_stamp)
+        await alice.goto(f"{WEB}/hub")
 
     async def reads_danas_chat_for_alice_alone():
         # People shows what Diadi noticed in a line, for Alice alone, with the
@@ -3775,6 +4078,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
     await walk.step("Alice leaves a word out and forgets Eli's chat in Manage sync", manages_sync)
     await walk.step("Dana writes on WhatsApp and Diadi keeps her chat current by itself", dana_writes_and_diadi_keeps_up)
     await walk.step("Home shows how much Alice was in touch each day, from what was really kept", sees_each_day_on_home)
+    await walk.step("Home opens on a feed, most pressing first, with each area a tap away", home_opens_on_the_feed)
     await walk.step("Diadi suggests what Alice could write to Dana, and she sends it herself", alice_gets_help_writing_to_dana)
     await walk.step("Alice's own words come back put right, and more are a press away", alice_has_her_own_words_put_right)
     await walk.step("Gemma is tried with Dana, and Alice sees what she changed", tries_gemma_with_dana)

@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CalendarHeart,
   Flag,
+  HeartHandshake,
   Lightbulb,
   MessageCircle,
   PenLine,
@@ -24,6 +25,9 @@ import { daysBetween, startOfDay, type Placed } from "./order";
 const BUTTON =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 const MAIN = "bg-primary/10 text-secondary hover:bg-primary/20";
+/** One part of a card's first line, with a dot before it. */
+const PART =
+  "relative pl-4 [overflow-wrap:anywhere] before:absolute before:left-1.5 before:top-[9px] before:h-[3px] before:w-[3px] before:rounded-full before:bg-muted-foreground";
 const QUIET = "px-3 font-semibold text-muted-foreground hover:text-foreground hover:underline";
 
 function clock(d: Date): string {
@@ -90,17 +94,25 @@ function wordsFor({ item, when }: Placed, now: Date): Words {
         title: item.title ?? "",
         detail: item.yearly ? "Every year" : undefined,
       };
+    case "unsettled":
+      return { icon: HeartHandshake, when: item.status_label ?? "", title: item.reason ?? "" };
     case "drifting": {
       const usual = often(item.usual_days ?? 1);
       const last = item.last_at ? since(item.last_at) : "a while ago";
+      const detail =
+        item.by === "call"
+          ? `You two usually have a call ${usual}. The last one was ${last}.`
+          : `You two are usually in touch ${usual}. The last time was ${last}.`;
+      // A tense exchange before the silence comes first: it is why this card
+      // is above the others.
+      if (item.status_label && item.reason) {
+        return { icon: HeartHandshake, when: item.status_label, title: item.reason, detail };
+      }
       return {
         icon: Activity,
         when: "Longer than usual",
         title: `It's been quiet with ${first}`,
-        detail:
-          item.by === "call"
-            ? `You two usually have a call ${usual}. The last one was ${last}.`
-            : `You two are usually in touch ${usual}. The last time was ${last}.`,
+        detail,
       };
     }
     case "insight":
@@ -197,17 +209,23 @@ function actionsFor(item: ComingUpItem, now: Date): Action[] {
 export function ComingUpCard({
   placed,
   now,
+  area,
   onSeen,
 }: {
   placed: Placed;
   now: Date;
-  /** For an insight: you've seen it, so it needn't be listed again. */
-  onSeen?: () => void;
+  /** In the feed: which area it belongs to. In an area, the row says it. */
+  area?: string;
+  /** For an insight: you've seen it, so it needn't be listed again. `card` when
+   * the button that says so was pressed, which goes with it. */
+  onSeen?: (card?: Element | null) => void;
 }) {
   const { item } = placed;
   const words = wordsFor(placed, now);
   const actions = actionsFor(item, now);
   const Icon = words.icon;
+  // "For today" and "New from your chat" say it already.
+  const said = item.type === "insight" || item.today || words.when === area;
   const soon =
     Boolean(item.today) ||
     item.stage === "live" ||
@@ -246,14 +264,26 @@ export function ComingUpCard({
           />
         </Link>
         <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
-            <Icon className={cn("h-4 w-4 shrink-0", soon && "text-primary")} aria-hidden="true" />
-            <span className={cn("font-semibold", soon && "text-primary")} data-testid="coming-up-when">
-              {words.when}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>{item.partner_name}</span>
-          </p>
+          <div className="flex items-start gap-0.5 text-sm text-muted-foreground">
+            <Icon className={cn("mt-0.5 h-4 w-4 shrink-0", soon && "text-primary")} aria-hidden="true" />
+            {/* Cuts off the dot of whichever part starts a line. */}
+            <div className="min-w-0 overflow-hidden">
+              <p className="-ml-3 flex flex-wrap">
+                {area && !said && (
+                  <span className={cn(PART, "font-semibold text-foreground")} data-testid="coming-up-area">
+                    {area}
+                  </span>
+                )}
+                <span
+                  className={cn(PART, "font-semibold", soon && "text-primary")}
+                  data-testid="coming-up-when"
+                >
+                  {words.when}
+                </span>
+                <span className={PART}>{item.partner_name}</span>
+              </p>
+            </div>
+          </div>
           <h3 className="mt-1 font-serif text-lg font-semibold leading-snug [overflow-wrap:anywhere]">
             {words.title}
           </h3>
@@ -285,7 +315,11 @@ export function ComingUpCard({
           </Link>
         ))}
         {onSeen && (
-          <button type="button" onClick={onSeen} className={cn(BUTTON, QUIET)}>
+          <button
+            type="button"
+            onClick={(event) => onSeen(event.currentTarget.closest("li"))}
+            className={cn(BUTTON, QUIET)}
+          >
             Got it
           </button>
         )}

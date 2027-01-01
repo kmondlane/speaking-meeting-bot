@@ -278,6 +278,17 @@ async def talk_record(talk):
     )
 
 
+async def calls_show(talks):
+    """What the finished calls with someone show about the two of you, from
+    those both agreed Diadi may remember."""
+    from core.relationship_health import assess, not_remembered
+
+    remembered = [
+        await talk_record(t) for t in talks if t.status == TalkStatus.ENDED and is_remembered(t)
+    ]
+    return assess(remembered) if remembered else not_remembered()
+
+
 # =============================================================================
 # The people someone talks with
 # =============================================================================
