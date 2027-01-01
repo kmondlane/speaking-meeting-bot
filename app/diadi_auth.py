@@ -34,7 +34,7 @@ from app.diadi_models import (
 )
 from app.diadi_routes import _app_url, _me, _role_of
 from app.services.talk_service import ALREADY_STARTING, deleting, has_live_bot, is_starting
-from core import sessions
+from core import db_backup, sessions
 from core.diadi_env import client_ip, is_development
 from core.rate_limit import enforce
 from meetingbaas_pipecat.utils.logger import logger
@@ -299,6 +299,7 @@ async def _confirm_new_email(used: dict, client_request: Request) -> AccountResp
         await send_message(old_email, email_changed_message(used["email"]))
     session_id, _current = _me(client_request)
     await sessions.end_others(account_id, keep=[used["requested_by_session"], session_id])
+    db_backup.soon()
     return await _account_view(client_request, email_changed=True)
 
 
@@ -467,4 +468,6 @@ async def delete_my_account(client_request: Request, response: Response):
     await _fresh_session(client_request, response, None, sessions.SIGNED_OUT)
     await sessions.end(its_sessions, sessions.DELETED)
     await delete_account(account_id)
+    # Or a restart from an older copy would bring the account back.
+    db_backup.soon()
     response.status_code = status.HTTP_204_NO_CONTENT

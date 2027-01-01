@@ -597,6 +597,26 @@ def test_signing_out_asks_for_a_copy_of_the_database_right_away(client, many_lin
     assert len(asked) == 2
 
 
+def test_a_new_email_and_a_deleted_account_are_copied_right_away(client, many_links, monkeypatch):
+    """With one device too, and only once the change is there to be copied."""
+    from core import database
+
+    seen = []
+
+    def soon():
+        file = sqlite3.connect(database.DB_PATH)
+        seen.append([email for (email,) in file.execute("SELECT email FROM accounts")])
+        file.close()
+
+    _sign_in(client, "ana@example.com")
+    monkeypatch.setattr(sessions.db_backup, "soon", soon)
+    asked = client.post("/auth/email", json={"email": "ana@new.example"})
+    client.post("/auth/verify", json={"token": _token(asked)})
+    assert seen[-1] == ["ana@new.example"]
+    assert client.delete("/auth/me").status_code == 204
+    assert seen[-1] == []
+
+
 def test_devices_are_for_whoever_is_signed_in(client, many_links):
     assert client.get("/auth/devices").status_code == 401
     assert client.post("/auth/devices/sign-out-others").status_code == 401

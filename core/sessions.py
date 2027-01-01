@@ -149,6 +149,7 @@ async def end_left_behind(db) -> None:
     people to the account. The session it came from opens them no longer,
     unless it has something of its own too: a browser that never got the
     answer to its sign-in goes on there, and has no other way to that."""
+    await db.execute("CREATE INDEX IF NOT EXISTS idx_talk_files_author ON talk_files(author)")
     await db.execute(
         "UPDATE user_sessions SET ended_at = ?, ended_why = ? "
         f"WHERE account_id IS NULL AND ended_at IS NULL AND NOT ({_OWN}) AND id IN ("
