@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { refreshStatuses } from "@/hooks/use-people-changes";
-import { clearAtRisk, parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
+import { ApiError, clearAtRisk, parseError, statusNotRight, undoStatusNotRight } from "@/lib/api";
 
 /**
  * "This doesn't look right", and Undo, for what Diadi says about the two of
@@ -90,9 +90,23 @@ export function UncountReason({
 /**
  * For "someone may not be safe": the only way it goes away, so it is asked
  * twice. A read with a newer message in it can bring it back.
+ * `seen` is when the read on the page was made. What you are asked about is the
+ * one there when you were asked: one that came since isn't cleared unseen.
  */
-export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: string }) {
+export function ClearAtRisk({
+  partnerId,
+  name,
+  seen,
+  loading,
+}: {
+  partnerId: string;
+  name: string;
+  seen: string | null;
+  /** The read isn't on the page yet, so there is nothing to answer. */
+  loading: boolean;
+}) {
   const queryClient = useQueryClient();
+  const askedAbout = React.useRef<string | null>(null);
   const [asking, setAsking] = React.useState(false);
   const question = React.useId();
   const opener = React.useRef<HTMLButtonElement>(null);
@@ -107,25 +121,46 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
     asked.current = asking;
   }, [asking]);
   const clear = useMutation({
-    mutationFn: () => clearAtRisk(partnerId),
+    mutationFn: () => clearAtRisk(partnerId, askedAbout.current),
     // Only what was pressed is sent: a second go could clear what a newer read says.
     retry: false,
     onSuccess: () => refreshStatuses(queryClient),
+    onError: (error) => {
+      if (!(error instanceof ApiError && error.status === 409)) return;
+      // Back to the start, with the newer read on the page to look at first.
+      setAsking(false);
+      return refreshStatuses(queryClient);
+    },
     onSettled: () => {
       sending.current = false;
     },
   });
+  const failed = clear.error && (
+    <span role="alert" className="block text-xs text-destructive">
+      {parseError(clear.error).message}
+    </span>
+  );
   if (!asking) {
     return (
-      <button
-        ref={opener}
-        type="button"
-        data-testid="clear-at-risk"
-        onClick={() => setAsking(true)}
-        className={NOT_RIGHT_BUTTON}
-      >
-        Clear this: nobody is at risk
-      </button>
+      <div>
+        <button
+          ref={opener}
+          type="button"
+          data-testid="clear-at-risk"
+          disabled={loading}
+          onClick={() => {
+            // Just refused, and the newer read isn't here yet.
+            if (sending.current) return;
+            askedAbout.current = seen;
+            clear.reset();
+            setAsking(true);
+          }}
+          className={NOT_RIGHT_BUTTON}
+        >
+          Clear this: nobody is at risk
+        </button>
+        {failed}
+      </div>
     );
   }
   return (
@@ -152,17 +187,16 @@ export function ClearAtRisk({ partnerId, name }: { partnerId: string; name: stri
           type="button"
           aria-describedby={question}
           disabled={clear.isPending}
-          onClick={() => setAsking(false)}
+          onClick={() => {
+            clear.reset();
+            setAsking(false);
+          }}
           className={NOT_RIGHT_BUTTON}
         >
           Keep it
         </button>
       </div>
-      {clear.error && (
-        <span role="alert" className="block text-xs text-destructive">
-          {parseError(clear.error).message}
-        </span>
-      )}
+      {failed}
     </div>
   );
 }

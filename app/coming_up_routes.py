@@ -30,9 +30,12 @@ from app.diadi_access import (
 )
 from app.diadi_models import ComingUp, ComingUpItem, GoalItem
 from app.goals_routes import goal_items, names_of
-from core import chat_analysis, chat_store, coming_up, feed, goal_proposals
+from core import chat_analysis, chat_store, coming_up, feed, goal_proposals, health
 
 router = APIRouter(include_in_schema=False)
+
+# Sent by web/src/lib/api/coming-up.ts.
+SHOWS = "X-Diadi-Shows"
 
 _INSIGHT_ID = re.compile(r"[0-9a-f]{24}")
 # A goal you just set isn't one you haven't acted on.
@@ -57,23 +60,31 @@ def _open_thread(goal: GoalItem, now: datetime) -> bool:
 @router.get("/coming-up", response_model=ComingUp)
 async def list_coming_up(client_request: Request):
     """Dates, calls, people you're drifting from, open threads and new
-    insights, in the order of the feed. Only you see them."""
-    items, _ = await coming_up_items(client_request)
+    insights, in the order of the feed. Only you see them.
+
+    Who needs a look is only for a page that says it can show that (SHOWS). One
+    left open since before there was such a card, or during a deploy, would take
+    it for an unanswered message, and offer to write to them."""
+    items, at_risk = await coming_up_items(client_request)
+    if client_request.headers.get(SHOWS) == "needs-a-look":
+        items = [*at_risk.values(), *items]
     return ComingUp(items=feed.in_order(items))
 
 
 async def coming_up_items(
     client_request: Request, only: Optional[str] = None
-) -> tuple[list[ComingUpItem], set[str]]:
-    """What GET /coming-up lists, and who Diadi must recommend nothing for
-    (someone may be at risk). `only`: one person's, for writing to them
+) -> tuple[list[ComingUpItem], dict[str, ComingUpItem]]:
+    """What there is with everyone, and who Diadi must recommend nothing for
+    (someone may be at risk), each with their one card on Home. The cards are
+    apart so that only Home has them: never the weekly note, which goes out by
+    email, or writing to someone. `only`: one person's, for writing to them
     (app/write_routes.py)."""
     return await coming_up_for(*me(client_request), only=only)
 
 
 async def coming_up_for(
     session_id: Optional[str], account_id: Optional[str], only: Optional[str] = None
-) -> tuple[list[ComingUpItem], set[str]]:
+) -> tuple[list[ComingUpItem], dict[str, ComingUpItem]]:
     """coming_up_items for a person known without a request: the weekly note
     (app/weekly_note_routes.py) has only their account."""
     who = (session_id, account_id)
@@ -86,17 +97,18 @@ async def coming_up_for(
     now = datetime.now(timezone.utc)
     items = []
 
-    def add(partner_id: str, **fields) -> None:
+    def item_for(partner_id: str, **fields) -> ComingUpItem:
         row = stored.get(partner_id)
-        items.append(
-            ComingUpItem(
-                partner_id=partner_id,
-                partner_name=names[partner_id],
-                has_photo=bool(row and row["has_photo"]),
-                can_write=row is not None,
-                **fields,
-            )
+        return ComingUpItem(
+            partner_id=partner_id,
+            partner_name=names[partner_id],
+            has_photo=bool(row and row["has_photo"]),
+            can_write=row is not None,
+            **fields,
         )
+
+    def add(partner_id: str, **fields) -> None:
+        items.append(item_for(partner_id, **fields))
 
     goals = await goal_items(known, names, await goal_proposals.marks_for(*who))
     calls = [g for g in goals if _call(g, now)]
@@ -114,7 +126,7 @@ async def coming_up_for(
         )
 
     imports = {i["partner_id"]: i for i in await chat_store.get_imports(list(stored))}
-    say_nothing = set()
+    say_nothing: dict[str, ComingUpItem] = {}
     for partner_id in names:
         talks = known.get(partner_id, ([], {}))[0]
         held = [held_at(t) for t in talks]
@@ -130,7 +142,9 @@ async def coming_up_for(
             None if heard_risk else partial(calls_show, talks),
         )
         if at_risk:
-            say_nothing.add(partner_id)
+            say_nothing[partner_id] = item_for(
+                partner_id, type="safety", id="safety", status_label=health.NEEDS_A_LOOK
+            )
         for item in found:
             add(partner_id, **item)
 

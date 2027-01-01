@@ -52,6 +52,11 @@ from core.relationship_health import STATUS_LABELS, HealthResult, HealthStatus
 
 # Fewer messages or fewer days in touch than this is barely any chat.
 MIN_MESSAGES = 12
+# In place of a status, where someone may not be safe. It fits whichever of the
+# two that is, blames nobody and says little to someone else glancing at the page.
+NEEDS_A_LOOK = "Needs a look"
+# In place of a status, for a chat in a language Diadi can't check.
+UNCHECKED = "Can't check yet"
 UNCOVERED = "Most of this chat is in a language Diadi can't check yet, so it gives no status."
 MIN_DAYS = 3
 # "Lately": this long before the last contact, and at least this many messages.
@@ -296,8 +301,10 @@ class Standing:
 
     @property
     def label(self) -> str:
-        if self.status is None or self.uncovered:
-            return "No status"
+        if self.status is None:
+            return NEEDS_A_LOOK
+        if self.uncovered:
+            return UNCHECKED
         return STATUS_LABELS[self.status]
 
 
@@ -419,7 +426,11 @@ def assess(e: Evidence, now: Optional[datetime] = None) -> Standing:
     now = now or datetime.now(timezone.utc)
     name = e.name or "They"
     if e.safety:
-        why = "Diadi gives no status and suggests nothing here: something in this chat suggests someone may not be safe."
+        why = (
+            "Something in this chat suggests someone may not be safe. That could be you, "
+            f"{e.name or 'them'} or someone else, and Diadi can be wrong. It gives no status "
+            "and suggests nothing here."
+        )
         return Standing(None, why, [Reason("chat", "info", why)], basis="chat")
     if e.uncovered:
         reasons = [Reason("chat", "info", UNCOVERED)]

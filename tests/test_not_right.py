@@ -200,7 +200,7 @@ def test_marking_never_hides_or_changes_that_someone_may_be_at_risk(client, phon
     hide = f"/partners/{ana}/keep-in-mind/{insight['id']}/hide"
     assert client.post(hide).status_code == 404
     # And none of it can be marked while it stands.
-    line = health.assess(health.Evidence(safety=True)).reasons[0]
+    line = health.assess(health.Evidence(safety=True, name="Ana")).reasons[0]
     for item in (line.id, reason["id"], "status-needs_care"):
         path = f"/partners/{ana}/status/{item}/not-right"
         assert client.post(path).status_code == 404

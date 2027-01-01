@@ -195,7 +195,7 @@ def test_no_ideas_and_no_status_where_someone_may_be_at_risk(client, phone, mode
     context = client.get(f"/partners/{ana}/write/context").json()
     assert context["at_risk"] is True
     assert context["coming_up"] == []
-    assert client.get(f"/partners/{ana}").json()["health"]["label"] == "No status"
+    assert client.get(f"/partners/{ana}").json()["health"]["label"] == "Needs a look"
 
 
 def test_the_model_saying_someone_may_be_at_risk_stops_the_ideas(client, phone, model, ideas):

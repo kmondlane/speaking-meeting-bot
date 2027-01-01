@@ -1761,7 +1761,10 @@ class ComingUpItem(BaseModel):
       A message asking something of you about today has today and ends_at,
       and is listed straight away. usual_days and asks give a message its
       place in the feed (core/feed.py)
-    - insight: something new Diadi noticed in your chat (title)"""
+    - insight: something new Diadi noticed in your chat (title)
+    - safety: the chat suggests someone may not be safe (status_label). Nothing
+      about what was said, and no suggestion: their page has it. Only in
+      GET /coming-up"""
 
     id: str
     type: str
@@ -2164,6 +2167,19 @@ class ChatAnalysis(BaseModel):
     safety: bool = Field(
         False, description="The chat shows someone may be at risk: Diadi suggests nothing"
     )
+    raised_by: List[str] = Field(
+        default_factory=list,
+        description="With `safety`: ids of the messages that raised it, in `raised_quotes`. "
+        "Empty when Diadi can't say which they were",
+    )
+    raised_around: List[str] = Field(
+        default_factory=list, description="`raised_by` with the messages around them, oldest first"
+    )
+    raised_quotes: Dict[str, CitedMessage] = Field(
+        default_factory=dict,
+        description="Those messages whole, also about health or anything else Diadi "
+        "keeps out elsewhere. For this person's page alone",
+    )
     wrote_since: bool = Field(
         False, description="You've written since the read, so its suggestions are put away"
     )
@@ -2174,6 +2190,14 @@ class SuggestionMark(BaseModel):
     action: Literal["copied", "opened", "dismissed"]
     why: Optional[Literal["wrong", "not_now", "not_diadis_business"]] = None
     kind: Optional[str] = Field(None, max_length=32)
+
+
+class ClearAtRisk(BaseModel):
+    """Saying that nobody is at risk, about the read that was on the page."""
+
+    seen: Optional[str] = Field(
+        None, max_length=64, description="`analysed_at` of the read the page showed"
+    )
 
 
 class SuggestionsMuted(BaseModel):

@@ -30,10 +30,13 @@ export function readPartnerChatAgain(partnerId: string): Promise<ChatAnalysis> {
 }
 
 /** Nobody is at risk in this chat: takes that away until a newer message says
- * otherwise, and reads the chat again. */
-export function clearAtRisk(partnerId: string): Promise<ChatAnalysis> {
+ * otherwise, and reads the chat again. `seen` is the `analysed_at` the page
+ * showed: with a newer read there it is refused (409), since that one may rest
+ * on a message you haven't seen. */
+export function clearAtRisk(partnerId: string, seen: string | null): Promise<ChatAnalysis> {
   return apiRequest<ChatAnalysis>(`/partners/${encodeURIComponent(partnerId)}/analysis/clear`, {
     method: "POST",
+    body: { seen },
   });
 }
 

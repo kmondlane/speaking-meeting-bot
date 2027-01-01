@@ -91,7 +91,9 @@ def _ana(client, phone, messages) -> str:
 
 
 def _items(client, *types):
-    items = client.get("/coming-up").json()["items"]
+    # As the web app asks, which knows the card for who needs a look.
+    shows = {"X-Diadi-Shows": "needs-a-look"}
+    items = client.get("/coming-up", headers=shows).json()["items"]
     return [i for i in items if not types or i["type"] in types]
 
 
@@ -205,8 +207,28 @@ def test_muting_someone_stops_the_nudges(client, phone, reader):
 
 def test_nothing_is_recommended_when_someone_may_be_at_risk(client, phone, reader):
     reader.extra = {"safety": True}
-    _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
-    assert _items(client) == []
+    ana = _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
+    (card,) = _items(client)
+    # One card, that leads to their page and says nothing of what is in the chat.
+    assert {key: value for key, value in card.items() if value} == {
+        "id": "safety",
+        "type": "safety",
+        "partner_id": ana,
+        "partner_name": "Ana",
+        "can_write": True,
+        "status_label": "Needs a look",
+    }
+    # A page from before there was such a card doesn't say it can show one. It would
+    # say "You haven't answered Ana", so it gets none.
+    assert client.get("/coming-up").json()["items"] == []
+    # Turning suggestions off isn't turning this off, and clearing it is.
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": True})
+    assert [i["type"] for i in _items(client)] == ["safety"]
+    client.put(f"/partners/{ana}/suggestions/muted", json={"muted": False})
+    reader.extra = {}
+    client.post(f"/partners/{ana}/analysis/clear")
+    _ready(client, ana)
+    assert "safety" not in [i["type"] for i in _items(client)]
 
 
 # --- Dates and insights ------------------------------------------------------
@@ -371,7 +393,7 @@ def test_a_tense_exchange_is_not_raised_where_nothing_may_be(client, phone, read
 def test_someone_at_risk_has_no_card_for_a_tense_exchange(client, phone, reader):
     reader.extra = lambda ids: {**_with_an_argument(ids), "safety": True}
     _ana(client, phone, _chat([2] * 10, since=timedelta(days=12)))
-    assert _items(client) == []
+    assert [i["type"] for i in _items(client)] == ["safety"]
 
 
 def test_a_planned_call_is_the_next_step_after_a_tense_exchange(client, phone, reader):

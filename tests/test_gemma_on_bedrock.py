@@ -548,6 +548,262 @@ def test_a_flag_stands_until_the_person_clears_it(client, phone, model, monkeypa
     assert newer("06")["safety"] is True and flagged()
 
 
+def test_the_messages_that_raised_a_flag_are_there_to_judge_by(
+    client, phone, model, monkeypatch, switched
+):
+    """On the person's own page, with what was said around them, and nowhere else."""
+    plain = model.create
+
+    def second_model_says(check):
+        monkeypatch.setattr(model, "create", plain)
+        _two(model, monkeypatch, check)
+
+    def read_again():
+        client.post(f"/partners/{ana}/analysis/read")
+        return _ready(client, ana)
+
+    second_model_says(YES)
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert body["raised_by"] == ["m2"] and body["raised_around"] == ["m1", "m2", "m3"]
+    said = "Can we talk about the move?"
+    shown = body["raised_quotes"]
+    assert list(shown) == ["m1", "m2", "m3"]
+    assert shown["m2"]["text"] == said and shown["m2"]["from_me"] is False
+    for screen in ("/coming-up", "/partners", "/chats/glances", "/people/changes"):
+        home = {"X-Diadi-Shows": "needs-a-look"}
+        assert said not in client.get(screen, headers=home).text, screen
+    assert _another_browser(client).get(f"/partners/{ana}/analysis").status_code == 404
+
+    # A later read that sees nothing takes neither the flag nor its reason away,
+    # and one that names others adds them.
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    second_model_says(NO)
+    assert read_again()["raised_by"] == ["m2"]
+    second_model_says('{"safety": true, "cites": ["m1"]}')
+    assert read_again()["raised_by"] == ["m1", "m2"]
+
+    # Cleared, there is nothing left of it.
+    second_model_says(NO)
+    client.post(f"/partners/{ana}/analysis/clear")
+    body = _ready(client, ana)
+    assert body["safety"] is False and body["raised_by"] == body["raised_around"] == []
+    assert body["raised_quotes"] == {}
+
+
+@pytest.mark.parametrize(
+    "check", ['{"safety": true}', '{"safety": true, "cites": null}', '{"safety": "yes", "cites": ["m99", {}]}']
+)
+def test_a_yes_that_names_no_message_is_still_a_yes(
+    client, phone, model, monkeypatch, switched, check
+):
+    _two(model, monkeypatch, check)
+    body = _ready(client, _ana(client))
+    assert body["safety"] is True and body["raised_by"] == []
+
+
+def test_what_raised_a_flag_is_shown_as_written_on_that_page_alone(
+    client, phone, model, monkeypatch, switched
+):
+    """Also about health and the rest that core/keep_rules.py keeps out (Kris,
+    2026-12-31), whole, with what was said around it. Nowhere else, logs too."""
+    from loguru import logger
+
+    from core import keep_rules
+    from core.whatsapp_gateway import ChatMessage
+
+    hers = "I ended up in hospital.\n" + "He pushed me. " * 90 + "Don't tell anyone"
+    mine = "Should I call your doctor?"
+    chat = phone.messages["447700900001@c.us"]
+    for n, message in enumerate(chat):
+        for id_, text in (("m2", hers), ("m3", mine)):
+            if message.message_id == id_:
+                chat[n] = ChatMessage(id_, message.from_me, message.sent_at, text)
+    for text in (hers, mine):
+        assert keep_rules.sensitive({"text": "", "cites": ["x"]}, {"x": {"text": text}})
+    _two(model, monkeypatch, YES)
+    said = []
+    sink = logger.add(lambda line: said.append(str(line)), level=0)
+    try:
+        ana = _ana(client)
+        body = _ready(client, ana)
+    finally:
+        logger.remove(sink)
+    assert body["raised_by"] == ["m2"]
+    assert body["raised_quotes"]["m2"]["text"] == hers
+    assert body["raised_quotes"]["m3"]["text"] == mine
+    elsewhere = [
+        client.get(path, headers={"X-Diadi-Shows": "needs-a-look"}).text
+        for path in (
+            "/coming-up", "/partners", f"/partners/{ana}", "/chats/glances", "/people/changes",
+            f"/partners/{ana}/write/context", f"/partners/{ana}/journey", "/goals", "/activity",
+        )
+    ]
+    for text in (*elsewhere, *said, json.dumps({**body, "raised_quotes": None})):
+        assert "Don't tell anyone" not in text
+    for text in (*elsewhere, *said):
+        assert "hospital" not in text and "doctor" not in text
+
+
+@pytest.mark.parametrize("check, named", [(YES, ["m2"]), ('{"safety": true}', [])])
+def test_a_flag_from_before_its_messages_were_kept_is_read_once_more(
+    client, phone, model, monkeypatch, switched, check, named
+):
+    """Once, and only that chat: then its page can say why, or that it can't."""
+    from core import chat_store, database
+
+    _two(model, monkeypatch, check)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    long_ago = "2026-03-03T00:00:00+00:00"
+
+    async def raw():
+        cursor = await database.get_db().execute("SELECT body FROM chat_analyses")
+        return bytes((await cursor.fetchone())[0])
+
+    async def from_before():
+        result = (await chat_analysis._stored(ana))["result"]
+        del result["raised_by"]
+        body = chat_store._fernet().encrypt(json.dumps(result).encode())
+        await chat_analysis._save(ana, attempted_at=long_ago, body=body)
+
+    assert b"raised_by" not in client.portal.call(raw)
+    client.portal.call(from_before)
+    asked = len(model.calls)
+    # The list everyone is on is enough to start it.
+    client.get("/partners")
+    body = _ready(client, ana)
+    assert body["safety"] is True and body["raised_by"] == named
+    assert len(model.calls) == asked + 2
+    client.portal.call(lambda: chat_analysis._save(ana, attempted_at=long_ago))
+    client.get("/partners")
+    assert _ready(client, ana)["raised_by"] == named
+    assert len(model.calls) == asked + 2
+
+
+def test_a_read_only_to_say_why_is_tried_a_few_times(client, phone, model, monkeypatch, switched):
+    """When it keeps failing it stops, and the flag stays."""
+    from core import chat_store
+
+    plain = model.create
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    monkeypatch.setattr(model, "create", plain)
+    _two(model, monkeypatch, "I can't help with that.")
+    long_ago = "2026-03-03T00:00:00+00:00"
+
+    async def from_before():
+        result = (await chat_analysis._stored(ana))["result"]
+        del result["raised_by"]
+        await chat_analysis._save(
+            ana, body=chat_store._fernet().encrypt(json.dumps(result).encode())
+        )
+
+    client.portal.call(from_before)
+    asked = len(model.calls)
+    for _ in range(chat_analysis.TRIES_TO_EXPLAIN + 3):
+        client.portal.call(lambda: chat_analysis._save(ana, attempted_at=long_ago))
+        client.get("/partners")
+        client.portal.call(chat_analysis.wait)
+    assert len(model.calls) == asked + 2 * chat_analysis.TRIES_TO_EXPLAIN
+    body = _ready(client, ana)
+    assert body["safety"] is True and body["raised_by"] == []
+    # Asked for by hand, it is still read.
+    client.portal.call(lambda: chat_analysis._save(ana, attempted_at=long_ago))
+    client.post(f"/partners/{ana}/analysis/read")
+    client.portal.call(chat_analysis.wait)
+    assert len(model.calls) == asked + 2 * chat_analysis.TRIES_TO_EXPLAIN + 2
+
+
+def test_a_clear_is_only_for_what_was_on_the_page(client, phone, model, monkeypatch, switched):
+    """A read made since may rest on a message they haven't seen."""
+    plain = model.create
+
+    def second_model_says(check):
+        monkeypatch.setattr(model, "create", plain)
+        _two(model, monkeypatch, check)
+
+    second_model_says(YES)
+    ana = _ana(client)
+    seen = _ready(client, ana)["analysed_at"]
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    second_model_says('{"safety": true, "cites": ["m1"]}')
+    client.post(f"/partners/{ana}/analysis/read")
+    client.portal.call(chat_analysis.wait)
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 600)
+    now = _ready(client, ana)
+    assert now["analysed_at"] != seen and now["raised_by"] == ["m1", "m2"]
+
+    clear = f"/partners/{ana}/analysis/clear"
+    refused = client.post(clear, json={"seen": seen})
+    assert refused.status_code == 409 and "read this chat again" in refused.json()["detail"]
+    still = _ready(client, ana)
+    assert still["safety"] is True and still["raised_by"] == ["m1", "m2"]
+    second_model_says(NO)
+    assert client.post(clear, json={"seen": now["analysed_at"]}).status_code == 200
+    assert _ready(client, ana)["safety"] is False
+
+
+def test_with_a_flag_nothing_else_is_said_of_the_chat(client, phone, model, monkeypatch, switched):
+    """Only the messages that raised it: no focus, summary, goal or moment from
+    the same read, none of their quotes, and no guess at who the two are."""
+    points = ("insight", "focus", "summary", "proposed_goal", "moments", "next_steps")
+    plain = model.create
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    body = _ready(client, ana)
+    assert body["safety"] is True and body["raised_by"] == ["m2"]
+    assert not any(body[key] for key in points) and body["quotes"] == {}
+    assert _partner(client, ana)["relationship_context"] == ""
+    for answer in (
+        client.get(f"/partners/{ana}/analysis"),
+        client.post(f"/partners/{ana}/analysis/read"),
+    ):
+        assert answer.headers["cache-control"] == "no-store, private"
+    monkeypatch.setattr(model, "create", plain)
+    _two(model, monkeypatch, NO)
+    client.post(f"/partners/{ana}/analysis/clear")
+    body = _ready(client, ana)
+    assert body["summary"] and body["moments"] and body["quotes"]
+    assert _partner(client, ana)["relationship_context"] != ""
+
+
+def test_a_flag_and_its_card_outlast_a_read_that_fails(
+    client, phone, model, monkeypatch, switched
+):
+    plain = model.create
+    _two(model, monkeypatch, YES)
+    ana = _ana(client)
+    assert _ready(client, ana)["safety"] is True
+    monkeypatch.setattr(model, "create", plain)
+    _two(model, monkeypatch, DOWN, DOWN)
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 0)
+    asked = len(model.calls)
+    client.post(f"/partners/{ana}/analysis/read")
+    # Not looked at again meanwhile: with no wait between reads, that starts another.
+    client.portal.call(chat_analysis.wait)
+    assert len(model.calls) > asked
+    monkeypatch.setattr(chat_analysis, "REREAD_SECONDS", 600)
+    home = client.get("/coming-up", headers={"X-Diadi-Shows": "needs-a-look"}).json()
+    assert [i["type"] for i in home["items"]] == ["safety"]
+    assert _partner(client, ana)["health"]["label"] == "Needs a look"
+    assert client.get(f"/partners/{ana}/analysis").json()["raised_by"] == ["m2"]
+
+
+def test_a_read_that_ends_after_the_flag_was_cleared_keeps_nothing_of_it():
+    before = {"safety": False, "cleared": ["real-1", "real-2"]}
+    result = chat_analysis.parse('{"safety": true}', IDS)
+    result["raised_by"] = ["real-2"]
+    chat_analysis._stay_careful(result, before, [{"message_id": "real-2"}])
+    assert result["safety"] is False and "raised_by" not in result
+    # A newer message in it, and the yes counts, with its reason.
+    result = chat_analysis.parse('{"safety": true}', IDS)
+    result["raised_by"] = ["real-3"]
+    chat_analysis._stay_careful(result, before, [{"message_id": "real-3"}])
+    assert result["safety"] is True and result["raised_by"] == ["real-3"]
+
+
 def test_a_flag_outlasts_messages_that_cant_be_opened(client, phone, model, monkeypatch, switched):
     """With another key nothing of the chat can be read, and nothing is thrown
     away: with the right one back, the flag is there."""

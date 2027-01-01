@@ -105,10 +105,14 @@ been mapped (strategy, 1.3).
 - How things stand (draft, not shipped; docs/diadi-health-model.md): a
   private status for each person from their messages first, with calls as
   extra evidence. Flourishing, Steady, Needs care, Strained, or Too early to
-  tell when there is barely any chat. One plain reason each. No status at all
-  when a chat suggests someone may not be safe.
+  tell when there is barely any chat. One plain reason each. When a chat
+  suggests someone may not be safe there is no status: the person shows as
+  "Needs a look" and comes first, before Strained, with the messages that
+  raised it on their own page.
 - Coming up (draft): what needs you across everyone, soonest first, including
   people it has been quiet with for longer than is usual for the two of you.
+  Anyone who needs a look because they, or you, may not be safe comes before
+  all of it.
 - Write: help with a message, suggested messages with their source, a check on
   how a draft might land.
 - Call: plan, invite, consent from both, private preparation, live
@@ -121,7 +125,9 @@ been mapped (strategy, 1.3).
   rests on. From too little, it says there isn't enough.
 - What was said, not what someone feels: no labels, diagnoses or guessed
   feelings. Nothing about health, sexuality, religion, politics, crime,
-  immigration or money trouble, and nothing told in confidence.
+  immigration or money trouble, and nothing told in confidence. One exception:
+  the messages that suggest someone may not be safe are shown as written, on that
+  person's own page, to the reader alone.
 - Who sees what is fixed (PRD, 8.3). What Diadi makes of a chat is seen only
   by the person who brought it in. The other person sees only what both
   agreed to: the call, its summary, agreements, follow-ups, and the status of
@@ -129,7 +135,10 @@ been mapped (strategy, 1.3).
 - No hidden AI presence in a call, and no report on one person for the other.
 - In a call, silence is the default. Visual first, voice only when needed.
 - Not therapy and not a crisis service. When someone may be at risk, Diadi
-  suggests no messages and points to people who can help.
+  suggests no messages and points to people who can help. It says so to the
+  reader alone, first on Home and People, in words that blame nobody and give
+  little away on a screen someone else can see. Never by email, in a
+  notification, on a call or anywhere the other person looks.
 - Not a contact manager: only people the user chose to bring in. Removing a
   person removes their chat and Diadi's reading of it.
 - Session-only data by default; remembering calls is opt-in for both people.
@@ -199,7 +208,8 @@ predictions about a relationship.
 4. **The person acts; Diadi doesn't.** It never sends, never schedules, and
    speaks in a call only when it has earned the moment.
 5. **Words with reasons, never scores.** And when someone may not be safe, no
-   status at all.
+   judgement of the two of you, no nudge and no suggested message: only that it
+   needs a look, before everything else.
 
 ## Accessibility & Inclusion
 

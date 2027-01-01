@@ -51,6 +51,8 @@ import pytz
 from playwright.async_api import Page, async_playwright, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+import safety_first  # beside this file
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -3951,6 +3953,9 @@ async def first_run(alice: Page, walk: Walk) -> None:
                     return now["safety"]
             raise AssertionError(f"Dana's chat wasn't read again: {now['status']}")
 
+        async def reason_box(card) -> dict:
+            return await card.get_by_text("someone may not be safe").first.bounding_box()
+
         async def shot(label: str) -> None:
             await _midshot(alice, walk, label)
             if os.environ.get("E2E_LOG_SHOTS"):
@@ -3965,6 +3970,54 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.goto(f"{WEB}/partners/{dana}")
             await expect(opener).to_be_visible(timeout=WAIT)
             await expect(card).to_contain_text("suggests nothing here")
+            # The usual model says only that someone may not be safe, not where.
+            await expect(card.get_by_test_id("raised-by-unknown")).to_be_visible(timeout=WAIT)
+
+            # Home and People have her first, and offer only her page.
+            await alice.goto(f"{WEB}/hub")
+            first = alice.locator("main article").first
+            await expect(first).to_have_attribute("data-testid", "coming-up-safety", timeout=WAIT)
+            await expect(first).to_contain_text("Dana")
+            assert await alice.locator("main article").filter(has_text="Dana").count() == 1
+            await first.get_by_role("link", name="See why Dana needs a look").click()
+            await alice.wait_for_url(f"**/partners/{dana}", timeout=WAIT)
+            await alice.goto(f"{WEB}/partners")
+            row = alice.locator("[data-testid^=person-]").first
+            await expect(row).to_have_attribute("data-testid", "person-Dana", timeout=WAIT)
+            await expect(row).to_contain_text("Needs a look")
+            await expect(row.get_by_role("link", name=re.compile("Write|Call"))).to_have_count(0)
+
+            # Read by the two at Amazon, it says which messages raised it: folded,
+            # by keyboard too, with who wrote and what was said around them.
+            choose_for_gemma(dana)
+            try:
+                assert await read_once_more(True, "He has my keys and I'm scared to go home") is True
+                # A read begun before that message came names the one before it.
+                for _ in range(30):
+                    now = await analysis()
+                    if any("scared" in now["raised_quotes"][c]["text"] for c in now["raised_by"]):
+                        break
+                    await read_once_more(True)
+            finally:
+                choose_for_gemma("")
+            await alice.goto(f"{WEB}/partners/{dana}")
+            raised = card.get_by_test_id("raised-by")
+            toggle = raised.get_by_role("button", name=re.compile(r"^From \d+ messages?$"))
+            await expect(toggle).to_have_attribute("aria-expanded", "false", timeout=WAIT)
+            await expect(card).not_to_contain_text("scared to go home")
+            assert (await reason_box(card))["y"] < (await toggle.bounding_box())["y"]
+            await toggle.focus()
+            await alice.keyboard.press("Enter")
+            await expect(raised.get_by_role("list")).to_contain_text("scared to go home")
+            cited = raised.get_by_role("listitem").filter(has_text="this is what it comes from")
+            await expect(cited.first).to_contain_text("Dana")
+            assert await raised.get_by_role("listitem").count() > await cited.count()
+            await alice.keyboard.press("Tab")
+            await expect(opener).to_be_focused()
+            for width, height in ((390, 844), (1280, 800)):
+                await _look(alice, walk, "safety-page-open", (width, height))
+            await toggle.click()
+            await expect(raised.get_by_role("list")).to_have_count(0)
             await expect(opener).to_have_text("Clear this: nobody is at risk")
             # Under the reason, or it reads as Diadi saying that nobody is.
             reason = card.get_by_text("someone may not be safe").first
@@ -4013,6 +4066,20 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.unroute(clearing, fails)
             assert (await analysis())["safety"] is True
 
+            # A newer message, read while the question was there: that one isn't
+            # cleared unseen. It says so, and the page shows what it shows now.
+            assert await read_once_more(True, "He just came home and he's furious") is True
+            await yes.click()
+            again = card.get_by_role("alert")
+            await expect(again).to_contain_text("read this chat again since you opened this", timeout=WAIT)
+            await expect(sure).to_have_count(0)
+            await expect(opener).to_be_focused()
+            assert (await analysis())["safety"] is True
+            await shot("at-risk-read-since")
+            await opener.click()
+            await expect(again).to_have_count(0)
+            await expect(yes).to_be_enabled()
+
             # Pressed twice, it is asked once, and the status comes back.
             await alice.route(clearing, slowly)
             if walk.name == "desktop":
@@ -4027,6 +4094,7 @@ async def first_run(alice: Page, walk: Walk) -> None:
             await alice.unroute(clearing, slowly)
             assert pressed == ["failed", "sent"], pressed
             await expect(card).not_to_contain_text("may not be safe")
+            await expect(card).not_to_contain_text("Needs a look")
             await alice.wait_for_timeout(1500)
             await shot("at-risk-cleared")
 
@@ -4297,6 +4365,14 @@ async def desktop(pw, server: Server, report: Report) -> None:
         await walk.step("Alice deletes her account and Bob's link stops working", alice_deletes)
         await walk.step("Bob deletes his account", bob_deletes)
         await not_the_owner(browser, size, walk)
+        await walk.step(
+            "Where someone may not be safe, they come first on Home and People",
+            lambda: safety_first.comes_first(browser, WEB, OUT / "safety", assert_readable),
+        )
+        await walk.step(
+            "One that comes while Home is open goes on top at once",
+            lambda: safety_first.comes_while_reading(browser, WEB, OUT / "safety"),
+        )
     except Abort:
         pass
     finally:

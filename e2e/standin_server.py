@@ -88,11 +88,14 @@ def _choose(partner_id: str) -> None:
             os.environ.pop(name, None)
 
 
-def _no_risk(asked: dict):
-    """The second model's answer, when it is the one asked."""
+def _second_model(asked: dict):
+    """The second model's answer, when it is the one asked: a yes names the
+    last message."""
     if asked["model"] != GEMMA["DIADI_SAFETY_MODEL"]:
         return None
-    message = SimpleNamespace(content='{"safety": false}')
+    said = _AT_RISK["said"]
+    last = re.findall(r"^(m\d+) ", asked["messages"][1]["content"], re.MULTILINE)[-1:]
+    message = SimpleNamespace(content=json.dumps({"safety": said, "cites": last if said else []}))
     return SimpleNamespace(choices=[SimpleNamespace(message=message)])
 
 
@@ -107,8 +110,8 @@ class _ChatRead:
         # A real model takes seconds; STANDIN_READ_DELAY shows the loading
         # states when looking by hand. The walk leaves it unset.
         await asyncio.sleep(float(os.environ.get("STANDIN_READ_DELAY", "0")))
-        if no_risk := _no_risk(kwargs):
-            return no_risk
+        if checked := _second_model(kwargs):
+            return checked
         ids = re.findall(r"^(m\d+) ", kwargs["messages"][1]["content"], re.MULTILINE)
         first, last = ids[:1], ids[-1:]
         # A goal must name something from the message it cites.
@@ -252,8 +255,8 @@ class _Coach:
     """Stands in for the model helping someone get ready for a talk."""
 
     async def create(self, **kwargs):
-        if no_risk := _no_risk(kwargs):
-            return no_risk
+        if checked := _second_model(kwargs):
+            return checked
         system, user = kwargs["messages"][0]["content"], kwargs["messages"][1]["content"]
         if "write a WhatsApp message" in system:
             # Drafting what someone wants to say (core/message_drafts.py).
